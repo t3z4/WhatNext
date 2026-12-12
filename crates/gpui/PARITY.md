@@ -13960,3 +13960,51 @@ report at `missing_tiles=0` in both. A fourth fix
   which proves the seams only; native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 45 shell lane (branch `feat/gpui-shell45` over
+  batch 44 integration `9147cbf`), auditing the settings
+  shell and navigation against the egui panel. Privacy,
+  Chats, Notifications, Advanced and the rail stood at
+  parity; the Account destination did not. The egui panel
+  carries no Account page at all, its module ruling the
+  identity read-back onto the profile editor and the
+  phone-managed security notes out as dead ends, where
+  the GPUI Privacy page closed on an Account door into a
+  page that duplicated the profile editor rows and
+  answered its two-step, change number, request info
+  and delete rows with unavailable toasts alone. The
+  door, the page, its route, the five actions behind
+  its rows, the security notifications toggle state no
+  switch painted and the danger row helper retire
+  whole; Privacy closes on the link previews group and
+  the app lock pointer, the profile editor stays the
+  one identity surface, and no surface routes to an
+  account page. The standing account shot retires with
+  the page. The root anatomy test locks the door off
+  Privacy and the pointer closing it, the escape tests
+  drill the blocked page in its place, and the i18n
+  pins move to 3010 checked and 7298 dotted for the 24
+  page, door and toast lookup sites plus the Indonesian
+  sweep security caption literal retiring, no catalog
+  row removed. Gate on the lane box (folk-shell43,
+  faithful-oyster-92054, rust large aarch64, https
+  clone reset to `9147cbf` plus the lane patch with
+  sha256
+  11396c6b78ff4b6cc0e2d08a4dd9d2c90e584124a24e50d5e08c974627d495da
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after; the first runs caught fmt wraps,
+  the dead danger row helper and the pin and sweep
+  recounts, one fake backend timing failure under the
+  doubled load cleared on the clean rerun, and the
+  final tree re-gated whole on the same box): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 991 gpui-app tests passed in the
+  default configuration and 1036 with `headless-shots`
+  (0 failed in both; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 310 shots, every report line at
+  `missing_tiles=0`, no account shot among them.
+  Still UNVERIFIED: native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

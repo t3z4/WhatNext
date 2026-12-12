@@ -54,7 +54,7 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 314 shots, the shell in both schemes on desktop
+//! report: 310 shots, the shell in both schemes on desktop
 //! and mobile, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
@@ -62,12 +62,12 @@
 //! Message info panel and Select messages standing
 //! over the shell conversation in both schemes, the
 //! chat row menu and Select chats standing over the
-//! shell list in both schemes, 98
-//! module surfaces in both schemes, and 49 of them
+//! shell list in both schemes, 97
+//! module surfaces in both schemes, and 48 of them
 //! again in Indonesian in both schemes at the same
 //! 440 pt panel framing (chat list,
 //! conversation, the rich text bubbles, settings root and
-//! the account, privacy,
+//! the privacy,
 //! chats, notifications, storage, shortcuts, help, theme and
 //! app-lock sub-pages, status, channels,
 //! communities, calls, new chat, search with a standing
@@ -1122,7 +1122,6 @@ mod driver {
         LatexMath,
         AlbumLink,
         Settings,
-        SettingsAccount,
         SettingsPrivacy,
         SettingsChats,
         SettingsNotifications,
@@ -1217,14 +1216,13 @@ mod driver {
     }
 
     impl ShotKind {
-        const ALL: [(Self, &'static str, f32); 98] = [
+        const ALL: [(Self, &'static str, f32); 97] = [
             (Self::ChatList, "chat-list", 440.0),
             (Self::Conversation, "conversation", 1000.0),
             (Self::RichText, "rich-text", 1000.0),
             (Self::LatexMath, "latex-math", 1000.0),
             (Self::AlbumLink, "album-link", 1000.0),
             (Self::Settings, "settings", 440.0),
-            (Self::SettingsAccount, "settings-account", 440.0),
             (Self::SettingsPrivacy, "settings-privacy", 440.0),
             (Self::SettingsChats, "settings-chats", 440.0),
             (Self::SettingsNotifications, "settings-notifications", 440.0),
@@ -1330,7 +1328,6 @@ mod driver {
                 self,
                 Self::Connect
                     | Self::Settings
-                    | Self::SettingsAccount
                     | Self::SettingsPrivacy
                     | Self::SettingsChats
                     | Self::SettingsNotifications
@@ -1938,7 +1935,6 @@ mod driver {
             let list_state = conversation::new_list_state(rows.len());
             let settings_state = SettingsDeepState {
                 page: match kind {
-                    ShotKind::SettingsAccount => SettingsPage::Account,
                     ShotKind::SettingsPrivacy => SettingsPage::Privacy,
                     ShotKind::SettingsChats => SettingsPage::Chats,
                     ShotKind::SettingsNotifications => SettingsPage::Notifications,
@@ -3071,7 +3067,6 @@ mod driver {
                 | ShotKind::AlbumLink
                 | ShotKind::VoiceRich => self.conversation_element(cx),
                 ShotKind::Settings
-                | ShotKind::SettingsAccount
                 | ShotKind::SettingsPrivacy
                 | ShotKind::SettingsChats
                 | ShotKind::SettingsNotifications
@@ -3902,9 +3897,9 @@ mod driver {
     /// 4 shell shots, the message menu, reply bar, poll
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
-    /// Select chats in both schemes, 98
-    /// surfaces times 2 schemes, and 49 Indonesian
-    /// repaints times 2 schemes: 314 shots.
+    /// Select chats in both schemes, 97
+    /// surfaces times 2 schemes, and 48 Indonesian
+    /// repaints times 2 schemes: 310 shots.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -4312,7 +4307,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 314);
+        assert_eq!(reports.len(), 310);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
@@ -4353,7 +4348,6 @@ mod capture_tests {
         };
         for slug in [
             "settings",
-            "settings-account",
             "settings-privacy",
             "settings-chats",
             "settings-notifications",

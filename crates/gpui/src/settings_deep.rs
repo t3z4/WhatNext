@@ -4,7 +4,7 @@
 //! rules them (owner, 9 Dec 2026).
 //!
 //! Two families share this module and never mix. The WhatsApp
-//! family mirrors the native client: Account, Privacy (last seen
+//! family mirrors the native client: Profile, Privacy (last seen
 //! and online, profile photo, About, status, read receipts,
 //! groups, calls, blocked contacts, locked chats, the default
 //! disappearing timer), Chats (theme, chat doodle, spell
@@ -27,9 +27,12 @@
 //! port the egui pages (`crates/app/src/settings/`) and
 //! their English locale strings. Rows the egui shell ruled
 //! out stay out: no font size, backup or chat history page
-//! under Chats, and no keep-chats-archived switch (its home
-//! is the phone); the stored values still load and apply
-//! through the caller, exactly as in egui.
+//! under Chats, no keep-chats-archived switch (its home
+//! is the phone), and no Account page (the identity
+//! read-back lives on the profile editor and the
+//! phone-managed security rows are dead ends a linked
+//! device cannot answer); the stored values still load
+//! and apply through the caller, exactly as in egui.
 //!
 //! Stateless, like `primitives` and `info_dock`: the caller
 //! entity owns [`SettingsDeepState`] plus the loaded account
@@ -205,12 +208,9 @@ pub enum SettingsPage {
     /// The settings panel menu itself.
     #[default]
     Root,
-    /// Account: profile identity, security, account actions.
-    Account,
     /// Profile: the own-profile editor (photo, About,
     /// name, reserved username, phone), drilled from the
-    /// root profile block and the Account rows, the egui
-    /// Edit profile panel.
+    /// root profile block, the egui Edit profile panel.
     Profile,
     /// Privacy list.
     Privacy,
@@ -260,7 +260,6 @@ impl SettingsPage {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Root => "Settings",
-            Self::Account => "Account",
             Self::Profile => "Profile",
             Self::Privacy => "Privacy",
             Self::PrivacyAudience(kind) | Self::PrivacyContacts(kind) => kind.title(),
@@ -286,7 +285,6 @@ impl SettingsPage {
     pub const fn title_key(self) -> &'static str {
         match self {
             Self::Root => "nav.settings",
-            Self::Account => "nav.account",
             Self::Profile => "settings.panel_profile",
             Self::Privacy => "settings.panel_privacy",
             Self::PrivacyAudience(kind) | Self::PrivacyContacts(kind) => kind.title_key(),
@@ -310,10 +308,10 @@ impl SettingsPage {
     /// Where the header back arrow leads; `None` at the root,
     /// whose header carries no back control. Audience, blocked,
     /// locked and timer pages drill inside Privacy and the
-    /// wallpaper picker
-    /// drills inside Custom theme, the egui steps. Account
-    /// drills inside Privacy and Storage inside Chats, the
-    /// pages whose rows open them; Custom theme and App lock
+    /// wallpaper picker drills inside Custom theme, the
+    /// egui steps. Storage drills inside Chats, the page
+    /// whose row
+    /// opens it; Custom theme and App lock
     /// drill inside Advanced, their egui home.
     #[must_use]
     pub const fn parent(self) -> Option<Self> {
@@ -325,7 +323,6 @@ impl SettingsPage {
             | Self::LockedChats
             | Self::DefaultTimer => Some(Self::Privacy),
             Self::Storage => Some(Self::Chats),
-            Self::Account => Some(Self::Privacy),
             Self::CustomTheme | Self::AppLockSetup => Some(Self::Advanced),
             Self::Wallpaper => Some(Self::CustomTheme),
             Self::ManageStorage => Some(Self::Storage),
@@ -1263,8 +1260,6 @@ impl AppLockStage {
 /// identity the toggle reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingToggle {
-    /// Account: security notifications.
-    SecurityNotifications,
     /// Privacy: read receipts.
     ReadReceipts,
     /// Privacy advanced: disable link previews.
@@ -1708,8 +1703,6 @@ impl ProfileField {
 pub struct SettingsDeepState {
     /// The page standing open.
     pub page: SettingsPage,
-    /// Account: security notifications switch.
-    pub security_notifications: bool,
     /// Privacy: last seen audience.
     pub last_seen: Audience,
     /// Privacy: online audience (its own group on the
@@ -1831,7 +1824,6 @@ impl Default for SettingsDeepState {
     fn default() -> Self {
         Self {
             page: SettingsPage::Root,
-            security_notifications: false,
             last_seen: Audience::Everyone,
             online: OnlineAudience::Everyone,
             profile_photo: Audience::Everyone,
@@ -1926,7 +1918,6 @@ impl SettingsDeepState {
     #[must_use]
     pub const fn toggle_value(&self, toggle: SettingToggle) -> bool {
         match toggle {
-            SettingToggle::SecurityNotifications => self.security_notifications,
             SettingToggle::ReadReceipts => self.read_receipts,
             SettingToggle::DisableLinkPreviews => self.disable_link_previews,
             SettingToggle::ChatDoodle => self.chat_doodle,
@@ -1957,7 +1948,6 @@ impl SettingsDeepState {
 
     fn flip(&mut self, toggle: SettingToggle) {
         let slot = match toggle {
-            SettingToggle::SecurityNotifications => &mut self.security_notifications,
             SettingToggle::ReadReceipts => &mut self.read_receipts,
             SettingToggle::DisableLinkPreviews => &mut self.disable_link_previews,
             SettingToggle::ChatDoodle => &mut self.chat_doodle,
@@ -2044,14 +2034,12 @@ impl SettingsDeepState {
                 true
             }
             // Honest gates: these switches have no
-            // backing in this build (no security-code
-            // watch, no chat backup), so the pages paint
-            // their reason instead of a switch and a
-            // stray action settles nothing here.
+            // backing in this build (no chat backup), so
+            // the pages paint their reason instead of a
+            // switch and a stray action settles nothing
+            // here.
             SettingsAction::Toggle(
-                SettingToggle::SecurityNotifications
-                | SettingToggle::BackupIncludeVideos
-                | SettingToggle::BackupEncrypted,
+                SettingToggle::BackupIncludeVideos | SettingToggle::BackupEncrypted,
             ) => false,
             SettingsAction::Toggle(toggle) => {
                 self.flip(toggle);
@@ -2219,7 +2207,6 @@ impl SettingsDeepState {
             | SettingsAction::FocusPinPassword
             | SettingsAction::EditSpellPersonal
             | SettingsAction::EditProfile
-            | SettingsAction::EditAbout
             | SettingsAction::EditProfileField(_)
             | SettingsAction::SaveProfileField(_)
             | SettingsAction::CancelProfileEdit
@@ -2234,10 +2221,6 @@ impl SettingsDeepState {
             | SettingsAction::ConfirmAboutDialog
             | SettingsAction::ChangeProfilePhoto
             | SettingsAction::CopyProfilePhone
-            | SettingsAction::ChangeNumber
-            | SettingsAction::TwoStepVerification
-            | SettingsAction::RequestAccountInfo
-            | SettingsAction::DeleteAccount
             | SettingsAction::BlockContact
             | SettingsAction::UnblockContact(_)
             | SettingsAction::OpenLockedChat(_)
@@ -2273,9 +2256,9 @@ impl SettingsDeepState {
 // ----------------------------------------------------------------
 
 /// Everything a deep settings page can ask the caller to do.
-/// Confirmations for the destructive tail (delete account,
-/// clear or delete all chats) are the caller's dialogs; the
-/// page only reports the tap.
+/// Confirmations for the destructive tail (clear or
+/// delete all chats) are the caller's dialogs; the page
+/// only reports the tap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsAction {
     /// Drill into a page (root rows and sub-page rows).
@@ -2306,10 +2289,8 @@ pub enum SettingsAction {
     /// Chats: the personal dictionary field was tapped;
     /// the caller owns the text and its persistence.
     EditSpellPersonal,
-    /// Account: profile row (name and photo editor).
+    /// Root profile block and row: the profile editor.
     EditProfile,
-    /// Account: About row.
-    EditAbout,
     /// Profile: open one field's inline editor.
     EditProfileField(ProfileField),
     /// Profile: commit the open field's draft. The caller
@@ -2349,14 +2330,6 @@ pub enum SettingsAction {
     ChangeProfilePhoto,
     /// Profile: copy the phone row's number.
     CopyProfilePhone,
-    /// Account: change number.
-    ChangeNumber,
-    /// Account: two-step verification setup.
-    TwoStepVerification,
-    /// Account: request account info report.
-    RequestAccountInfo,
-    /// Account: delete account (danger).
-    DeleteAccount,
     /// An audience was picked for a privacy row. List
     /// audiences still need the caller's contact picker.
     SetAudience {
@@ -3142,7 +3115,6 @@ pub fn render<T: 'static>(
     let header = header(props, cx, on_action);
     let body: AnyElement = match props.state.page {
         SettingsPage::Root => root_body(props, cx, on_action).into_any_element(),
-        SettingsPage::Account => account_body(props, cx, on_action).into_any_element(),
         SettingsPage::Profile => profile_body(props, cx, on_action).into_any_element(),
         SettingsPage::Privacy => privacy_body(props, cx, on_action).into_any_element(),
         SettingsPage::PrivacyAudience(kind) => {
@@ -3318,11 +3290,12 @@ struct RootEntry {
 /// The root rows in the egui panel order, whole: Profile,
 /// Privacy, Chats, Notifications, Keyboard shortcuts,
 /// Advanced and Help and feedback, one flat list with no
-/// section label. Account, Storage and data, Custom theme
-/// and App lock carry no root row here, exactly as the egui
-/// panel carries none: Account drills from Privacy, Storage
-/// from Chats, and Custom theme and App lock from the head
-/// of Advanced, so every door stays reachable at its page.
+/// section label. Storage and data, Custom theme and App
+/// lock carry no root row here, exactly as the egui panel
+/// carries none: Storage drills from Chats, and Custom
+/// theme and App lock from the head of Advanced, so every
+/// door stays reachable at its page. No Account page
+/// stands anywhere, the egui ruling.
 /// Profile and Keyboard shortcuts carry no page, exactly
 /// as the egui panel rows carry no tab: they open the
 /// profile editor and the shortcuts dialog directly.
@@ -3670,160 +3643,6 @@ fn root_row<T: 'static>(
             }
         }))
         .into_any_element()
-}
-
-// ----------------------------------------------------------------
-// Account
-// ----------------------------------------------------------------
-
-fn account_body<T: 'static>(
-    props: &SettingsDeepProps<'_>,
-    cx: &mut Context<T>,
-    on_action: SettingsHandler<T>,
-) -> Div {
-    let theme = props.theme;
-    let name = if props.profile_name.is_empty() {
-        label("settings.panel_profile", "Profile", props.locale)
-    } else {
-        props.profile_name
-    }
-    .to_string();
-    let phone = props
-        .phone
-        .unwrap_or(label("profile.my_phone_unavailable", "Phone number unavailable", props.locale))
-        .to_string();
-    let about = if props.about.is_empty() {
-        label("profile.my_about_add", "Add About", props.locale).to_string()
-    } else {
-        about_with_emoji(props)
-    };
-    let children: Vec<AnyElement> = vec![
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(theme.spacing.s2))
-            .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s4))
-            .child(crate::avatar::seeded_bytes(
-                theme,
-                props.profile_name,
-                crate::avatar::AvatarKind::Own,
-                props.own_photo,
-                96.0,
-                0,
-            ))
-            .child(
-                div()
-                    .pt(px(theme.spacing.s2))
-                    .text_size(px(theme.type_scale.heading))
-                    .child(name.clone()),
-            )
-            .child(
-                div()
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .text_size(px(theme.type_scale.body2))
-                    .child(phone.clone()),
-            )
-            .into_any_element(),
-        section_label(theme, label("settings.panel_profile", "Profile", props.locale))
-            .into_any_element(),
-        nav_row(
-            props,
-            "settings-account-name",
-            Icon::Person,
-            label("profile.my_name", "Name", props.locale),
-            name,
-            SettingsAction::EditProfile,
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-account-about",
-            Icon::Info,
-            label("privacy.about_row", "About", props.locale),
-            about,
-            SettingsAction::EditAbout,
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-account-phone",
-            Icon::Phone,
-            label("chats.phone_number", "Phone number", props.locale),
-            phone,
-            SettingsAction::ChangeNumber,
-            cx,
-            on_action,
-        ),
-        section_label(theme, label("settings.account_security", "Security", props.locale))
-            .into_any_element(),
-        prose(
-            theme,
-            label(
-                "settings.security_notifications_unavailable",
-                "whatNext cannot watch security code changes yet, so this notification cannot be turned on here. WhatsApp on your phone still reports them.",
-                props.locale,
-            ),
-        )
-        .into_any_element(),
-        nav_row(
-            props,
-            "settings-account-two-step",
-            Icon::Key,
-            label("settings.two_step", "Two-step verification", props.locale),
-            // No backend read-back carries the standing
-            // state, so the row never claims On or Off.
-            label("settings.two_step_caption", "Add an extra layer of security", props.locale)
-                .to_string(),
-            SettingsAction::TwoStepVerification,
-            cx,
-            on_action,
-        ),
-        section_label(theme, label("nav.account", "Account", props.locale)).into_any_element(),
-        nav_row(
-            props,
-            "settings-account-change-number",
-            Icon::SwapHoriz,
-            label("settings.change_number", "Change number", props.locale),
-            label(
-                "settings.change_number_caption",
-                "Move your account to a new phone number",
-                props.locale,
-            )
-            .to_string(),
-            SettingsAction::ChangeNumber,
-            cx,
-            on_action,
-        ),
-        nav_row(
-            props,
-            "settings-account-request-info",
-            Icon::Document,
-            label("settings.request_account_info", "Request account info", props.locale),
-            label(
-                "settings.request_account_info_caption",
-                "Create a report of your account information",
-                props.locale,
-            )
-            .to_string(),
-            SettingsAction::RequestAccountInfo,
-            cx,
-            on_action,
-        ),
-        divider(theme).into_any_element(),
-        danger_row(
-            props,
-            "settings-account-delete",
-            label("settings.delete_account", "Delete my account", props.locale),
-            SettingsAction::DeleteAccount,
-            cx,
-            on_action,
-        ),
-    ];
-    div().flex().flex_col().children(children)
 }
 
 // ----------------------------------------------------------------
@@ -5049,21 +4868,11 @@ fn privacy_body<T: 'static>(
             label("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
         )
         .into_any_element(),
-        divider(theme).into_any_element(),
-        // The Account door: the egui root panel carries no
-        // Account row, so the page holding the security
-        // notifications, two-step verification and account
-        // actions drills from Privacy and security here.
-        nav_row(
-            props,
-            "settings-privacy-account",
-            Icon::Key,
-            label("nav.account", "Account", props.locale),
-            label("settings.panel_account_sub", "Security notifications, account info", props.locale).to_string(),
-            SettingsAction::OpenPage(SettingsPage::Account),
-            cx,
-            on_action,
-        ),
+        // No Account door closes the page: the egui panel
+        // carries no Account page at all, the identity
+        // read-back living on the profile editor and the
+        // phone-managed security rows standing as dead
+        // ends a linked device cannot answer.
     ])
 }
 
@@ -7941,29 +7750,6 @@ fn radio_row<T: 'static>(
     )
 }
 
-/// Destructive tail row in danger ink, no trailing control.
-fn danger_row<T: 'static>(
-    props: &SettingsDeepProps<'_>,
-    id: &'static str,
-    title: &'static str,
-    action: SettingsAction,
-    cx: &mut Context<T>,
-    on_action: SettingsHandler<T>,
-) -> AnyElement {
-    row(
-        props,
-        id.into(),
-        None,
-        title.to_string(),
-        String::new(),
-        Trailing::None,
-        true,
-        action,
-        cx,
-        on_action,
-    )
-}
-
 /// Person row (blocked, locked, storage): avatar
 /// disc, name and subtitle, one quiet action label
 /// at the right edge. A button like every other
@@ -8365,7 +8151,6 @@ mod tests {
             Some(SettingsPage::Privacy)
         );
         assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
-        assert_eq!(SettingsPage::Account.parent(), Some(SettingsPage::Privacy));
         assert_eq!(SettingsPage::Storage.parent(), Some(SettingsPage::Chats));
         assert_eq!(SettingsPage::CustomTheme.parent(), Some(SettingsPage::Advanced));
         assert_eq!(SettingsPage::AppLockSetup.parent(), Some(SettingsPage::Advanced));
@@ -8373,7 +8158,7 @@ mod tests {
         {
             assert!(page.is_whatnext(), "{page:?} is a whatNext page");
         }
-        for page in [SettingsPage::Account, SettingsPage::Privacy, SettingsPage::Chats] {
+        for page in [SettingsPage::Profile, SettingsPage::Privacy, SettingsPage::Chats] {
             assert!(!page.is_whatnext(), "{page:?} is a WhatsApp page");
         }
         // The root rows stand in the egui panel order
@@ -8548,7 +8333,7 @@ mod tests {
             audience: Audience::OnlyShareWith,
         }));
         assert_eq!(state.status_audience, Audience::OnlyShareWith);
-        assert!(!state.apply(SettingsAction::DeleteAccount));
+        assert!(!state.apply(SettingsAction::ClearAllChats));
         assert!(!state.apply(SettingsAction::UnblockContact(0)));
         assert!(!state.apply(SettingsAction::OpenHelpCenter));
     }
@@ -8889,8 +8674,10 @@ mod tests {
     #[test]
     fn root_panel_and_advanced_match_the_egui_anatomy() {
         // The root panel whole: the egui rows in order,
-        // no section label, and the four retired root
-        // doors drilling from their pages instead.
+        // no section label, and the retired root doors
+        // drilling from their pages instead, Account
+        // nowhere: the egui panel carries no Account
+        // page, so no door stands for it either.
         let src = include_str!(concat!("settings_deep", ".rs"));
         let root_start = src.find("fn root_body").expect("root body");
         let root_end = root_start + src[root_start..].find("fn search_field").expect("search");
@@ -8904,17 +8691,18 @@ mod tests {
         ] {
             assert!(!src.contains(gone), "{gone} stays off the root panel");
         }
-        // Account drills from Privacy, Storage from
-        // Chats, each closing its page.
+        // Privacy closes on the link previews group and
+        // the app lock pointer, no Account door behind
+        // them; Storage drills from Chats, closing it.
         let privacy_start = src.find("fn privacy_body").expect("privacy body");
         let privacy_end =
             privacy_start + src[privacy_start..].find("fn audience_body").expect("audience");
         let privacy = &src[privacy_start..privacy_end];
-        assert!(privacy.contains("settings-privacy-account"));
+        assert!(!privacy.contains(concat!("settings-privacy-", "account")));
         assert!(
-            privacy.find("settings-privacy-account").expect("account door")
+            privacy.find("app_lock.privacy_pointer_deep").expect("app lock pointer")
                 > privacy.find("settings-privacy-link-previews").expect("link previews"),
-            "account door closes Privacy"
+            "app lock pointer closes Privacy"
         );
         let chats_start = src.find("fn chats_body").expect("chats body");
         let chats_end =
@@ -8947,7 +8735,8 @@ mod tests {
             order.iter().map(|id| advanced.find(id).expect("row stands")).collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui Advanced order");
         // Back steps land on the door pages.
-        let mut state = SettingsDeepState { page: SettingsPage::Account, ..Default::default() };
+        let mut state =
+            SettingsDeepState { page: SettingsPage::BlockedContacts, ..Default::default() };
         assert!(state.apply(SettingsAction::Back));
         assert_eq!(state.page, SettingsPage::Privacy);
         state.page = SettingsPage::Storage;
@@ -8994,7 +8783,6 @@ mod tests {
         let mut pairs: Vec<(&'static str, &'static str)> = Vec::new();
         for page in [
             SettingsPage::Root,
-            SettingsPage::Account,
             SettingsPage::Profile,
             SettingsPage::Privacy,
             SettingsPage::BlockedContacts,
@@ -9046,13 +8834,11 @@ mod tests {
             pairs.push((entry.title_key, entry.title));
             pairs.push((entry.subtitle_key, entry.subtitle));
         }
-        // The four doors that left the root panel drill
-        // from their pages now; their row keys join the
-        // sweep here so the Indonesian paint of those
-        // rows stays proven after the move.
+        // The doors that left the root panel drill from
+        // their pages now; their row keys join the sweep
+        // here so the Indonesian paint of those rows
+        // stays proven after the move.
         pairs.extend([
-            (concat!("nav.", "account"), "Account"),
-            (concat!("settings.", "panel_account_sub"), "Security notifications, account info"),
             (concat!("settings.", "storage_data"), "Storage and data"),
             (concat!("settings.", "panel_storage_sub"), "Network usage, auto-download"),
             (concat!("custom_theme.", "group"), "Custom theme"),
@@ -9065,8 +8851,6 @@ mod tests {
         // catalog value as the fallback that must not win.
         for key in [
             "settings.panel_search",
-            "settings.account_security",
-            "settings.security_notifications_caption",
             "privacy.read_receipts_caption",
             "privacy.last_seen_footnote",
             "chats_page.chat_settings",
@@ -9104,7 +8888,10 @@ mod tests {
             }
             checked += 1;
         }
-        assert!(checked >= 70, "deep settings id sweep shrank: {checked}");
+        // 67 since batch 45 retired the Account page
+        // title, its Privacy door pair and the security
+        // caption from the sweep.
+        assert!(checked >= 67, "deep settings id sweep shrank: {checked}");
         // Named anchors, so a catalog edit that swaps a
         // value for another Indonesian string still shows.
         assert_eq!(label("nav.settings", "Settings", Locale::Id), "Pengaturan");
@@ -9163,11 +8950,7 @@ mod tests {
     #[test]
     fn batch28_unbacked_choices_settle_nothing() {
         let mut state = SettingsDeepState::default();
-        for toggle in [
-            SettingToggle::SecurityNotifications,
-            SettingToggle::BackupIncludeVideos,
-            SettingToggle::BackupEncrypted,
-        ] {
+        for toggle in [SettingToggle::BackupIncludeVideos, SettingToggle::BackupEncrypted] {
             assert!(!state.apply(SettingsAction::Toggle(toggle)), "{toggle:?}");
         }
         assert!(!state.apply(SettingsAction::SetRenderer(RendererChoice::Wgpu)));

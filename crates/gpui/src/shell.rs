@@ -12645,10 +12645,6 @@ impl Shell {
                 self.open_theme_dialog(cx);
                 return;
             }
-            SettingsAction::EditAbout => {
-                self.open_profile_editor(Some(settings_deep::ProfileField::About), cx);
-                return;
-            }
             SettingsAction::EditProfileField(field) => {
                 if !self.profile_editor.saving {
                     self.profile_editor.editing = Some(field);
@@ -12944,23 +12940,8 @@ impl Shell {
         }
         // Everything `apply` leaves to the caller and the
         // shell cannot run yet says so, with the specific
-        // reason. The account rows have no command in the
-        // backend contract at all: WhatsApp keeps them on
-        // the primary phone, so the toast points there
-        // instead of promising a linked-device flow.
+        // reason.
         let reason = match action {
-            SettingsAction::ChangeNumber => {
-                i18n::t("shell.settings_change_number_unavailable", self.locale)
-            }
-            SettingsAction::TwoStepVerification => {
-                i18n::t("shell.settings_two_step_unavailable", self.locale)
-            }
-            SettingsAction::RequestAccountInfo => {
-                i18n::t("shell.settings_account_info_unavailable", self.locale)
-            }
-            SettingsAction::DeleteAccount => {
-                i18n::t("shell.settings_delete_account_unavailable", self.locale)
-            }
             SettingsAction::BackUpNow => i18n::t("shell.settings_backup_unavailable", self.locale),
             SettingsAction::ExportChat => i18n::t("shell.settings_export_unavailable", self.locale),
             SettingsAction::ClearVideoCache
@@ -30574,7 +30555,6 @@ fn spell_sync_settlement(assigned: bool, failed: bool, error_shown: bool) -> (bo
 fn reseeded_settings_state(current: SettingsDeepState, standing: &DemoModel) -> SettingsDeepState {
     let mut seeded = settings_seed(standing);
     seeded.page = current.page;
-    seeded.security_notifications = current.security_notifications;
     if current.last_seen.needs_list() {
         seeded.last_seen = current.last_seen;
     }
@@ -36277,11 +36257,12 @@ mod tests {
                 faces.push((name, peeled(shell, destination)));
             }
             reset(shell, settings);
-            shell.settings_state.page = SettingsPage::Account;
+            shell.settings_state.page = SettingsPage::BlockedContacts;
             shell.escape(cx);
             faces.push((
                 "escape conversation over drilled settings peels",
-                peeled(shell, settings) && shell.settings_state.page == SettingsPage::Account,
+                peeled(shell, settings)
+                    && shell.settings_state.page == SettingsPage::BlockedContacts,
             ));
             // The second press answers the panel the
             // first press landed on.
@@ -36574,7 +36555,7 @@ mod tests {
             reset(shell, settings);
             shell.platform.mode = LayoutMode::TwoPane;
             shell.mobile_page = MobilePage::Panel;
-            shell.settings_state.page = SettingsPage::Account;
+            shell.settings_state.page = SettingsPage::BlockedContacts;
             shell.escape(cx);
             faces.push((
                 "escape two-pane drilled settings steps",
@@ -36894,13 +36875,13 @@ mod tests {
                     && shell.business_state.page == business::BusinessPage::Catalog,
             ));
             reset(shell, Destination::Surface(Surface::Settings));
-            shell.settings_state.page = SettingsPage::Account;
+            shell.settings_state.page = SettingsPage::BlockedContacts;
             shell.search_state.in_chat.open(chat);
             shell.escape(cx);
             faces.push((
                 "escape search peels before the drilled settings page",
                 !shell.search_state.in_chat.open
-                    && shell.settings_state.page == SettingsPage::Account,
+                    && shell.settings_state.page == SettingsPage::BlockedContacts,
             ));
             reset(shell, Destination::Surface(Surface::Media));
             shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));

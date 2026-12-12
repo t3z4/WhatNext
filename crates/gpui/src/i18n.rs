@@ -4995,8 +4995,12 @@ mod tests {
         // chooser dialog names its title, Cancel and OK
         // keys the catalog already carried at its three
         // label sites, over the retired theme page
-        // title key site.
-        assert_eq!(checked, 3034, "statically named lookup keys scanned");
+        // title key site. 3010 at batch 45: the shell
+        // lane retires the Account page the egui panel
+        // does not carry, its Privacy door and the
+        // toast reasons behind its dead-end rows, 24
+        // lookup sites over no catalog row removed.
+        assert_eq!(checked, 3010, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17346,8 +17350,13 @@ mod tests {
         // already carried, and the shell lane theme
         // chooser dialog title and action key literal
         // sites land over the retired theme page title
-        // key literal, no catalog row added.
-        assert_eq!(checked, 7323, "key-shaped literal sites scanned");
+        // key literal, no catalog row added. 7298 at
+        // batch 45: the shell lane Account page
+        // retirement removes the same 24 lookup sites
+        // the checked pin records plus the Indonesian
+        // sweep security caption literal, no catalog
+        // row removed.
+        assert_eq!(checked, 7298, "key-shaped literal sites scanned");
     }
 
     #[test]
