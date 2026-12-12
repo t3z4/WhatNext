@@ -3810,6 +3810,11 @@ pub trait BackendPort {
     /// per frame and routes each event to the surfaces it touches.
     fn drain_events(&mut self) -> Vec<BackendEvent>;
 
+    /// Events standing in the queue right now, the debug
+    /// performance overlay's pending depth. A read, never
+    /// a drain: asking must not move the queue it names.
+    fn queued_events(&self) -> usize;
+
     /// Starts the session (pairing or restore) when the backend
     /// needs one. The demo backend stands linked, so the default
     /// is a no-op; the live adapter sends its connect command.
@@ -6843,6 +6848,10 @@ impl BackendPort for DemoBackend {
         std::mem::take(&mut self.events)
     }
 
+    fn queued_events(&self) -> usize {
+        self.events.len()
+    }
+
     fn park_session(&mut self) -> BackendResult<()> {
         // No worker stands behind the demo data; parking
         // it for an account switch is a no-op the shell
@@ -8383,6 +8392,9 @@ mod tests {
             }
             fn drain_events(&mut self) -> Vec<BackendEvent> {
                 self.0.drain_events()
+            }
+            fn queued_events(&self) -> usize {
+                self.0.queued_events()
             }
         }
         let backend = Wrapped(DemoBackend::demo());

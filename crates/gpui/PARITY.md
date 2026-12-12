@@ -14370,3 +14370,74 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 46 bug bundle lane (branch
+  `feat/gpui-bugbundle46` over batch 45 integration
+  `e08af71`, the debug performance overlay batches 44
+  and 45 left unbuilt audited against the egui debug
+  surface). The banner carried two of the egui three
+  doors, F9 answered nothing and `--debug-overlay`
+  parsed as an unknown flag, so the live readout the
+  egui shell stands had no door at all here. It lands
+  whole over the measures this shell holds: the
+  banner gains the Overlay (F9) door in the egui
+  order, F9 toggles it as the global press the egui
+  `record_debug_frame` answers, before the gate, the
+  focus guard and any text field, and the launch hook
+  stands it from the first frame implying debug in
+  the flag parse and the structured-logging switch.
+  The card anchors right under the banner at the egui
+  offsets with the frame-time graph at 240 by 56, the
+  16.7 ms budget line in the debug accent and the
+  ring in the debug healthy ink, over the three egui
+  stat lines whole: frame p95 and fps from the ring
+  (an empty ring says so), resident memory and the
+  standing slot archive family with "n/a" where the
+  platform or the slot gives no number, and the
+  backend event rate over five seconds beside the
+  pending queue depth the port now answers without
+  draining it. Frame CPU records only while debug
+  mode stands, render start past the frame cap
+  throttle to the built element tree, capped at the
+  egui 180 with a second-long frame refused; event
+  arrivals stamp on the drain under the same gate;
+  the readout repaints at the egui 100 ms cadence
+  while it stands and its timer retires on close. A
+  release build paints no banner, door or overlay
+  whatever the flag says, the egui stub rule. One new
+  diagnostics test locks the overlay lines, stats,
+  byte and VmRSS readings and the archive family, the
+  flag parse test grows the overlay hook, and one new
+  headless shell test locks the toggle gate, the ring
+  cap and refusal and the queue read. The i18n dotted
+  pin moves to 7302 for the archive filename site in
+  the shell, checked pin and catalog counts
+  unchanged. Gate on the lane box (folk-bugbundle46,
+  profound-raven-36194, rust large aarch64, https
+  clone reset to `e08af71` plus the lane patch with
+  sha256
+  ba4bc3c60a23159b339ae5ca42ce3fc51f0daee468f4063c5aa71ccd66a7f348
+  identical local and box before this entry, system
+  link libraries, cmake, libdbus, libudev,
+  fontconfig and ALSA installed on the box, paused
+  after; the first test runs caught the archive
+  filename allowance and pin, fixed in the patch
+  above and the final tree re-gated whole on the same
+  box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1000 gpui-app tests
+  passed in the default configuration (999 before, 1
+  new) and 1047 with `headless-shots` (1045 before, 2
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the banner and overlay stand only under
+  `--debug`, which no standing shot arms. Still
+  UNVERIFIED: the overlay painted live in a real
+  window over a real account, its frame CPU against
+  the egui previous-frame CPU measure (layout and
+  paint stand past the span this shell times), the
+  trace sections, reveal bodies toggle, motion line
+  and export dialog (this shell keeps no trace ring,
+  bodies or animation counter to feed them), the
+  screenshot dev action, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
