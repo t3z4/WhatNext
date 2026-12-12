@@ -4995,12 +4995,17 @@ mod tests {
         // chooser dialog names its title, Cancel and OK
         // keys the catalog already carried at its three
         // label sites, over the retired theme page
-        // title key site. 3033 at batch 45: the labels
+        // title key site. 3036 at batch 45: the labels
         // lane identity circles name the profile copied
         // key the catalog already carried at the share
         // toast site, over the retired link copied and
-        // contact save unavailable sites.
-        assert_eq!(checked, 3033, "statically named lookup keys scanned");
+        // contact save unavailable sites, and the
+        // conversation lane pill focus stops name the
+        // unblock, safety Block and safety Continue
+        // keys the catalog already carried at their
+        // three registry label sites, no catalog row
+        // added.
+        assert_eq!(checked, 3036, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17350,12 +17355,15 @@ mod tests {
         // already carried, and the shell lane theme
         // chooser dialog title and action key literal
         // sites land over the retired theme page title
-        // key literal, no catalog row added. 7322 at
+        // key literal, no catalog row added. 7325 at
         // batch 45: the labels lane profile copied
         // literal site lands over the retired link
         // copied and contact save unavailable literal
-        // sites, no catalog row added.
-        assert_eq!(checked, 7322, "key-shaped literal sites scanned");
+        // sites, and the conversation lane pill focus
+        // registry label literal sites land over keys
+        // the catalog already carried, no catalog row
+        // added.
+        assert_eq!(checked, 7325, "key-shaped literal sites scanned");
     }
 
     #[test]
