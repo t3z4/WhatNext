@@ -11336,6 +11336,16 @@ impl Shell {
                     cx.notify();
                 }
             }
+            InfoAction::AddBusinessContact => {
+                if let Some(chat_id) = self.open_chat {
+                    self.add_business_contact(chat_id, cx);
+                }
+            }
+            InfoAction::ShareBusinessProfile => {
+                if let Some(chat_id) = self.open_chat {
+                    self.share_business_profile(chat_id, cx);
+                }
+            }
         }
     }
 
@@ -13505,6 +13515,38 @@ impl Shell {
         self.settle_business_save(true, None);
     }
 
+    /// The business identity Share circle, in the dock
+    /// and on the browsed profile page alike: copy the
+    /// egui share text whole, the business name over its
+    /// number, never its first website, and say the
+    /// profile copied.
+    fn share_business_profile(&mut self, chat_id: ChatId, cx: &mut Context<Self>) {
+        let name = self.model().chat(chat_id).map(|chat| chat.name.clone()).unwrap_or_default();
+        let phone = self.backend.chat_phone_number(chat_id);
+        let text = business::share_profile_text(&name, phone.as_deref());
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        self.toast(ToastKind::Info, i18n::t("business.profile_copied", self.locale), None, cx);
+    }
+
+    /// The business identity Add circle, in the dock and
+    /// on the browsed profile page alike: open the
+    /// new-contact form prefilled with this business's
+    /// name and number, the egui dock rule whole; its
+    /// save sends the contact save the contract already
+    /// carries, and nothing saves until that Save runs. A
+    /// number form the account does not know leaves the
+    /// phone field empty, never a LID's digits.
+    fn add_business_contact(&mut self, chat_id: ChatId, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
+        let name = self.model().chat(chat_id).map(|chat| chat.name.clone()).unwrap_or_default();
+        let phone = self.backend.chat_phone_number(chat_id).unwrap_or_default();
+        self.new_chat_state.begin_contact_card(&name, &phone);
+        self.go(Destination::NewChat, cx);
+    }
+
     fn on_business_action(&mut self, action: BusinessAction, cx: &mut Context<Self>) {
         // Arms answer only beside the painted business panel; the
         // closing arms dismiss standing state
@@ -13806,29 +13848,11 @@ impl Shell {
                 cx.open_url(&target);
             }
             BusinessAction::ShareProfile => {
-                // The desktop share copies the egui share
-                // text whole: the business name over its
-                // number, never its first website. The
-                // circles paint only over another
+                // The circles paint only over another
                 // business, so the own profile has no
                 // share text to copy.
                 match self.business_browse_chat {
-                    Some(chat_id) => {
-                        let name = self
-                            .model()
-                            .chat(chat_id)
-                            .map(|chat| chat.name.clone())
-                            .unwrap_or_default();
-                        let phone = self.backend.chat_phone_number(chat_id);
-                        let text = business::share_profile_text(&name, phone.as_deref());
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
-                        self.toast(
-                            ToastKind::Info,
-                            i18n::t("business.profile_copied", self.locale),
-                            None,
-                            cx,
-                        );
-                    }
+                    Some(chat_id) => self.share_business_profile(chat_id, cx),
                     None => self.unavailable("shell.action_share_profile", cx),
                 }
             }
@@ -13998,36 +14022,15 @@ impl Shell {
                     cx,
                 );
             }
-            BusinessAction::AddContact => {
-                // The Add circle opens the new-contact
-                // form prefilled with this business's
-                // name and number, the egui dock rule
-                // whole; its save sends the contact save
-                // the contract already carries, and
-                // nothing saves until that Save runs. A
-                // number form the account does not know
-                // leaves the phone field empty, never a
-                // LID's digits.
-                match self.business_browse_chat {
-                    Some(chat_id) if !self.opening_blocked() => {
-                        let name = self
-                            .model()
-                            .chat(chat_id)
-                            .map(|chat| chat.name.clone())
-                            .unwrap_or_default();
-                        let phone = self.backend.chat_phone_number(chat_id).unwrap_or_default();
-                        self.new_chat_state.begin_contact_card(&name, &phone);
-                        self.go(Destination::NewChat, cx);
-                    }
-                    Some(_) => cx.notify(),
-                    None => self.toast(
-                        ToastKind::Info,
-                        i18n::t("shell.own_business_profile", self.locale),
-                        None,
-                        cx,
-                    ),
-                }
-            }
+            BusinessAction::AddContact => match self.business_browse_chat {
+                Some(chat_id) => self.add_business_contact(chat_id, cx),
+                None => self.toast(
+                    ToastKind::Info,
+                    i18n::t("shell.own_business_profile", self.locale),
+                    None,
+                    cx,
+                ),
+            },
             BusinessAction::SaveCatalogItem | BusinessAction::DeleteCatalogItem => {
                 self.toast(
                     ToastKind::Info,
@@ -33237,6 +33240,33 @@ mod tests {
                 Some("Business profile copied.")
             );
             shell.on_business_action(BusinessAction::AddContact, cx);
+            assert_eq!(shell.destination, Destination::NewChat);
+            assert_eq!(shell.new_chat_state.page, new_chat::NewChatPage::ContactForm);
+            assert_eq!(shell.new_chat_state.contact.first_name, chat.name.trim());
+            assert!(shell.new_chat_state.contact.phone_national.is_empty());
+            assert!(!shell.new_chat_state.contact.saving);
+        });
+    }
+
+    /// The dock's business identity circles answer the
+    /// same whole: Share copies the name over the number
+    /// with the profile copied notice, and Add opens the
+    /// new-contact form prefilled with the business name,
+    /// the egui dock rule. The demo business knows no
+    /// number form, so the phone field stands empty.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn dock_business_identity_circles_share_and_add() {
+        with_headless_shell(|shell, cx| {
+            let chat = shell.model().chats()[0].clone();
+            shell.open_chat = Some(chat.id);
+            shell.platform.drawer_open = true;
+            shell.on_info_action(InfoAction::ShareBusinessProfile, cx);
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some("Business profile copied.")
+            );
+            shell.on_info_action(InfoAction::AddBusinessContact, cx);
             assert_eq!(shell.destination, Destination::NewChat);
             assert_eq!(shell.new_chat_state.page, new_chat::NewChatPage::ContactForm);
             assert_eq!(shell.new_chat_state.contact.first_name, chat.name.trim());

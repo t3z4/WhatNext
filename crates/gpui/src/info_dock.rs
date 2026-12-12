@@ -45,7 +45,7 @@
 //! reports in this client are per message, matching the egui
 //! dock's ruling.
 
-use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, ObjectFit, StyledImage};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, ObjectFit, Stateful, StyledImage};
 
 use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
@@ -667,6 +667,12 @@ pub enum InfoAction {
     /// Retry the business profile fetch from its failed
     /// line in the dock.
     RetryBusinessProfile,
+    /// The business identity Add circle: open the
+    /// new-contact form prefilled with this business.
+    AddBusinessContact,
+    /// The business identity Share circle: copy the
+    /// business name over its number.
+    ShareBusinessProfile,
 }
 
 /// The trailing danger row each kind closes with.
@@ -1620,12 +1626,58 @@ fn contact_sections<T: 'static>(
     );
 }
 
-/// The business section: the marker line, the open/closed
-/// status row expanding to the week's hours, description,
-/// email and website link lines, address, and the row that
-/// opens the catalog, in the egui dock's order. A fetch in
-/// flight paints loading prose and a failure its retry, so
-/// neither reads as a plain non-business contact.
+/// One business identity circle of the dock: a filled
+/// disc carrying its icon with its label under it, the
+/// native Add / Share controls the business panel's
+/// profile page paints in the same form.
+fn business_circle<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    icon: Icon,
+    label: &'static str,
+    action: InfoAction,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Stateful<Div> {
+    let weak = cx.entity().downgrade();
+    div()
+        .id(id)
+        .w(px(64.0))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .cursor_pointer()
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .child(
+            div()
+                .size(px(52.0))
+                .rounded_full()
+                .bg(theme.colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary)),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(theme.colors.text_primary.gpui())
+                .child(label),
+        )
+        .on_click(crate::r#virtual::dispatch(&weak, on_action, action, false))
+}
+
+/// The business section: the identity lines under the
+/// name (the category line and the open line centred,
+/// then the Add and Share circles), the marker line, the
+/// open/closed status row expanding to the week's hours,
+/// description, email and website link lines, address,
+/// and the row that opens the catalog, in the egui dock's
+/// order. A fetch in flight paints loading prose and a
+/// failure its retry, so neither reads as a plain
+/// non-business contact.
 fn business_section<T: 'static>(
     props: &InfoDockProps<'_>,
     section: BusinessSection<'_>,
@@ -1659,21 +1711,72 @@ fn business_section<T: 'static>(
         ProfileLoad::NotBusiness => return,
         ProfileLoad::Loaded(profile) => profile,
     };
+    // The identity lines the egui dock paints under the
+    // name before the section: the category line centred,
+    // the open line in the accent while the business is
+    // open now, then the Add and Share circles.
     if let Some(categories) = profile.category_line() {
-        sections.push(prose(theme, &categories).into_any_element());
+        sections.push(
+            div()
+                .flex()
+                .justify_center()
+                .px(px(theme.spacing.s4))
+                .text_size(px(theme.type_scale.caption))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(categories)
+                .into_any_element(),
+        );
     }
+    let status =
+        section.now.and_then(|(day, minute)| profile.open_status_in(day, minute, props.locale));
+    if let Some((true, summary)) = &status {
+        sections.push(
+            div()
+                .flex()
+                .justify_center()
+                .px(px(theme.spacing.s4))
+                .text_size(px(theme.type_scale.caption))
+                .text_color(theme.colors.accent.gpui())
+                .child(summary.clone())
+                .into_any_element(),
+        );
+    }
+    sections.push(
+        div()
+            .py(px(theme.spacing.s4))
+            .flex()
+            .justify_center()
+            .gap(px(theme.spacing.s5))
+            .child(business_circle(
+                theme,
+                "info-business-add",
+                Icon::PersonAdd,
+                tr(props, "business.add"),
+                InfoAction::AddBusinessContact,
+                cx,
+                on_action,
+            ))
+            .child(business_circle(
+                theme,
+                "info-business-share",
+                Icon::Share,
+                tr(props, "business.share_profile"),
+                InfoAction::ShareBusinessProfile,
+                cx,
+                on_action,
+            ))
+            .into_any_element(),
+    );
     sections.push(prose(theme, tr(props, "business.this_is_business")).into_any_element());
-    if let Some((open, summary)) =
-        section.now.and_then(|(day, minute)| profile.open_status_in(day, minute, props.locale))
-    {
+    if let Some((open, summary)) = status {
         let mut spec = RowSpec::action(
             "info-business-hours",
             Icon::Schedule,
-            if open { tr(props, "business.open_now") } else { tr(props, "business.closed") },
+            if open { tr(props, "business.open_now") } else { tr(props, "business.closed_now") },
             InfoAction::ToggleBusinessHours,
         );
         spec.subtitle = Some(summary);
-        spec.trailing = Trailing::Chevron;
+        spec.trailing = Trailing::Expand(section.hours_expanded);
         sections.push(row(props, spec, cx, on_action));
         if section.hours_expanded {
             let mut days: Vec<&business::DayHours> = profile.hours.iter().collect();
@@ -3502,6 +3605,10 @@ enum Trailing {
     ValueChevron(String),
     /// Switch in this state.
     Toggle(bool),
+    /// Expander chevron: down while the row's list
+    /// stands hidden, up while it shows, the egui
+    /// hours row's pair.
+    Expand(bool),
 }
 
 /// One dock row's content. Build through the named
@@ -3625,6 +3732,11 @@ fn row_weak<T: 'static>(
             )
             .child(chevron(theme)),
         Trailing::Toggle(on) => el.child(switch(theme, on)),
+        Trailing::Expand(expanded) => el.child(div().child(icons::element_resting(
+            if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
+            icons::SIZE_ROW,
+            theme.colors.text_faint,
+        ))),
     };
     // Ids must be unique per element; repeated rows carry an
     // index suffix, singletons their stable name. The id
