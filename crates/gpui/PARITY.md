@@ -14439,6 +14439,8 @@ report at `missing_tiles=0` in both. A fourth fix
   and export dialog (this shell keeps no trace ring,
   bodies or animation counter to feed them), the
   screenshot dev action, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
 - Batch 46 chat list lane (branch
   `feat/gpui-chatlist46` over batch 45 `e08af71`),
   the chat list, archive and search audited against
