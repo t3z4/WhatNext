@@ -14733,3 +14733,57 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, the menu open in a real window, live QR
   pairing, Windows and macOS.
+- Batch 46 integration (the six lanes merged in
+  order: bug bundle, chat list, labels, conversation,
+  media, shell). The parity ledger stands whole: the
+  six lane entries total 363 lines in merge order, no
+  duplicate and no interleave, the bug bundle entry
+  restored whole where its merge first dropped a
+  stretch. The code seams stand clean: in the shell
+  the debug performance overlay and its F9 door, the
+  phantom direct row hiding at every list seat, the
+  business dock identity circles, the header menu
+  disappearing and favorites rows and the Advanced
+  language dropdown stand beside each other without
+  touching (the overlay answers before the gate and
+  any text field, the language menu peels on Escape
+  before the page and releases on leaving settings,
+  and neither header row answers behind a surface
+  painting neither the column nor the drawer); in
+  the backend and live adapter the pending queue
+  depth the overlay reads without draining rides
+  beside the whole roster the snapshot assembly now
+  reads, so a hidden phantom row still opens from
+  the model; and the info dock carries the business
+  identity lines and the disappearing picker the
+  header row opens on separate pages of the one
+  dock. The community glyph center the owner ordered
+  on 12 Dec 2026 stands unregressed: no lane touched
+  the avatar or rail geometry. The i18n pins settle
+  at 3028 checked and 7314 dotted, 1829 central keys
+  and 574 GPUI-only, the sum of the lane deltas over
+  the batch 45 pins (bug bundle +1 dotted, labels +2
+  each, conversation +3 checked and +10 dotted,
+  shell +10 checked, the rest none, no catalog row
+  added or removed). Gate once on the integration
+  box (folk-integration45, enabled-jawfish-14995,
+  rust large aarch64, https clone reset to `e08af71`
+  plus the integration patch with sha256
+  ae3563afe46e636b38d70a31a1579294c8cec4c7e32999248913fa69d729196c
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1003
+  gpui-app tests passed in the default configuration
+  (999 before, 4 new across the lanes) and 1052 with
+  `headless-shots` (1045 before, 7 new; 0 failed in
+  both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). The capture run
+  painted 310 shots, every report line at
+  `missing_tiles=0`. Still UNVERIFIED: everything the
+  lane entries above name, none of it re-proven by
+  this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
