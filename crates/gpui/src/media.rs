@@ -479,7 +479,12 @@ impl MediaItem {
 /// enter the viewer; documents download and links open
 /// through the system opener, the egui gallery's paths;
 /// view-once media is never painted here, so opening it
-/// locates the message in its chat instead.
+/// locates the message in its chat instead. A link whose
+/// sender-stated URL the external allowlist refuses
+/// locates its message too: the preview URL rides the
+/// wire unchecked, and only the allowlist decides what
+/// may reach the system opener, the egui gallery rule
+/// its link rows open through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenRoute {
     /// Open the viewer overlay on the item.
@@ -488,8 +493,22 @@ pub enum OpenRoute {
     Download,
     /// Open the link through the system opener.
     OpenLink(String),
-    /// Locate the message in its chat (view-once).
+    /// Locate the message in its chat (view-once, or a
+    /// link the external allowlist refuses to open).
     LocateInChat,
+}
+
+/// The open route for one link URL: the system opener
+/// only for a target the external allowlist admits
+/// (http, https, tel, mailto, no whitespace or control
+/// characters), the message itself for anything else a
+/// sender stated.
+fn link_route(url: &str) -> OpenRoute {
+    if crate::platform::external_target_allowed(url) {
+        OpenRoute::OpenLink(url.to_owned())
+    } else {
+        OpenRoute::LocateInChat
+    }
 }
 
 /// The open route for one item, by kind and view-once flag.
@@ -503,19 +522,22 @@ pub fn open_route(item: &MediaItem) -> OpenRoute {
             OpenRoute::Viewer
         }
         MediaKind::Document { .. } => OpenRoute::Download,
-        MediaKind::Link { url, .. } => OpenRoute::OpenLink(url.clone()),
+        MediaKind::Link { url, .. } => link_route(url),
     }
 }
 
 /// The open route for an item tapped on one tab: on the
 /// Links tab the carried link opens, even when the item
 /// itself is a photo or document whose caption stated
-/// it; every other tab follows the kind.
+/// it, and a carried link the allowlist refuses locates
+/// the message rather than falling through to the
+/// item's own viewer or download; every other tab
+/// follows the kind.
 #[must_use]
 pub fn open_route_on_tab(item: &MediaItem, tab: GalleryTab) -> OpenRoute {
     if tab == GalleryTab::Links {
         if let Some((url, _)) = item.link_payload() {
-            return OpenRoute::OpenLink(url.to_owned());
+            return link_route(url);
         }
     }
     open_route(item)
@@ -8912,6 +8934,37 @@ mod tests {
         assert!(!GalleryTab::Links.matches_item(&once));
         assert_eq!(state.counts(std::slice::from_ref(&once)).links, 0);
         assert!(!item_menu_rows(&once).contains(&ItemAction::CopyLink));
+    }
+
+    #[test]
+    fn gallery_links_open_only_through_the_external_allowlist() {
+        // The preview URL is sender-stated and rides the
+        // wire unchecked: only the external allowlist
+        // decides what reaches the system opener, the
+        // egui gallery rule. A refused link locates its
+        // message instead of opening, on its own row and
+        // carried beside a captioned photo alike, while
+        // the photo still opens its viewer from Photos.
+        for url in ["https://example.com/x", "http://example.com", "tel:+15550134472"] {
+            let link = item(1, MediaKind::Link { url: url.to_string(), title: String::new() });
+            assert_eq!(open_route(&link), OpenRoute::OpenLink(url.to_string()), "{url}");
+        }
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "whatsapp://send?text=hi",
+            "https://example.com/a b",
+            "",
+        ] {
+            let link = item(2, MediaKind::Link { url: url.to_string(), title: String::new() });
+            assert_eq!(open_route(&link), OpenRoute::LocateInChat, "{url}");
+            assert_eq!(open_route_on_tab(&link, GalleryTab::Links), OpenRoute::LocateInChat);
+        }
+        let mut photo = item(3, MediaKind::Photo);
+        photo.link =
+            Some(MediaLink { url: "file:///etc/passwd".to_string(), title: String::new() });
+        assert_eq!(open_route_on_tab(&photo, GalleryTab::Links), OpenRoute::LocateInChat);
+        assert_eq!(open_route_on_tab(&photo, GalleryTab::Photos), OpenRoute::Viewer);
     }
 
     #[test]

@@ -21048,7 +21048,11 @@ impl Shell {
             media::OpenRoute::Download => {
                 self.on_media_item(id, media::ItemAction::Download, cx);
             }
-            media::OpenRoute::OpenLink(url) => cx.open_url(&url),
+            // The sender-stated preview URL takes the
+            // same external allowlist as the dock
+            // gallery's link rows and the preview card,
+            // never the raw system opener.
+            media::OpenRoute::OpenLink(url) => platform::open_external_target(&url),
             media::OpenRoute::LocateInChat => match item.chat {
                 // View-once locates its message in its
                 // chat: the jump landing, scroll and
