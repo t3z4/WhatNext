@@ -1618,7 +1618,7 @@ impl LanguageChoice {
     #[must_use]
     pub const fn label_key(self) -> &'static str {
         match self {
-            Self::System => "chats_page.theme_system_default",
+            Self::System => "advanced_page.language_system",
             Self::English => "advanced_page.language_en",
             Self::Indonesian => "advanced_page.language_id",
         }
@@ -1772,6 +1772,11 @@ pub struct SettingsDeepState {
     pub download_documents: AutoDownload,
     /// Advanced: app language.
     pub language: LanguageChoice,
+    /// Advanced: the language dropdown menu stands open
+    /// under its field, the egui combobox popup. A pick,
+    /// Escape, any other settings action or leaving the
+    /// page closes it; it never persists.
+    pub language_menu_open: bool,
     /// Advanced: renderer.
     pub renderer: RendererChoice,
     /// Advanced: render scale percent (75..=150), the
@@ -1858,6 +1863,7 @@ impl Default for SettingsDeepState {
             download_videos: AutoDownload::Never,
             download_documents: AutoDownload::Wifi,
             language: LanguageChoice::System,
+            language_menu_open: false,
             renderer: RendererChoice::OpenGl,
             render_scale: 100,
             frame_cap: 0,
@@ -2005,6 +2011,14 @@ impl SettingsDeepState {
     ///   whether a confirm or disable entry was right and may
     ///   reset the stage instead of letting it complete.
     pub fn apply(&mut self, action: SettingsAction) -> bool {
+        // The language menu is a popup over the Advanced
+        // page: any settings action but its own toggle
+        // dismisses it, the egui popup rule, so a pick
+        // lands and closes and no other row answers
+        // under a standing menu.
+        if action != SettingsAction::ToggleLanguageMenu {
+            self.language_menu_open = false;
+        }
         match action {
             SettingsAction::OpenPage(page) => {
                 self.page = page;
@@ -2084,6 +2098,10 @@ impl SettingsDeepState {
                     MediaKind::Videos => self.download_videos = choice,
                     MediaKind::Documents => self.download_documents = choice,
                 }
+                true
+            }
+            SettingsAction::ToggleLanguageMenu => {
+                self.language_menu_open = !self.language_menu_open;
                 true
             }
             SettingsAction::SetLanguage(choice) => {
@@ -2422,7 +2440,12 @@ pub enum SettingsAction {
     ReportBug,
     /// Help: check for updates.
     CheckForUpdates,
-    /// Advanced: language picked.
+    /// Advanced: the language field was tapped; its
+    /// dropdown menu opens or closes under it, the egui
+    /// combobox field. No page stands behind the field.
+    ToggleLanguageMenu,
+    /// Advanced: language picked from the dropdown menu;
+    /// the menu closes with the pick.
     SetLanguage(LanguageChoice),
     /// Advanced: renderer picked (applies on restart).
     SetRenderer(RendererChoice),
@@ -6456,16 +6479,6 @@ fn advanced_body<T: 'static>(
             _ => "",
         }
     };
-    let language: Vec<(&'static str, bool, SettingsAction)> = LanguageChoice::ALL
-        .iter()
-        .map(|choice| {
-            (
-                label(choice.label_key(), choice.label(), props.locale),
-                state.language == *choice,
-                SettingsAction::SetLanguage(*choice),
-            )
-        })
-        .collect();
     let render_scale: Vec<(&'static str, bool, SettingsAction)> = [75, 90, 100, 110, 125, 150]
         .iter()
         .map(|value| {
@@ -6535,14 +6548,7 @@ fn advanced_body<T: 'static>(
             cx,
             on_action,
         ),
-        segmented(
-            props,
-            "settings-advanced-language",
-            label("advanced_page.language", "App language", props.locale),
-            &language,
-            cx,
-            on_action,
-        ),
+        language_dropdown(props, "settings-advanced-language", cx, on_action),
         value_row(
             theme,
             label("advanced_page.renderer", "Renderer", props.locale),
@@ -6618,6 +6624,157 @@ fn advanced_body<T: 'static>(
             on_action,
         ),
     ])
+}
+
+/// The language group, the egui combobox whole: the
+/// group label over a dropdown field (the current
+/// language and a chevron down on the search fill, so
+/// the picker scales as languages are added), and
+/// while it stands open its menu under the field at
+/// the field's width, every choice with a check on
+/// the current one. A pick applies live through the
+/// standing settings sync and closes the menu; the
+/// field itself only opens and closes it.
+fn language_dropdown<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let state = props.state;
+    let title = label("advanced_page.language", "App language", props.locale);
+    let choices: Vec<(LanguageChoice, &'static str)> = LanguageChoice::ALL
+        .iter()
+        .map(|choice| (*choice, label(choice.label_key(), choice.label(), props.locale)))
+        .collect();
+    let current = choices
+        .iter()
+        .find(|(choice, _)| *choice == state.language)
+        .map(|(_, text)| *text)
+        .unwrap_or("");
+    register_button_stop(id, format!("{title}, {current}"), SettingsAction::ToggleLanguageMenu);
+    let field_focused = stop_focused(props, id);
+    let menu_open = state.language_menu_open;
+    let field = a11y::A11y::new(Role::ComboBox, format!("{title}, {current}"))
+        .with_expanded(state.language_menu_open)
+        .apply(div().id(id))
+        .h(px(48.0))
+        .rounded(px(theme.radius.small))
+        .bg(colors.bg_search.gpui())
+        .when(field_focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.chip_active.gpui()))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .pl(px(theme.spacing.s4))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .child(current),
+        )
+        .child(
+            div()
+                .w(px(40.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(Icon::ChevronDown, 22.0, colors.text_secondary)),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::ToggleLanguageMenu, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            let key = event.keystroke.key.as_str();
+            if row_key_activates(key) || (key == "down" && !menu_open) {
+                cx.stop_propagation();
+                on_action(this, SettingsAction::ToggleLanguageMenu, cx);
+            }
+        }));
+    let mut column = div()
+        .px(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s2))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.s2))
+        .child(field);
+    if state.language_menu_open {
+        let rows: Vec<AnyElement> = choices
+            .iter()
+            .enumerate()
+            .map(|(index, (choice, text))| {
+                let choice = *choice;
+                let text = *text;
+                let selected = choice == state.language;
+                let stop_id = format!("{id}-{index}");
+                register_button_stop(
+                    &stop_id,
+                    text.to_string(),
+                    SettingsAction::SetLanguage(choice),
+                );
+                let focused = stop_focused(props, &stop_id);
+                a11y::menu_item(text, focused)
+                    .with_selected(selected)
+                    .apply(div().id((id, index)))
+                    .min_h(px(40.0))
+                    .mx(px(theme.spacing.half))
+                    .px(px(theme.spacing.s3))
+                    .rounded(px(theme.radius.micro))
+                    .when(focused, |row| row.bg(colors.bg_search.gpui()))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .child(
+                        div().w(px(20.0)).flex_none().flex().items_center().justify_center().when(
+                            selected,
+                            |seat| {
+                                seat.child(icons::element_resting(
+                                    Icon::Check,
+                                    icons::SIZE_MENU,
+                                    colors.text_primary,
+                                ))
+                            },
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.body))
+                            .child(text),
+                    )
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, SettingsAction::SetLanguage(choice), cx);
+                    }))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                        if row_key_activates(event.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            on_action(this, SettingsAction::SetLanguage(choice), cx);
+                        }
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        column = column.child(
+            a11y::menu(title)
+                .apply(surface(theme).id(format!("{id}-menu")))
+                .py(px(theme.spacing.half))
+                .flex()
+                .flex_col()
+                .children(rows),
+        );
+    }
+    div().flex().flex_col().child(section_label(theme, title)).child(column).into_any_element()
 }
 
 // ----------------------------------------------------------------
@@ -8734,6 +8891,18 @@ mod tests {
         let positions: Vec<usize> =
             order.iter().map(|id| advanced.find(id).expect("row stands")).collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui Advanced order");
+        // Language is the egui dropdown field with its
+        // menu, never a segmented track: the field
+        // toggles the menu and a menu row picks.
+        assert!(advanced.contains("language_dropdown"), "language dropdown stands");
+        assert!(advanced.contains("ToggleLanguageMenu"), "the field toggles its menu");
+        assert!(
+            !advanced.contains(concat!(
+                "segmented(",
+                "\n            props,\n            \"settings-advanced-language\""
+            )),
+            "no language segmented track"
+        );
         // Back steps land on the door pages.
         let mut state =
             SettingsDeepState { page: SettingsPage::BlockedContacts, ..Default::default() };
@@ -8980,5 +9149,31 @@ mod tests {
         // A radius drag settles snapped to the step grid.
         assert!(state.apply(SettingsAction::RadiusDrag(137)));
         assert!((state.radius_slider.value - 1.35).abs() < 0.001);
+    }
+
+    #[test]
+    fn language_dropdown_opens_picks_and_dismisses() {
+        // The egui combobox: the field toggles its menu,
+        // a pick applies and closes it, and any other
+        // settings action dismisses it whole.
+        let mut state = SettingsDeepState { page: SettingsPage::Advanced, ..Default::default() };
+        assert!(!state.language_menu_open);
+        assert!(state.apply(SettingsAction::ToggleLanguageMenu));
+        assert!(state.language_menu_open);
+        assert_eq!(state.language, LanguageChoice::System, "opening picks nothing");
+        assert!(state.apply(SettingsAction::SetLanguage(LanguageChoice::Indonesian)));
+        assert_eq!(state.language, LanguageChoice::Indonesian);
+        assert!(!state.language_menu_open, "the pick closes the menu");
+        assert!(state.apply(SettingsAction::ToggleLanguageMenu));
+        assert!(state.apply(SettingsAction::ToggleLanguageMenu));
+        assert!(!state.language_menu_open, "the field closes its own menu");
+        assert!(state.apply(SettingsAction::ToggleLanguageMenu));
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::CustomTheme)));
+        assert!(!state.language_menu_open, "leaving Advanced dismisses the menu");
+        assert_eq!(LanguageChoice::ALL.len(), 3);
+        assert_eq!(
+            LanguageChoice::System.label_key(),
+            concat!("advanced_page.", "language_system")
+        );
     }
 }

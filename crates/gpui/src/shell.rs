@@ -6612,6 +6612,13 @@ impl Shell {
             self.status_state.kebab_open = false;
             released = true;
         }
+        if self.settings_state.language_menu_open && !self.settings_painted() {
+            // The language menu paints only on the
+            // Advanced page: leaving settings releases
+            // it instead of resurfacing on the return.
+            self.settings_state.language_menu_open = false;
+            released = true;
+        }
         if !self.text_target_painted() {
             self.text_target = TextTarget::None;
             released = true;
@@ -12920,6 +12927,14 @@ impl Shell {
             }
             _ => {}
         }
+        if action == SettingsAction::ToggleLanguageMenu {
+            // Opening or closing the menu persists
+            // nothing: only a pick syncs, the egui
+            // combobox rule.
+            self.settings_state.apply(action);
+            cx.notify();
+            return;
+        }
         if action == SettingsAction::EditSpellPersonal {
             self.text_target = TextTarget::SpellPersonal;
             self.focus_stop = Some("settings-chats-spell-personal".to_owned());
@@ -12944,6 +12959,11 @@ impl Shell {
                     self.text_target = target;
                     self.focus_stop = Some(stop.to_owned());
                 }
+            }
+            if matches!(action, SettingsAction::SetLanguage(_)) {
+                // The pick closed the menu under its
+                // row: the field takes the ring back.
+                self.focus_stop = Some("settings-advanced-language".to_owned());
             }
             if let Err(error) = self.sync_settings(cx) {
                 // sync_settings already reseeded the
@@ -23986,7 +24006,8 @@ impl Shell {
         {
             self.business_state.apply(BusinessAction::Back);
         } else if let Some(action) =
-            settings_escape_action(self.destination).filter(|_| self.settings_painted())
+            settings_escape_action(self.destination, self.settings_state.language_menu_open)
+                .filter(|_| self.settings_painted())
         {
             // Escape walks exactly the header Back path:
             // the standing field edit ends, landing back
@@ -30518,14 +30539,25 @@ fn settings_action_ends_field_edit(action: SettingsAction) -> bool {
 }
 
 /// The action Escape dispatches from a settings
-/// destination: the header Back action itself, so
-/// Escape and the back arrow share one path (field
-/// edit ended, root search refocused, door exited,
-/// setup abandoned). Other destinations peel their
-/// own layers and return `None` here.
-fn settings_escape_action(destination: Destination) -> Option<SettingsAction> {
-    matches!(destination, Destination::Surface(Surface::Settings | Surface::Theme | Surface::About))
-        .then_some(SettingsAction::Back)
+/// destination: the language menu's toggle while
+/// that popup stands (Escape dismisses the popup
+/// before the page, the egui combobox rule), else
+/// the header Back action itself, so Escape and the
+/// back arrow share one path (field edit ended,
+/// root search refocused, door exited, setup
+/// abandoned). Other destinations peel their own
+/// layers and return `None` here.
+fn settings_escape_action(
+    destination: Destination,
+    language_menu_open: bool,
+) -> Option<SettingsAction> {
+    if !matches!(
+        destination,
+        Destination::Surface(Surface::Settings | Surface::Theme | Surface::About)
+    ) {
+        return None;
+    }
+    Some(if language_menu_open { SettingsAction::ToggleLanguageMenu } else { SettingsAction::Back })
 }
 
 /// Where focus lands when Back steps onto the settings
@@ -39605,9 +39637,17 @@ mod tests {
             Destination::Surface(Surface::Theme),
             Destination::Surface(Surface::About),
         ] {
-            assert_eq!(settings_escape_action(destination), Some(SettingsAction::Back));
+            assert_eq!(settings_escape_action(destination, false), Some(SettingsAction::Back));
         }
-        assert_eq!(settings_escape_action(Destination::Chats), None);
+        assert_eq!(settings_escape_action(Destination::Chats, false), None);
+        // A standing language menu peels first: Escape
+        // dismisses the popup, never the Advanced page
+        // under it.
+        assert_eq!(
+            settings_escape_action(Destination::Surface(Surface::Settings), true),
+            Some(SettingsAction::ToggleLanguageMenu)
+        );
+        assert_eq!(settings_escape_action(Destination::Chats, true), None);
         assert!(settings_action_ends_field_edit(SettingsAction::Back));
         assert!(is_settings_field_target(TextTarget::SpellPersonal));
         assert!(!settings_action_ends_field_edit(SettingsAction::EditSpellPersonal));
@@ -39640,7 +39680,7 @@ mod tests {
         // for the editor cleanup must not strand typing
         // with no target and the ring on a left stop.
         assert_eq!(
-            settings_escape_action(Destination::Surface(Surface::Settings)),
+            settings_escape_action(Destination::Surface(Surface::Settings), false),
             Some(SettingsAction::Back)
         );
         let mut state = SettingsDeepState { page: SettingsPage::Profile, ..Default::default() };

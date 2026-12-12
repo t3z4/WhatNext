@@ -5012,8 +5012,14 @@ mod tests {
         // Account page the egui panel does not carry,
         // its Privacy door and the toast reasons behind
         // its dead-end rows, 24 lookup sites over no
-        // catalog row added or removed.
-        assert_eq!(checked, 3013, "statically named lookup keys scanned");
+        // catalog row added or removed. 3023 at batch
+        // 46: the shell lane language dropdown names
+        // the language group and its three choices
+        // through the field, menu and test sites over
+        // the segmented track it replaces, the system
+        // choice naming its own language key, no
+        // catalog row added.
+        assert_eq!(checked, 3023, "statically named lookup keys scanned");
     }
 
     #[test]
