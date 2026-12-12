@@ -14439,5 +14439,73 @@ report at `missing_tiles=0` in both. A fourth fix
   and export dialog (this shell keeps no trace ring,
   bodies or animation counter to feed them), the
   screenshot dev action, native-reference pixel
+- Batch 46 chat list lane (branch
+  `feat/gpui-chatlist46` over batch 45 `e08af71`),
+  the chat list, archive and search audited against
+  the egui `filter_chats` rule. The phantom direct
+  row the egui guard hides (owner report 9 Dec
+  2026) stood in every GPUI list: a history record
+  for someone never messaged, its preview only the
+  encryption notice or nothing, with no unread,
+  pin, favorite or bot standing, painted on the
+  plain list, answered its search, and rode the
+  global search hits and recents. The row now
+  hides at every list seat whole, the painted
+  model, the demo and live port lists and the
+  global search hits and recents, while archived
+  and locked rows keep their folders and the
+  archived one still surfaces under a plain-list
+  search. A cached message returns the row even
+  when the roster preview stands empty over it,
+  the egui preview sync over this model's facts,
+  so reading a real chat never hides it, and a
+  real message moves the preview and returns a
+  phantom on its own. The snapshot assembly read
+  the plain and archived lists as its roster, so
+  a row the list hides could not stand in the
+  model its conversation opens from; the port now
+  answers its roster whole (`roster_chats`, the
+  demo model and the live cache directly) and the
+  assembly reads that, the just-filed self chat
+  and locked rows included. The community
+  composite glyph center the owner ordered on
+  12 Dec 2026 is untouched. Two new tests lock
+  the phantom family in the model (both notice
+  forms, search, each real signal returning the
+  row, the archived and locked folders, a read
+  demo row standing over its cached message) and
+  in the live adapter (roster phantom hidden from
+  list and search, snapshot carrying the row,
+  archived folder and plain search, a filed
+  message returning it); the live DM fixture now
+  states a real preview, an empty one being the
+  phantom it no longer pretends not to be. No
+  i18n string changed, so the pins stand at 3013
+  checked and 7301 dotted, 1829 central keys and
+  574 GPUI-only, recounted by the pin tests in
+  the gate below. Gate on the lane box
+  (folk-chatlist45, active-glowworm-10055, rust
+  large aarch64, https clone reset to `e08af71`
+  plus the lane patch with sha256
+  853860f319c06b07e31c323ff8b65d93b9e5a04947894aea9b6196ba5c52b9e1
+  identical local and box before this entry,
+  paused after; the first full run caught the
+  nine live tests whose DM fixture stated no
+  preview, fixed in the patch above and the final
+  tree re-gated whole on the same box): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 1001 gpui-app tests
+  passed in the default configuration (999
+  before, 2 new) and 1047 with `headless-shots`
+  (1045 before, 2 new; 0 failed in both, 1
+  ignored capture with the feature, 2 ignored doc
+  tests in both). The capture run painted 310
+  shots, every report line at `missing_tiles=0`.
+  Still
+  UNVERIFIED: a phantom row from a real account's
+  history sync hiding live in a real window, the
+  self chat opening before its first message
+  against a real account, native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
