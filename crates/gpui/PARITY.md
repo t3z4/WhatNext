@@ -14787,3 +14787,77 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 47 conversation lane (branch
+  `feat/gpui-conv47`, base `ddec063`), the header
+  menu rows batch 46 left owing, audited whole
+  against the egui `draw_header_menu`. The menu now
+  carries the egui membership, order, glyphs and
+  neutral ink exactly, built from one row list the
+  painted items and the pick dispatch both read: an
+  unsaved direct chat heads with Add to contacts,
+  opening the prefilled new-contact form through
+  the same door the business Add circle uses, and
+  a saved one carries none; Contact info, Mute,
+  Disappearing messages, the favorites flip and
+  Select messages follow, then the separator only
+  above a direct chat's Report and Block, and Clear
+  chat then Delete chat close direct, group and
+  broadcast menus, Delete standing in place of the
+  group Exit row and the channel Block row the
+  menu carried before, behind the standing delete
+  confirmation. A channel carries Channel info,
+  its mute flip at once through the channel port
+  with no duration dialog, and Unfollow behind its
+  confirmation for a follower or admin alone, never
+  the owner, a guest or an unlinked record. A
+  broadcast, a kind the egui roster never carries,
+  follows the info dock's own tail. The Search row
+  retires: the header's own icon opens the same
+  search panel, the egui exclusion. Every row
+  paints its egui glyph (person add, info, bell,
+  timer, heart, check circle, shield, cancel,
+  circled minus, trash) in the neutral ink, Report,
+  Block, Clear, Delete and Unfollow included, the
+  danger treatment staying in the info panels. One
+  new pure test locks the row membership per kind
+  and channel role, one new headless test locks the
+  glyphs, the neutral rows, the missing Search row,
+  the Add pick opening the prefilled form, the
+  saved direct menu without Add, the group Delete
+  confirmation and the broadcast tail; the batch 35
+  and 46 header assertions move with the rows. The
+  i18n pins move to 3038 checked and 7330 dotted
+  for the row, confirm and test lookup sites over
+  the retired Search and Exit rows, 1829 central
+  keys and 574 GPUI-only unchanged, no catalog row
+  added. Gate on the lane box (folk-conv47,
+  fun-man-80058, rust large aarch64, https clone
+  reset to `ddec063` plus the lane patch with
+  sha256
+  70666beb679be2b3a7af3cd327f4398879348a69d3a62ecd62f21f8d3954daba
+  identical local and box before this entry, system
+  link libraries, cmake, pkg-config, libdbus,
+  libudev, ALSA, fontconfig and xkbcommon-x11
+  installed on the box, paused after; the first
+  runs caught fmt wraps, the missing system
+  libraries and the pin recount, and the final tree
+  re-gated whole on the same box): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 1004 gpui-app tests passed in
+  the default configuration (1003 before, 1 new)
+  and 1054 with `headless-shots` (1052 before, 2
+  new; 0 failed in both, 1 ignored capture with
+  the feature, 2 ignored doc tests in both). No
+  capture run: no standing shot opens the
+  conversation header menu. Still UNVERIFIED: the
+  rows painted live in a real window over a real
+  account, a live Add to contacts save, Delete chat
+  from a group header, and the channel mute flip
+  and Unfollow confirmation against a real linked
+  channel (no demo fixture links a channel record
+  to a roster chat, so those picks stand on the
+  pure row test and the standing channel port
+  alone), native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.

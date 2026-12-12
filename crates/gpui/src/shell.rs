@@ -2366,6 +2366,91 @@ enum MenuKind {
     FilterLabels,
 }
 
+/// One conversation header menu row, in the egui
+/// `draw_header_menu` membership and order. The painted
+/// items and the pick dispatch both read the one row
+/// list `header_menu_rows` builds, so a row never paints
+/// at one index and answers as another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HeaderMenuRow {
+    /// Add to contacts: an unsaved direct chat only.
+    AddContact,
+    /// Contact, group, channel or broadcast info.
+    Info,
+    /// Mute or unmute notifications.
+    Mute,
+    /// Disappearing messages: direct and group only.
+    Disappearing,
+    /// Add to or remove from favorites: direct and
+    /// group only.
+    Favorite,
+    /// Select messages: direct and group only.
+    Select,
+    /// The hairline above a direct chat's Report group.
+    Separator,
+    /// Report: direct only.
+    Report,
+    /// Block or unblock: direct only.
+    Block,
+    /// Clear chat: every kind but a channel.
+    Clear,
+    /// Delete chat: every kind but a channel, in place
+    /// of the group Exit row the menu once carried.
+    Delete,
+    /// Unfollow: a channel this account follows as
+    /// follower or admin, never its owner or a guest.
+    Unfollow,
+}
+
+/// The header menu rows one chat kind carries, the
+/// egui membership whole: `saved` is the direct peer's
+/// saved-contact standing, `role` the linked channel
+/// record's role, neither read for kinds they do not
+/// govern.
+fn header_menu_rows_for(
+    kind: ChatKind,
+    saved: bool,
+    role: Option<ChannelRole>,
+) -> Vec<HeaderMenuRow> {
+    match kind {
+        ChatKind::Channel => {
+            let mut rows = vec![HeaderMenuRow::Info, HeaderMenuRow::Mute];
+            if matches!(role, Some(ChannelRole::Follower | ChannelRole::Admin)) {
+                rows.push(HeaderMenuRow::Unfollow);
+            }
+            rows
+        }
+        ChatKind::Broadcast => vec![
+            HeaderMenuRow::Info,
+            HeaderMenuRow::Mute,
+            HeaderMenuRow::Clear,
+            HeaderMenuRow::Delete,
+        ],
+        ChatKind::Direct | ChatKind::Group => {
+            let mut rows = Vec::new();
+            if kind == ChatKind::Direct && !saved {
+                rows.push(HeaderMenuRow::AddContact);
+            }
+            rows.extend([
+                HeaderMenuRow::Info,
+                HeaderMenuRow::Mute,
+                HeaderMenuRow::Disappearing,
+                HeaderMenuRow::Favorite,
+                HeaderMenuRow::Select,
+            ]);
+            if kind == ChatKind::Direct {
+                rows.extend([
+                    HeaderMenuRow::Separator,
+                    HeaderMenuRow::Report,
+                    HeaderMenuRow::Block,
+                ]);
+            }
+            rows.extend([HeaderMenuRow::Clear, HeaderMenuRow::Delete]);
+            rows
+        }
+    }
+}
+
 /// The open menu's snapshot: kind, painted items, and
 /// the row sets picks map back through (message rows,
 /// chat rows, label ids), as they stood at open.
@@ -2381,6 +2466,9 @@ enum ConfirmAction {
     ReportChat(ChatId),
     DeleteChat(ChatId),
     ExitGroup(ChatId),
+    /// Unfollow the channel the header menu named, the
+    /// egui `UiConfirm::UnfollowChannel` modal.
+    UnfollowChannel(ChannelId),
     /// The business editor delete the shell staged in
     /// `business_delete` (quick reply or label).
     DeleteBusiness,
@@ -8303,76 +8391,7 @@ impl Shell {
                 })
                 .collect(),
             MenuKind::ConversationMore => {
-                let chat = self.open_chat.and_then(|id| self.model().chat(id));
-                let group = chat.is_some_and(|chat| chat.is_group());
-                let muted = chat.is_some_and(|chat| chat.muted);
-                // Disappearing messages, Add to
-                // favorites and Select messages stand in
-                // the DM and group header menu after
-                // Mute, in the egui order, before the
-                // closing separator; channels and
-                // broadcasts carry none of the three
-                // there. The favorites row names the
-                // flip it makes, Remove from favorites
-                // while the chat stands favorited, the
-                // egui label rule.
-                let selectable = chat
-                    .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group));
-                let favorite = chat.is_some_and(|chat| chat.favorite);
-                let mut items = vec![
-                    MenuItem::new(if group {
-                        self.label("profile.group_info", "Group info")
-                    } else {
-                        self.label("profile.contact_info", "Contact info")
-                    }),
-                    MenuItem::new(self.label("profile.search", "Search")),
-                    MenuItem::new(i18n::t(
-                        if muted {
-                            "conversation.unmute_notifications"
-                        } else {
-                            "conversation.mute_notifications"
-                        },
-                        self.locale,
-                    )),
-                ];
-                if selectable {
-                    items.push(MenuItem::new(i18n::t("profile.disappearing", self.locale)));
-                    items.push(MenuItem::new(i18n::t(
-                        if favorite {
-                            "conversation.remove_from_favorites"
-                        } else {
-                            "conversation.add_to_favorites"
-                        },
-                        self.locale,
-                    )));
-                    items.push(MenuItem::new(i18n::t("conversation.select_messages", self.locale)));
-                }
-                items.push(MenuItem::separator());
-                // The closing rows in egui order: a DM
-                // carries Report then Block (Unblock while
-                // blocked) before Clear; a group keeps
-                // Clear then Exit.
-                let direct = chat.is_some_and(|chat| chat.kind == ChatKind::Direct);
-                let clear = MenuItem::new(self.label("profile.clear_chat", "Clear chat"));
-                if direct {
-                    items.push(MenuItem::danger(i18n::t("menu.report", self.locale)));
-                    items.push(MenuItem::danger(i18n::t(
-                        if chat.is_some_and(|chat| chat.blocked) {
-                            "common.unblock"
-                        } else {
-                            "conversation.safety_block"
-                        },
-                        self.locale,
-                    )));
-                    items.push(clear);
-                } else {
-                    items.push(clear);
-                    items.push(MenuItem::danger(i18n::t(
-                        if group { "profile.exit_group" } else { "conversation.safety_block" },
-                        self.locale,
-                    )));
-                }
-                items
+                self.header_menu_rows().iter().map(|row| self.header_menu_item(*row)).collect()
             }
             MenuKind::RowChat(id) => {
                 let Some(chat) = self.model().chat(id) else {
@@ -8544,23 +8563,199 @@ impl Shell {
             .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group))
     }
 
-    /// The header menu's closing-row indices as painted:
-    /// (report, block or exit, clear). The tail starts
-    /// past the separator, three lower while the
-    /// Disappearing, favorites and Select messages rows
-    /// stand; a DM orders Report, Block, Clear and
-    /// every other chat Clear, then its leave row.
-    fn header_menu_tail(&self) -> (Option<usize>, usize, usize) {
-        let tail = if self.conversation_selectable() { 7 } else { 4 };
-        let direct = self
-            .open_chat
-            .and_then(|id| self.model().chat(id))
-            .is_some_and(|chat| chat.kind == ChatKind::Direct);
-        if direct {
-            (Some(tail), tail + 1, tail + 2)
-        } else {
-            (None, tail + 1, tail)
+    /// The channel record linked to the open chat, when
+    /// the open chat is a channel the backend carries:
+    /// its role and mute standing own the header menu's
+    /// channel rows, the egui `channel_meta_for` read.
+    fn open_channel_record(&self) -> Option<crate::model::Channel> {
+        let id = self.open_chat?;
+        self.backend.channels().into_iter().find(|channel| channel.chat_id == Some(id))
+    }
+
+    /// The header menu's rows for the open chat, the
+    /// egui `draw_header_menu` membership and order
+    /// whole. A direct chat: Add to contacts while its
+    /// peer stands unsaved, Contact info, Mute,
+    /// Disappearing messages, the favorites flip, Select
+    /// messages, the separator, Report, Block, Clear
+    /// chat, Delete chat. A group reads Group info and
+    /// closes Clear then Delete, no separator and no
+    /// Exit row. A channel carries Channel info, its
+    /// mute flip and, for a follower or admin, Unfollow
+    /// alone. A broadcast, a kind the egui roster never
+    /// carries, follows the info dock's own tail:
+    /// Broadcast list info, Mute, Clear, Delete. No
+    /// Search row stands: the header's own icon opens
+    /// the same search panel, the egui exclusion.
+    fn header_menu_rows(&self) -> Vec<HeaderMenuRow> {
+        let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) else {
+            return Vec::new();
+        };
+        let role = self.open_channel_record().map(|channel| channel.role);
+        header_menu_rows_for(chat.kind, chat.saved, role)
+    }
+
+    /// One painted header menu row: the egui label key
+    /// and glyph for its seat, every row in the neutral
+    /// ink, Clear, Delete and Unfollow included, where
+    /// the native menu paints all of its rows in the
+    /// primary text colour and the danger treatment
+    /// stays in the info panels.
+    fn header_menu_item(&self, row: HeaderMenuRow) -> MenuItem {
+        let chat = self.open_chat.and_then(|id| self.model().chat(id));
+        let kind = chat.map(|chat| chat.kind);
+        let channel_muted = self
+            .open_channel_record()
+            .map_or_else(|| chat.is_some_and(|chat| chat.muted), |c| c.muted);
+        let (label, icon): (String, Icon) = match row {
+            HeaderMenuRow::AddContact => {
+                (i18n::t("contact.add", self.locale).to_owned(), Icon::PersonAdd)
+            }
+            HeaderMenuRow::Info => (
+                match kind {
+                    Some(ChatKind::Group) => i18n::t("profile.group_info", self.locale),
+                    Some(ChatKind::Channel) => channels::s("profile.channel_info", self.locale),
+                    Some(ChatKind::Broadcast) => i18n::t("profile.broadcast_info", self.locale),
+                    _ => i18n::t("conversation.contact_info", self.locale),
+                }
+                .to_owned(),
+                Icon::Info,
+            ),
+            HeaderMenuRow::Mute => {
+                if kind == Some(ChatKind::Channel) {
+                    (
+                        channels::s(
+                            if channel_muted { "channels.unmute" } else { "channels.mute" },
+                            self.locale,
+                        )
+                        .to_owned(),
+                        if channel_muted { Icon::Bell } else { Icon::BellOff },
+                    )
+                } else if chat.is_some_and(|chat| chat.muted) {
+                    (
+                        i18n::t("conversation.unmute_notifications", self.locale).to_owned(),
+                        Icon::Bell,
+                    )
+                } else {
+                    (
+                        i18n::t("conversation.mute_notifications", self.locale).to_owned(),
+                        Icon::BellOff,
+                    )
+                }
+            }
+            HeaderMenuRow::Disappearing => {
+                (i18n::t("profile.disappearing", self.locale).to_owned(), Icon::Timer)
+            }
+            HeaderMenuRow::Favorite => (
+                i18n::t(
+                    if chat.is_some_and(|chat| chat.favorite) {
+                        "conversation.remove_from_favorites"
+                    } else {
+                        "conversation.add_to_favorites"
+                    },
+                    self.locale,
+                )
+                .to_owned(),
+                Icon::Heart,
+            ),
+            HeaderMenuRow::Select => {
+                (i18n::t("conversation.select_messages", self.locale).to_owned(), Icon::CheckCircle)
+            }
+            HeaderMenuRow::Separator => return MenuItem::separator(),
+            HeaderMenuRow::Report => (i18n::t("menu.report", self.locale).to_owned(), Icon::Shield),
+            HeaderMenuRow::Block => (
+                i18n::t(
+                    if chat.is_some_and(|chat| chat.blocked) {
+                        "common.unblock"
+                    } else {
+                        "conversation.safety_block"
+                    },
+                    self.locale,
+                )
+                .to_owned(),
+                Icon::Cancel,
+            ),
+            HeaderMenuRow::Clear => {
+                (i18n::t("chat.clear_menu", self.locale).to_owned(), Icon::RemoveCircleOutline)
+            }
+            HeaderMenuRow::Delete => {
+                (i18n::t("chat.delete_menu", self.locale).to_owned(), Icon::Delete)
+            }
+            HeaderMenuRow::Unfollow => {
+                (i18n::t("channels.unfollow", self.locale).to_owned(), Icon::Delete)
+            }
+        };
+        MenuItem::new(label).with_icon(icon)
+    }
+
+    /// The header menu's Add to contacts row: the
+    /// prefilled new-contact form opens for the unsaved
+    /// peer, name and phone form standing, and nothing
+    /// saves until the form's own Save runs, the egui
+    /// `open_add_contact` whole. Behind a surface
+    /// painting neither the column nor the drawer the
+    /// row answers nothing, the header mute guard.
+    fn header_add_contact(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.open_chat else {
+            self.toast_select_chat_first(cx);
+            return;
+        };
+        let unsaved_direct =
+            self.model().chat(id).is_some_and(|chat| chat.kind == ChatKind::Direct && !chat.saved);
+        if !unsaved_direct || !self.chat_context_painted() {
+            return;
         }
+        self.open_add_contact_form(id, cx);
+    }
+
+    /// The header menu's channel Mute row: the flip
+    /// applies at once through the channel port, no
+    /// duration dialog, the egui `SetChannelMuted`
+    /// dispatch. A channel with no linked record has
+    /// nothing real to flip and says so instead of
+    /// pretending through the chat mute wire.
+    fn header_channel_mute(&mut self, cx: &mut Context<Self>) {
+        if self.open_chat.is_none() {
+            self.toast_select_chat_first(cx);
+            return;
+        }
+        if !self.chat_context_painted() {
+            return;
+        }
+        let Some(channel) = self.open_channel_record() else {
+            self.unavailable("shell.action_channel", cx);
+            return;
+        };
+        match self.backend.set_channel_muted(channel.id, !channel.muted) {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+        }
+    }
+
+    /// The header menu's Unfollow row: the confirmation
+    /// modal stands first, title and confirm label the
+    /// egui `UiConfirm::UnfollowChannel` wording, and
+    /// nothing unfollows before it.
+    fn header_unfollow(&mut self, cx: &mut Context<Self>) {
+        if self.open_chat.is_none() {
+            self.toast_select_chat_first(cx);
+            return;
+        }
+        if !self.chat_context_painted() {
+            return;
+        }
+        let Some(channel) = self
+            .open_channel_record()
+            .filter(|channel| matches!(channel.role, ChannelRole::Follower | ChannelRole::Admin))
+        else {
+            return;
+        };
+        let title = channels::sf("channels.unfollow_title", self.locale, "name", &channel.name);
+        let label = channels::s("channels.unfollow_confirm", self.locale).to_owned();
+        self.open_confirm(&title, "", &label, true, ConfirmAction::UnfollowChannel(channel.id), cx);
     }
 
     /// The header menu's Mute row: a muted chat unmutes
@@ -9370,39 +9565,45 @@ impl Shell {
                     Some(KebabRow::Separator) | None => {}
                 }
             }
-            (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
-            (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
-            (MenuKind::ConversationMore, 2) => self.header_mute(cx),
-            // The Disappearing, favorites and Select
-            // messages rows stand only in a DM or group
-            // header menu, in that order after Mute,
-            // shifting the closing rows three indices
-            // down there; the pick reads the same chat
-            // fact the painted snapshot was built from.
-            (MenuKind::ConversationMore, 3) if self.conversation_selectable() => {
-                self.header_disappearing(cx)
-            }
-            (MenuKind::ConversationMore, 4) if self.conversation_selectable() => {
-                self.header_favorite(cx)
-            }
-            (MenuKind::ConversationMore, 5) if self.conversation_selectable() => {
-                self.start_message_selection(cx)
-            }
-            (MenuKind::ConversationMore, index) if Some(index) == self.header_menu_tail().0 => {
-                self.confirm_open_chat(ConfirmAction::ReportChat, cx)
-            }
-            (MenuKind::ConversationMore, index) if index == self.header_menu_tail().2 => {
-                self.confirm_open_chat(ConfirmAction::ClearChat, cx)
-            }
-            (MenuKind::ConversationMore, index) if index == self.header_menu_tail().1 => {
-                let group = self
-                    .open_chat
-                    .and_then(|id| self.model().chat(id))
-                    .is_some_and(|chat| chat.is_group());
-                if group {
-                    self.confirm_open_chat(ConfirmAction::ExitGroup, cx);
-                } else {
-                    self.confirm_open_chat(ConfirmAction::BlockChat, cx);
+            // The pick reads the same row list the
+            // painted snapshot was built from, so a row
+            // answers as the seat it painted in, the
+            // egui action-key dispatch whole. A channel's
+            // Mute flips at once through the channel
+            // port; every other kind parks the duration
+            // dialog or unmutes, the header rule.
+            (MenuKind::ConversationMore, index) => {
+                match self.header_menu_rows().get(index).copied() {
+                    Some(HeaderMenuRow::AddContact) => self.header_add_contact(cx),
+                    Some(HeaderMenuRow::Info) => self.toggle_drawer(cx),
+                    Some(HeaderMenuRow::Mute) => {
+                        if self
+                            .open_chat
+                            .and_then(|id| self.model().chat(id))
+                            .is_some_and(|chat| chat.is_channel())
+                        {
+                            self.header_channel_mute(cx);
+                        } else {
+                            self.header_mute(cx);
+                        }
+                    }
+                    Some(HeaderMenuRow::Disappearing) => self.header_disappearing(cx),
+                    Some(HeaderMenuRow::Favorite) => self.header_favorite(cx),
+                    Some(HeaderMenuRow::Select) => self.start_message_selection(cx),
+                    Some(HeaderMenuRow::Report) => {
+                        self.confirm_open_chat(ConfirmAction::ReportChat, cx)
+                    }
+                    Some(HeaderMenuRow::Block) => {
+                        self.confirm_open_chat(ConfirmAction::BlockChat, cx)
+                    }
+                    Some(HeaderMenuRow::Clear) => {
+                        self.confirm_open_chat(ConfirmAction::ClearChat, cx)
+                    }
+                    Some(HeaderMenuRow::Delete) => {
+                        self.confirm_open_chat(ConfirmAction::DeleteChat, cx)
+                    }
+                    Some(HeaderMenuRow::Unfollow) => self.header_unfollow(cx),
+                    Some(HeaderMenuRow::Separator) | None => {}
                 }
             }
             (MenuKind::Message(id), index) => {
@@ -9786,6 +9987,9 @@ impl Shell {
                 i18n::t("shell.exit_body", self.locale).to_owned(),
                 i18n::t("profile.exit_confirm", self.locale),
             ),
+            ConfirmAction::UnfollowChannel(_) => {
+                unreachable!("unfollow confirm has its own path")
+            }
             ConfirmAction::ReportMessage(_) => {
                 unreachable!("report message confirm has its own path")
             }
@@ -9960,6 +10164,15 @@ impl Shell {
                     self.toast(ToastKind::Error, error.to_string(), None, cx);
                 }
             },
+            ConfirmAction::UnfollowChannel(id) => {
+                match self.backend.set_channel_following(id, false) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                }
+            }
             ConfirmAction::ClearVideoCache => self.run_clear_storage(StorageClear::VideoCache, cx),
             ConfirmAction::ClearDownloads => self.run_clear_storage(StorageClear::Downloads, cx),
             ConfirmAction::ClearChatMedia => {
@@ -11420,7 +11633,7 @@ impl Shell {
             }
             InfoAction::AddBusinessContact => {
                 if let Some(chat_id) = self.open_chat {
-                    self.add_business_contact(chat_id, cx);
+                    self.open_add_contact_form(chat_id, cx);
                 }
             }
             InfoAction::ShareBusinessProfile => {
@@ -13623,15 +13836,17 @@ impl Shell {
         self.toast(ToastKind::Info, i18n::t("business.profile_copied", self.locale), None, cx);
     }
 
-    /// The business identity Add circle, in the dock and
-    /// on the browsed profile page alike: open the
-    /// new-contact form prefilled with this business's
-    /// name and number, the egui dock rule whole; its
-    /// save sends the contact save the contract already
-    /// carries, and nothing saves until that Save runs. A
-    /// number form the account does not know leaves the
-    /// phone field empty, never a LID's digits.
-    fn add_business_contact(&mut self, chat_id: ChatId, cx: &mut Context<Self>) {
+    /// Open the new-contact form prefilled with one
+    /// chat's name and number: the business identity Add
+    /// circle, in the dock and on the browsed profile
+    /// page alike, and the header menu's Add to contacts
+    /// row for an unsaved direct chat, the egui
+    /// `open_add_contact` whole; its save sends the
+    /// contact save the contract already carries, and
+    /// nothing saves until that Save runs. A number form
+    /// the account does not know leaves the phone field
+    /// empty, never a LID's digits.
+    fn open_add_contact_form(&mut self, chat_id: ChatId, cx: &mut Context<Self>) {
         if self.opening_blocked() {
             cx.notify();
             return;
@@ -14118,7 +14333,7 @@ impl Shell {
                 );
             }
             BusinessAction::AddContact => match self.business_browse_chat {
-                Some(chat_id) => self.add_business_contact(chat_id, cx),
+                Some(chat_id) => self.open_add_contact_form(chat_id, cx),
                 None => self.toast(
                     ToastKind::Info,
                     i18n::t("shell.own_business_profile", self.locale),
@@ -35535,7 +35750,7 @@ mod tests {
             shell.destination = status;
             shell.on_menu_pick(1, cx);
             faces.push((
-                "menu search behind placeholder",
+                "menu row behind placeholder",
                 !shell.search_state.in_chat.open && shell.text_target != TextTarget::InChatSearch,
             ));
             reset(shell, Destination::Chats, LayoutMode::TwoPane, MobilePage::Panel, false);
@@ -43150,14 +43365,21 @@ mod tests {
             assert!(!shell.model().chat(ChatId(1)).unwrap().muted);
             assert_eq!(shell.msg_choice, None);
 
-            // The DM header tail: Report, Block, Clear.
-            assert_eq!(shell.header_menu_tail(), (Some(7), 8, 9));
+            // The unsaved DM header tail: Report, Block,
+            // Clear, Delete, past Add to contacts at its
+            // head.
             let items = shell.menu_items(MenuKind::ConversationMore);
-            assert_eq!(items.len(), 10);
+            assert_eq!(items.len(), 11);
+            assert_eq!(items[0].label, i18n::t("contact.add", shell.locale));
             assert_eq!(items[7].label, i18n::t("menu.report", shell.locale));
             assert_eq!(items[8].label, i18n::t("conversation.safety_block", shell.locale));
+            assert_eq!(items[9].label, i18n::t("chat.clear_menu", shell.locale));
+            assert_eq!(items[10].label, i18n::t("chat.delete_menu", shell.locale));
             shell.open_chat = Some(ChatId(2));
-            assert_eq!(shell.header_menu_tail(), (None, 8, 7), "group: Clear then Exit");
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            assert_eq!(items.len(), 7, "group: Clear then Delete, no Exit");
+            assert_eq!(items[5].label, i18n::t("chat.clear_menu", shell.locale));
+            assert_eq!(items[6].label, i18n::t("chat.delete_menu", shell.locale));
             shell.open_chat = Some(ChatId(1));
 
             // Pin limit through the row menu toasts the
@@ -43251,10 +43473,10 @@ mod tests {
             // rows, its favorites row offering the add.
             shell.open_chat = Some(ChatId(2));
             let items = shell.menu_items(MenuKind::ConversationMore);
-            assert_eq!(items.len(), 9);
-            assert_eq!(items[3].label, i18n::t("profile.disappearing", shell.locale));
-            assert_eq!(items[4].label, i18n::t("conversation.add_to_favorites", shell.locale));
-            assert_eq!(items[5].label, i18n::t("conversation.select_messages", shell.locale));
+            assert_eq!(items.len(), 7);
+            assert_eq!(items[2].label, i18n::t("profile.disappearing", shell.locale));
+            assert_eq!(items[3].label, i18n::t("conversation.add_to_favorites", shell.locale));
+            assert_eq!(items[4].label, i18n::t("conversation.select_messages", shell.locale));
 
             // The Disappearing pick opens the dock on
             // the picker; a second pick over the
@@ -43262,14 +43484,168 @@ mod tests {
             // returns it to the picker.
             assert!(!shell.platform.drawer_open);
             shell.open_menu(MenuKind::ConversationMore, cx);
-            shell.on_menu_pick(3, cx);
+            shell.on_menu_pick(2, cx);
             assert!(shell.platform.drawer_open);
             assert_eq!(shell.drawer_subpage, InfoSubpage::Disappearing);
             shell.drawer_subpage = InfoSubpage::Root;
             shell.open_menu(MenuKind::ConversationMore, cx);
-            shell.on_menu_pick(3, cx);
+            shell.on_menu_pick(2, cx);
             assert!(shell.platform.drawer_open, "the standing dock never toggles shut");
             assert_eq!(shell.drawer_subpage, InfoSubpage::Disappearing);
+        });
+    }
+
+    /// Batch 47 conversation lane: the header menu row
+    /// membership per chat kind, the egui conditions
+    /// whole. Add to contacts stands only for an
+    /// unsaved direct chat, Delete closes direct, group
+    /// and broadcast menus in place of Exit, a channel
+    /// closes with Unfollow for a follower or admin
+    /// alone, and the separator stands only above a
+    /// direct chat's Report group.
+    #[test]
+    fn header_menu_rows_follow_the_egui_conditions() {
+        use HeaderMenuRow as Row;
+        let direct_tail = [
+            Row::Info,
+            Row::Mute,
+            Row::Disappearing,
+            Row::Favorite,
+            Row::Select,
+            Row::Separator,
+            Row::Report,
+            Row::Block,
+            Row::Clear,
+            Row::Delete,
+        ];
+        let mut unsaved = vec![Row::AddContact];
+        unsaved.extend(direct_tail);
+        assert_eq!(header_menu_rows_for(ChatKind::Direct, false, None), unsaved);
+        assert_eq!(header_menu_rows_for(ChatKind::Direct, true, None), direct_tail);
+        assert_eq!(
+            header_menu_rows_for(ChatKind::Group, false, None),
+            [
+                Row::Info,
+                Row::Mute,
+                Row::Disappearing,
+                Row::Favorite,
+                Row::Select,
+                Row::Clear,
+                Row::Delete,
+            ],
+            "a group closes Clear then Delete, no separator, no Exit"
+        );
+        assert_eq!(
+            header_menu_rows_for(ChatKind::Broadcast, false, None),
+            [Row::Info, Row::Mute, Row::Clear, Row::Delete]
+        );
+        for role in [ChannelRole::Follower, ChannelRole::Admin] {
+            assert_eq!(
+                header_menu_rows_for(ChatKind::Channel, false, Some(role)),
+                [Row::Info, Row::Mute, Row::Unfollow],
+                "a followed channel closes with Unfollow"
+            );
+        }
+        for role in [None, Some(ChannelRole::Guest), Some(ChannelRole::Owner)] {
+            assert_eq!(
+                header_menu_rows_for(ChatKind::Channel, false, role),
+                [Row::Info, Row::Mute],
+                "a guest, an owner and an unlinked channel carry no Unfollow"
+            );
+        }
+    }
+
+    /// Batch 47 conversation lane: every painted header
+    /// row carries its egui glyph in the neutral ink,
+    /// the Add to contacts pick opens the prefilled
+    /// form for the unsaved peer, and the group Delete
+    /// pick parks its confirmation instead of Exit.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn header_menu_icons_neutral_rows_and_picks_answer() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Chats;
+            // The demo DM stands unsaved, so Add to
+            // contacts heads its menu.
+            shell.open_chat = Some(ChatId(1));
+            assert!(!shell.model().chat(ChatId(1)).unwrap().saved);
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            let glyphs: Vec<Option<Icon>> = items.iter().map(|item| item.glyph_icon).collect();
+            assert_eq!(
+                glyphs,
+                [
+                    Some(Icon::PersonAdd),
+                    Some(Icon::Info),
+                    Some(Icon::BellOff),
+                    Some(Icon::Timer),
+                    Some(Icon::Heart),
+                    Some(Icon::CheckCircle),
+                    None,
+                    Some(Icon::Shield),
+                    Some(Icon::Cancel),
+                    Some(Icon::RemoveCircleOutline),
+                    Some(Icon::Delete),
+                ],
+                "the egui glyph per row, the separator bare"
+            );
+            assert!(
+                items.iter().all(|item| !item.danger),
+                "every row neutral, Report, Block, Clear and Delete included"
+            );
+            assert!(
+                items.iter().all(|item| item.label != i18n::t("profile.search", shell.locale)),
+                "no Search row duplicates the header icon"
+            );
+
+            // The Add pick opens the contact form
+            // prefilled with the peer's name; nothing
+            // saves before the form's own Save.
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.on_menu_pick(0, cx);
+            assert_eq!(shell.destination, Destination::NewChat);
+            assert_eq!(shell.new_chat_state.page, new_chat::NewChatPage::ContactForm);
+            assert_eq!(shell.new_chat_state.contact.first_name, "Alya Prameswari");
+            shell.destination = Destination::Chats;
+
+            // A saved DM carries no Add row.
+            shell.open_chat = Some(ChatId(3));
+            assert!(shell.model().chat(ChatId(3)).unwrap().saved);
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            assert_eq!(items.len(), 10);
+            assert_eq!(items[0].label, i18n::t("conversation.contact_info", shell.locale));
+
+            // The group Delete pick parks the delete
+            // confirmation naming the group.
+            shell.open_chat = Some(ChatId(2));
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.on_menu_pick(6, cx);
+            assert!(matches!(
+                shell.dialog,
+                Some(DialogKind::Confirm { action: ConfirmAction::DeleteChat(ChatId(2)), .. })
+            ));
+
+            // A broadcast menu closes Clear then Delete
+            // in the neutral ink.
+            shell.dialog = None;
+            shell
+                .backend
+                .create_broadcast_list("Batch 47", &["Alya Prameswari".to_owned()])
+                .expect("the demo broadcast list creates");
+            shell.drain_backend_events();
+            shell.refresh_view();
+            let broadcast = shell
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.is_broadcast())
+                .map(|chat| chat.id)
+                .expect("the broadcast chat stands in the roster");
+            shell.open_chat = Some(broadcast);
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            assert_eq!(items.len(), 4);
+            assert_eq!(items[0].label, i18n::t("profile.broadcast_info", shell.locale));
+            assert_eq!(items[3].label, i18n::t("chat.delete_menu", shell.locale));
+            assert!(items.iter().all(|item| !item.danger && item.glyph_icon.is_some()));
         });
     }
 }

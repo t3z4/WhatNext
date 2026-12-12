@@ -5024,8 +5024,15 @@ mod tests {
         // three choices through the field, menu and
         // test sites over the segmented track it
         // replaces, the system choice naming its own
-        // language key, no catalog row added.
-        assert_eq!(checked, 3028, "statically named lookup keys scanned");
+        // language key, no catalog row added. 3038 at
+        // batch 47: the conversation lane header menu
+        // names the Add to contacts, info, mute,
+        // disappearing, favorites, select, report,
+        // block, clear, delete and unfollow keys the
+        // catalogs already carried at its row sites
+        // over the Search and Exit row sites it
+        // retires, no catalog row added.
+        assert_eq!(checked, 3038, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17400,8 +17407,13 @@ mod tests {
         // literal sites land over keys the catalog
         // already carried, its three row sites plus
         // the seven key literals its header menu test
-        // names, no catalog row added.
-        assert_eq!(checked, 7314, "key-shaped literal sites scanned");
+        // names, no catalog row added. 7330 at batch
+        // 47: the conversation lane header menu row,
+        // confirm and test key literal sites land over
+        // keys the catalogs already carried, over the
+        // retired Search and Exit row literals, no
+        // catalog row added.
+        assert_eq!(checked, 7330, "key-shaped literal sites scanned");
     }
 
     #[test]
