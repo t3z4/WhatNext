@@ -30,9 +30,11 @@
 //! * Identity details are fetched per shown row, never in
 //!   bulk: `request_contact_details` sends the wire
 //!   `FetchContactAbout` and `FetchAvatar` once per direct
-//!   chat, and the answers (`ContactAbout`, `ContactInfo`,
-//!   `AvatarBytes`, `AvatarMissing`, `AvatarUnavailable`,
-//!   `AvatarChanged`) land on the row's `about` and `photo`.
+//!   chat, the dock asks `FetchContactInfo` once per
+//!   contact it opens on, and the answers (`ContactAbout`,
+//!   `ContactInfo`, `AvatarBytes`, `AvatarMissing`,
+//!   `AvatarUnavailable`, `AvatarChanged`) land on the
+//!   row's `about`, `username` and `photo`.
 //!   The own profile answer fills the settings name, About
 //!   and photo. The pairing `QrCode` payload is cached with
 //!   its expiry
@@ -1135,6 +1137,12 @@ struct ChatEntry {
     /// still counts as answered, so the row is not re-asked
     /// every paint.
     about_asked: bool,
+    /// Public-identity fetch state, the egui dock's
+    /// fetch-once mark: requested or answered. The answer
+    /// itself is `chat.username`; an answer naming none
+    /// still counts as answered, and a failure releases
+    /// the mark so a later dock opening asks again.
+    info_asked: bool,
     /// Avatar fetch state, the egui funnel's marks: asked
     /// (in flight or answered with bytes), or missing (the
     /// negative answer stands for the session; a transport
@@ -5691,6 +5699,25 @@ impl LiveBackend {
                     } else if let Some(entry) = self.chats.get_mut(&target) {
                         entry.about_asked = true;
                     }
+                    // The public identity's username lands
+                    // on the row for the dock's `@username`
+                    // line and the picker search, the egui
+                    // identity cache whole; a blank answer
+                    // names none and paints nothing.
+                    if let Some(entry) = self.chats.get_mut(&target) {
+                        entry.info_asked = true;
+                        let username = info
+                            .username
+                            .as_deref()
+                            .map(|name| name.trim().trim_start_matches('@'))
+                            .filter(|name| !name.is_empty())
+                            .map(str::to_owned);
+                        if entry.chat.username != username {
+                            entry.chat.username = username;
+                            let snapshot = entry.chat.clone();
+                            self.pending.push(PortEvent::ChatUpserted(snapshot));
+                        }
+                    }
                     // A picture id that moved past the cached
                     // bytes retires them; the next shown row
                     // refetches. No id at all claims nothing.
@@ -5707,13 +5734,16 @@ impl LiveBackend {
                     }
                 } else if let Some(entry) = self.chats.get_mut(&target) {
                     entry.about_asked = true;
+                    entry.info_asked = true;
                 }
             }
             WireEvent::ContactInfoFailed { chat_jid, message } => {
-                // Nothing is known; release the mark so a
-                // later shown row may ask again.
+                // Nothing is known; release the identity
+                // mark so a later dock opening may ask
+                // again, the egui rule. The About mark
+                // stands: that fetch is its own.
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
-                    entry.about_asked = false;
+                    entry.info_asked = false;
                 }
                 self.last_error = Some(message);
             }
@@ -7117,8 +7147,10 @@ impl LiveBackend {
         // survive its upserts: About, photo and their fetch
         // marks belong to the identity, not the roster row.
         let about = previous.and_then(|entry| entry.chat.about.clone());
+        let username = previous.and_then(|entry| entry.chat.username.clone());
         let photo = previous.and_then(|entry| entry.chat.photo.clone());
         let about_asked = previous.is_some_and(|entry| entry.about_asked);
+        let info_asked = previous.is_some_and(|entry| entry.info_asked);
         let avatar_asked = previous.is_some_and(|entry| entry.avatar_asked);
         let avatar_missing = previous.is_some_and(|entry| entry.avatar_missing);
         let picture_id = previous.and_then(|entry| entry.picture_id.clone());
@@ -7161,6 +7193,7 @@ impl LiveBackend {
                 preview_sender,
                 typing,
                 about,
+                username,
                 avatar_seed: avatar_seed(&live.jid),
                 photo,
                 // The Meta AI flag comes from the address
@@ -7190,6 +7223,7 @@ impl LiveBackend {
             typing,
             typing_until,
             about_asked,
+            info_asked,
             avatar_asked,
             avatar_missing,
             picture_id,
@@ -7243,6 +7277,7 @@ impl LiveBackend {
                     preview_sender: None,
                     typing: false,
                     about: None,
+                    username: None,
                     avatar_seed: avatar_seed(&live.chat_jid),
                     photo: None,
                     meta_ai: is_meta_ai_jid(&live.chat_jid),
@@ -7269,6 +7304,7 @@ impl LiveBackend {
                 typing: false,
                 typing_until: None,
                 about_asked: false,
+                info_asked: false,
                 avatar_asked: false,
                 avatar_missing: false,
                 picture_id: None,
@@ -14773,6 +14809,32 @@ impl BackendPort for LiveBackend {
         Ok(())
     }
 
+    fn request_contact_info(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        // Mark first, send second, release the mark when
+        // the command never left, the contact-details
+        // funnel whole. A group, channel or broadcast
+        // dock carries no username line and asks nothing.
+        let ask = {
+            let Some(entry) = self.chats.get_mut(&jid) else {
+                return Ok(());
+            };
+            let ask = entry.wire_kind == LiveChatKind::Dm && !entry.info_asked;
+            if ask {
+                entry.info_asked = true;
+            }
+            ask
+        };
+        if ask && self.send(WireCommand::FetchContactInfo { chat_jid: jid.clone() }).is_err() {
+            if let Some(entry) = self.chats.get_mut(&jid) {
+                entry.info_asked = false;
+            }
+            return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+        }
+        Ok(())
+    }
+
     fn request_photo_bytes(&mut self, ids: &[MessageId]) -> BackendResult<()> {
         self.fetch_photo_bytes(ids, false)
     }
@@ -14926,6 +14988,7 @@ impl BackendPort for LiveBackend {
                     preview_sender: None,
                     typing: false,
                     about: None,
+                    username: None,
                     avatar_seed: avatar_seed(&jid),
                     photo: self.settings.own_photo.clone(),
                     meta_ai: false,
@@ -14954,6 +15017,7 @@ impl BackendPort for LiveBackend {
                 typing: false,
                 typing_until: None,
                 about_asked: false,
+                info_asked: false,
                 avatar_asked: false,
                 avatar_missing: false,
                 picture_id: None,
@@ -21407,6 +21471,65 @@ mod tests {
         live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
         live.request_contact_details(&[chat_id]).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchAvatar { .. })));
+    }
+
+    /// The contact dock's identity fetch: asked once per
+    /// contact, the answer's username lands on the row
+    /// and survives roster upserts, a failure releases
+    /// the mark for the next dock opening, and an answer
+    /// naming none stands as answered, the egui dock
+    /// fetch whole.
+    #[test]
+    fn contact_info_fetch_once_and_the_username_lands_on_the_row() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        assert!(live.chat(chat_id).unwrap().username.is_none());
+        live.request_contact_info(chat_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchContactInfo { ref chat_jid }) if chat_jid == DM
+        ));
+        live.request_contact_info(chat_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "fetch-once while in flight");
+        // A failure releases the mark; the next opening
+        // asks again.
+        live.apply_wire_event(WireEvent::ContactInfoFailed {
+            chat_jid: DM.to_owned(),
+            message: "connection lost".to_owned(),
+        });
+        live.request_contact_info(chat_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchContactInfo { .. })));
+        live.apply_wire_event(WireEvent::ContactInfo {
+            chat_jid: DM.to_owned(),
+            info: Some(backend::ContactUserInfo {
+                jid: DM.to_owned(),
+                pn_jid: None,
+                lid: None,
+                about: None,
+                picture_id: None,
+                is_business: false,
+                verified_name: None,
+                username: Some("sarah_miller".to_owned()),
+            }),
+        });
+        assert_eq!(live.chat(chat_id).unwrap().username.as_deref(), Some("sarah_miller"));
+        assert!(
+            live.drain_events().iter().any(|event| matches!(
+                event,
+                PortEvent::ChatUpserted(chat) if chat.username.as_deref() == Some("sarah_miller")
+            )),
+            "the landed username is announced on the row"
+        );
+        // Answered stands: no re-ask, and a roster upsert
+        // keeps the fetched username.
+        live.request_contact_info(chat_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_900,
+        )));
+        assert_eq!(live.chat(chat_id).unwrap().username.as_deref(), Some("sarah_miller"));
     }
 
     #[test]

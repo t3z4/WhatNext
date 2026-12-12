@@ -335,7 +335,7 @@ impl Contact {
             id: chat.id.0.to_string(),
             name: chat.name.clone(),
             phone: String::new(),
-            username: String::new(),
+            username: chat.username.clone().unwrap_or_default(),
             about: chat.about.clone().unwrap_or_default(),
             chat_id: Some(chat.id),
             saved: false,

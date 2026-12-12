@@ -27,9 +27,10 @@
 //! left of the title, 96 pt centred avatar, action circles,
 //! 42 pt rows with the label on the 38 pt grid line, hairlines
 //! inset to the label, and the native row order per kind.
-//! Contact: media entry, starred, mute, disappearing, chat
-//! lock, encryption, favorite, add to list, clear, block,
-//! report, delete.
+//! Contact: the `@username` line under the identity when
+//! the fetched public identity named one, media entry,
+//! starred, mute, disappearing, chat lock, encryption,
+//! favorite, add to list, clear, block, report, delete.
 //! Group: description, media entry, starred, notification
 //! settings, encryption, disappearing, chat lock, members
 //! (the Add member row leading, per-member admin and
@@ -1394,6 +1395,21 @@ fn root_body<T: 'static>(
     (div().flex().flex_col().children(sections).into_any_element(), false)
 }
 
+/// The contact dock's `@username` line, when the fetched
+/// public identity named one: direct chats alone, the
+/// stored value carrying no `@`, a blank one painting
+/// nothing, the egui user body whole.
+fn username_line(chat: &Chat) -> Option<String> {
+    if chat.kind != ChatKind::Direct {
+        return None;
+    }
+    chat.username
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(|name| format!("@{name}"))
+}
+
 /// Centred identity block: avatar, name, subtitle, then the
 /// Audio / Video / Search action circles.
 fn identity<T: 'static>(
@@ -1442,6 +1458,20 @@ fn identity_weak<T: 'static>(
                     .text_color(theme.colors.text_secondary.gpui())
                     .text_size(px(theme.type_scale.body2))
                     .child(chat.subtitle.clone()),
+            )
+        })
+        // The `@username` line under the identity, centred
+        // in the faint caption tone, truncating inside the
+        // drawer instead of painting past its edges, the
+        // egui line whole.
+        .when_some(username_line(chat), |block, line| {
+            block.child(
+                div()
+                    .max_w_full()
+                    .truncate()
+                    .text_color(theme.colors.text_faint.gpui())
+                    .text_size(px(theme.type_scale.caption))
+                    .child(line),
             )
         })
         .child(
@@ -3895,6 +3925,30 @@ fn empty_state(theme: Theme, title: &str, caption: &str) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `@username` line stands for a direct chat
+    /// whose fetched identity named one, in the display
+    /// form; an unknown, blank or group username paints
+    /// nothing, the egui user body whole.
+    #[test]
+    fn username_line_paints_for_direct_chats_alone() {
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct)
+            .expect("demo model carries a direct chat")
+            .clone();
+        chat.username = Some("sarah_miller".to_owned());
+        assert_eq!(username_line(&chat).as_deref(), Some("@sarah_miller"));
+        chat.username = None;
+        assert_eq!(username_line(&chat), None, "unknown paints nothing");
+        chat.username = Some("  ".to_owned());
+        assert_eq!(username_line(&chat), None, "blank paints nothing");
+        chat.kind = ChatKind::Group;
+        chat.username = Some("sarah_miller".to_owned());
+        assert_eq!(username_line(&chat), None, "a group dock carries no line");
+    }
 
     #[test]
     fn root_title_follows_kind_and_subpages_drill_home() {

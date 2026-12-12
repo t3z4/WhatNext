@@ -15167,3 +15167,59 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 48 labels lane (branch `feat/gpui-labels48`
+  over batch 47 `f0ae7fa`), the contact dock's
+  `@username` line audited against the egui dock. The
+  whole chain was missing: opening the dock never asked
+  for the public identity, the `ContactInfo` answer
+  dropped the username it carried, the chat row had no
+  field for it and the identity block painted no line,
+  so a contact with a reserved username showed none of
+  it. The dock opening now asks `FetchContactInfo` once
+  per contact through the port, the egui dock fetch
+  whole, a chat switch under a standing drawer asking
+  the same, never per shown row; the answer's username
+  lands on the chat row, survives roster upserts and is
+  announced as an upsert, a failure releasing the
+  fetch-once mark for the next opening and an answer
+  naming none standing as answered. The identity block
+  paints the line centred under the subtitle in the
+  faint caption tone, truncating inside the drawer,
+  direct chats alone, a blank or unknown username
+  painting nothing; the picker row reads the same field
+  so its search matches a known username, and one
+  labelled demo username stands in the demo model so
+  the contact dock shot paints the line through the one
+  path. Two new tests lock the fetch-once chain with
+  the failure release and the roster survival, and the
+  line painting for direct chats alone over the
+  unknown, blank and group cases. No i18n string
+  changed, so the pins stand at 3039 checked and 7331
+  dotted, 1829 central keys and 574 GPUI-only,
+  recounted by the pin tests in the gate below. Gate
+  on the lane box (folk-labels48, living-fish-12098,
+  rust large aarch64, https clone reset to `f0ae7fa`
+  plus the lane patch with sha256
+  4a4327b6ced1bd627087de85d4b0eef421d9c2729eb0d34b20f634d452f2065b
+  identical local and box before this entry, system
+  link libraries, cmake, pkg-config, libdbus, libudev,
+  ALSA, fontconfig and xkbcommon-x11 installed on the
+  fresh box, paused after; the first clippy run caught
+  the identity borrow beside the new ask, fixed in the
+  patch above and the final tree re-gated whole on the
+  same box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1009 gpui-app tests
+  passed in the default configuration (1007 before, 2
+  new) and 1061 with `headless-shots` (1059 before, 2
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 310 shots, every report line at
+  `missing_tiles=0`, the contact dock root with the
+  username line among them. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the line live in a real window over a
+  real account with a reserved username, the contact
+  rows the egui dock carries that this dock still does
+  not (the groups in common section and the remove
+  contact row), live QR pairing, Windows and macOS.

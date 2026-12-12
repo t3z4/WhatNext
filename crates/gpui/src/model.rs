@@ -113,6 +113,12 @@ pub struct Chat {
     /// answer carried one. `None` means unknown or unset:
     /// presence in `subtitle` is never relabelled as About.
     pub about: Option<String>,
+    /// The contact's Meta username without the `@`, when a
+    /// fetched public identity (`FetchContactInfo`) named
+    /// one. `None` means unknown or none reserved: the
+    /// contact dock paints no `@username` line, the egui
+    /// dock rule.
+    pub username: Option<String>,
     /// Avatar tint seed, the core model's `avatar_seed`
     /// space (0..251). The wire `LiveChat` carries no seed;
     /// the live adapter derives it from the JID exactly as
@@ -196,6 +202,7 @@ impl Chat {
             preview_sender: None,
             typing: false,
             about: None,
+            username: None,
             avatar_seed: ((id.wrapping_mul(53)) % 251) as u8,
             photo: None,
             meta_ai: false,
@@ -1948,6 +1955,11 @@ impl DemoModel {
         // adapter fills from ContactAbout and AvatarBytes,
         // so surfaces paint demo and live through one path.
         alya.about = Some("Slicing interfaces, one panel at a time.".to_owned());
+        // One labelled demo username, in the same field the
+        // live adapter fills from the public identity, so
+        // the contact dock's `@username` line paints
+        // through the one path.
+        alya.username = Some("alya_prameswari".to_owned());
         alya.photo = Some(Arc::from(DEMO_PHOTO_PNG));
         alya.pinned = true;
         alya.favorite = true;
