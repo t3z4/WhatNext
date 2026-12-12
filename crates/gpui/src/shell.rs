@@ -25034,8 +25034,9 @@ impl Shell {
             && !event.keystroke.modifiers.platform
         {
             if let Some(action) = self.focus_stop.as_deref().and_then(chat_list::control_action) {
-                if chat_list_control_answers(action, self.model().filter() == ChatFilter::Archived)
-                {
+                if self.focus_stop.as_deref().is_some_and(|stop| {
+                    chat_list_control_answers(stop, self.model().filter() == ChatFilter::Archived)
+                }) {
                     self.on_chat_list_action(action, cx);
                     cx.stop_propagation();
                     return;
@@ -29775,6 +29776,13 @@ impl Shell {
                     rowmenu::selection_all_archived(selection, self.model().chats())
                 }),
                 delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
+                chip_labels: chat_list::chip_labels(self.model(), self.locale),
+                label_chip: self.model().label_filter_label().map(|label| label.name.clone()),
+                archived_entry: chat_list::archived_entry_focus_label(
+                    self.model(),
+                    self.chat_selection.is_some(),
+                    self.locale,
+                ),
             }),
         );
         // Settings rows are the stops, not one panel
@@ -31750,12 +31758,32 @@ fn chat_list_panel_painted(
         && !(drawer_open && mode.is_single_pane() && chat_open)
 }
 
-/// Whether a painted header or selection-bar control
-/// answers its focus stop: every control does, except
-/// the kebab in the Archived destination, whose header
-/// paints the back chevron instead of the kebab.
-fn chat_list_control_answers(action: ChatListAction, archived: bool) -> bool {
-    action != ChatListAction::OpenMenu || !archived
+/// Whether a painted chat-list control answers its
+/// focus stop: the back chevron answers only in the
+/// Archived destination whose header paints it, the
+/// kebab, new-chat disc, chips, label chip, lists
+/// chevron and Archived entry only on the plain list
+/// that paints them, and the selection bar in either,
+/// as painted. The stop decides, not the action: the
+/// back chevron and the All chip ask for the same
+/// filter from opposite headers.
+fn chat_list_control_answers(stop: &str, archived: bool) -> bool {
+    match stop {
+        chat_list::FOCUS_BACK => archived,
+        chat_list::FOCUS_KEBAB
+        | chat_list::FOCUS_NEW_CHAT
+        | chat_list::FOCUS_LABEL_CHIP
+        | chat_list::FOCUS_FILTER_CHEVRON
+        | chat_list::FOCUS_ARCHIVED_ENTRY => !archived,
+        _ if chat_list::chip_focus_stop(ChatFilter::All) == Some(stop)
+            || chat_list::chip_focus_stop(ChatFilter::Unread) == Some(stop)
+            || chat_list::chip_focus_stop(ChatFilter::Favorites) == Some(stop)
+            || chat_list::chip_focus_stop(ChatFilter::Groups) == Some(stop) =>
+        {
+            !archived
+        }
+        _ => true,
+    }
 }
 
 /// Whether the chat list's keyboard doors answer at
@@ -32054,12 +32082,20 @@ fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
 /// bar only while Select chats stands, and its bulk
 /// buttons only while something is picked, exactly as
 /// painted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ChatListControls {
     archived: bool,
     selection_count: Option<usize>,
     all_archived: bool,
     delete_armed: bool,
+    /// The four filter chips' painted labels in chip
+    /// order, counts included.
+    chip_labels: [String; 4],
+    /// The standing label chip's name, while one stands.
+    label_chip: Option<String>,
+    /// The Archived entry's painted label, while the
+    /// entry stands.
+    archived_entry: Option<String>,
 }
 
 /// The Message info dialog's one focus stop, the header
@@ -32777,19 +32813,38 @@ fn focus_entries(
     let panel_painted = connect
         || (!whole_window && chat_list_panel_painted(mode, mobile_page, drawer_open, chat_open));
     if panel_painted {
-        // The chat-list header kebab and the selection
-        // bar tab before the row list, in painted order,
-        // so Select chats is reachable and operable by
-        // keyboard alone, the egui doors. Their labels
-        // are the painted buttons' own.
+        // The chat-list controls tab before the row list
+        // in painted order: the header (back in the
+        // Archived destination, else the kebab and the
+        // new-chat disc), the selection bar, then the
+        // filter chips, the standing label chip, the
+        // lists chevron and the Archived entry, so
+        // filtering and every header door run keyboard
+        // alone, the egui doors. Their labels are the
+        // painted controls' own. The Archived
+        // destination paints none of the chip row or the
+        // entry, so none of those stops register there.
         if destination == Destination::Chats {
             if let Some(controls) = chat_controls {
-                if !controls.archived {
+                if controls.archived {
+                    entries.push(FocusEntry::new(
+                        chat_list::FOCUS_BACK,
+                        i18n::t("common.back", locale),
+                        FocusGroup::ChatList,
+                        -20,
+                    ));
+                } else {
                     entries.push(FocusEntry::new(
                         chat_list::FOCUS_KEBAB,
                         i18n::t("conversation.more_options", locale),
                         FocusGroup::ChatList,
-                        -6,
+                        -19,
+                    ));
+                    entries.push(FocusEntry::new(
+                        chat_list::FOCUS_NEW_CHAT,
+                        i18n::t("chats.new_chat", locale),
+                        FocusGroup::ChatList,
+                        -18,
                     ));
                 }
                 if let Some(count) = controls.selection_count {
@@ -32797,26 +32852,26 @@ fn focus_entries(
                         chat_list::FOCUS_SELECTION_CLOSE,
                         i18n::t("common.close", locale),
                         FocusGroup::ChatList,
-                        -5,
+                        -17,
                     ));
                     if count > 0 {
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_ARCHIVE,
                             i18n::t(rowmenu::archive_label_key(controls.all_archived), locale),
                             FocusGroup::ChatList,
-                            -4,
+                            -16,
                         ));
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_MUTE,
                             i18n::t("chats.mute_selected", locale),
                             FocusGroup::ChatList,
-                            -3,
+                            -15,
                         ));
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_READ,
                             i18n::t("chats.mark_read_selected", locale),
                             FocusGroup::ChatList,
-                            -2,
+                            -14,
                         ));
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_DELETE,
@@ -32829,7 +32884,49 @@ fn focus_entries(
                                 locale,
                             ),
                             FocusGroup::ChatList,
-                            -1,
+                            -13,
+                        ));
+                    }
+                }
+                if !controls.archived {
+                    for (index, (filter, label)) in [
+                        ChatFilter::All,
+                        ChatFilter::Unread,
+                        ChatFilter::Favorites,
+                        ChatFilter::Groups,
+                    ]
+                    .into_iter()
+                    .zip(controls.chip_labels)
+                    .enumerate()
+                    {
+                        entries.push(FocusEntry::new(
+                            chat_list::chip_focus_stop(filter)
+                                .expect("a chip filter stands a stop"),
+                            label,
+                            FocusGroup::ChatList,
+                            -12 + index as i32,
+                        ));
+                    }
+                    if let Some(label) = controls.label_chip {
+                        entries.push(FocusEntry::new(
+                            chat_list::FOCUS_LABEL_CHIP,
+                            label,
+                            FocusGroup::ChatList,
+                            -8,
+                        ));
+                    }
+                    entries.push(FocusEntry::new(
+                        chat_list::FOCUS_FILTER_CHEVRON,
+                        i18n::t("lists.filter_by_list", locale),
+                        FocusGroup::ChatList,
+                        -7,
+                    ));
+                    if let Some(label) = controls.archived_entry {
+                        entries.push(FocusEntry::new(
+                            chat_list::FOCUS_ARCHIVED_ENTRY,
+                            label,
+                            FocusGroup::ChatList,
+                            -6,
                         ));
                     }
                 }
@@ -41968,12 +42065,27 @@ mod tests {
         assert!(!chat_list_panel_painted(Portrait, Panel, true, true));
         assert!(chat_list_panel_painted(SinglePane, Panel, true, false));
         assert!(chat_list_panel_painted(Portrait, Conversation, false, false));
-        // The kebab stop answers nothing in Archived,
-        // whose header paints the back chevron; the
-        // selection bar answers there as painted.
-        assert!(!chat_list_control_answers(ChatListAction::OpenMenu, true));
-        assert!(chat_list_control_answers(ChatListAction::OpenMenu, false));
-        assert!(chat_list_control_answers(ChatListAction::SelectionClose, true));
+        // The plain-list controls answer nothing in
+        // Archived, whose header paints the back
+        // chevron and no chip row; the back chevron
+        // answers only there, and the selection bar
+        // answers in either, as painted.
+        assert!(!chat_list_control_answers(chat_list::FOCUS_KEBAB, true));
+        assert!(chat_list_control_answers(chat_list::FOCUS_KEBAB, false));
+        assert!(chat_list_control_answers(chat_list::FOCUS_BACK, true));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_BACK, false));
+        for stop in [
+            chat_list::FOCUS_NEW_CHAT,
+            chat_list::FOCUS_LABEL_CHIP,
+            chat_list::FOCUS_FILTER_CHEVRON,
+            chat_list::FOCUS_ARCHIVED_ENTRY,
+            chat_list::chip_focus_stop(ChatFilter::All).unwrap(),
+            chat_list::chip_focus_stop(ChatFilter::Groups).unwrap(),
+        ] {
+            assert!(chat_list_control_answers(stop, false), "{stop} on the plain list");
+            assert!(!chat_list_control_answers(stop, true), "{stop} shut in Archived");
+        }
+        assert!(chat_list_control_answers(chat_list::FOCUS_SELECTION_CLOSE, true));
     }
 
     #[test]
@@ -42418,6 +42530,14 @@ mod tests {
                 selection_count,
                 all_archived: false,
                 delete_armed: false,
+                chip_labels: [
+                    "All".to_owned(),
+                    "Unread 2".to_owned(),
+                    "Favorites".to_owned(),
+                    "Groups 1".to_owned(),
+                ],
+                label_chip: Some("Work".to_owned()),
+                archived_entry: Some("Archived, 1".to_owned()),
             })
         };
         let entries = |chat_controls| {
@@ -42436,12 +42556,29 @@ mod tests {
                 chat_controls,
             ))
         };
-        // The kebab alone stands before the list.
+        // The header, chips, label chip, lists chevron
+        // and Archived entry tab in painted order before
+        // the list, so filtering runs keyboard-only.
         let plain = entries(controls(false, None));
-        let kebab = plain.iter().position(|id| id == chat_list::FOCUS_KEBAB).unwrap();
-        let list = plain.iter().position(|id| id == "chat-list").unwrap();
-        assert!(kebab < list);
+        let painted: Vec<&str> =
+            plain.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
+        assert_eq!(
+            painted,
+            [
+                chat_list::FOCUS_KEBAB,
+                chat_list::FOCUS_NEW_CHAT,
+                chat_list::chip_focus_stop(ChatFilter::All).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Unread).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Favorites).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Groups).unwrap(),
+                chat_list::FOCUS_LABEL_CHIP,
+                chat_list::FOCUS_FILTER_CHEVRON,
+                chat_list::FOCUS_ARCHIVED_ENTRY,
+                "chat-list",
+            ]
+        );
         assert!(!plain.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
+        assert!(!plain.iter().any(|id| id == chat_list::FOCUS_BACK));
         // Select chats with picks: close and the four
         // bulk buttons tab in painted order before the
         // list, so the mode runs keyboard-only.
@@ -42467,8 +42604,14 @@ mod tests {
         let empty = entries(controls(false, Some(0)));
         assert!(empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
         assert!(!empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_DELETE));
+        // Archived paints the back chevron alone over
+        // the list: no kebab, new-chat disc, chip row or
+        // entry stop registers for controls the
+        // destination does not paint.
         let archived = entries(controls(true, None));
-        assert!(!archived.iter().any(|id| id == chat_list::FOCUS_KEBAB));
+        let painted: Vec<&str> =
+            archived.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
+        assert_eq!(painted, [chat_list::FOCUS_BACK, "chat-list"]);
     }
 
     #[test]

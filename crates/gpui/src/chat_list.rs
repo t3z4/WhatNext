@@ -107,11 +107,26 @@ pub const CHEVRON_SIZE: f32 = 28.0;
 /// The preview truncation reserve while the chevron stands.
 pub const CHEVRON_RESERVE: f32 = 38.0;
 
-/// Focus stop ids for the header kebab and the selection
-/// bar, the same strings the elements stamp, so the
-/// shell registry, the painted ring and the keyboard
-/// activation cannot disagree about identity.
+/// Focus stop ids for the header, the filter chips, the
+/// Archived entry and the selection bar, the same strings
+/// the elements stamp, so the shell registry, the painted
+/// ring and the keyboard activation cannot disagree about
+/// identity. Every painted control the egui list makes
+/// focusable stands here: the back chevron, the kebab, the
+/// new-chat disc, the four chips, the standing label chip,
+/// the lists chevron and the Archived entry, beside the
+/// selection bar and the row list.
+pub const FOCUS_BACK: &str = "chat-list-back";
+/// The header kebab's stop.
 pub const FOCUS_KEBAB: &str = "chat-list-menu";
+/// The green new-chat disc's stop.
+pub const FOCUS_NEW_CHAT: &str = "chat-list-new-chat";
+/// The standing label chip's stop.
+pub const FOCUS_LABEL_CHIP: &str = "chat-list-label-chip";
+/// The filter row's lists chevron stop.
+pub const FOCUS_FILTER_CHEVRON: &str = "chat-list-filter-chevron";
+/// The Archived entry row's stop.
+pub const FOCUS_ARCHIVED_ENTRY: &str = "chat-list-archived";
 /// The selection bar's close stop.
 pub const FOCUS_SELECTION_CLOSE: &str = "chat-list-selection-close";
 /// The selection bar's archive stop.
@@ -125,15 +140,47 @@ pub const FOCUS_SELECTION_DELETE: &str = "chat-list-selection-delete";
 /// The row list's own stop.
 pub const FOCUS_LIST: &str = "chat-list";
 
-/// The action one header or selection-bar focus stop
-/// activates on Enter or Space, the keyboard door to the
-/// same picks the pointer makes. `None` for any other
-/// stop, the row list included: its Enter opens or
-/// toggles the focused row through the list walk.
+/// The focus stop one filter chip stands on, so the
+/// painted chip, the shell registry and the keyboard
+/// record agree. `None` for a filter with no chip: the
+/// Archived destination is an entry row, not a chip.
+#[must_use]
+pub fn chip_focus_stop(filter: ChatFilter) -> Option<&'static str> {
+    match filter {
+        ChatFilter::All => Some("chat-list-chip-all"),
+        ChatFilter::Unread => Some("chat-list-chip-unread"),
+        ChatFilter::Favorites => Some("chat-list-chip-favorites"),
+        ChatFilter::Groups => Some("chat-list-chip-groups"),
+        ChatFilter::Archived => None,
+    }
+}
+
+/// The action one header, chip, entry or selection-bar
+/// focus stop activates on Enter or Space, the keyboard
+/// door to the same picks the pointer makes. `None` for
+/// any other stop, the row list included: its Enter opens
+/// or toggles the focused row through the list walk.
 #[must_use]
 pub fn control_action(stop: &str) -> Option<ChatListAction> {
     match stop {
+        FOCUS_BACK => Some(ChatListAction::SelectFilter(ChatFilter::All)),
         FOCUS_KEBAB => Some(ChatListAction::OpenMenu),
+        FOCUS_NEW_CHAT => Some(ChatListAction::NewChat),
+        FOCUS_LABEL_CHIP => Some(ChatListAction::ClearLabelFilter),
+        FOCUS_FILTER_CHEVRON => Some(ChatListAction::OpenLabelFilter),
+        FOCUS_ARCHIVED_ENTRY => Some(ChatListAction::OpenArchived),
+        _ if chip_focus_stop(ChatFilter::All) == Some(stop) => {
+            Some(ChatListAction::SelectFilter(ChatFilter::All))
+        }
+        _ if chip_focus_stop(ChatFilter::Unread) == Some(stop) => {
+            Some(ChatListAction::SelectFilter(ChatFilter::Unread))
+        }
+        _ if chip_focus_stop(ChatFilter::Favorites) == Some(stop) => {
+            Some(ChatListAction::SelectFilter(ChatFilter::Favorites))
+        }
+        _ if chip_focus_stop(ChatFilter::Groups) == Some(stop) => {
+            Some(ChatListAction::SelectFilter(ChatFilter::Groups))
+        }
         FOCUS_SELECTION_CLOSE => Some(ChatListAction::SelectionClose),
         FOCUS_SELECTION_ARCHIVE => Some(ChatListAction::SelectionBulk(BulkAction::Archive)),
         FOCUS_SELECTION_MUTE => Some(ChatListAction::SelectionBulk(BulkAction::Mute)),
@@ -341,9 +388,16 @@ pub fn render_localized<T: 'static>(
     } else {
         panel = panel
             .child(search_pill(theme, model.search_query(), locale, cx, on_action))
-            .child(filter_chips(theme, model, locale, cx, on_action))
+            .child(filter_chips(theme, model, locale, focused_stop, cx, on_action))
             .when(show_archived_entry(model, selection.is_some()), |panel| {
-                panel.child(archived_entry(theme, model.archived_count(), locale, cx, on_action))
+                panel.child(archived_entry(
+                    theme,
+                    model.archived_count(),
+                    locale,
+                    focused_stop,
+                    cx,
+                    on_action,
+                ))
             });
     }
     if rows.is_empty() {
@@ -382,12 +436,12 @@ fn header<T: 'static>(
         return row
             .child(icon_disc(
                 theme,
-                "chat-list-back",
+                FOCUS_BACK,
                 Icon::ChevronLeft,
                 i18n::t("common.back", locale).to_owned(),
                 theme.colors.text_secondary,
                 None,
-                false,
+                focused_stop == Some(FOCUS_BACK),
                 cx,
                 on_action,
                 ChatListAction::SelectFilter(ChatFilter::All),
@@ -409,12 +463,12 @@ fn header<T: 'static>(
         ))
         .child(icon_disc(
             theme,
-            "chat-list-new-chat",
+            FOCUS_NEW_CHAT,
             Icon::ChatPlus,
             i18n::t("chats.new_chat", locale).to_owned(),
             theme.colors.on_accent,
             Some(theme.colors.accent),
-            false,
+            focused_stop == Some(FOCUS_NEW_CHAT),
             cx,
             on_action,
             ChatListAction::NewChat,
@@ -538,10 +592,60 @@ fn chip_count(model: &DemoModel, filter: ChatFilter) -> usize {
     model.chats().iter().filter(|chat| filter.matches(chat)).count()
 }
 
+/// One chip's painted label: the filter name, counted
+/// beside it for every chip but All while the count
+/// stands, the egui chip rule. The painted chip and its
+/// keyboard focus stop read this one label, so the ring
+/// never names a count the chip does not paint.
+#[must_use]
+pub fn chip_label(model: &DemoModel, filter: ChatFilter, locale: Locale) -> String {
+    let key = CHIPS
+        .iter()
+        .find(|(chip, _)| *chip == filter)
+        .map(|(_, key)| *key)
+        .expect("a chip label names a chip filter");
+    let name = i18n::t(key, locale);
+    let count = chip_count(model, filter);
+    if filter != ChatFilter::All && count > 0 {
+        format!("{name} {count}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The four chips' painted labels in chip order, for the
+/// shell focus registry.
+#[must_use]
+pub fn chip_labels(model: &DemoModel, locale: Locale) -> [String; 4] {
+    CHIPS.map(|(filter, _)| chip_label(model, filter, locale))
+}
+
+/// The Archived entry's painted accessible label while
+/// the entry stands, `None` while it does not: the shell
+/// focus registry registers the stop exactly while this
+/// answers, the painted gate and the keyboard gate one
+/// rule.
+#[must_use]
+pub fn archived_entry_focus_label(
+    model: &DemoModel,
+    selection_active: bool,
+    locale: Locale,
+) -> Option<String> {
+    show_archived_entry(model, selection_active)
+        .then(|| archived_entry_label(model.archived_count(), locale))
+}
+
+/// The Archived entry's accessible label: its name and
+/// the count it paints at its right edge.
+fn archived_entry_label(count: usize, locale: Locale) -> String {
+    format!("{}, {count}", i18n::t("nav.archived", locale))
+}
+
 fn filter_chips<T: 'static>(
     theme: Theme,
     model: &DemoModel,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -551,16 +655,11 @@ fn filter_chips<T: 'static>(
     let ring = colors.bg_panel.mix(colors.text_primary, if theme.is_dark() { 0.10 } else { 0.20 });
     let chips: Vec<Stateful<Div>> = CHIPS
         .iter()
-        .enumerate()
-        .map(|(index, &(filter, key))| {
+        .map(|&(filter, _key)| {
             let selected = model.filter() == filter && model.label_filter().is_none();
-            let count = chip_count(model, filter);
-            let name = i18n::t(key, locale);
-            let label = if filter != ChatFilter::All && count > 0 {
-                format!("{name} {count}")
-            } else {
-                name.to_owned()
-            };
+            let label = chip_label(model, filter, locale);
+            let stop = chip_focus_stop(filter).expect("a chip filter stands a stop");
+            let focused = focused_stop == Some(stop);
             let (fill, ink, hover) = if selected {
                 (
                     colors.chip_active,
@@ -571,9 +670,10 @@ fn filter_chips<T: 'static>(
                 (colors.bg_panel, colors.text_secondary, colors.bg_panel_alt)
             };
             a11y::toggle_button(label.clone(), selected)
+                .with_accessibility_id(stop)
                 .apply(
                     div()
-                        .id(("chat-list-chip", index))
+                        .id(stop)
                         .h(px(CHIP_H))
                         .flex_none()
                         .px(px(theme.spacing.s3))
@@ -582,7 +682,11 @@ fn filter_chips<T: 'static>(
                         .items_center()
                         .bg(fill.gpui())
                         .border_1()
-                        .border_color(ring.gpui())
+                        // The keyboard ring wears the accent
+                        // inside the chip's own ring seat, the
+                        // egui chip focus rule, so the chip
+                        // never shifts when the ring lands.
+                        .border_color(if focused { colors.accent } else { ring }.gpui())
                         .text_size(px(theme.type_scale.body2))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(ink.gpui())
@@ -604,9 +708,10 @@ fn filter_chips<T: 'static>(
         let name = label.name.clone();
         chips.push(
             a11y::toggle_button(name.clone(), true)
+                .with_accessibility_id(FOCUS_LABEL_CHIP)
                 .apply(
                     div()
-                        .id("chat-list-label-chip")
+                        .id(FOCUS_LABEL_CHIP)
                         .h(px(CHIP_H))
                         .flex_none()
                         .px(px(theme.spacing.s3))
@@ -615,7 +720,14 @@ fn filter_chips<T: 'static>(
                         .items_center()
                         .bg(colors.chip_active.gpui())
                         .border_1()
-                        .border_color(ring.gpui())
+                        .border_color(
+                            if focused_stop == Some(FOCUS_LABEL_CHIP) {
+                                colors.accent
+                            } else {
+                                ring
+                            }
+                            .gpui(),
+                        )
                         .text_size(px(theme.type_scale.body2))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(colors.accent.gpui())
@@ -635,12 +747,16 @@ fn filter_chips<T: 'static>(
     // and pressable: the egui dropdown button whole
     // (28 pt disc on the alt panel, chevron down).
     let chevron = a11y::button(i18n::t("lists.filter_by_list", locale).to_owned())
+        .with_accessibility_id(FOCUS_FILTER_CHEVRON)
         .apply(
             div()
-                .id("chat-list-filter-chevron")
+                .id(FOCUS_FILTER_CHEVRON)
                 .size(px(28.0))
                 .flex_none()
                 .rounded_full()
+                .when(focused_stop == Some(FOCUS_FILTER_CHEVRON), |disc| {
+                    disc.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .flex()
                 .items_center()
                 .justify_center()
@@ -692,20 +808,31 @@ fn archived_entry<T: 'static>(
     theme: Theme,
     count: usize,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let (hover, _) = row_washes(theme);
-    a11y::button(format!("{}, {count}", i18n::t("nav.archived", locale)))
+    a11y::button(archived_entry_label(count, locale))
+        .with_accessibility_id(FOCUS_ARCHIVED_ENTRY)
         .apply(
             div()
-                .id("chat-list-archived")
+                .id(FOCUS_ARCHIVED_ENTRY)
                 .mt(px(theme.spacing.s1))
                 .h(px(ENTRY_ROW_H))
                 .flex()
                 .items_center()
                 .rounded(px(theme.radius.small))
+                .border_1()
+                .border_color(
+                    if focused_stop == Some(FOCUS_ARCHIVED_ENTRY) {
+                        colors.accent
+                    } else {
+                        colors.bg_panel
+                    }
+                    .gpui(),
+                )
                 .hover(move |style| style.bg(hover.gpui()))
                 .child(div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
                     icons::element_resting(Icon::Archive, icons::SIZE_MENU, colors.text_secondary),
@@ -2236,7 +2363,23 @@ mod tests {
 
     #[test]
     fn control_stops_activate_their_pointer_picks() {
+        // The header, chips, lists chevron and Archived
+        // entry answer Enter and Space with the same picks
+        // their pointer clicks make, so filtering, a new
+        // chat and the Archived door run keyboard-only.
+        assert_eq!(control_action(FOCUS_BACK), Some(ChatListAction::SelectFilter(ChatFilter::All)));
         assert_eq!(control_action(FOCUS_KEBAB), Some(ChatListAction::OpenMenu));
+        assert_eq!(control_action(FOCUS_NEW_CHAT), Some(ChatListAction::NewChat));
+        for filter in
+            [ChatFilter::All, ChatFilter::Unread, ChatFilter::Favorites, ChatFilter::Groups]
+        {
+            let stop = chip_focus_stop(filter).expect("a chip stands a stop");
+            assert_eq!(control_action(stop), Some(ChatListAction::SelectFilter(filter)));
+        }
+        assert_eq!(chip_focus_stop(ChatFilter::Archived), None, "Archived is no chip");
+        assert_eq!(control_action(FOCUS_LABEL_CHIP), Some(ChatListAction::ClearLabelFilter));
+        assert_eq!(control_action(FOCUS_FILTER_CHEVRON), Some(ChatListAction::OpenLabelFilter));
+        assert_eq!(control_action(FOCUS_ARCHIVED_ENTRY), Some(ChatListAction::OpenArchived));
         assert_eq!(control_action(FOCUS_SELECTION_CLOSE), Some(ChatListAction::SelectionClose));
         for action in
             [BulkAction::Archive, BulkAction::Mute, BulkAction::MarkRead, BulkAction::Delete]
@@ -2250,6 +2393,28 @@ mod tests {
         // here; the list walk owns its Enter.
         assert_eq!(control_action(FOCUS_LIST), None);
         assert_eq!(control_action("nav-chats"), None);
+    }
+
+    #[test]
+    fn chip_and_archived_focus_labels_match_the_paint() {
+        // The registry labels are the painted labels: All
+        // plain, the counted chips carrying their live
+        // count, and the Archived entry naming its count
+        // exactly while the entry stands.
+        let mut model = DemoModel::demo();
+        let labels = chip_labels(&model, Locale::En);
+        assert_eq!(labels[0], "All");
+        assert!(labels[1].starts_with("Unread "), "counted: {}", labels[1]);
+        assert_eq!(
+            archived_entry_focus_label(&model, false, Locale::En).as_deref(),
+            Some("Archived, 1")
+        );
+        assert_eq!(archived_entry_focus_label(&model, true, Locale::En), None);
+        model.set_filter(ChatFilter::Unread);
+        assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
+        model.set_filter(ChatFilter::All);
+        model.set_search_query("alya");
+        assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
     }
 
     #[test]
