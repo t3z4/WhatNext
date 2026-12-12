@@ -2865,6 +2865,16 @@ impl DemoModel {
         }
     }
 
+    pub fn set_saved(&mut self, id: ChatId, saved: bool) -> bool {
+        match self.chat_mut(id) {
+            Some(chat) => {
+                chat.saved = saved;
+                true
+            }
+            None => false,
+        }
+    }
+
     pub fn set_disappearing_secs(&mut self, id: ChatId, secs: u32) -> bool {
         match self.chat_mut(id) {
             Some(chat) => {

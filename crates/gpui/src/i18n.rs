@@ -5045,12 +5045,16 @@ mod tests {
         // thought bubble placeholder key the catalog
         // already carried, over the retired profile
         // row title and subtitle label sites, no
-        // catalog row added. 3045 at batch 49: the chat
+        // catalog row added. 3049 at batch 49: the chat
         // list lane search pill and clear disc keyboard
         // stops name the search and clear keys the
         // catalog already carried at their two registry
-        // label sites, no catalog row added.
-        assert_eq!(checked, 3045, "statically named lookup keys scanned");
+        // label sites, and the labels lane remove-contact
+        // row and its confirm name the remove, title,
+        // body and common remove keys the catalog
+        // already carried at their four sites, no
+        // catalog row added.
+        assert_eq!(checked, 3049, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17443,12 +17447,15 @@ mod tests {
         // lane root account block thought bubble
         // placeholder key literal lands over the retired
         // profile row title and subtitle key literals,
-        // no catalog row added. 7337 at batch 49: the
+        // no catalog row added. 7341 at batch 49: the
         // chat list lane search pill and clear disc
         // keyboard stops name the search and clear key
         // literals over keys the catalog already
-        // carried, no catalog row added.
-        assert_eq!(checked, 7337, "key-shaped literal sites scanned");
+        // carried, and the labels lane remove-contact
+        // row and confirm key literals land over keys
+        // the catalog already carried, no catalog row
+        // added.
+        assert_eq!(checked, 7341, "key-shaped literal sites scanned");
     }
 
     #[test]

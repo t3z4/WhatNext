@@ -15673,4 +15673,57 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED: the new rings and Tab walk in a real
   GPU window, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
+- Batch 49 labels lane (branch `feat/gpui-labels49`
+  over batch 48 integration `1c683ae`), the contact
+  dock audited against the egui user body. The
+  remove-contact row the egui dock closes its body
+  with was missing whole: no row after the delete
+  row, no confirm, no port verb and no live removal,
+  so a saved contact could be saved here and never
+  removed. The dock now paints the danger row after
+  the delete row for a saved direct contact alone,
+  the egui `is_saved_contact` gate over the standing
+  the saved-contacts report stamps on the chat, a
+  channel dock borrowing the anatomy and an unsaved
+  contact painting no row; the row asks the egui
+  remove-contact confirm whole, its title, its body
+  naming the person and the common remove verb. The
+  port verb names the phone form the save was keyed
+  by and dispatches the wire `RemoveContact` under a
+  bumped counter, a chat with no known number form
+  refusing before dispatch; only the matching
+  outcome drops the saved entry, under every form
+  naming the person, the standing restamping over
+  the roster, and a matching failure speaking its
+  words while dropping nothing, the egui pending
+  rule, a stale answer settling nothing. The demo
+  backend drops the standing locally. Two new tests
+  lock the row gate over the saved, unsaved, channel
+  and group cases, and the dispatch with the stale,
+  refused and matching outcomes over a LID-keyed
+  entry. The i18n pins move to 3047 checked and 7339
+  dotted for the row and confirm lookup sites over
+  keys the catalog already carried, 1829 central
+  keys and 574 GPUI-only unchanged, no catalog row
+  added. Gate on the lane box (folk-labels49,
+  immense-warthog-00547, rust large aarch64, https
+  clone reset to `1c683ae` plus the lane patch with
+  sha256
+  c8896b394d0c8c2cce4640616cf3dd62c7f10d154c7cce252087d77042e19995
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1017
+  gpui-app tests passed in the default configuration
+  (1015 before, 2 new) and 1069 with `headless-shots`
+  (1067 before, 2 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 310 shots, every
+  report line at `missing_tiles=0`, the contact dock
+  root among them. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, a live removal against a real account,
+  the groups in common section the egui dock carries
+  that this dock still does not, live QR pairing,
   Windows and macOS.

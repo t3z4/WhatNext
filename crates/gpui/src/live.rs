@@ -2035,6 +2035,15 @@ pub struct LiveBackend {
     /// whole on each report. The status audience base
     /// set and the picker's saved half.
     saved_contacts: BTreeMap<String, String>,
+    /// The removal counter each `RemoveContact`
+    /// dispatch bumps, echoed in its outcome so a late
+    /// answer cannot settle a newer removal, the egui
+    /// `contact_remove_seq`.
+    contact_remove_seq: u64,
+    /// The dock removal in flight: the phone named and
+    /// its counter. Only the matching outcome settles
+    /// it; a second dispatch replaces the wait whole.
+    pending_contact_remove: Option<(String, u64)>,
     /// The session name directory, the egui
     /// `session.names`: sender push names, direct-chat
     /// titles, and group and community member names by
@@ -2347,6 +2356,8 @@ impl LiveBackend {
             own_statuses: BTreeMap::new(),
             muted_status_authors: HashSet::new(),
             saved_contacts: BTreeMap::new(),
+            contact_remove_seq: 0,
+            pending_contact_remove: None,
             names: BTreeMap::new(),
             contact_alt_forms: HashMap::new(),
             status_audience: None,
@@ -6579,6 +6590,64 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            WireEvent::ContactRemoved { phone, request_id } => {
+                // Only the dock's own outstanding removal
+                // moves, the egui rule: the saved entry
+                // leaves at once under every form naming
+                // the person (the phone form the removal
+                // named, the canonical key the report
+                // filed it under, and each alt form
+                // resolving to the phone form), the
+                // standing restamps over the roster, and
+                // the audience event rebuilds the shell
+                // snapshot over it. The backend's next
+                // saved-contacts report replaces the set
+                // whole and agrees.
+                if self.pending_contact_remove.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
+                    self.pending_contact_remove = None;
+                    let jid = format!("{phone}@s.whatsapp.net");
+                    let canonical = self.contact_alt_forms.get(&jid).cloned();
+                    self.saved_contacts.remove(&jid);
+                    if let Some(canonical) = &canonical {
+                        self.saved_contacts.remove(canonical);
+                    }
+                    let alts: Vec<String> = self
+                        .contact_alt_forms
+                        .iter()
+                        .filter(|(_, form)| *form == &jid)
+                        .map(|(form, _)| form.clone())
+                        .collect();
+                    for form in alts {
+                        self.saved_contacts.remove(&form);
+                    }
+                    let saved: Vec<(String, bool)> = self
+                        .chats
+                        .keys()
+                        .map(|chat_jid| (chat_jid.clone(), self.chat_saved(chat_jid)))
+                        .collect();
+                    for (chat_jid, standing) in saved {
+                        if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                            entry.chat.saved = standing;
+                        }
+                    }
+                    self.pending.push(PortEvent::StatusAudienceChanged);
+                }
+            }
+            WireEvent::ContactRemoveFailed { phone, message, request_id } => {
+                // Only the dock's own outstanding removal
+                // moves, and the failure is spoken
+                // without dropping anything, the egui
+                // rule.
+                if self.pending_contact_remove.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
+                    self.pending_contact_remove = None;
+                    self.last_error = Some(message.clone());
+                    self.pending.push(PortEvent::ActionFailed(message));
+                }
+            }
             // Everything else (pairing, other media fetches, group and
             // administration, history
             // paging) belongs to surfaces the port does not model
@@ -10272,6 +10341,28 @@ impl BackendPort for LiveBackend {
             self.pending.push(PortEvent::ChannelUpdated(snapshot));
         }
         self.persist_account_sets();
+        Ok(())
+    }
+
+    fn remove_contact(&mut self, id: ChatId) -> BackendResult<()> {
+        self.poll();
+        let jid = self.chat_jid(id)?;
+        // The removal mutation is keyed by the bare
+        // phone-number form, like the save was: the
+        // chat's own number form, else the saved form
+        // resolving to or from it. A chat with no
+        // number form cannot name that key, so it
+        // refuses honestly instead of sending a
+        // removal that could only fail, the egui rule.
+        let phone = self
+            .contact_phone_form(&jid)
+            .ok_or(BackendError::Invalid("That contact has no phone number to remove."))?;
+        self.contact_remove_seq += 1;
+        let request_id = self.contact_remove_seq;
+        // The pending record arms only once the command
+        // left, so a refused dispatch waits on nothing.
+        self.send(WireCommand::RemoveContact { phone: phone.clone(), request_id })?;
+        self.pending_contact_remove = Some((phone, request_id));
         Ok(())
     }
 
@@ -22848,6 +22939,65 @@ mod tests {
             message: "block refused".to_owned(),
         });
         assert!(!live.chat(chat_id).unwrap().blocked, "the snapshot survived the seed");
+    }
+
+    #[test]
+    fn remove_contact_dispatches_and_only_its_outcome_drops_the_entry() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // The report keys the person by a LID canonical
+        // with the number form as its alt: the chat
+        // stands saved under either form.
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: "888@lid".to_owned(),
+                name: "Sarah Miller".to_owned(),
+                alt_jids: vec![DM.to_owned()],
+            }],
+        });
+        assert!(live.chat(chat_id).unwrap().saved);
+        live.drain_events();
+
+        live.remove_contact(chat_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::RemoveContact { phone, request_id: 1 }) if phone == "10000000001"
+        ));
+        assert!(live.chat(chat_id).unwrap().saved, "nothing drops before the answer");
+
+        // A stale answer naming another counter settles
+        // nothing.
+        live.apply_wire_event(WireEvent::ContactRemoved {
+            phone: "10000000001".to_owned(),
+            request_id: 99,
+        });
+        assert!(live.chat(chat_id).unwrap().saved, "a stale outcome drops nothing");
+
+        // The matching failure speaks and keeps the
+        // entry whole.
+        live.apply_wire_event(WireEvent::ContactRemoveFailed {
+            phone: "10000000001".to_owned(),
+            message: "removal refused".to_owned(),
+            request_id: 1,
+        });
+        assert!(live.chat(chat_id).unwrap().saved, "a refused removal drops nothing");
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ActionFailed("removal refused".to_owned())));
+
+        // A fresh dispatch bumps the counter; its
+        // matching answer drops the LID-keyed entry and
+        // restamps the chat.
+        live.remove_contact(chat_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::RemoveContact { phone, request_id: 2 }) if phone == "10000000001"
+        ));
+        live.apply_wire_event(WireEvent::ContactRemoved {
+            phone: "10000000001".to_owned(),
+            request_id: 2,
+        });
+        assert!(!live.chat(chat_id).unwrap().saved, "the entry is gone");
+        assert!(live.saved_contacts.is_empty(), "no ghost entry under any form");
     }
 
     #[test]
