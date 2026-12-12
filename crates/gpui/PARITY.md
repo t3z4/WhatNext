@@ -14370,3 +14370,55 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 46 labels lane (branch `feat/gpui-labels46`
+  over batch 45 `e08af71`), the business contact
+  dock's identity lines audited against the egui
+  dock. The dock folded the category line into the
+  business section as left-aligned prose and painted
+  no identity lines at all: no centred category, no
+  open line, and no Add or Share circles, where the
+  egui dock paints the category centred under the
+  name, the open summary in the accent while the
+  business is open now, and the two circles before
+  the marker line, batch 45 having settled the same
+  circles only on the browsed profile page. The
+  dock now paints the identity lines whole in that
+  order over a loaded profile, the circles in the
+  profile page's form answering through the one
+  shared shell rule each: Add opens the new-contact
+  form prefilled with the business name and number,
+  nothing saving until that form's Save runs, and
+  Share copies the name over the number, the name
+  alone when no number form is known, with the
+  profile copied toast. The hours status row also
+  takes the egui expander chevron, down while the
+  week's hours stand hidden and up while they show,
+  over the drill chevron it wore, and its closed
+  label names the closed-now key the egui row
+  names. One headless test locks the dock circles
+  landing on the share notice and the prefilled
+  contact form. The i18n pins move to 3015 checked
+  and 7303 dotted for the two circle label sites,
+  1829 central keys and 574 GPUI-only unchanged.
+  Gate on the lane box (folk-labels38,
+  endless-salmon-74692, rust large aarch64, https
+  clone reset to `e08af71` plus the lane patch with
+  sha256
+  2b6613e5b3f8f927a4e99ac83273e51baaad80d18f15af5e0a9a8be96dcdab00
+  identical local and box before this entry, paused
+  after; the first runs caught one type error and
+  one fmt wrap, the final tree re-gated whole on
+  the same box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 999 gpui-app
+  tests passed in the default configuration and
+  1046 with `headless-shots` (1045 before, 1 new;
+  0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No
+  capture run: no standing shot opens a business
+  contact dock. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint
+  and frame time, the identity lines live in a
+  real window over a real business, a contact save
+  from the prefilled form against a real account,
+  live QR pairing, Windows and macOS.

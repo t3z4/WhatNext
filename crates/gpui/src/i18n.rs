@@ -5012,8 +5012,12 @@ mod tests {
         // Account page the egui panel does not carry,
         // its Privacy door and the toast reasons behind
         // its dead-end rows, 24 lookup sites over no
-        // catalog row added or removed.
-        assert_eq!(checked, 3013, "statically named lookup keys scanned");
+        // catalog row added or removed. 3015 at batch
+        // 46: the labels lane dock business identity
+        // circles name the Add and Share keys the
+        // catalog already carried at their two dock
+        // label sites.
+        assert_eq!(checked, 3015, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17377,7 +17381,11 @@ mod tests {
         // lookup sites the checked pin records plus
         // the Indonesian sweep security caption
         // literal, no catalog row added or removed.
-        assert_eq!(checked, 7301, "key-shaped literal sites scanned");
+        // 7303 at batch 46: the labels lane dock
+        // business identity circles name the Add and
+        // Share key literal sites over keys the catalog
+        // already carried.
+        assert_eq!(checked, 7303, "key-shaped literal sites scanned");
     }
 
     #[test]
