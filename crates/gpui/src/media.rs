@@ -408,10 +408,23 @@ impl MediaItem {
     /// image kinds resolve pixels here; a document's
     /// preview bytes stay on the message, because its
     /// gallery row paints no tile and must not read as
-    /// a failed photo load. View-once items store no
-    /// source, whatever the message carries.
+    /// a failed photo load, but its size and page count
+    /// travel here: the row's size line reads them, the
+    /// egui Docs row's meta, and the message is the one
+    /// place the wire stated them. A size of zero or an
+    /// absent page count states nothing, so a fact the
+    /// caller already resolved stands. View-once items
+    /// store no source, whatever the message carries.
     pub fn apply_message_media(&mut self, message: &Message) {
         self.view_once = message.view_once;
+        if let MediaKind::Document { size_bytes, page_count, .. } = &mut self.kind {
+            if message.document_size_bytes > 0 {
+                *size_bytes = Some(message.document_size_bytes);
+            }
+            if message.document_page_count.is_some() {
+                *page_count = message.document_page_count;
+            }
+        }
         if matches!(
             self.kind,
             MediaKind::Photo | MediaKind::Video { .. } | MediaKind::Sticker | MediaKind::Gif { .. }
@@ -520,21 +533,20 @@ pub fn format_duration(secs: u32) -> String {
     }
 }
 
-/// Format a byte count for document rows, one decimal past
-/// kilobytes, the egui document row's treatment.
+/// Format a byte count for document rows, the egui
+/// document row's treatment (`doc_size`, the bubble's
+/// `human_size` whole): bytes below 1 KiB, whole KiB
+/// below 1 MiB, one decimal past it.
 #[must_use]
 pub fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
+    if bytes < 1024 {
         format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{} KB", bytes / 1024)
+    } else if bytes < 1024 * 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     } else {
-        format!("{value:.1} {}", UNITS[unit])
+        format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 
@@ -8614,7 +8626,10 @@ mod tests {
         assert_eq!(format_duration(65), "1:05");
         assert_eq!(format_duration(3661), "1:01:01");
         assert_eq!(format_bytes(512), "512 B");
-        assert_eq!(format_bytes(2048), "2.0 KB");
+        assert_eq!(format_bytes(2048), "2 KB");
+        assert_eq!(format_bytes(470 * 1024), "470 KB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 / 2), "1.5 MB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
         assert_eq!(link_host("https://example.com/a?b=1"), "example.com");
         assert_eq!(grid_columns(376.0), 3, "drawer width is three columns");
         assert_eq!(grid_columns(1200.0), 6, "global gallery caps at six");
@@ -8703,7 +8718,9 @@ mod tests {
         assert!(once.thumb.is_none() && once.full.is_none());
         assert!(once.tile_source().is_none());
         // A document item keeps its row state: preview
-        // bytes on the message never read as a photo load.
+        // bytes on the message never read as a photo load,
+        // and a message stating no document facts leaves
+        // the caller's resolved size standing.
         let mut document = item(
             photo.id.0,
             MediaKind::Document {
@@ -8715,6 +8732,26 @@ mod tests {
         document.apply_message_media(&photo);
         assert_eq!(document.load, LoadState::Ready);
         assert!(document.thumb.is_none() && document.full.is_none());
+        assert!(matches!(
+            document.kind,
+            MediaKind::Document { size_bytes: Some(2048), page_count: None, .. }
+        ));
+        // The size and page count the wire stated travel
+        // onto the item the shell mapped with none, so
+        // the Docs row paints its size line.
+        let mut stated = photo.clone();
+        stated.document_size_bytes = 470 * 1024;
+        stated.document_page_count = Some(12);
+        let mut mapped = document.clone();
+        if let MediaKind::Document { size_bytes, page_count, .. } = &mut mapped.kind {
+            *size_bytes = None;
+            *page_count = None;
+        }
+        mapped.apply_message_media(&stated);
+        assert!(matches!(
+            mapped.kind,
+            MediaKind::Document { size_bytes: Some(481_280), page_count: Some(12), .. }
+        ));
     }
 
     #[test]

@@ -14787,3 +14787,56 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 47 media lane (branch `feat/gpui-media47` over
+  batch 46 `ddec063`), auditing the gallery, viewer,
+  download, channel, community and status surfaces
+  against the egui panels. The gallery gates and
+  stale picks, viewer overflow, channel and community
+  confirmations and the status viewer menu stood at
+  parity. One real defect settled in the gallery
+  document row: its size line never painted, because
+  the shell mapped every document with no size and no
+  page count under a stale note that the model states
+  no size, where the model carries both from the wire
+  and the egui Docs row paints the size in its meta.
+  The one `apply_message_media` funnel now carries
+  the stated size and page count onto the document
+  item beside the pixels and view-once flag it
+  already carried, so the shell gallery and the
+  capture fixture mapping both paint the line, while
+  a zero size or absent page count states nothing
+  and leaves a caller-resolved fact standing. The
+  row's byte format also takes the egui treatment
+  whole (`doc_size`, the bubble's `human_size`):
+  whole kilobytes below a megabyte where it painted
+  one decimal, so a 470 KiB document reads 470 KB
+  as the bubble and the egui row read it. The
+  standing message-media and format tests grow the
+  stated facts, the unstated message leaving the
+  caller's size, and the whole-kilobyte readings;
+  no i18n string changed, so the pins stand at 3028
+  checked and 7314 dotted, 1829 central keys and 574
+  GPUI-only, recounted by the pin tests in the gate
+  below. Gate on the lane box (folk-media47,
+  artistic-ape-84121, rust large aarch64, https clone
+  reset to `ddec063` plus the lane patch with sha256
+  cb9562db1aa632281baa205772b207069c506fde39e92f79647092f93b26ff73
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first runs caught a missing
+  pattern field and the dotted-literal pin reading
+  the added fixture name, fixed in the patch above
+  and the final tree re-gated whole on the same
+  box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1003 gpui-app tests
+  passed in the default configuration and 1052 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot opens the
+  gallery Documents tab, and the demo document
+  states no size. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, a live document row
+  size line against a real account, Windows and
+  macOS.
