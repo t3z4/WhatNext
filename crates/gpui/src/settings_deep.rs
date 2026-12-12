@@ -10,7 +10,12 @@
 //! disappearing timer), Chats (theme, chat doodle, spell
 //! check, replace text with emoji, enter to send, autoplay
 //! animated images), Notifications, Storage and data, and
-//! Help and feedback. The Keyboard shortcuts root row opens
+//! Help and feedback. The root panel head is the egui
+//! one whole: the account name as its title, the search
+//! field under it, and the thought bubble over the own
+//! avatar large and centred, the whole block opening
+//! the account menu while the Profile row opens the
+//! editor. The Keyboard shortcuts root row opens
 //! the shortcuts dialog directly, the native entry's
 //! destination; no shortcuts page stands behind it, and
 //! the Chats theme row opens the theme chooser dialog the
@@ -210,7 +215,7 @@ pub enum SettingsPage {
     Root,
     /// Profile: the own-profile editor (photo, About,
     /// name, reserved username, phone), drilled from the
-    /// root profile block, the egui Edit profile panel.
+    /// root Profile row, the egui Edit profile panel.
     Profile,
     /// Privacy list.
     Privacy,
@@ -2225,6 +2230,7 @@ impl SettingsDeepState {
             | SettingsAction::FocusPinPassword
             | SettingsAction::EditSpellPersonal
             | SettingsAction::EditProfile
+            | SettingsAction::OpenAccountMenu
             | SettingsAction::EditProfileField(_)
             | SettingsAction::SaveProfileField(_)
             | SettingsAction::CancelProfileEdit
@@ -2307,8 +2313,12 @@ pub enum SettingsAction {
     /// Chats: the personal dictionary field was tapped;
     /// the caller owns the text and its persistence.
     EditSpellPersonal,
-    /// Root profile block and row: the profile editor.
+    /// Root profile row: the profile editor.
     EditProfile,
+    /// Root account block: the caller opens the account
+    /// menu, the egui avatar block's door; the Profile
+    /// row below it is the editor's own door.
+    OpenAccountMenu,
     /// Profile: open one field's inline editor.
     EditProfileField(ProfileField),
     /// Profile: commit the open field's draft. The caller
@@ -3228,8 +3238,42 @@ pub fn render_app_lock_setup<T: 'static>(
     render_page(SettingsPage::AppLockSetup, props, cx, on_action)
 }
 
+/// The root header title: the account name while one
+/// stands, else the page title. Drilled pages keep
+/// their own title whole.
+fn root_title(props: &SettingsDeepProps<'_>) -> String {
+    let page = props.state.page;
+    let name = props.profile_name.trim();
+    if page == SettingsPage::Root && !name.is_empty() {
+        name.to_owned()
+    } else {
+        label(page.title_key(), page.title(), props.locale).to_owned()
+    }
+}
+
+/// The thought bubble's line over the root avatar: the
+/// standing About, or the native placeholder while no
+/// About stands, the egui bubble whole.
+fn thought_bubble_text(props: &SettingsDeepProps<'_>) -> String {
+    let about = props.about.trim();
+    if about.is_empty() {
+        label("settings.panel_mood_hint", "Share a thought", props.locale).to_owned()
+    } else {
+        about.to_owned()
+    }
+}
+
+/// Root avatar disc diameter: a third of the panel
+/// width, the native measure the egui block paints
+/// (its radius is a sixth of the panel).
+const ROOT_AVATAR_D: f32 = WIDTH / 3.0;
+/// Thought bubble pill height, the egui bubble.
+const ROOT_BUBBLE_H: f32 = 34.0;
+
 /// Page header: back arrow left of the title on drilled
-/// pages, bare title at the root, the native settings header.
+/// pages, and at the root the account name as the title,
+/// the egui panel head; an unnamed account keeps the
+/// Settings title rather than an invented name.
 fn header<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -3292,7 +3336,7 @@ fn header<T: 'static>(
                 .truncate()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(label(page.title_key(), page.title(), props.locale)),
+                .child(root_title(props)),
         )
 }
 
@@ -3398,7 +3442,7 @@ fn root_entry_matches(entry: &RootEntry, query: &str, locale: Locale) -> bool {
 
 /// Whether the root search is filtering: a query of
 /// spaces alone filters nothing, the egui panel rule
-/// (it trims before deciding), so the profile block
+/// (it trims before deciding), so the account block
 /// stands and every row shows exactly as with no query.
 fn root_search_active(query: &str) -> bool {
     !query.trim().is_empty()
@@ -3413,8 +3457,7 @@ fn root_body<T: 'static>(
     let query = props.search_query;
     let mut children: Vec<AnyElement> = vec![search_field(props, cx, on_action).into_any_element()];
     if !root_search_active(query) {
-        children.push(profile_block(props, cx, on_action).into_any_element());
-        children.push(divider(theme).into_any_element());
+        children.push(account_block(props, cx, on_action).into_any_element());
     }
     let rows: Vec<&RootEntry> =
         ROOT_ROWS.iter().filter(|entry| root_entry_matches(entry, query, props.locale)).collect();
@@ -3550,36 +3593,40 @@ fn about_with_emoji(props: &SettingsDeepProps<'_>) -> String {
     }
 }
 
-/// Own identity at the panel top: avatar disc, name, About.
-/// Tapping opens the profile editor in the caller.
-fn profile_block<T: 'static>(
+/// The root account block, the egui panel head whole:
+/// the thought bubble over its two descending tail dots
+/// and the own avatar disc large and centred under
+/// them. The whole block is the account menu's door,
+/// as in egui; the Profile row below opens the editor.
+/// The bubble carries the standing About, or the native
+/// placeholder line while none stands.
+fn account_block<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Stateful<Div> {
     let theme = props.theme;
-    let name = if props.profile_name.is_empty() {
-        label("settings.panel_profile", "Profile", props.locale)
-    } else {
-        props.profile_name
-    }
-    .to_string();
-    let subtitle = if props.about.is_empty() {
-        label("settings.panel_profile_sub", "Name, profile photo, username", props.locale)
-            .to_string()
-    } else {
-        about_with_emoji(props)
-    };
-    register_button_stop("settings-deep-profile", name.clone(), SettingsAction::EditProfile);
-    let focused = stop_focused(props, "settings-deep-profile");
-    a11y::button(name.clone())
-        .with_description(subtitle.clone())
-        .apply(div().id("settings-deep-profile"))
+    let bubble = thought_bubble_text(props);
+    let name = props.profile_name.trim();
+    let block_label = if name.is_empty() { bubble.clone() } else { format!("{name}, {bubble}") };
+    register_button_stop(
+        "settings-deep-account",
+        block_label.clone(),
+        SettingsAction::OpenAccountMenu,
+    );
+    let focused = stop_focused(props, "settings-deep-account");
+    // Tail dots sized off the disc, the egui measure:
+    // the larger tucked under the pill, the smaller
+    // below it, pointing at the avatar.
+    let dot_big = ROOT_AVATAR_D * 0.15;
+    let dot_small = ROOT_AVATAR_D * 0.075;
+    a11y::button(block_label)
+        .apply(div().id("settings-deep-account"))
         .flex()
+        .flex_col()
         .items_center()
-        .gap(px(theme.spacing.s4))
         .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
+        .pb(px(theme.spacing.s3))
         .cursor_pointer()
         .when(focused, |el| {
             el.bg(theme.colors.bg_search.gpui())
@@ -3587,22 +3634,51 @@ fn profile_block<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(crate::avatar::seeded_bytes(
+        .child(
+            div()
+                .max_w_full()
+                .h(px(ROOT_BUBBLE_H))
+                .px(px(18.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .overflow_hidden()
+                .bg(theme.colors.bg_search.gpui())
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(div().truncate().child(bubble)),
+        )
+        .child(
+            div()
+                .mt(px(-dot_big * 0.225))
+                .size(px(dot_big))
+                .flex_none()
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui()),
+        )
+        .child(
+            div()
+                .mt(px(2.0))
+                .size(px(dot_small))
+                .flex_none()
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui()),
+        )
+        .child(div().mt(px(7.0)).child(crate::avatar::seeded_bytes(
             theme,
             props.profile_name,
             crate::avatar::AvatarKind::Own,
             props.own_photo,
-            56.0,
+            ROOT_AVATAR_D,
             0,
-        ))
-        .child(text_block(theme, name, subtitle))
+        )))
         .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, SettingsAction::EditProfile, cx);
+            on_action(this, SettingsAction::OpenAccountMenu, cx);
         }))
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
             if row_key_activates(event.keystroke.key.as_str()) {
                 cx.stop_propagation();
-                on_action(this, SettingsAction::EditProfile, cx);
+                on_action(this, SettingsAction::OpenAccountMenu, cx);
             }
         }))
 }
@@ -8960,6 +9036,45 @@ mod tests {
     }
 
     #[test]
+    fn root_head_matches_the_egui_account_block() {
+        // The egui panel head whole: the account name
+        // titles the root, the thought bubble carries
+        // the About or the native placeholder, and the
+        // avatar disc spans a third of the panel over
+        // the retired 56 pt profile row. The block asks
+        // the caller for the account menu and settles
+        // nothing itself; the Profile row stays the
+        // editor's door.
+        let state = SettingsDeepState::default();
+        let theme = Theme::for_scheme(Scheme::Dark);
+        let mut props = SettingsDeepProps::new(theme, &state);
+        props.profile_name = "Rifan";
+        props.about = "  Hey there  ";
+        assert_eq!(root_title(&props), "Rifan");
+        assert_eq!(thought_bubble_text(&props), "Hey there");
+        props.about = "   ";
+        assert_eq!(thought_bubble_text(&props), "Share a thought");
+        props.profile_name = "  ";
+        assert_eq!(root_title(&props), "Settings");
+        let drilled = SettingsDeepState { page: SettingsPage::Chats, ..Default::default() };
+        let mut props = SettingsDeepProps::new(theme, &drilled);
+        props.profile_name = "Rifan";
+        assert_eq!(root_title(&props), "Chat", "drilled pages keep their title");
+        assert!((ROOT_AVATAR_D - WIDTH / 3.0).abs() < 0.001);
+        assert_eq!(ROOT_BUBBLE_H, 34.0);
+        let mut state = SettingsDeepState::default();
+        assert!(!state.apply(SettingsAction::OpenAccountMenu));
+        assert_eq!(state.page, SettingsPage::Root);
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let block_start = src.find("fn account_block").expect("account block");
+        let block_end = block_start + src[block_start..].find("fn root_row").expect("root row");
+        let block = &src[block_start..block_end];
+        assert!(block.contains("OpenAccountMenu"), "the block opens the account menu");
+        assert!(block.contains("ROOT_AVATAR_D"), "the disc paints at the native measure");
+        assert!(!block.contains(concat!("Edit", "Profile")), "the block never opens the editor");
+    }
+
+    #[test]
     fn segmented_track_matches_the_egui_anatomy() {
         // The egui segmented track whole: the group
         // label semibold in the secondary tone, the
@@ -9004,7 +9119,7 @@ mod tests {
         assert!(!root_entry_matches(privacy, "renderer", Locale::En));
         assert!(root_entry_matches(&ROOT_ROWS[5], "renderer", Locale::En));
         assert!(root_entry_matches(privacy, "privasi diblokir", Locale::Id));
-        // Spaces alone filter nothing: the profile block
+        // Spaces alone filter nothing: the account block
         // stands, the egui trim rule.
         assert!(!root_search_active(""));
         assert!(!root_search_active("   "));

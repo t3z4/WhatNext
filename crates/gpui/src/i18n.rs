@@ -5034,8 +5034,13 @@ mod tests {
         // delete and unfollow keys the catalogs
         // already carried at its row sites over the
         // Search and Exit row sites it retires, no
+        // catalog row added. 3038 at batch 48: the
+        // shell lane root account block names the
+        // thought bubble placeholder key the catalog
+        // already carried, over the retired profile
+        // row title and subtitle label sites, no
         // catalog row added.
-        assert_eq!(checked, 3039, "statically named lookup keys scanned");
+        assert_eq!(checked, 3038, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17418,8 +17423,12 @@ mod tests {
         // and test key literal sites land over keys
         // the catalogs already carried, over the
         // retired Search and Exit row literals, no
-        // catalog row added.
-        assert_eq!(checked, 7331, "key-shaped literal sites scanned");
+        // catalog row added. 7330 at batch 48: the
+        // shell lane root account block thought
+        // bubble placeholder key literal lands over
+        // the retired profile row title and subtitle
+        // key literals, no catalog row added.
+        assert_eq!(checked, 7330, "key-shaped literal sites scanned");
     }
 
     #[test]

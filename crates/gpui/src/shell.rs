@@ -13010,6 +13010,14 @@ impl Shell {
                 self.open_profile_editor(None, cx);
                 return;
             }
+            SettingsAction::OpenAccountMenu => {
+                // The root account block opens the account
+                // menu, the egui avatar block's door, the
+                // same switcher the rail avatar opens.
+                self.open_account_switcher();
+                cx.notify();
+                return;
+            }
             SettingsAction::OpenShortcutsDialog => {
                 // The root row opens the modal directly,
                 // the egui panel row's destination; the
@@ -40505,7 +40513,7 @@ mod tests {
         };
         let root_stops = vec![
             stop("settings-deep-search", SettingsAction::EditSettingsSearch),
-            stop("settings-deep-profile", SettingsAction::EditProfile),
+            stop("settings-deep-account", SettingsAction::OpenAccountMenu),
         ];
         let base = || {
             focus_entries(
