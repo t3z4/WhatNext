@@ -16765,8 +16765,11 @@ impl Shell {
                 // channels live in their own, the egui filter
                 // rule: global search is not a door around
                 // the folder gate. Archived chats stay, the
-                // plain-list search rule.
-                .filter(|chat| !chat.locked && !chat.is_channel())
+                // plain-list search rule. Phantom rows hide
+                // as in the chat list.
+                .filter(|chat| {
+                    !chat.locked && !chat.is_channel() && !self.model().is_phantom_chat(chat)
+                })
                 // Word by word in any order, each word
                 // against name or preview, the egui
                 // chat-list search rule.
@@ -16821,7 +16824,12 @@ impl Shell {
             .model()
             .chats()
             .iter()
-            .filter(|chat| !chat.archived && !chat.locked && !chat.is_channel())
+            .filter(|chat| {
+                !chat.archived
+                    && !chat.locked
+                    && !chat.is_channel()
+                    && !self.model().is_phantom_chat(chat)
+            })
             .collect();
         recent.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
         search::SearchProps {

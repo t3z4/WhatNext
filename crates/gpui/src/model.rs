@@ -240,6 +240,35 @@ impl Chat {
     pub fn is_broadcast(&self) -> bool {
         self.kind == ChatKind::Broadcast
     }
+
+    /// A phantom direct row: a history record for
+    /// someone never messaged, whose preview is only
+    /// the encryption notice or nothing at all, the
+    /// egui `ChatFilter::matches` guard (owner report
+    /// 9 Dec 2026). Unread, pinned, favorite and Meta
+    /// AI rows are real by those signals, and archived
+    /// and locked rows keep their folders, so none of
+    /// them is a phantom. The list seats hide a
+    /// phantom unless a cached message stands behind
+    /// it ([`DemoModel::is_phantom_chat`]); the row
+    /// itself stays in the roster, so opening it from
+    /// a contact still works and a real message moves
+    /// the preview and returns it on its own.
+    #[must_use]
+    pub fn is_phantom(&self) -> bool {
+        self.kind == ChatKind::Direct
+            && !self.meta_ai
+            && !self.archived
+            && !self.locked
+            && self.unread_count == 0
+            && !self.pinned
+            && !self.favorite
+            && matches!(
+                self.preview.trim(),
+                "" | "Messages and calls are end-to-end encrypted."
+                    | "Messages and calls are now end-to-end encrypted."
+            )
+    }
 }
 
 /// The assistant's legacy phone-number address, the egui
@@ -2568,6 +2597,21 @@ impl DemoModel {
         self.search_query.clear();
     }
 
+    /// Whether `chat` stands as a phantom row in this
+    /// model: the [`Chat::is_phantom`] roster rule,
+    /// unless a cached message stands behind the chat.
+    /// The egui preview syncs from the loaded last
+    /// message, so a chat with messages there never
+    /// reads as a phantom; this model's preview can
+    /// still stand empty over a cached message (the
+    /// demo rows, a roster refresh that stated none),
+    /// and hiding a real conversation over that would
+    /// trade the pollution for a disappearance.
+    #[must_use]
+    pub fn is_phantom_chat(&self, chat: &Chat) -> bool {
+        chat.is_phantom() && self.last_message(chat.id).is_none()
+    }
+
     /// Chats passing the active filter and search query, pinned first and
     /// then by most recent activity. Ties break by name, then id, so the
     /// order is stable across runs. A typed query on the
@@ -2581,6 +2625,7 @@ impl DemoModel {
         let mut visible: Vec<&Chat> = self
             .chats
             .iter()
+            .filter(|chat| !self.is_phantom_chat(chat))
             .filter(|chat| self.filter.matches_search(chat, !tokens.is_empty()))
             .filter(|chat| match self.label_filter_label() {
                 Some(label) => label.chat_ids.contains(&chat.id),
@@ -4444,6 +4489,69 @@ mod tests {
         reply.deleted = true;
         sealed.set_search_query("spike flag");
         assert!(sealed.visible_chats().is_empty(), "deleted body never matches");
+    }
+
+    #[test]
+    fn phantom_direct_rows_hide_until_a_real_signal_stands() {
+        // The egui phantom guard whole: a direct chat
+        // whose preview is only the encryption notice
+        // or nothing, with no unread, pin, favorite or
+        // bot standing, is a history record for someone
+        // never messaged and hides from the plain list
+        // and its search alike, while archived and
+        // locked rows keep their folders and a cached
+        // message or a real preview returns the row.
+        let mut model = DemoModel::demo();
+        let mut phantom = Chat::new(40, "Never Messaged", ChatKind::Direct, "", 9_999);
+        phantom.preview = "Messages and calls are end-to-end encrypted.".to_owned();
+        model.chats.push(phantom);
+        let mut blank = Chat::new(41, "Blank Preview", ChatKind::Direct, "", 9_998);
+        blank.preview = "  ".to_owned();
+        model.chats.push(blank);
+        assert!(!visible_ids(&model).contains(&40));
+        assert!(!visible_ids(&model).contains(&41));
+        model.set_search_query("never messaged");
+        assert!(model.visible_chats().is_empty(), "search does not surface a phantom");
+        model.clear_search();
+        // Each real signal returns its row on its own.
+        for signal in ["unread", "pinned", "favorite", "meta", "preview", "message"] {
+            let mut model = model.clone();
+            let chat = model.chats.iter_mut().find(|chat| chat.id == ChatId(40)).unwrap();
+            match signal {
+                "unread" => chat.unread_count = 1,
+                "pinned" => chat.pinned = true,
+                "favorite" => chat.favorite = true,
+                "meta" => chat.meta_ai = true,
+                "preview" => chat.preview = "see you".to_owned(),
+                _ => model.messages.push(Message::incoming(
+                    900,
+                    40,
+                    "Never Messaged",
+                    "hello",
+                    9_999,
+                )),
+            }
+            assert!(visible_ids(&model).contains(&40), "{signal} returns the row");
+        }
+        // Archived and locked phantoms keep their
+        // folders: the Archived destination and the
+        // plain-list search still find the archived one.
+        let chat = model.chats.iter_mut().find(|chat| chat.id == ChatId(40)).unwrap();
+        chat.archived = true;
+        model.set_filter(ChatFilter::Archived);
+        assert!(visible_ids(&model).contains(&40));
+        model.set_filter(ChatFilter::All);
+        model.set_search_query("never messaged");
+        assert_eq!(visible_ids(&model), vec![40]);
+        model.clear_search();
+        assert!(model.set_locked(ChatId(40), true));
+        assert!(!model.chat(ChatId(40)).unwrap().is_phantom());
+        // The demo rows stand over cached messages, so
+        // reading one never hides it: Citra's preview
+        // field is empty and her voice note is the fact.
+        let mut model = DemoModel::demo();
+        assert!(model.mark_read(ChatId(4)));
+        assert!(visible_ids(&model).contains(&4));
     }
 
     #[test]

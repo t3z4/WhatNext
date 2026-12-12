@@ -9907,9 +9907,22 @@ impl BackendPort for LiveBackend {
         // preview and sender, and message bodies with
         // deleted and view-once content sealed out.
         let tokens = crate::model::search_tokens(query);
+        // Phantom direct rows hide here as in the
+        // painted list, unless a cached message stands
+        // behind the chat, the model rule over this
+        // cache's own facts.
+        let messaged: std::collections::HashSet<&str> = self
+            .chats
+            .iter()
+            .filter(|(_, entry)| entry.chat.is_phantom())
+            .map(|(jid, _)| jid.as_str())
+            .filter(|jid| self.messages.keys().any(|(chat_jid, _)| chat_jid == jid))
+            .collect();
         let mut visible: Vec<Chat> = self
             .chats
-            .values()
+            .iter()
+            .filter(|(jid, entry)| !entry.chat.is_phantom() || messaged.contains(jid.as_str()))
+            .map(|(_, entry)| entry)
             .filter(|entry| filter.matches_search(&entry.chat, !tokens.is_empty()))
             .filter(|entry| {
                 if tokens.is_empty() {
@@ -9956,6 +9969,10 @@ impl BackendPort for LiveBackend {
                 .then_with(|| a.id.cmp(&b.id))
         });
         visible
+    }
+
+    fn roster_chats(&self) -> Vec<Chat> {
+        self.chats.values().map(|entry| entry.chat.clone()).collect()
     }
 
     fn chat(&self, id: ChatId) -> BackendResult<Chat> {
@@ -14976,7 +14993,15 @@ mod tests {
             jid: jid.to_owned(),
             title: title.to_owned(),
             kind,
-            preview: String::new(),
+            // A real direct row carries its last
+            // message's preview; an empty one is a
+            // phantom row, which the phantom test
+            // states explicitly.
+            preview: if kind == LiveChatKind::Dm {
+                "recent words".to_owned()
+            } else {
+                String::new()
+            },
             preview_sender: None,
             timestamp,
             unread: 0,
@@ -16705,6 +16730,46 @@ mod tests {
         let mut view = live.snapshot();
         view.set_search_query("joest lab");
         assert_eq!(view.visible_chats().len(), 1);
+    }
+
+    #[test]
+    fn phantom_roster_rows_hide_until_a_message_lands() {
+        // A roster direct chat whose preview is only
+        // the encryption notice, with no unread, pin or
+        // favorite standing, is a history record for
+        // someone never messaged: the port list and its
+        // search hide it as the painted list does, an
+        // archived one keeps its folder, and a filed
+        // message returns the row whole.
+        let (mut live, _cmd_rx) = manual();
+        let mut phantom = live_chat(DM, "Never Messaged", LiveChatKind::Dm, 1_700_000_300);
+        phantom.preview = "Messages and calls are now end-to-end encrypted.".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(phantom.clone()));
+        assert!(live.chats(ChatFilter::All, "").is_empty());
+        assert!(live.chats(ChatFilter::All, "never").is_empty());
+        // The snapshot still carries the row, so the
+        // chat itself stays openable from a contact.
+        assert_eq!(live.snapshot().chats().len(), 1);
+        assert!(live.snapshot().visible_chats().is_empty());
+        phantom.archived = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(phantom));
+        assert_eq!(live.chats(ChatFilter::Archived, "").len(), 1);
+        assert_eq!(live.chats(ChatFilter::All, "never").len(), 1);
+        let mut unarchived = live_chat(DM, "Never Messaged", LiveChatKind::Dm, 1_700_000_400);
+        unarchived.preview = "Messages and calls are now end-to-end encrypted.".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(unarchived));
+        assert!(live.chats(ChatFilter::All, "").is_empty());
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Never Messaged".to_owned()),
+            "first real words",
+            1_700_000_500,
+            false,
+        )));
+        let found = live.chats(ChatFilter::All, "");
+        assert_eq!(found.len(), 1, "a real message returns the row");
+        assert_eq!(found[0].preview, "first real words");
     }
 
     #[test]

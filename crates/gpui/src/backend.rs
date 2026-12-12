@@ -1868,6 +1868,22 @@ pub trait BackendPort {
     /// body, case-insensitive), in chat-list order.
     fn chats(&self, filter: ChatFilter, query: &str) -> Vec<Chat>;
 
+    /// Every roster row whole, archived, locked and
+    /// phantom rows included: the snapshot assembly
+    /// reads the roster itself, never a filtered list,
+    /// so a row the list hides (a phantom, a locked
+    /// chat, the just-filed self chat) still stands in
+    /// the model its conversation opens from. The
+    /// default unions the plain and archived lists,
+    /// which is the whole roster only for a backend
+    /// with no hidden rows; the shipped backends
+    /// answer their roster directly.
+    fn roster_chats(&self) -> Vec<Chat> {
+        let mut chats = self.chats(ChatFilter::All, "");
+        chats.extend(self.chats(ChatFilter::Archived, ""));
+        chats
+    }
+
     fn chat(&self, id: ChatId) -> BackendResult<Chat>;
 
     /// The chat this account already has at `jid`, for a
@@ -4073,8 +4089,7 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
     backend: &B,
     now: Option<i64>,
 ) -> DemoModel {
-    let mut chats = backend.chats(ChatFilter::All, "");
-    chats.extend(backend.chats(ChatFilter::Archived, ""));
+    let chats = backend.roster_chats();
     let messages: Vec<Message> =
         chats.iter().flat_map(|chat| backend.messages(chat.id).unwrap_or_default()).collect();
     let statuses = backend.statuses();
@@ -4617,6 +4632,7 @@ impl BackendPort for DemoBackend {
             .model
             .chats()
             .iter()
+            .filter(|chat| !self.model.is_phantom_chat(chat))
             .filter(|chat| filter.matches_search(chat, !tokens.is_empty()))
             .filter(|chat| tokens.is_empty() || self.model.chat_matches_search(chat, &tokens))
             .cloned()
@@ -4629,6 +4645,10 @@ impl BackendPort for DemoBackend {
                 .then_with(|| a.id.cmp(&b.id))
         });
         visible
+    }
+
+    fn roster_chats(&self) -> Vec<Chat> {
+        self.model.chats().to_vec()
     }
 
     fn chat(&self, id: ChatId) -> BackendResult<Chat> {
