@@ -2351,6 +2351,11 @@ enum MenuKind {
     ListKebab,
     ConversationMore,
     Message(MessageId),
+    /// The failed disc's two-row menu for one failed
+    /// own message, Resend and Delete, anchored at
+    /// the disc press like the message menu anchors
+    /// at its bubble, with no reaction strip.
+    FailedMessage(MessageId),
     /// The chat-row context menu for one chat, anchored
     /// at the right-click point or under its hover
     /// chevron. Its Mute flyout stands beside it.
@@ -4986,7 +4991,11 @@ impl Shell {
                         self.msg_choice = None;
                         self.choice_highlight = None;
                     }
-                    if self.menu == Some(MenuKind::Message(message_id)) {
+                    if matches!(
+                        self.menu,
+                        Some(MenuKind::Message(id) | MenuKind::FailedMessage(id))
+                            if id == message_id
+                    ) {
                         self.close_menu();
                     }
                 }
@@ -8478,8 +8487,8 @@ impl Shell {
                 );
                 items
             }
-            MenuKind::Message(id) => self
-                .message_menu_rows(id)
+            MenuKind::Message(id) | MenuKind::FailedMessage(id) => self
+                .message_menu_rows_for(kind, id)
                 .iter()
                 .map(|row| {
                     let label = i18n::t(row.label_key(), self.locale);
@@ -8533,8 +8542,14 @@ impl Shell {
         }
     }
 
-    fn message_menu_rows(&self, id: MessageId) -> Vec<MessageMenuRow> {
+    /// The rows one message menu paints: the context
+    /// rows, or the failed disc's two rows for its
+    /// menu kind, both from the pure row sets.
+    fn message_menu_rows_for(&self, kind: MenuKind, id: MessageId) -> Vec<MessageMenuRow> {
         match self.open_message(id) {
+            Some(message) if matches!(kind, MenuKind::FailedMessage(_)) => {
+                msgmenu::failed_menu_rows(&message)
+            }
             Some(message) => msgmenu::message_menu_rows(&message, self.message_menu_context(id)),
             None => Vec::new(),
         }
@@ -9066,6 +9081,7 @@ impl Shell {
                 }
             }
             MessageMenuRow::Download => self.download_message_media(id, cx),
+            MessageMenuRow::Resend => self.resend_failed(id, cx),
             MessageMenuRow::Delete
             | MessageMenuRow::DeleteForMe
             | MessageMenuRow::DeleteForEveryone => {
@@ -9077,6 +9093,54 @@ impl Shell {
                     cx.notify();
                 }
             }
+        }
+    }
+
+    /// One failed disc menu pick, the egui
+    /// `draw_failed_menu` dispatch: Resend
+    /// re-dispatches the failed echo through the
+    /// port, and Delete parks the for-me-only forms
+    /// dialog (a failed message never landed on the
+    /// server, so Delete for everyone is not
+    /// offered). A pick whose message settled or
+    /// left under the menu dispatches nothing.
+    fn on_failed_menu_row(&mut self, id: MessageId, row: MessageMenuRow, cx: &mut Context<Self>) {
+        if !self.conversation_painted() {
+            return;
+        }
+        let Some(message) = self.open_message(id) else { return };
+        if msgmenu::failed_menu_rows(&message).is_empty() {
+            return;
+        }
+        match row {
+            MessageMenuRow::Resend => self.resend_failed(id, cx),
+            MessageMenuRow::Delete => {
+                if let Some(chat_id) = self.open_chat {
+                    self.msg_choice = Some(MsgChoice::DeleteForms {
+                        chat_id,
+                        message_id: id,
+                        everyone: false,
+                        for_me: true,
+                    });
+                    cx.notify();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Re-dispatch one failed own send through the
+    /// port: the echo flips back to Sending on the
+    /// same bubble, and a refusal keeps the failure
+    /// standing and toasts its words, the egui rule.
+    fn resend_failed(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        match self.backend.resend_failed_message(id) {
+            Ok(()) => {
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Remeasure);
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
         }
     }
 
@@ -9188,7 +9252,9 @@ impl Shell {
         self.end_caption_edit();
         let viewport = (self.platform.window.width, self.platform.window.height);
         let rows = match kind {
-            MenuKind::Message(id) => self.message_menu_rows(id),
+            MenuKind::Message(id) | MenuKind::FailedMessage(id) => {
+                self.message_menu_rows_for(kind, id)
+            }
             _ => Vec::new(),
         };
         let row_rows = match kind {
@@ -9228,8 +9294,13 @@ impl Shell {
                 .is_some_and(|message| msgmenu::reaction_strip_allowed(&message)),
             _ => false,
         };
-        let context =
-            matches!(kind, MenuKind::Message(_) | MenuKind::RowChat(_) | MenuKind::RowLabels(_));
+        let context = matches!(
+            kind,
+            MenuKind::Message(_)
+                | MenuKind::FailedMessage(_)
+                | MenuKind::RowChat(_)
+                | MenuKind::RowLabels(_)
+        );
         let height = if matches!(kind, MenuKind::RowLabels(_)) {
             rowmenu::checklist_height(items.len(), viewport.1)
         } else if context {
@@ -9261,7 +9332,7 @@ impl Shell {
                 (rail + platform::LIST_PANEL_WIDTH - 16.0 - self.menu_width, 56.0)
             }
             MenuKind::ConversationMore => (viewport.0 - 272.0, 56.0),
-            MenuKind::Message(id) => {
+            MenuKind::Message(id) | MenuKind::FailedMessage(id) => {
                 // Anchored to the bubble that opened it:
                 // the captured press point when a pointer
                 // opened it, else the bubble's side and
@@ -9630,6 +9701,11 @@ impl Shell {
                 // as painted, never a recomputed row set.
                 if let Some(row) = snapshot_rows.get(index).copied() {
                     self.on_message_menu_row(id, row, cx);
+                }
+            }
+            (MenuKind::FailedMessage(id), index) => {
+                if let Some(row) = snapshot_rows.get(index).copied() {
+                    self.on_failed_menu_row(id, row, cx);
                 }
             }
             (MenuKind::RowChat(id), index) => {
@@ -10987,6 +11063,7 @@ impl Shell {
                 | ConversationAction::OpenOrder(_)
                 | ConversationAction::OpenPreviewLink(_)
                 | ConversationAction::OpenNotice(_)
+                | ConversationAction::FailedMessage(_)
                 | ConversationAction::QuoteJump(..)
                 | ConversationAction::OpenEncryptionNotice => return,
                 _ => {}
@@ -11008,6 +11085,9 @@ impl Shell {
             ConversationAction::Search => self.open_in_chat_search(cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
+            ConversationAction::FailedMessage(id) => {
+                self.open_menu(MenuKind::FailedMessage(id), cx)
+            }
             ConversationAction::QuoteJump(quoting, target) => {
                 // A self-named target is corrupt data,
                 // not a jump: it refuses outright, the
@@ -28072,12 +28152,17 @@ impl Shell {
         // so it mirrors the keyboard state every frame.
         self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
         let surface = match kind {
-            MenuKind::Message(id) => {
-                // A tombstone menu carries no reaction strip.
-                let strip = self
-                    .open_message(id)
-                    .filter(msgmenu::reaction_strip_allowed)
-                    .map(|_| self.reaction_strip(id, theme, cx));
+            MenuKind::Message(id) | MenuKind::FailedMessage(id) => {
+                // A tombstone menu carries no reaction
+                // strip, and the failed disc menu never
+                // carries one.
+                let strip = if matches!(kind, MenuKind::FailedMessage(_)) {
+                    None
+                } else {
+                    self.open_message(id)
+                        .filter(msgmenu::reaction_strip_allowed)
+                        .map(|_| self.reaction_strip(id, theme, cx))
+                };
                 primitives::context_menu_with_header(
                     theme,
                     &self.context_menu_state,

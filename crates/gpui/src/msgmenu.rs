@@ -10,13 +10,16 @@
 //! Download, and the Delete form last. Report to admins
 //! is the one row the egui menu does not carry; it
 //! stands in the Report position the group surface
-//! already shipped.
+//! already shipped. The failed-send disc carries its
+//! own two-row menu instead (`failed_menu_rows`), the
+//! egui `draw_failed_menu`: Resend and Delete, no
+//! reaction strip and no other rows.
 //!
 //! The shell paints these rows and runs the picks; this
 //! module only decides, so the menu order per context is
 //! testable without a window.
 
-use crate::model::{Message, MessageKind, Sender};
+use crate::model::{Message, MessageKind, MessageStatus, Sender};
 
 /// One pickable row of the message menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +53,11 @@ pub enum MessageMenuRow {
     DeleteForMe,
     /// The single-form row a channel's own post carries.
     DeleteForEveryone,
+    /// Re-dispatch one failed own send, the failed
+    /// disc menu's first row. The context menu never
+    /// carries it: resending lives on the disc, the
+    /// egui exclusion.
+    Resend,
 }
 
 impl MessageMenuRow {
@@ -75,6 +83,7 @@ impl MessageMenuRow {
             Self::Delete => "common.delete",
             Self::DeleteForMe => "menu.delete_for_me",
             Self::DeleteForEveryone => "menu.delete_for_everyone",
+            Self::Resend => "menu.resend",
         }
     }
 
@@ -210,6 +219,24 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
 #[must_use]
 pub fn reaction_strip_allowed(message: &Message) -> bool {
     !message.deleted
+}
+
+/// The failed disc menu's rows, the egui
+/// `draw_failed_menu` whole: Resend, then the plain
+/// Delete row whose follow-up dialog names the
+/// for-me form alone (a failed message never landed
+/// on the server, so Delete for everyone is not
+/// offered). Only a failed own message that still
+/// stands carries the menu; anything else answers
+/// no rows, so a stale disc tap after the send
+/// settled or the message left opens nothing.
+#[must_use]
+pub fn failed_menu_rows(message: &Message) -> Vec<MessageMenuRow> {
+    if message.sender == Sender::Me && message.status == MessageStatus::Failed && !message.deleted {
+        vec![MessageMenuRow::Resend, MessageMenuRow::Delete]
+    } else {
+        Vec::new()
+    }
 }
 
 /// The menu origin anchored to the bubble point that
@@ -566,5 +593,30 @@ mod tests {
         tombstone.deleted = true;
         let rows = message_menu_rows(&tombstone, Default::default());
         assert!(!rows.contains(&MessageMenuRow::MessageInfo));
+    }
+
+    #[test]
+    fn failed_disc_menu_carries_resend_and_delete_alone() {
+        // The egui disc menu: two rows, Resend neutral
+        // and Delete in the danger ink, and the context
+        // menu over the same message never carries
+        // Resend.
+        let mut failed = message(true, MessageKind::Text);
+        failed.status = MessageStatus::Failed;
+        assert_eq!(failed_menu_rows(&failed), [MessageMenuRow::Resend, MessageMenuRow::Delete]);
+        assert!(!MessageMenuRow::Resend.danger());
+        assert!(MessageMenuRow::Delete.danger());
+        assert!(
+            !message_menu_rows(&failed, Default::default()).contains(&MessageMenuRow::Resend),
+            "resend lives on the disc, not the context menu"
+        );
+        // A settled, received or tombstoned message
+        // carries no disc menu.
+        assert!(failed_menu_rows(&message(true, MessageKind::Text)).is_empty());
+        let mut received = message(false, MessageKind::Text);
+        received.status = MessageStatus::Failed;
+        assert!(failed_menu_rows(&received).is_empty());
+        failed.deleted = true;
+        assert!(failed_menu_rows(&failed).is_empty());
     }
 }

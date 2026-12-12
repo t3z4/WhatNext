@@ -5045,8 +5045,11 @@ mod tests {
         // thought bubble placeholder key the catalog
         // already carried, over the retired profile
         // row title and subtitle label sites, no
-        // catalog row added.
-        assert_eq!(checked, 3043, "statically named lookup keys scanned");
+        // catalog row added. 3044 at batch 49: the
+        // conversation lane failed disc menu names the
+        // resend key the catalog already carried at
+        // its row label site, no catalog row added.
+        assert_eq!(checked, 3044, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17439,8 +17442,11 @@ mod tests {
         // lane root account block thought bubble
         // placeholder key literal lands over the retired
         // profile row title and subtitle key literals,
-        // no catalog row added.
-        assert_eq!(checked, 7335, "key-shaped literal sites scanned");
+        // no catalog row added. 7336 at batch 49: the
+        // conversation lane failed disc menu resend
+        // key literal lands over the key the catalog
+        // already carried, no catalog row added.
+        assert_eq!(checked, 7336, "key-shaped literal sites scanned");
     }
 
     #[test]

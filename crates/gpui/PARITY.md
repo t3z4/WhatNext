@@ -15546,3 +15546,66 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 49 conversation lane (branch
+  `feat/gpui-conv49` over batch 48 integration
+  `1c683ae`), auditing the failed-send surface
+  against the egui disc and its menu. The red disc
+  painted beside a failed own bubble, but its tap
+  opened the full context menu, where the egui
+  `draw_failed_menu` offers exactly two rows in
+  place, Resend and Delete, with no reaction strip,
+  and the context menu itself never carries Resend;
+  no port route re-dispatched a failed echo at all,
+  so a failed text, location or contact send had
+  no remedy but delete. The disc now asks for its
+  own two-row menu anchored at the disc press,
+  Resend neutral and Delete in the danger ink,
+  Delete parking the for-me-only forms dialog
+  because a failed message never landed on the
+  server, and a stale disc tap after the send
+  settled or the message left opens nothing. The
+  port gains `resend_failed_message` on the egui
+  rule whole: only a failed own echo that still
+  stands resends, the retry goes out under the
+  echo's own protocol id so a failure that landed
+  after the write dedupes at the recipient instead
+  of doubling, text carries its filed mentions and
+  goes out plain without the unretained quote,
+  location resends the coordinates its echo now
+  files beside it, contact resends its card, media
+  keeps no bytes and refuses, and the echo flips
+  back to Sending only once the dispatch left, so
+  a refused resend keeps the failure standing and
+  retryable and toasts its words; the demo echo
+  settles Sent on the same bubble. The egui
+  comment and interactive-answer resends have no
+  wire command on this surface yet, so they stand
+  outside the slice rather than degrading to plain
+  text. Two new tests lock the disc rows, the
+  context menu exclusion and the settled, received
+  and tombstoned refusals, and the live resend
+  under the echo's own wire id with its mentions,
+  the Sending flip, the second-resend refusal
+  without a command, and the location coordinates.
+  The i18n pins move to 3044 checked and 7336
+  dotted for the resend key the catalog already
+  carried, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added. Gate on the
+  lane box (folk-conv49, intimate-poodle-81498,
+  rust large aarch64, lane patch with sha256
+  0ed71d17ac4b2033f7afe63c032fbd52421f8706df98a906ea05f43adb18f732
+  verified identical against the local diff before
+  this entry, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 1017 gpui-app tests passed in
+  the default configuration (1015 before, 2 new)
+  and 1069 with `headless-shots` (1067 before, 2
+  new; 0 failed in both). No capture run: no
+  standing shot opens the failed disc menu. Still
+  UNVERIFIED: the disc menu painted live in a real
+  window over a real account, a real failed send
+  resent and deduped at the recipient, the comment
+  and interactive-answer resends, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.

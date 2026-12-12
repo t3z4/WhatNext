@@ -319,8 +319,12 @@ pub enum ConversationAction {
     Search,
     /// Header overflow button.
     More,
-    /// A bubble (or its failed disc) tapped: context menu / resend.
+    /// A bubble tapped: its context menu.
     Message(MessageId),
+    /// A failed bubble's error disc tapped: the
+    /// two-row resend/delete menu, the egui disc menu,
+    /// never the context menu.
+    FailedMessage(MessageId),
     /// A bubble pressed at this window point: the menu
     /// anchor the tap that follows opens from.
     MessageAnchor(MessageId, f32, f32),
@@ -5439,7 +5443,7 @@ fn failed_disc<T: 'static>(
         })
         .on_click(move |_event, _window, app| {
             let _ = weak.update(app, |this, cx| {
-                on_action(this, ConversationAction::Message(id), cx);
+                on_action(this, ConversationAction::FailedMessage(id), cx);
             });
         })
 }
