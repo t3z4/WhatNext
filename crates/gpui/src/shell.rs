@@ -10579,6 +10579,40 @@ impl Shell {
         if !matches!(action, ChatListAction::HoverRow(_)) {
             self.leave_caption_edit(chat_list::FOCUS_LIST);
         }
+        // A pick anywhere but the search pill itself
+        // ends the search edit, the egui focus surrender
+        // a chip, row or header click makes, so typing
+        // never lands in the pill behind another ring.
+        // Clearing re-enters the editor below, the egui
+        // clear disc's focus return.
+        if self.text_target == TextTarget::ChatSearch
+            && !matches!(
+                action,
+                ChatListAction::FocusSearch
+                    | ChatListAction::ClearSearch
+                    | ChatListAction::HoverRow(_)
+            )
+        {
+            self.text_target = TextTarget::None;
+            // The ring leaves the pill with the edit, so
+            // it never paints behind the clicked control;
+            // arms that park the ring themselves win,
+            // running after this.
+            if matches!(
+                self.focus_stop.as_deref(),
+                Some(chat_list::FOCUS_SEARCH | chat_list::FOCUS_SEARCH_CLEAR)
+            ) {
+                self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            }
+        }
+        // The empty-state link leaves with its cause, so
+        // its pick parks the ring on the list rather
+        // than a link that no longer paints.
+        if self.focus_stop.as_deref() == Some(chat_list::FOCUS_EMPTY_LINK)
+            && matches!(action, ChatListAction::SelectFilter(_) | ChatListAction::ClearLabelFilter)
+        {
+            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+        }
         match action {
             ChatListAction::OpenChat(id) => {
                 self.chat_list_state.focused = Some(id);
@@ -10615,6 +10649,7 @@ impl Shell {
             ChatListAction::FocusSearch => {
                 self.search_text = self.search_query.clone();
                 self.text_target = TextTarget::ChatSearch;
+                self.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
@@ -10623,6 +10658,13 @@ impl Shell {
                 self.search_query.clear();
                 self.view.clear_search();
                 self.prune_selection();
+                // The clear disc and the empty-state link
+                // both leave with the query, so the ring
+                // and the edit land back on the pill, the
+                // egui clear disc's focus return.
+                self.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+                self.text_target = TextTarget::ChatSearch;
+                self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ChatListAction::RowMenu(id, x, y) => self.open_row_menu(id, x, y, cx),
@@ -25067,7 +25109,17 @@ impl Shell {
             && !event.keystroke.modifiers.alt
             && !event.keystroke.modifiers.platform
         {
-            if let Some(action) = self.focus_stop.as_deref().and_then(chat_list::control_action) {
+            // The empty-state link's pick follows its
+            // cause, resolved at the press through the
+            // one painted rule, so a link that left with
+            // its cause fires nothing.
+            let empty_link_action = (self.focus_stop.as_deref()
+                == Some(chat_list::FOCUS_EMPTY_LINK))
+            .then(|| chat_list::empty_link(self.model(), self.locale).map(|(_, action)| action))
+            .flatten();
+            if let Some(action) =
+                self.focus_stop.as_deref().and_then(chat_list::control_action).or(empty_link_action)
+            {
                 if self.focus_stop.as_deref().is_some_and(|stop| {
                     chat_list_control_answers(stop, self.model().filter() == ChatFilter::Archived)
                 }) {
@@ -25803,6 +25855,10 @@ impl Shell {
                     {
                         TextTarget::None
                     }
+                    // Landing on the search pill edits it,
+                    // the egui editor's Tab stop, so typing
+                    // works from the keyboard alone.
+                    _ if id == chat_list::FOCUS_SEARCH => TextTarget::ChatSearch,
                     _ if matches!(
                         self.text_target,
                         TextTarget::PhoneNumber
@@ -25810,6 +25866,11 @@ impl Shell {
                             | TextTarget::PasskeyPin
                             | TextTarget::BugSearch
                             | TextTarget::DebugLogFilter
+                            // Landing anywhere else ends the
+                            // search edit, so the stop's Enter
+                            // and Space dispatch instead of
+                            // typing into the pill behind it.
+                            | TextTarget::ChatSearch
                     ) =>
                     {
                         TextTarget::None
@@ -25826,6 +25887,9 @@ impl Shell {
             // Enter would toggle it unseen. The egui
             // focused bubble scrolls into view; the
             // reveal is the same one the jump paths use.
+            if id == chat_list::FOCUS_SEARCH {
+                self.search_text = self.search_query.clone();
+            }
             if let Some(row) = conversation::selection_pick_row(&self.rows, &id) {
                 self.list_state.scroll_to_reveal_item(row);
             }
@@ -26971,9 +27035,15 @@ impl Shell {
                 &self.chat_list_state,
                 self.locale,
                 self.chat_selection.as_ref(),
-                (self.text_target == TextTarget::None)
-                    .then_some(self.focus_stop.as_deref())
-                    .flatten(),
+                // The ring paints while no field edits,
+                // and on the search pill while it edits,
+                // the egui editor ring; a field elsewhere
+                // hides every list ring behind it.
+                (self.text_target == TextTarget::None
+                    || (self.text_target == TextTarget::ChatSearch
+                        && self.focus_stop.as_deref() == Some(chat_list::FOCUS_SEARCH)))
+                .then_some(self.focus_stop.as_deref())
+                .flatten(),
                 cx,
                 Self::on_chat_list_action,
             )
@@ -29817,6 +29887,9 @@ impl Shell {
                     self.chat_selection.is_some(),
                     self.locale,
                 ),
+                search_clear: !self.model().search_query().is_empty(),
+                empty_link: chat_list::empty_link(self.model(), self.locale)
+                    .map(|(label, _action)| label),
             }),
         );
         // Settings rows are the stops, not one panel
@@ -31808,6 +31881,8 @@ fn chat_list_control_answers(stop: &str, archived: bool) -> bool {
         chat_list::FOCUS_BACK => archived,
         chat_list::FOCUS_KEBAB
         | chat_list::FOCUS_NEW_CHAT
+        | chat_list::FOCUS_SEARCH
+        | chat_list::FOCUS_SEARCH_CLEAR
         | chat_list::FOCUS_LABEL_CHIP
         | chat_list::FOCUS_FILTER_CHEVRON
         | chat_list::FOCUS_ARCHIVED_ENTRY => !archived,
@@ -32132,6 +32207,12 @@ struct ChatListControls {
     /// The Archived entry's painted label, while the
     /// entry stands.
     archived_entry: Option<String>,
+    /// A search query stands, so the pill paints its
+    /// clear disc.
+    search_clear: bool,
+    /// The empty-state link's painted label, while a
+    /// link stands.
+    empty_link: Option<String>,
 }
 
 /// The Message info dialog's one focus stop, the header
@@ -32852,13 +32933,14 @@ fn focus_entries(
         // The chat-list controls tab before the row list
         // in painted order: the header (back in the
         // Archived destination, else the kebab and the
-        // new-chat disc), the selection bar, then the
-        // filter chips, the standing label chip, the
-        // lists chevron and the Archived entry, so
-        // filtering and every header door run keyboard
-        // alone, the egui doors. Their labels are the
-        // painted controls' own. The Archived
-        // destination paints none of the chip row or the
+        // new-chat disc), the selection bar, the search
+        // pill and its clear disc, then the filter chips,
+        // the standing label chip, the lists chevron, the
+        // Archived entry and the empty-state link, so
+        // searching, filtering and every header door run
+        // keyboard alone, the egui doors. Their labels are
+        // the painted controls' own. The Archived
+        // destination paints no search pill, chip row or
         // entry, so none of those stops register there.
         if destination == Destination::Chats {
             if let Some(controls) = chat_controls {
@@ -32867,20 +32949,20 @@ fn focus_entries(
                         chat_list::FOCUS_BACK,
                         i18n::t("common.back", locale),
                         FocusGroup::ChatList,
-                        -20,
+                        -24,
                     ));
                 } else {
                     entries.push(FocusEntry::new(
                         chat_list::FOCUS_KEBAB,
                         i18n::t("conversation.more_options", locale),
                         FocusGroup::ChatList,
-                        -19,
+                        -23,
                     ));
                     entries.push(FocusEntry::new(
                         chat_list::FOCUS_NEW_CHAT,
                         i18n::t("chats.new_chat", locale),
                         FocusGroup::ChatList,
-                        -18,
+                        -22,
                     ));
                 }
                 if let Some(count) = controls.selection_count {
@@ -32888,26 +32970,26 @@ fn focus_entries(
                         chat_list::FOCUS_SELECTION_CLOSE,
                         i18n::t("common.close", locale),
                         FocusGroup::ChatList,
-                        -17,
+                        -21,
                     ));
                     if count > 0 {
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_ARCHIVE,
                             i18n::t(rowmenu::archive_label_key(controls.all_archived), locale),
                             FocusGroup::ChatList,
-                            -16,
+                            -20,
                         ));
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_MUTE,
                             i18n::t("chats.mute_selected", locale),
                             FocusGroup::ChatList,
-                            -15,
+                            -19,
                         ));
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_READ,
                             i18n::t("chats.mark_read_selected", locale),
                             FocusGroup::ChatList,
-                            -14,
+                            -18,
                         ));
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_SELECTION_DELETE,
@@ -32920,11 +33002,25 @@ fn focus_entries(
                                 locale,
                             ),
                             FocusGroup::ChatList,
-                            -13,
+                            -17,
                         ));
                     }
                 }
                 if !controls.archived {
+                    entries.push(FocusEntry::new(
+                        chat_list::FOCUS_SEARCH,
+                        i18n::t("profile.search", locale),
+                        FocusGroup::ChatList,
+                        -16,
+                    ));
+                    if controls.search_clear {
+                        entries.push(FocusEntry::new(
+                            chat_list::FOCUS_SEARCH_CLEAR,
+                            i18n::t("search.clear", locale),
+                            FocusGroup::ChatList,
+                            -15,
+                        ));
+                    }
                     for (index, (filter, label)) in [
                         ChatFilter::All,
                         ChatFilter::Unread,
@@ -32940,7 +33036,7 @@ fn focus_entries(
                                 .expect("a chip filter stands a stop"),
                             label,
                             FocusGroup::ChatList,
-                            -12 + index as i32,
+                            -14 + index as i32,
                         ));
                     }
                     if let Some(label) = controls.label_chip {
@@ -32948,23 +33044,31 @@ fn focus_entries(
                             chat_list::FOCUS_LABEL_CHIP,
                             label,
                             FocusGroup::ChatList,
-                            -8,
+                            -10,
                         ));
                     }
                     entries.push(FocusEntry::new(
                         chat_list::FOCUS_FILTER_CHEVRON,
                         i18n::t("lists.filter_by_list", locale),
                         FocusGroup::ChatList,
-                        -7,
+                        -9,
                     ));
                     if let Some(label) = controls.archived_entry {
                         entries.push(FocusEntry::new(
                             chat_list::FOCUS_ARCHIVED_ENTRY,
                             label,
                             FocusGroup::ChatList,
-                            -6,
+                            -8,
                         ));
                     }
+                }
+                if let Some(label) = controls.empty_link {
+                    entries.push(FocusEntry::new(
+                        chat_list::FOCUS_EMPTY_LINK,
+                        label,
+                        FocusGroup::ChatList,
+                        -7,
+                    ));
                 }
             }
         }
@@ -34714,6 +34818,13 @@ mod tests {
             shell.on_chat_list_action(ChatListAction::FocusSearch, cx);
             assert!(ended(shell), "the search pill ends the edit and paint");
             assert_eq!(shell.text_target, TextTarget::ChatSearch);
+            // The ring parks on the pill itself, its own
+            // keyboard stop, not the row list behind it.
+            assert_eq!(shell.focus_stop.as_deref(), Some(chat_list::FOCUS_SEARCH));
+            // A chip pick ends the search edit and takes
+            // the ring off the pill with it.
+            shell.on_chat_list_action(ChatListAction::SelectFilter(ChatFilter::Unread), cx);
+            assert_eq!(shell.text_target, TextTarget::None, "the chip ends the search edit");
             assert_eq!(shell.focus_stop.as_deref(), Some(chat_list::FOCUS_LIST));
             arm_caption_edit(shell);
             shell.on_chat_list_action(ChatListAction::SelectFilter(ChatFilter::Unread), cx);
@@ -42128,6 +42239,8 @@ mod tests {
         assert!(!chat_list_control_answers(chat_list::FOCUS_BACK, false));
         for stop in [
             chat_list::FOCUS_NEW_CHAT,
+            chat_list::FOCUS_SEARCH,
+            chat_list::FOCUS_SEARCH_CLEAR,
             chat_list::FOCUS_LABEL_CHIP,
             chat_list::FOCUS_FILTER_CHEVRON,
             chat_list::FOCUS_ARCHIVED_ENTRY,
@@ -42590,6 +42703,10 @@ mod tests {
                 ],
                 label_chip: Some("Work".to_owned()),
                 archived_entry: Some("Archived, 1".to_owned()),
+                search_clear: !archived,
+                // The empty link helper answers none in
+                // Archived, as the real construction does.
+                empty_link: (!archived).then(|| "Clear search".to_owned()),
             })
         };
         let entries = |chat_controls| {
@@ -42608,9 +42725,11 @@ mod tests {
                 chat_controls,
             ))
         };
-        // The header, chips, label chip, lists chevron
-        // and Archived entry tab in painted order before
-        // the list, so filtering runs keyboard-only.
+        // The header, search pill and clear disc, chips,
+        // label chip, lists chevron, Archived entry and
+        // empty-state link tab in painted order before
+        // the list, so searching and filtering run
+        // keyboard-only.
         let plain = entries(controls(false, None));
         let painted: Vec<&str> =
             plain.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
@@ -42619,6 +42738,8 @@ mod tests {
             [
                 chat_list::FOCUS_KEBAB,
                 chat_list::FOCUS_NEW_CHAT,
+                chat_list::FOCUS_SEARCH,
+                chat_list::FOCUS_SEARCH_CLEAR,
                 chat_list::chip_focus_stop(ChatFilter::All).unwrap(),
                 chat_list::chip_focus_stop(ChatFilter::Unread).unwrap(),
                 chat_list::chip_focus_stop(ChatFilter::Favorites).unwrap(),
@@ -42626,6 +42747,7 @@ mod tests {
                 chat_list::FOCUS_LABEL_CHIP,
                 chat_list::FOCUS_FILTER_CHEVRON,
                 chat_list::FOCUS_ARCHIVED_ENTRY,
+                chat_list::FOCUS_EMPTY_LINK,
                 "chat-list",
             ]
         );
@@ -42657,9 +42779,9 @@ mod tests {
         assert!(empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
         assert!(!empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_DELETE));
         // Archived paints the back chevron alone over
-        // the list: no kebab, new-chat disc, chip row or
-        // entry stop registers for controls the
-        // destination does not paint.
+        // the list: no kebab, new-chat disc, search pill,
+        // chip row, entry or empty-link stop registers
+        // for controls the destination does not paint.
         let archived = entries(controls(true, None));
         let painted: Vec<&str> =
             archived.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();

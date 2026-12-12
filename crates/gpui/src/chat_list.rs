@@ -107,20 +107,27 @@ pub const CHEVRON_SIZE: f32 = 28.0;
 /// The preview truncation reserve while the chevron stands.
 pub const CHEVRON_RESERVE: f32 = 38.0;
 
-/// Focus stop ids for the header, the filter chips, the
-/// Archived entry and the selection bar, the same strings
-/// the elements stamp, so the shell registry, the painted
-/// ring and the keyboard activation cannot disagree about
-/// identity. Every painted control the egui list makes
-/// focusable stands here: the back chevron, the kebab, the
-/// new-chat disc, the four chips, the standing label chip,
-/// the lists chevron and the Archived entry, beside the
+/// Focus stop ids for the header, the search pill, the
+/// filter chips, the Archived entry, the empty-state link
+/// and the selection bar, the same strings the elements
+/// stamp, so the shell registry, the painted ring and the
+/// keyboard activation cannot disagree about identity.
+/// Every painted control the egui list makes focusable
+/// stands here: the back chevron, the kebab, the new-chat
+/// disc, the search editor and its clear disc, the four
+/// chips, the standing label chip, the lists chevron, the
+/// Archived entry and the empty-state link, beside the
 /// selection bar and the row list.
 pub const FOCUS_BACK: &str = "chat-list-back";
 /// The header kebab's stop.
 pub const FOCUS_KEBAB: &str = "chat-list-menu";
 /// The green new-chat disc's stop.
 pub const FOCUS_NEW_CHAT: &str = "chat-list-new-chat";
+/// The search pill's stop: landing on it edits the
+/// query, the egui editor's own focus.
+pub const FOCUS_SEARCH: &str = "chat-list-search";
+/// The search clear disc's stop, while a query stands.
+pub const FOCUS_SEARCH_CLEAR: &str = "chat-list-search-clear";
 /// The standing label chip's stop.
 pub const FOCUS_LABEL_CHIP: &str = "chat-list-label-chip";
 /// The filter row's lists chevron stop.
@@ -137,6 +144,8 @@ pub const FOCUS_SELECTION_MUTE: &str = "chat-list-selection-mute";
 pub const FOCUS_SELECTION_READ: &str = "chat-list-selection-read";
 /// The selection bar's delete stop.
 pub const FOCUS_SELECTION_DELETE: &str = "chat-list-selection-delete";
+/// The empty-state link's stop, while a link stands.
+pub const FOCUS_EMPTY_LINK: &str = "chat-list-empty-link";
 /// The row list's own stop.
 pub const FOCUS_LIST: &str = "chat-list";
 
@@ -155,11 +164,13 @@ pub fn chip_focus_stop(filter: ChatFilter) -> Option<&'static str> {
     }
 }
 
-/// The action one header, chip, entry or selection-bar
-/// focus stop activates on Enter or Space, the keyboard
-/// door to the same picks the pointer makes. `None` for
-/// any other stop, the row list included: its Enter opens
-/// or toggles the focused row through the list walk.
+/// The action one header, search, chip, entry or
+/// selection-bar focus stop activates on Enter or Space,
+/// the keyboard door to the same picks the pointer makes.
+/// `None` for any other stop, the row list and the
+/// empty-state link included: the list walk owns the
+/// list's Enter, and the link's pick follows the empty
+/// cause, so [`empty_link`] resolves it instead.
 #[must_use]
 pub fn control_action(stop: &str) -> Option<ChatListAction> {
     match stop {
@@ -169,6 +180,8 @@ pub fn control_action(stop: &str) -> Option<ChatListAction> {
         FOCUS_LABEL_CHIP => Some(ChatListAction::ClearLabelFilter),
         FOCUS_FILTER_CHEVRON => Some(ChatListAction::OpenLabelFilter),
         FOCUS_ARCHIVED_ENTRY => Some(ChatListAction::OpenArchived),
+        FOCUS_SEARCH => Some(ChatListAction::FocusSearch),
+        FOCUS_SEARCH_CLEAR => Some(ChatListAction::ClearSearch),
         _ if chip_focus_stop(ChatFilter::All) == Some(stop) => {
             Some(ChatListAction::SelectFilter(ChatFilter::All))
         }
@@ -387,7 +400,7 @@ pub fn render_localized<T: 'static>(
         panel = panel.child(archived_explainer(theme, locale));
     } else {
         panel = panel
-            .child(search_pill(theme, model.search_query(), locale, cx, on_action))
+            .child(search_pill(theme, model.search_query(), locale, focused_stop, cx, on_action))
             .child(filter_chips(theme, model, locale, focused_stop, cx, on_action))
             .when(show_archived_entry(model, selection.is_some()), |panel| {
                 panel.child(archived_entry(
@@ -401,7 +414,7 @@ pub fn render_localized<T: 'static>(
             });
     }
     if rows.is_empty() {
-        panel.child(empty_state(theme, model, locale, cx, on_action))
+        panel.child(empty_state(theme, model, locale, focused_stop, cx, on_action))
     } else {
         panel.child(row_list(
             theme,
@@ -516,6 +529,7 @@ fn search_pill<T: 'static>(
     theme: Theme,
     query: &str,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -525,9 +539,10 @@ fn search_pill<T: 'static>(
     let text = if searching { query.to_owned() } else { hint.to_owned() };
     let ink = if searching { colors.text_primary } else { colors.text_secondary };
     let pill = a11y::search_input(i18n::t("profile.search", locale), query, hint)
+        .with_accessibility_id(FOCUS_SEARCH)
         .apply(
             div()
-                .id("chat-list-search")
+                .id(FOCUS_SEARCH)
                 .h(px(theme.layout.search_pill))
                 .rounded_full()
                 .px(px(theme.spacing.s4))
@@ -535,6 +550,19 @@ fn search_pill<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s3))
                 .bg(colors.bg_search.gpui())
+                // The editor's accent ring in its own seat,
+                // the egui field ring: the seat stands in
+                // the fill at rest, so the pill never shifts
+                // when the ring lands, typing or tabbed to.
+                .border_1()
+                .border_color(
+                    if focused_stop == Some(FOCUS_SEARCH) {
+                        colors.accent
+                    } else {
+                        colors.bg_search
+                    }
+                    .gpui(),
+                )
                 .cursor_pointer()
                 .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
                 .child(
@@ -550,12 +578,20 @@ fn search_pill<T: 'static>(
                 .when(searching, |pill| {
                     pill.child(
                         a11y::button(i18n::t("search.clear", locale))
+                            .with_accessibility_id(FOCUS_SEARCH_CLEAR)
                             .apply(
                                 div()
-                                    .id("chat-list-search-clear")
+                                    .id(FOCUS_SEARCH_CLEAR)
                                     .size(px(24.0))
                                     .flex_none()
                                     .rounded_full()
+                                    // The egui disc's accent ring
+                                    // while the disc holds the
+                                    // keyboard, inside its fixed
+                                    // 24 pt seat.
+                                    .when(focused_stop == Some(FOCUS_SEARCH_CLEAR), |disc| {
+                                        disc.border_2().border_color(colors.accent.gpui())
+                                    })
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -2015,33 +2051,61 @@ fn empty_icon(kind: &EmptyKind) -> Icon {
     }
 }
 
+/// The empty state's link while one stands: its painted
+/// label and the pick it makes, the one rule the paint,
+/// the shell focus registry and the keyboard activation
+/// share, so the ring never names a link the panel does
+/// not paint and Enter never fires a pick for a cause
+/// that left. `None` while rows stand, in the Archived
+/// destination, and on the plain All list with every chat
+/// archived, where the entry row above is the way out.
+#[must_use]
+pub fn empty_link(model: &DemoModel, locale: Locale) -> Option<(String, ChatListAction)> {
+    if !model.visible_chats().is_empty() {
+        return None;
+    }
+    match empty_kind(model) {
+        EmptyKind::Roster => {
+            Some((i18n::t("chats.new_chat", locale).to_owned(), ChatListAction::NewChat))
+        }
+        EmptyKind::Search(_) => {
+            Some((i18n::t("search.clear", locale).to_owned(), ChatListAction::ClearSearch))
+        }
+        EmptyKind::Filter(ChatFilter::All) | EmptyKind::Archived => None,
+        EmptyKind::Filter(_) => Some((
+            i18n::t("chats.view_all_chats", locale).to_owned(),
+            ChatListAction::SelectFilter(ChatFilter::All),
+        )),
+        EmptyKind::Label(_) => Some((
+            i18n::t("chats.view_all_chats", locale).to_owned(),
+            ChatListAction::ClearLabelFilter,
+        )),
+    }
+}
+
 fn empty_state<T: 'static>(
     theme: Theme,
     model: &DemoModel,
     locale: Locale,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
     let kind = empty_kind(model);
     let icon = empty_icon(&kind);
-    let (title, caption, link) = match kind {
-        EmptyKind::Roster => (
-            i18n::t("chats.none_yet", locale).to_owned(),
-            None,
-            Some((i18n::t("chats.new_chat", locale).to_owned(), ChatListAction::NewChat)),
-        ),
+    let link = empty_link(model, locale);
+    let (title, caption) = match kind {
+        EmptyKind::Roster => (i18n::t("chats.none_yet", locale).to_owned(), None),
         EmptyKind::Search(query) => (
             format!("{} \u{201c}{query}\u{201d}", i18n::t("search.no_results", locale)),
             Some(i18n::t("chats.no_match_caption", locale)),
-            Some((i18n::t("search.clear", locale).to_owned(), ChatListAction::ClearSearch)),
         ),
         // All with every chat archived: the entry row above is
         // the way out, so no link back to All is offered.
         EmptyKind::Filter(ChatFilter::All) => (
             i18n::t("chats.no_match", locale).to_owned(),
             Some(i18n::t("chats.no_match_caption", locale)),
-            None,
         ),
         EmptyKind::Filter(filter) => {
             // Exhaustive over the filter enum, so the name
@@ -2058,24 +2122,12 @@ fn empty_state<T: 'static>(
                 },
                 locale,
             );
-            (
-                i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]),
-                None,
-                Some((
-                    i18n::t("chats.view_all_chats", locale).to_owned(),
-                    ChatListAction::SelectFilter(ChatFilter::All),
-                )),
-            )
+            (i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]), None)
         }
-        EmptyKind::Label(name) => (
-            i18n::tf("chats.no_chats_in_filter", locale, &[("filter", &name)]),
-            None,
-            Some((
-                i18n::t("chats.view_all_chats", locale).to_owned(),
-                ChatListAction::ClearLabelFilter,
-            )),
-        ),
-        EmptyKind::Archived => (i18n::t("chats.archived_empty", locale).to_owned(), None, None),
+        EmptyKind::Label(name) => {
+            (i18n::tf("chats.no_chats_in_filter", locale, &[("filter", &name)]), None)
+        }
+        EmptyKind::Archived => (i18n::t("chats.archived_empty", locale).to_owned(), None),
     };
     let mut column = div()
         .flex_1()
@@ -2117,9 +2169,22 @@ fn empty_state<T: 'static>(
     if let Some((label, action)) = link {
         column = column.child(
             a11y::link(label.clone())
+                .with_accessibility_id(FOCUS_EMPTY_LINK)
                 .apply(
                     div()
-                        .id("chat-list-empty-link")
+                        .id(FOCUS_EMPTY_LINK)
+                        .px(px(theme.spacing.s2))
+                        .py(px(theme.spacing.s1))
+                        .rounded(px(theme.radius.small))
+                        .border_1()
+                        .border_color(
+                            if focused_stop == Some(FOCUS_EMPTY_LINK) {
+                                colors.accent
+                            } else {
+                                colors.bg_panel
+                            }
+                            .gpui(),
+                        )
                         .text_size(px(theme.type_scale.body2))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(colors.accent.gpui())
@@ -2380,6 +2445,11 @@ mod tests {
         assert_eq!(control_action(FOCUS_LABEL_CHIP), Some(ChatListAction::ClearLabelFilter));
         assert_eq!(control_action(FOCUS_FILTER_CHEVRON), Some(ChatListAction::OpenLabelFilter));
         assert_eq!(control_action(FOCUS_ARCHIVED_ENTRY), Some(ChatListAction::OpenArchived));
+        assert_eq!(control_action(FOCUS_SEARCH), Some(ChatListAction::FocusSearch));
+        assert_eq!(control_action(FOCUS_SEARCH_CLEAR), Some(ChatListAction::ClearSearch));
+        // The empty link's pick follows its cause, so the
+        // static map leaves it to `empty_link`.
+        assert_eq!(control_action(FOCUS_EMPTY_LINK), None);
         assert_eq!(control_action(FOCUS_SELECTION_CLOSE), Some(ChatListAction::SelectionClose));
         for action in
             [BulkAction::Archive, BulkAction::Mute, BulkAction::MarkRead, BulkAction::Delete]
@@ -2415,6 +2485,45 @@ mod tests {
         model.set_filter(ChatFilter::All);
         model.set_search_query("alya");
         assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
+    }
+
+    #[test]
+    fn empty_link_names_its_cause_and_stands_only_while_empty() {
+        // The painted link, its registry label and its
+        // keyboard pick are one rule: a dead search clears,
+        // a named filter and a label return to All their
+        // own way, and no link stands while rows paint or
+        // in the Archived destination.
+        let mut model = DemoModel::demo();
+        assert_eq!(empty_link(&model, Locale::En), None, "rows stand");
+        model.set_search_query("no such text");
+        assert_eq!(
+            empty_link(&model, Locale::En),
+            Some(("Clear search".to_owned(), ChatListAction::ClearSearch))
+        );
+        model.clear_search();
+        // The demo favorites stand down, so the named
+        // filter is the empty cause.
+        assert!(model.toggle_favorite(ChatId(1)));
+        assert!(model.toggle_favorite(ChatId(3)));
+        model.set_filter(ChatFilter::Favorites);
+        assert_eq!(
+            empty_link(&model, Locale::En).map(|(_, action)| action),
+            Some(ChatListAction::SelectFilter(ChatFilter::All))
+        );
+        model.set_filter(ChatFilter::All);
+        // The Work label keeps no chat, so its filter is
+        // the empty cause.
+        assert!(model.set_chat_label("demo-label-work", ChatId(1), false));
+        assert!(model.set_chat_label("demo-label-work", ChatId(2), false));
+        model.set_label_filter(Some("demo-label-work".to_owned()));
+        assert_eq!(
+            empty_link(&model, Locale::En).map(|(_, action)| action),
+            Some(ChatListAction::ClearLabelFilter)
+        );
+        model.set_label_filter(None);
+        model.set_filter(ChatFilter::Archived);
+        assert_eq!(empty_link(&model, Locale::En), None, "Archived paints no link");
     }
 
     #[test]
