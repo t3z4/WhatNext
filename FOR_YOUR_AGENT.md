@@ -86,8 +86,8 @@ cargo run -p app -- --demo --state-dump /tmp/whatnext-state.json
 
 Written on the first frame, owner-only on Unix. Schema 1:
 app/version/git/target, screen, theme, layout flags, live and
-fake-backend mode, link status, chat and unread counts,
-selected chat id, loaded message count, notice and trace
+fake-backend mode, link status, the logged-out latch, chat and
+unread counts, selected chat id, loaded message count, notice and trace
 counts, and the surface list. Counts and mode only: never
 names, titles, JIDs, phone numbers, or message bodies, so a
 dump is safe to attach to a bug report.

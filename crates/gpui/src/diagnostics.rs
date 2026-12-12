@@ -139,6 +139,10 @@ pub struct StateSnapshot {
     /// The connection state's stable name, reason text never
     /// included: a lost reason can carry a server string.
     pub link_status: &'static str,
+    /// A live session ended by logging out and no new
+    /// session has started since, the egui `logged_out`
+    /// latch the connect screen starts a fresh link from.
+    pub logged_out: bool,
     /// `--debug` stood on the command line.
     pub debug_mode: bool,
     /// `--dev-protocol` stood on the command line.
@@ -175,6 +179,7 @@ pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
         "live_mode": snapshot.live_mode,
         "fake_backend": snapshot.fake_backend,
         "link_status": snapshot.link_status,
+        "logged_out": snapshot.logged_out,
         "debug_mode": snapshot.debug_mode,
         "dev_protocol": snapshot.dev_protocol,
         "chats": snapshot.chats,
@@ -587,6 +592,7 @@ mod tests {
             live_mode: false,
             fake_backend: false,
             link_status: "demo",
+            logged_out: true,
             debug_mode: true,
             dev_protocol: true,
             chats: 3,
@@ -676,11 +682,53 @@ mod tests {
         assert_eq!(dump["trace_entries"], 5);
         assert!(dump["surfaces"].as_array().is_some_and(|rows| !rows.is_empty()));
         assert_eq!(dump["dev_protocol"], true);
+        assert_eq!(dump["logged_out"], true);
         // No field a name, title, JID or body could ride, and
         // no invented git or target stamp.
         for absent in ["git", "target", "name", "title", "jid", "body"] {
             assert!(dump.get(absent).is_none(), "{absent} must not stand in the dump");
         }
+    }
+
+    #[test]
+    fn state_dump_key_set_is_the_egui_schema_minus_the_stamps() {
+        // The documented schema 1 contract: the egui
+        // field set whole minus the git and target
+        // stamps this crate does not mint. A field the
+        // egui dump carries and this one drops (the
+        // `logged_out` latch stood missing) breaks every
+        // agent asserting it by name, so the key set is
+        // locked exact, additions included.
+        let dump: serde_json::Value =
+            serde_json::from_str(&state_dump_json(&snapshot(), "0.2.0")).unwrap();
+        let mut keys: Vec<&str> = dump.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "app",
+                "chats",
+                "conversation_messages_loaded",
+                "conversation_open",
+                "debug_mode",
+                "dev_protocol",
+                "fake_backend",
+                "link_status",
+                "live_mode",
+                "logged_out",
+                "notice_present",
+                "portrait",
+                "schema",
+                "screen",
+                "selected_chat",
+                "single_pane",
+                "surfaces",
+                "theme",
+                "trace_entries",
+                "unread_total",
+                "version",
+            ]
+        );
     }
 
     #[test]
