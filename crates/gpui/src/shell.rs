@@ -18327,8 +18327,9 @@ impl Shell {
                     }
                     MessageKind::Document => media::MediaKind::Document {
                         // The file name rides its own field;
-                        // the body is the caption. The model
-                        // states no size, so none is painted.
+                        // the body is the caption. The size
+                        // and page count land through
+                        // `apply_message_media` below.
                         name: message.document_name.clone().unwrap_or_default(),
                         size_bytes: None,
                         page_count: None,
