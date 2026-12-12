@@ -5024,8 +5024,12 @@ mod tests {
         // three choices through the field, menu and
         // test sites over the segmented track it
         // replaces, the system choice naming its own
-        // language key, no catalog row added.
-        assert_eq!(checked, 3028, "statically named lookup keys scanned");
+        // language key, no catalog row added. 3029 at
+        // batch 47: the labels lane contact dock Add to
+        // list row names the key the catalog already
+        // carried at its dock label site, no catalog
+        // row added.
+        assert_eq!(checked, 3029, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17400,8 +17404,12 @@ mod tests {
         // literal sites land over keys the catalog
         // already carried, its three row sites plus
         // the seven key literals its header menu test
-        // names, no catalog row added.
-        assert_eq!(checked, 7314, "key-shaped literal sites scanned");
+        // names, no catalog row added. 7315 at batch
+        // 47: the labels lane contact dock Add to list
+        // row names its key literal over the key the
+        // catalog already carried, no catalog row
+        // added.
+        assert_eq!(checked, 7315, "key-shaped literal sites scanned");
     }
 
     #[test]

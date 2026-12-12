@@ -11165,6 +11165,27 @@ impl Shell {
                     cx.notify();
                 }
             }
+            InfoAction::OpenLabels(x, y) => {
+                // The dock's Add to list row opens the
+                // same label checklist the chat row menu
+                // opens, anchored at the tap the egui
+                // picker anchors at; a stale tap over a
+                // chat that is no contact opens nothing.
+                if let Some(id) = self.open_chat.filter(|id| {
+                    self.model().chat(*id).is_some_and(|chat| chat.kind == ChatKind::Direct)
+                }) {
+                    // A keyboard pick carries no tap
+                    // point; the egui picker falls back
+                    // to the screen centre for that open.
+                    let (x, y) = if x == 0.0 && y == 0.0 {
+                        (self.platform.window.width / 2.0, self.platform.window.height / 2.0)
+                    } else {
+                        (x, y)
+                    };
+                    self.row_menu_point = Some((id, x, y));
+                    self.open_menu(MenuKind::RowLabels(id), cx);
+                }
+            }
             InfoAction::ClearChat => self.confirm_open_chat(ConfirmAction::ClearChat, cx),
             InfoAction::ToggleBlock => self.confirm_open_chat(ConfirmAction::BlockChat, cx),
             InfoAction::Report => self.confirm_open_chat(ConfirmAction::ReportChat, cx),
@@ -33379,6 +33400,43 @@ mod tests {
             assert_eq!(shell.new_chat_state.contact.first_name, chat.name.trim());
             assert!(shell.new_chat_state.contact.phone_national.is_empty());
             assert!(!shell.new_chat_state.contact.saving);
+        });
+    }
+
+    /// The contact dock's Add to list row opens the
+    /// same label checklist the chat row menu opens,
+    /// anchored at the tap and clamped inside the
+    /// window at the egui margins; a stale tap over a
+    /// group opens nothing, the egui bottom group
+    /// carrying the row for contacts alone.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn dock_add_to_list_opens_the_label_checklist() {
+        with_headless_shell(|shell, cx| {
+            let chat = shell
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.kind == ChatKind::Direct)
+                .expect("demo model carries a direct chat")
+                .clone();
+            shell.open_chat = Some(chat.id);
+            shell.platform.drawer_open = true;
+            shell.on_info_action(InfoAction::OpenLabels(1100.0, 700.0), cx);
+            assert_eq!(shell.menu, Some(MenuKind::RowLabels(chat.id)));
+            // The 1200 pt window clamps the 240 pt
+            // checklist to right less 32, however far
+            // right in the drawer the tap landed.
+            assert_eq!(shell.menu_origin.0, 1200.0 - 240.0 - 32.0);
+            assert!(shell.menu_origin.1 <= 700.0);
+            shell.close_menu();
+            if let Some(group) =
+                shell.model().chats().iter().find(|chat| chat.kind == ChatKind::Group).cloned()
+            {
+                shell.open_chat = Some(group.id);
+                shell.on_info_action(InfoAction::OpenLabels(1100.0, 700.0), cx);
+                assert_eq!(shell.menu, None, "a group dock carries no Add to list row");
+            }
         });
     }
 

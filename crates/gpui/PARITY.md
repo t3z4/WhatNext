@@ -14787,3 +14787,57 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 47 labels lane (branch `feat/gpui-labels47`
+  over batch 46 `ddec063`), the contact dock's bottom
+  group audited against the egui dock. Favorite stood
+  directly before Clear chat because the egui row
+  between them was missing: a contact dock offered no
+  Add to list, so the label checklist stood reachable
+  only through the chat row menu. The row now stands
+  in the egui seat whole, after favorite and before
+  the danger rows, on the direct contact panel alone,
+  a group, community or channel panel carrying none
+  of it, wearing the label glyph and the profile
+  add-to-list key the catalog already carried. Its
+  pick opens the same label checklist the chat row
+  menu opens, anchored at the tap point the row's
+  click carries, the egui pointer anchor the picker
+  clamps inside the window at its margins, a keyboard
+  pick with no tap point falling back to the screen
+  centre, the egui programmatic open; a stale pick
+  over a chat that is no contact opens nothing. One
+  headless test locks the checklist opening for the
+  open direct chat, its origin clamped to right less
+  32 however far right in the drawer the tap landed,
+  and the group pick opening nothing. The i18n pins
+  move to 3029 checked and 7315 dotted for the one
+  row label site, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added. Gate on the lane
+  box (folk-labels38, endless-salmon-74692, rust
+  large aarch64, https clone reset to `ddec063` plus
+  the lane patch with sha256
+  89e1a445aa3ee535d395538b1c70850dde0e6970749179f48aa75c7667bcf1d1
+  identical local and box before this entry, paused
+  after; the first runs caught two fmt wraps and the
+  tap point's f32 pair under the action enum's Eq
+  derive, the final tree re-gated whole on the same
+  box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1003 gpui-app tests
+  passed in the default configuration (1003 before,
+  the new test standing in the headless
+  configuration) and 1053 with `headless-shots`
+  (1052 before, 1 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 310 shots, every
+  report line at `missing_tiles=0`, the contact dock
+  root with the new row among them. Still
+  UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the row and its checklist live in a
+  real window over a real account, a label toggle
+  from the dock-opened checklist against a real
+  chat, the contact rows the egui dock carries that
+  this dock still does not (the username line, the
+  groups in common section and the remove contact
+  row), live QR pairing, Windows and macOS.
