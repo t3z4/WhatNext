@@ -2326,32 +2326,8 @@ mod driver {
                                 .unwrap_or_default(),
                             url,
                         });
-                    let kind = match message.kind {
-                        MessageKind::Image => media::MediaKind::Photo,
-                        MessageKind::Video => {
-                            media::MediaKind::Video { duration_secs: message.video_secs }
-                        }
-                        MessageKind::Document => media::MediaKind::Document {
-                            name: message.document_name.clone().unwrap_or_default(),
-                            size_bytes: None,
-                            page_count: None,
-                        },
-                        MessageKind::Text
-                        | MessageKind::Voice
-                        | MessageKind::Location
-                        | MessageKind::Contact
-                        | MessageKind::Unsupported
-                        | MessageKind::Poll
-                        | MessageKind::Event
-                        | MessageKind::Order
-                        | MessageKind::Unavailable
-                        | MessageKind::Notice => match &link {
-                            Some(link) => media::MediaKind::Link {
-                                url: link.url.clone(),
-                                title: link.title.clone(),
-                            },
-                            None => continue,
-                        },
+                    let Some(kind) = media::MediaKind::from_message(message, link.as_ref()) else {
+                        continue;
                     };
                     let mut item = media::MediaItem::photo(
                         message.id.0,
