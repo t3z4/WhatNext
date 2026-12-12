@@ -14264,6 +14264,7 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, a live community
   exit or member removal against a real account,
+  Windows and macOS.
 - Batch 45 shell lane (branch `feat/gpui-shell45` over
   batch 44 integration `9147cbf`), auditing the settings
   shell and navigation against the egui panel. Privacy,
