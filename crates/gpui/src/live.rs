@@ -1264,6 +1264,12 @@ struct MessageMeta {
     /// derives from the unread tail's lists naming the
     /// account, never from the painted body text.
     mentions: Vec<String>,
+    /// A location message's coordinates, filed beside
+    /// it the way the egui kind carries them whole:
+    /// the port model keeps only the place name, so
+    /// a failed location echo resends from here or
+    /// not at all. `None` for every other kind.
+    location_coords: Option<(f64, f64)>,
 }
 
 struct StatusEntry {
@@ -7796,6 +7802,12 @@ impl LiveBackend {
                 poll_ballots,
                 event_ballots,
                 mentions: live.mentions.clone(),
+                location_coords: match live.kind {
+                    LiveMessageKind::Location { latitude, longitude, .. } => {
+                        Some((latitude, longitude))
+                    }
+                    _ => None,
+                },
             },
         );
         self.messages.insert(key.clone(), message.clone());
@@ -9947,6 +9959,7 @@ impl LiveBackend {
                 poll_ballots: Vec::new(),
                 event_ballots: Vec::new(),
                 mentions: Vec::new(),
+                location_coords: None,
             },
         );
         // The roster preview follows the echo through
@@ -10815,6 +10828,7 @@ impl BackendPort for LiveBackend {
                 poll_ballots: Vec::new(),
                 event_ballots: Vec::new(),
                 mentions: mentions.to_vec(),
+                location_coords: None,
             },
         );
         self.messages.insert(key, message);
@@ -10837,6 +10851,86 @@ impl BackendPort for LiveBackend {
         self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(&jid);
         Ok(id)
+    }
+
+    fn resend_failed_message(&mut self, id: MessageId) -> BackendResult<()> {
+        self.poll();
+        let (key, _, from_me) = self.message_target(id)?;
+        let message = &self.messages[&key];
+        // Only a failed own echo that still stands
+        // resends, the egui gate whole; anything else
+        // refuses and keeps its standing.
+        if !from_me
+            || message.sender != Sender::Me
+            || message.status != MessageStatus::Failed
+            || message.deleted
+        {
+            return Err(BackendError::Invalid("This message cannot be resent."));
+        }
+        let ephemeral_secs = self.ephemeral_secs(&key.0);
+        // The retry goes out under the echo's own wire
+        // id, the id its key already names, so a
+        // failure that landed after the write dedupes
+        // at the recipient instead of doubling. The
+        // quote context is not retained in wire form,
+        // so a resent text goes out plain, the egui
+        // rule; its mentions ride from the meta table
+        // the send filed them in. Media keeps no bytes
+        // to re-dispatch and refuses.
+        let command = match message.kind {
+            MessageKind::Text => WireCommand::SendText {
+                chat_jid: key.0.clone(),
+                send_id: Some(key.1.clone()),
+                body: message.body.clone(),
+                mentions: self
+                    .message_meta
+                    .get(&key)
+                    .map_or_else(Vec::new, |meta| meta.mentions.clone()),
+                quoted: None,
+                ephemeral_secs,
+            },
+            MessageKind::Location => {
+                let Some((latitude, longitude)) =
+                    self.message_meta.get(&key).and_then(|meta| meta.location_coords)
+                else {
+                    return Err(BackendError::Invalid("This message cannot be resent."));
+                };
+                WireCommand::SendLocation {
+                    chat_jid: key.0.clone(),
+                    send_id: Some(key.1.clone()),
+                    name: message.body.clone(),
+                    latitude,
+                    longitude,
+                    ephemeral_secs,
+                }
+            }
+            MessageKind::Contact => {
+                let Some(contact) = &message.contact else {
+                    return Err(BackendError::Invalid("This message cannot be resent."));
+                };
+                WireCommand::SendContact {
+                    chat_jid: key.0.clone(),
+                    send_id: Some(key.1.clone()),
+                    name: contact.name.clone(),
+                    phone: contact.phone.clone(),
+                    ephemeral_secs,
+                }
+            }
+            _ => return Err(BackendError::Invalid("This message cannot be resent.")),
+        };
+        // Dispatch first: flipping the echo to Sending
+        // before the command left would strand it
+        // there when the dispatch itself fails. On
+        // failure the echo stays Failed and can be
+        // resent again, the egui rule.
+        self.send(command)?;
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.status = MessageStatus::Sending;
+        }
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(&key.0);
+        Ok(())
     }
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()> {
@@ -11420,7 +11514,7 @@ impl BackendPort for LiveBackend {
             longitude,
             ephemeral_secs: self.ephemeral_secs(&jid),
         })?;
-        Ok(self.file_send_echo(
+        let echo = self.file_send_echo(
             chat_id,
             &jid,
             wire_id,
@@ -11429,7 +11523,15 @@ impl BackendPort for LiveBackend {
             None,
             false,
             false,
-        ))
+        );
+        // The echo files its coordinates beside it at
+        // once, so a failed location resends the place
+        // it named, the egui kind whole.
+        let key = (jid.clone(), self.ids().message_wire[&echo].1.clone());
+        if let Some(meta) = self.message_meta.get_mut(&key) {
+            meta.location_coords = Some((latitude, longitude));
+        }
+        Ok(echo)
     }
 
     fn contacts(&self) -> Vec<ContactCard> {
@@ -18073,6 +18175,56 @@ mod tests {
             link_preview: None,
         });
         assert_eq!(status_of(&live, "echo"), MessageStatus::Sent);
+    }
+
+    #[test]
+    fn failed_echo_resends_under_its_own_wire_id() {
+        // The egui resend whole: a failed text echo
+        // re-dispatches under its own protocol id with
+        // its mentions, flips back to Sending on the
+        // same bubble, and a second resend while it
+        // stands Sending refuses without a command. A
+        // failed location resends the coordinates its
+        // echo filed.
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let mentions = vec!["628111111111@s.whatsapp.net".to_owned()];
+        let id = live.send_message(chat_id, "hi @628111111111", None, &mentions).unwrap();
+        let wire_id = match cmd_rx.try_recv() {
+            Ok(WireCommand::SendText { send_id, .. }) => send_id.unwrap(),
+            other => panic!("expected SendText, got {other:?}"),
+        };
+        let key = (DM.to_owned(), wire_id.clone());
+        live.messages.get_mut(&key).unwrap().status = MessageStatus::Failed;
+        live.resend_failed_message(id).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendText { send_id, body, mentions: sent, quoted, .. }) => {
+                assert_eq!(send_id.as_deref(), Some(wire_id.as_str()), "the echo's own id");
+                assert_eq!(body, "hi @628111111111");
+                assert_eq!(sent, mentions);
+                assert!(quoted.is_none(), "the quote is not retained in wire form");
+            }
+            other => panic!("expected resent SendText, got {other:?}"),
+        }
+        assert_eq!(live.messages[&key].status, MessageStatus::Sending);
+        assert!(live.resend_failed_message(id).is_err(), "a sending echo never resends twice");
+        assert!(cmd_rx.try_recv().is_err(), "no command for the refusal");
+
+        let place = live.send_location(chat_id, "Studio", -1.25, 116.83).unwrap();
+        let place_wire = match cmd_rx.try_recv() {
+            Ok(WireCommand::SendLocation { send_id, .. }) => send_id.unwrap(),
+            other => panic!("expected SendLocation, got {other:?}"),
+        };
+        let place_key = (DM.to_owned(), place_wire.clone());
+        live.messages.get_mut(&place_key).unwrap().status = MessageStatus::Failed;
+        live.resend_failed_message(place).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendLocation { send_id, name, latitude, longitude, .. }) => {
+                assert_eq!(send_id.as_deref(), Some(place_wire.as_str()));
+                assert_eq!(name, "Studio");
+                assert_eq!((latitude, longitude), (-1.25, 116.83));
+            }
+            other => panic!("expected resent SendLocation, got {other:?}"),
+        }
     }
 
     #[test]

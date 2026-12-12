@@ -2123,6 +2123,22 @@ pub trait BackendPort {
         mentions: &[String],
     ) -> BackendResult<MessageId>;
 
+    /// Re-dispatches the send behind one failed own
+    /// echo, the egui `resend_failed_message`: the
+    /// retry goes out under the echo's own protocol
+    /// id, so a failure that landed after the write
+    /// dedupes at the recipient instead of doubling,
+    /// and the echo flips back to Sending only once
+    /// the dispatch left, so a refused resend keeps
+    /// the failure standing and retryable. Only the
+    /// kinds whose payload the echo honestly retains
+    /// resend (text with its mentions, location,
+    /// contact); media keeps no bytes to re-dispatch
+    /// and refuses. The default refuses.
+    fn resend_failed_message(&mut self, _id: MessageId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("resend failed message"))
+    }
+
     /// Deletes a message for me only: it leaves this
     /// account's chats on every device. The live adapter
     /// dispatches the wire `DeleteMessageForMe` first and
@@ -4953,6 +4969,33 @@ impl BackendPort for DemoBackend {
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
+    }
+
+    fn resend_failed_message(&mut self, id: MessageId) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        // The demo echo settles at once, the demo send
+        // rule: only a failed own message of a kind
+        // whose payload the echo retains resends, and
+        // it lands Sent on the same bubble.
+        if message.sender != Sender::Me
+            || message.status != MessageStatus::Failed
+            || message.deleted
+            || !matches!(
+                message.kind,
+                crate::model::MessageKind::Text
+                    | crate::model::MessageKind::Location
+                    | crate::model::MessageKind::Contact
+            )
+        {
+            return Err(BackendError::Invalid("This message cannot be resent."));
+        }
+        let chat_id = message.chat_id;
+        if let Some(message) = self.model.message_mut(id) {
+            message.status = MessageStatus::Sent;
+        }
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(())
     }
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()> {
