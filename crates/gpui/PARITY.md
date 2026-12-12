@@ -14845,3 +14845,55 @@ report at `missing_tiles=0` in both. A fourth fix
   action, native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows and
   macOS.
+- Batch 47 chat list lane (branch
+  `feat/gpui-chatlist47` over batch 46 `ddec063`),
+  the chat list, rail, row menu, filter chips and
+  archive row audited against the egui chatlist
+  and the batch 46 chat list entry. The phantom
+  row the last lane hid left no count behind: it
+  carries no unread, pin or favorite and is
+  direct, so no chip count and no archived count
+  ever named it. The empty list's glyph did not
+  name its cause the egui way: a Favorites or
+  Groups filter with no chats, the plain list
+  with every chat archived, an empty roster and
+  an empty label filter all painted a search or
+  tag or new-chat glyph over a list nobody had
+  searched, where the egui `draw_chat_list_empty`
+  paints the star for Favorites, the people for
+  Groups, the box for Archived, the search glyph
+  for a search alone and the plain chat glyph for
+  every other cause, the label filter included
+  since its filter stands at All. The glyph now
+  follows that one rule whole through
+  `empty_icon`, the title, caption and link of
+  each cause untouched. The community composite
+  glyph center the owner ordered on 12 Dec 2026
+  is untouched; no rail or avatar geometry
+  moved. One new test locks the glyph of every
+  empty cause. No i18n string changed, so the
+  pins stand at 3028 checked and 7314 dotted,
+  1829 central keys and 574 GPUI-only, recounted
+  by the pin tests in the gate below. Gate on
+  the lane box (folk-chatlist47,
+  tolerant-barnacle-41977, rust large aarch64,
+  https clone reset to `ddec063` plus the lane
+  patch with sha256
+  2e5bcb3a28c82fc9a85185623bb55a9c5c8d2480a90cb1e546692b99ac17c4df
+  identical local and box before this entry,
+  system link libraries and libdbus installed on
+  the fresh box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 1004 gpui-app tests
+  passed in the default configuration (1003
+  before, 1 new) and 1053 with `headless-shots`
+  (1052 before, 1 new; 0 failed in both, 1
+  ignored capture with the feature, 2 ignored
+  doc tests in both). No capture run: the shot
+  list is unchanged and no shot scene paints a
+  chat-list empty state. Still UNVERIFIED: the
+  empty glyphs in a real GPU window,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
