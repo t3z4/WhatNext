@@ -15442,3 +15442,66 @@ report at `missing_tiles=0` in both. A fourth fix
   pairs, GPU window paint and frame time, live QR
   pairing, a refused preview link against a real
   account, Windows and macOS.
+- Batch 48 shell lane (branch `feat/gpui-shell48` over
+  batch 47 integration `f0ae7fa`), auditing the settings
+  shell and navigation against the egui panel. Privacy,
+  Chats, Notifications, Advanced and the rail stood at
+  parity; the settings root head did not. The egui panel
+  titles itself with the account name, keeps the search
+  field under it, and centres the own avatar large, a
+  third of the panel wide, under a thought bubble with
+  its two descending tail dots, the bubble carrying the
+  standing About or the native placeholder line, the
+  whole block opening the account menu while the
+  Profile row below opens the editor, where the GPUI
+  root titled itself Settings and painted a 56 pt
+  profile row that opened the editor, so the name and
+  About stood twice on one panel and the account menu
+  had no door from settings. The root head now slices
+  to the egui anatomy whole: the account name titles
+  the root while one stands, an unnamed account
+  keeping the Settings title rather than an invented
+  name, the 34 pt bubble pill in the search fill with
+  its tail dots sized off the disc, the disc at the
+  native measure, and the block asking the caller for
+  the account menu, the same switcher the rail avatar
+  opens; the Profile row stays the editor's door and
+  the root search still hides the block while
+  filtering. The sync-paused row the egui panel paints
+  under the block audited against the connection
+  banner, which already speaks that state over this
+  panel, so no second row duplicates it. The anatomy
+  test locks the account-name title, the bubble line
+  and placeholder, the disc measure and the account
+  menu ask over the retired profile row, and the i18n
+  pins move to 3038 checked and 7330 dotted for the
+  bubble placeholder lookup over the retired profile
+  row title and subtitle sites, 1829 central keys and
+  574 GPUI-only unchanged, no catalog row added. Gate
+  on the lane box (folk-shell48, novel-javelin-96076,
+  rust large aarch64, https clone reset to `f0ae7fa`
+  plus the lane patch with sha256
+  838251607cf59b9012691b50fe662adef1e1d8c58cd871ca8ac2df8c34d7f6b1
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  fresh box, paused after; the first runs caught fmt
+  wraps, a dotted test literal the pin scanner names
+  and the pin move): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 1008 gpui-app
+  tests passed in the default configuration (1007
+  before, 1 new) and 1060 with `headless-shots` (1059
+  before, 1 new; 0 failed in both, 1 ignored capture
+  with the feature, 2 ignored doc tests in both). The
+  capture run painted 310 shots, every report line at
+  `missing_tiles=0`, the settings root with its
+  account block among them. A finisher review after
+  that gate renamed three stale profile-block
+  comments to the account block and the root Profile
+  row, comment only, so the gated patch sha above is
+  the pre-rename code diff and the final lane patch
+  differs in comments alone. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the account menu opening from the block
+  in a real window, live QR pairing, Windows and
+  macOS.

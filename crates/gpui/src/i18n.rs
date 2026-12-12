@@ -5034,15 +5034,19 @@ mod tests {
         // delete and unfollow keys the catalogs
         // already carried at its row sites over the
         // Search and Exit row sites it retires, no
-        // catalog row added. 3044 at batch 48: the chat
+        // catalog row added. 3043 at batch 48: the chat
         // list lane keyboard stops name the back, new
         // chat and filter-by-list keys the catalog
         // already carried at their three registry label
-        // sites, and the conversation lane
-        // undecryptable placeholder names the key the
-        // catalog already carried at its bubble and
-        // preview sites, no catalog row added.
-        assert_eq!(checked, 3044, "statically named lookup keys scanned");
+        // sites, the conversation lane undecryptable
+        // placeholder names the key the catalog already
+        // carried at its bubble and preview sites, and
+        // the shell lane root account block names the
+        // thought bubble placeholder key the catalog
+        // already carried, over the retired profile
+        // row title and subtitle label sites, no
+        // catalog row added.
+        assert_eq!(checked, 3043, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17425,15 +17429,18 @@ mod tests {
         // and test key literal sites land over keys
         // the catalogs already carried, over the
         // retired Search and Exit row literals, no
-        // catalog row added. 7336 at batch 48: the chat
+        // catalog row added. 7335 at batch 48: the chat
         // list lane keyboard stops name the back, new
         // chat and filter-by-list key literals over keys
-        // the catalog already carried, and the
-        // conversation lane undecryptable placeholder
-        // bubble and preview key literal sites land over
-        // the key the catalog already carried, no
-        // catalog row added.
-        assert_eq!(checked, 7336, "key-shaped literal sites scanned");
+        // the catalog already carried, the conversation
+        // lane undecryptable placeholder bubble and
+        // preview key literal sites land over the key
+        // the catalog already carried, and the shell
+        // lane root account block thought bubble
+        // placeholder key literal lands over the retired
+        // profile row title and subtitle key literals,
+        // no catalog row added.
+        assert_eq!(checked, 7335, "key-shaped literal sites scanned");
     }
 
     #[test]
