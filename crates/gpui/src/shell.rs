@@ -144,16 +144,16 @@
 //! behaviour on a device), live QR pairing against a real
 //! account, and the Windows and macOS paths.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    deferred, div, prelude::*, px, App, Context, Div, Entity, FocusHandle, FontWeight, ImageSource,
-    KeyDownEvent, ListState, MouseButton, RenderImage, ScrollHandle, Subscription, Task, Window,
-    WindowOptions,
+    canvas, deferred, div, point, prelude::*, px, App, Context, Div, Entity, FocusHandle,
+    FontWeight, ImageSource, KeyDownEvent, ListState, MouseButton, PathBuilder, RenderImage,
+    ScrollHandle, Subscription, Task, Window, WindowOptions,
 };
 
 use crate::a11y::{self, FocusEntry, FocusGroup, FocusRegistry};
@@ -2636,6 +2636,23 @@ pub struct Shell {
     /// egui `log_filter`: read over the module target and
     /// the message, composing with the severity ceiling.
     debug_log_filter: String,
+    /// The live performance overlay stands, the egui
+    /// `debug.overlay`: the banner door, F9 and the
+    /// `--debug-overlay` launch hook toggle it, debug and
+    /// test builds only, the egui stub rule.
+    debug_overlay: bool,
+    /// Recent frame CPU times in ms, the egui
+    /// `frame_ms` ring capped at 180, recorded only
+    /// while debug mode stands so a normal session pays
+    /// nothing for the overlay.
+    debug_frame_ms: VecDeque<f32>,
+    /// Backend event arrival stamps inside the last five
+    /// seconds, the egui `event_stamps` the overlay rate
+    /// reads, stamped only while debug mode stands.
+    debug_event_stamps: VecDeque<Instant>,
+    /// The overlay's 100 ms repaint cadence while it
+    /// stands, the egui `request_repaint_after`.
+    debug_overlay_timer: Option<Task<()>>,
     /// `--dev-protocol` stood on the launch line: the
     /// file channel polls while the window lives, debug
     /// and test builds only, inert in release.
@@ -3421,6 +3438,10 @@ impl Shell {
             debug_inspector_open: false,
             debug_log_max_rank: None,
             debug_log_filter: String::new(),
+            debug_overlay: false,
+            debug_frame_ms: VecDeque::new(),
+            debug_event_stamps: VecDeque::new(),
+            debug_overlay_timer: None,
             dev_protocol: false,
             last_dev_request: None,
             dev_protocol_timer: None,
@@ -4424,6 +4445,14 @@ impl Shell {
         // word, so the stale bound is the only signal.
         let expired = self.expire_call_frames();
         let events = self.backend.drain_events();
+        if self.debug_banner_stands() && !events.is_empty() {
+            // The overlay's event rate stamps arrivals
+            // while debug mode stands, the egui
+            // `trace_event` stamp; stamps past the five
+            // second window leave at the overlay paint.
+            let now = Instant::now();
+            self.debug_event_stamps.extend(std::iter::repeat_n(now, events.len()));
+        }
         if events.is_empty() {
             if expired {
                 return true;
@@ -21531,6 +21560,7 @@ impl Shell {
     /// whatever still stands.
     pub fn with_launch_diagnostics(mut self, diagnostics: LaunchDiagnostics) -> Self {
         self.debug_mode = diagnostics.debug;
+        self.debug_overlay = diagnostics.debug_overlay;
         self.dev_protocol = diagnostics.dev_protocol;
         self.pending_diagnostics = diagnostics;
         self
@@ -24084,6 +24114,16 @@ impl Shell {
     /// composer keystrokes bubbling through the root are never
     /// stolen.
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // F9 toggles the performance overlay while debug
+        // mode stands, the egui `record_debug_frame`
+        // rule: a global press, answered before the gate,
+        // the focus guard and any text field, and inert
+        // without the banner.
+        if event.keystroke.key.as_str() == "f9" && self.toggle_debug_overlay() {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         // The gate and the setup prompt own the keyboard
         // while they stand: typed digits, Backspace and
         // Enter work in dial mode, printable characters
@@ -29721,11 +29761,10 @@ impl Shell {
 
     /// The DEBUG banner strip, always visible while
     /// debug mode stands, the egui `draw_debug_banner`
-    /// over the doors this shell paints: the inspector
-    /// toggle and the bundle export. The performance
-    /// overlay door stays unbuilt with its overlay, so
-    /// no button here promises a readout nothing
-    /// paints. The strip stands in flow over the body,
+    /// over its three doors whole: the performance
+    /// overlay toggle, the inspector toggle and the
+    /// bundle export, in the egui order. The strip
+    /// stands in flow over the body,
     /// pushing it down the egui 30 pt, never covering
     /// the rail or panel header.
     fn debug_banner(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -29779,6 +29818,12 @@ impl Shell {
                             "tracing to data dir debug/ \u{b7} bodies stay local unless exported with opt-in",
                         ),
                 )
+                .child(button("debug-banner-overlay", "Overlay (F9)", false).on_click(
+                    cx.listener(|shell, _event, _window, cx| {
+                        shell.toggle_debug_overlay();
+                        cx.notify();
+                    }),
+                ))
                 .child(button("debug-banner-inspector", "Inspector", false).on_click(
                     cx.listener(|shell, _event, _window, cx| {
                         if shell.debug_inspector_open {
@@ -29953,6 +29998,176 @@ impl Shell {
         )
     }
 
+    /// Toggles the performance overlay, the one door
+    /// the banner button and F9 share: only while the
+    /// banner stands, so a plain launch and a release
+    /// build never arm the readout. Answers whether it
+    /// moved.
+    fn toggle_debug_overlay(&mut self) -> bool {
+        if !self.debug_banner_stands() {
+            return false;
+        }
+        self.debug_overlay = !self.debug_overlay;
+        true
+    }
+
+    /// Arms the overlay repaint cadence while it stands,
+    /// the egui `request_repaint_after(100 ms)` in
+    /// `record_debug_frame`: a live readout keeps frames
+    /// coming at a bounded cadence, and the timer retires
+    /// itself the first tick after the overlay closes.
+    fn ensure_debug_overlay_timer(&mut self, cx: &mut Context<Self>) {
+        if !self.debug_banner_stands() || !self.debug_overlay || self.debug_overlay_timer.is_some()
+        {
+            return;
+        }
+        self.debug_overlay_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(100)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.debug_banner_stands() && shell.debug_overlay {
+                        cx.notify();
+                        true
+                    } else {
+                        shell.debug_overlay_timer = None;
+                        false
+                    }
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
+    /// Records one frame's CPU time into the overlay
+    /// ring, the egui `record_debug_frame` measure over
+    /// the span this shell can time honestly: render
+    /// start to the built element tree, layout and paint
+    /// standing past it. Only while debug mode stands,
+    /// capped at the egui 180, a frame at or past a
+    /// second refused as the egui CPU rule refuses it.
+    fn record_debug_frame(&mut self, started: Instant) {
+        if !self.debug_banner_stands() {
+            return;
+        }
+        let ms = started.elapsed().as_secs_f32() * 1000.0;
+        if ms < 1000.0 {
+            self.debug_frame_ms.push_back(ms);
+            while self.debug_frame_ms.len() > 180 {
+                self.debug_frame_ms.pop_front();
+            }
+        }
+    }
+
+    /// The live performance overlay, the egui
+    /// `draw_debug_overlay` whole over the measures this
+    /// shell holds: the frame-time graph at 240 by 56
+    /// with the 16.7 ms budget line in the debug accent
+    /// and the ring in the debug healthy ink, FPS and
+    /// p95 from the same ring, resident memory, the
+    /// standing slot's archive family, the backend event
+    /// rate over five seconds and the pending queue
+    /// depth, anchored right under the banner at the
+    /// egui offsets. Every number is measured; a value
+    /// the platform or the slot cannot give reads "n/a",
+    /// never a placeholder. It stands under every
+    /// deferred overlay and the toast, a readout, never
+    /// a modal.
+    fn debug_performance_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.debug_banner_stands() || !self.debug_overlay {
+            return None;
+        }
+        self.ensure_debug_overlay_timer(cx);
+        let cutoff = Instant::now() - Duration::from_secs(5);
+        while self.debug_event_stamps.front().is_some_and(|stamp| *stamp < cutoff) {
+            self.debug_event_stamps.pop_front();
+        }
+        let frames: Vec<f32> = self.debug_frame_ms.iter().copied().collect();
+        let archive = self.backend.current_account_slot().map(|slot| {
+            diagnostics::file_family_bytes(
+                &backend_data_dir().join("accounts").join(slot).join("archive.db"),
+            )
+        });
+        let lines = diagnostics::overlay_lines(
+            &frames,
+            diagnostics::resident_bytes(),
+            archive,
+            self.debug_event_stamps.len() as f32 / 5.0,
+            self.backend.queued_events(),
+        );
+        let colors = theme.colors;
+        // The egui debug accents, deliberately outside
+        // the theme so the readout never reads as
+        // product UI.
+        let accent = Color::opaque(0xe0_6c50).gpui();
+        let healthy = Color::opaque(0x2e_a66e).gpui();
+        let graph_frames = frames.clone();
+        let graph = canvas(
+            |_bounds, _window, _cx| {},
+            move |bounds, _state, window, _cx| {
+                let origin = bounds.origin;
+                let width = f32::from(bounds.size.width);
+                let height = f32::from(bounds.size.height);
+                let budget_y = origin.y + px(height - (16.7 / 50.0) * height);
+                let mut budget = PathBuilder::stroke(px(1.0));
+                budget.move_to(point(origin.x, budget_y));
+                budget.line_to(point(origin.x + px(width), budget_y));
+                if let Ok(path) = budget.build() {
+                    window.paint_path(path, accent);
+                }
+                if graph_frames.len() > 1 {
+                    let step = width / (graph_frames.len() - 1) as f32;
+                    let mut line = PathBuilder::stroke(px(1.5));
+                    for (index, ms) in graph_frames.iter().enumerate() {
+                        let at = point(
+                            origin.x + px(step * index as f32),
+                            origin.y + px(height - (ms.min(50.0) / 50.0) * height),
+                        );
+                        if index == 0 {
+                            line.move_to(at);
+                        } else {
+                            line.line_to(at);
+                        }
+                    }
+                    if let Ok(path) = line.build() {
+                        window.paint_path(path, healthy);
+                    }
+                }
+            },
+        )
+        .w(px(240.0))
+        .h(px(56.0));
+        let mut card = div()
+            .absolute()
+            .top(px(42.0))
+            .right(px(12.0))
+            .w(px(264.0))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s1))
+            .p(px(theme.spacing.s3))
+            .rounded(px(8.0))
+            .bg(colors.bg_panel.gpui())
+            .border_1()
+            .border_color(colors.border.gpui())
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Performance (F9)"),
+            )
+            .child(graph);
+        for line in lines {
+            card = card.child(div().text_size(px(11.0)).child(line));
+        }
+        Some(deferred(card).with_priority(2).into_any_element())
+    }
+
     fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let toast = self.toasts.current()?.clone();
         Some(
@@ -29993,6 +30208,10 @@ impl Render for Shell {
             }
             self.last_frame_at = Some(Instant::now());
         }
+        // The overlay frame measure starts past the cap
+        // throttle, so a capped idle wait never reads as
+        // frame CPU.
+        let frame_started = Instant::now();
         // Opt-in frame cadence probe (frame_probe.rs); a cached
         // no-op unless its env var armed it for this launch.
         crate::frame_probe::tick(window);
@@ -30330,6 +30549,9 @@ impl Render for Shell {
                 root = root.child(overlay);
             }
         }
+        if let Some(overlay) = self.debug_performance_overlay(theme, cx) {
+            root = root.child(overlay);
+        }
         if let Some(overlay) = self.toast_overlay(theme, cx) {
             root = root.child(overlay);
         }
@@ -30351,6 +30573,7 @@ impl Render for Shell {
         if self.rebuild_focus_registry() {
             cx.notify();
         }
+        self.record_debug_frame(frame_started);
         root
     }
 }
@@ -33137,6 +33360,37 @@ mod tests {
                     cx,
                 )
                 .is_err());
+        });
+    }
+
+    /// The performance overlay answers its doors whole:
+    /// the toggle refuses without debug mode, the launch
+    /// hook stands it from the first frame, the frame
+    /// ring caps at the egui 180 and refuses a second
+    /// long frame, and the queue depth reads the demo
+    /// queue without draining it.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn debug_performance_overlay_toggles_and_measures() {
+        with_headless_shell(|shell, _cx| {
+            assert!(!shell.toggle_debug_overlay());
+            assert!(!shell.debug_overlay);
+            shell.debug_mode = true;
+            assert!(shell.toggle_debug_overlay() && shell.debug_overlay);
+            assert!(shell.toggle_debug_overlay() && !shell.debug_overlay);
+            for _ in 0..200 {
+                shell.record_debug_frame(Instant::now());
+            }
+            assert_eq!(shell.debug_frame_ms.len(), 180);
+            shell.record_debug_frame(Instant::now() - Duration::from_secs(2));
+            assert_eq!(shell.debug_frame_ms.len(), 180);
+            assert!(shell.debug_frame_ms.iter().all(|ms| *ms < 1000.0));
+            let queued = shell.backend.queued_events();
+            assert_eq!(shell.backend.queued_events(), queued);
+            shell.debug_mode = false;
+            shell.debug_frame_ms.clear();
+            shell.record_debug_frame(Instant::now());
+            assert!(shell.debug_frame_ms.is_empty());
         });
     }
 

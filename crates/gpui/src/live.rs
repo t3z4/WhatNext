@@ -14778,6 +14778,10 @@ impl BackendPort for LiveBackend {
         std::mem::take(&mut self.pending)
     }
 
+    fn queued_events(&self) -> usize {
+        self.pending.len()
+    }
+
     fn connect(&mut self) -> BackendResult<()> {
         LiveBackend::connect(self)
     }

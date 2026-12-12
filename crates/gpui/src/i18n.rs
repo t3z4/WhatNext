@@ -17191,6 +17191,7 @@ mod tests {
             ("rich_text.rs", "example.zz", 1),
             ("rich_text.rs", "report.pdf", 1),
             ("shell.rs", "a.png", 51),
+            ("shell.rs", "archive.db", 1),
             ("shell.rs", "b.gif", 2),
             ("shell.rs", "b.png", 18),
             ("shell.rs", "big.bin", 1),
@@ -17376,8 +17377,11 @@ mod tests {
         // Account page retirement removes the same 24
         // lookup sites the checked pin records plus
         // the Indonesian sweep security caption
-        // literal, no catalog row added or removed.
-        assert_eq!(checked, 7301, "key-shaped literal sites scanned");
+        // literal, no catalog row added or removed. 7302
+        // at batch 46: the bug bundle lane performance
+        // overlay names the standing slot archive file
+        // once in the shell, no catalog row added.
+        assert_eq!(checked, 7302, "key-shaped literal sites scanned");
     }
 
     #[test]

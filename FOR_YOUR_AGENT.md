@@ -116,6 +116,11 @@ and target stamps this crate does not mint. Its bundle
 timeline is the in-app log ring and bodies never ride it.
 It also answers `--dev-protocol` below on the same terms,
 and `--debug` stands its banner and inspector there too.
+The banner carries the Overlay (F9) door beside Inspector
+and Export bundle: the live performance overlay (frame
+graph and p95, resident memory, archive size, backend
+event rate and queue depth), which `--debug-overlay`
+stands from the first frame, implying `--debug`.
 
 ## Dev protocol (drive the running app)
 

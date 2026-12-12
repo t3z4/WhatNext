@@ -2,9 +2,10 @@
 //! `--diagnostic-bundle`, the egui `consume_pending_dev_actions`
 //! contract, the `--dev-protocol` file channel the shell
 //! polls, the egui `poll_dev_protocol` contract, and the
-//! debug banner and inspector the shell paints while
-//! `--debug` stands, the egui `draw_debug_banner` and
-//! `draw_debug_screen` over the data this shell holds. All compile
+//! debug banner, inspector and performance overlay the
+//! shell paints while `--debug` stands, the egui
+//! `draw_debug_banner`, `draw_debug_screen` and
+//! `draw_debug_overlay` over the data this shell holds. All compile
 //! into debug and test builds only; in a release build the
 //! flags are inert, exactly as the egui stubs leave them, and
 //! `--debug` writes structured logs alone.
@@ -33,6 +34,10 @@ pub struct LaunchDiagnostics {
     /// Advanced choice turns logging on beside it but is not
     /// debug mode, the egui split.
     pub debug: bool,
+    /// `--debug-overlay`: debug mode with the live
+    /// performance overlay standing from the first frame,
+    /// the egui QA hook. Implies debug, the egui rule.
+    pub debug_overlay: bool,
     /// `--dev-protocol`: poll the local file channel in the
     /// data dir for JSON requests. Implies debug, the egui
     /// rule, so the log ring feeds the state answers.
@@ -83,6 +88,10 @@ impl LaunchDiagnostics {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--debug" => parsed.debug = true,
+                "--debug-overlay" => {
+                    parsed.debug = true;
+                    parsed.debug_overlay = true;
+                }
                 "--dev-protocol" => {
                     parsed.dev_protocol = true;
                     parsed.debug = true;
@@ -294,6 +303,121 @@ pub fn inspector_log_lines(
     (heading, lines)
 }
 
+/// FPS (from the mean) and p95 frame time in ms over the
+/// ring, the egui `frame_stats`. An empty ring reads
+/// (0, 0): no frames measured yet.
+#[must_use]
+pub fn frame_stats(frames: &[f32]) -> (f32, f32) {
+    if frames.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mean = frames.iter().sum::<f32>() / frames.len() as f32;
+    let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
+    let mut sorted = frames.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let idx = ((sorted.len() as f32 * 0.95).ceil() as usize).saturating_sub(1);
+    (fps, sorted[idx.min(sorted.len() - 1)])
+}
+
+/// Human bytes for the overlay: B, KiB, MiB, GiB at one
+/// decimal, the egui `format_bytes`.
+#[must_use]
+pub fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Resident set size of this process. Linux reads VmRSS
+/// from /proc; other platforms report `None` and the
+/// overlay shows "n/a" instead of inventing a number, the
+/// egui `resident_bytes`.
+#[must_use]
+pub fn resident_bytes() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        parse_vmrss(&status)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Parses the VmRSS line (kB) out of /proc/self/status
+/// text, the egui `parse_vmrss`.
+#[cfg(any(target_os = "linux", test))]
+#[must_use]
+pub fn parse_vmrss(status: &str) -> Option<u64> {
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb * 1024);
+        }
+    }
+    None
+}
+
+/// Size of a database file plus its `-wal`/`-shm`
+/// sidecars, the egui `file_family_bytes`.
+#[must_use]
+pub fn file_family_bytes(path: &Path) -> u64 {
+    let mut total = std::fs::metadata(path).map_or(0, |m| m.len());
+    for suffix in ["-wal", "-shm"] {
+        let side = path.with_file_name(format!(
+            "{}{suffix}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        total += std::fs::metadata(side).map_or(0, |m| m.len());
+    }
+    total
+}
+
+/// The performance overlay's three stat lines under its
+/// graph, the egui `draw_debug_overlay` wording whole:
+/// frame p95 and fps over the measured ring against the
+/// 16.7 ms budget (an empty ring says so), resident
+/// memory and archive size with "n/a" where the platform
+/// or the slot gives no number, and the backend event
+/// rate beside the pending queue depth. Every number is
+/// measured by the caller; nothing here invents one.
+#[must_use]
+pub fn overlay_lines(
+    frames: &[f32],
+    rss: Option<u64>,
+    archive: Option<u64>,
+    event_rate: f32,
+    queued: usize,
+) -> [String; 3] {
+    let (fps, p95) = frame_stats(frames);
+    [
+        if frames.is_empty() {
+            "frame: no frames measured yet".to_owned()
+        } else {
+            format!(
+                "frame p95 {p95:.1} ms \u{b7} {fps:.0} fps over {} frames \u{b7} budget 16.7 ms",
+                frames.len()
+            )
+        },
+        format!(
+            "memory {} \u{b7} archive {}",
+            rss.map_or_else(|| "n/a".to_owned(), format_bytes),
+            archive.map_or_else(|| "n/a".to_owned(), format_bytes),
+        ),
+        format!("backend events {event_rate:.1}/s \u{b7} queued {queued}"),
+    ]
+}
+
 /// Writes a file owner-only on Unix (state dumps and bundles
 /// carry session shape), the egui `write_private`: 0600 from
 /// creation, not a chmod after a default-permissions write,
@@ -440,6 +564,53 @@ mod tests {
         // and a plain launch stands empty.
         assert!(!LaunchDiagnostics::parse(["--state-dump".to_owned()]).pending());
         assert_eq!(LaunchDiagnostics::parse(Vec::<String>::new()), LaunchDiagnostics::default());
+        // The overlay hook implies debug and arms no
+        // one-shot, the egui rule.
+        let overlay = LaunchDiagnostics::parse(["--debug-overlay".to_owned()]);
+        assert!(overlay.debug && overlay.debug_overlay && !overlay.pending());
+    }
+
+    #[test]
+    fn overlay_lines_measure_and_say_na_honestly() {
+        // An empty ring and no platform numbers say so
+        // instead of painting placeholders.
+        assert_eq!(
+            overlay_lines(&[], None, None, 0.0, 0),
+            [
+                "frame: no frames measured yet",
+                "memory n/a \u{b7} archive n/a",
+                "backend events 0.0/s \u{b7} queued 0",
+            ]
+        );
+        // Ninety-four 10 ms frames and six 50 ms spikes:
+        // the p95 lands on a spike, fps reads the mean.
+        let mut frames = vec![10.0; 94];
+        frames.extend([50.0; 6]);
+        let lines = overlay_lines(&frames, Some(1536), Some(2 * 1024 * 1024), 2.5, 3);
+        assert_eq!(
+            lines[0],
+            "frame p95 50.0 ms \u{b7} 81 fps over 100 frames \u{b7} budget 16.7 ms"
+        );
+        assert_eq!(lines[1], "memory 1.5 KiB \u{b7} archive 2.0 MiB");
+        assert_eq!(lines[2], "backend events 2.5/s \u{b7} queued 3");
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(frame_stats(&[]), (0.0, 0.0));
+        // The VmRSS parse reads kB into bytes and refuses
+        // a status text without the line.
+        assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
+        assert_eq!(parse_vmrss("Name:\tx\n"), None);
+        // The archive family counts the database and its
+        // sidecars, a missing file counting nothing.
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-overlay-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("archive");
+        std::fs::write(&db, [0u8; 100]).unwrap();
+        std::fs::write(dir.join("archive-wal"), [0u8; 10]).unwrap();
+        assert_eq!(file_family_bytes(&db), 110);
+        assert_eq!(file_family_bytes(&dir.join("missing")), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
