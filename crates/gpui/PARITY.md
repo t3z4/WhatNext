@@ -15128,3 +15128,42 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, the seat glide between detents, live QR
   pairing, Windows and macOS.
+- Batch 47 integration (the six lanes merged in
+  order: bug bundle, chat list, labels, conversation,
+  media, shell). The parity ledger stands whole: the
+  six lane entries total 341 lines in merge order, no
+  duplicate and no interleave. The code seams stand
+  clean: the debug export dialog and its banner door,
+  the empty chat list glyph by cause, the contact
+  dock Add to list row, the completed conversation
+  header menu, the gallery document size line and
+  the segmented choice track stand beside each other
+  without touching. The community glyph center the
+  owner ordered on 12 Dec 2026 stands unregressed:
+  no lane touched the avatar or rail geometry. The
+  i18n pins settle at 3039 checked and 7331 dotted,
+  1829 central keys and 574 GPUI-only, the sum of
+  the lane deltas over the batch 46 pins (labels +1
+  each, conversation +10 checked and +16 dotted, the
+  rest none, no catalog row added or removed). Gate
+  once on the integration box (folk-integration45,
+  enabled-jawfish-14995, rust large aarch64, https
+  clone reset to `ddec063` plus the integration
+  patch with sha256
+  499223aa9824fa0b3b15f756081c125acc0961c8ff74f931189d66f0b467067b
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1007
+  gpui-app tests passed in the default configuration
+  (1003 before, 4 new across the lanes) and 1059
+  with `headless-shots` (1052 before, 7 new; 0
+  failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 310 shots, every report line at
+  `missing_tiles=0`. Still UNVERIFIED: everything
+  the lane entries above name, none of it re-proven
+  by this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
