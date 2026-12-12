@@ -14313,3 +14313,60 @@ report at `missing_tiles=0` in both. A fourth fix
   Still UNVERIFIED: native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 45 integration (the six lanes merged in
+  order: bug bundle, chat list, labels, conversation,
+  media, shell). One real seam defect settled in the
+  parity ledger itself: the shell merge dropped the
+  closing line of the media entry where the two
+  entries end alike; the media entry stands whole
+  again, 353 lines the sum of the six lane entries
+  in merge order, no duplicate and no interleave.
+  The code seams stand clean: the inspector log
+  filter, the blocked and safety pill focus stops,
+  the business identity circles and the retired
+  Account page stand beside each other in the shell
+  without touching (the filter belongs to the
+  inspector layer alone, a pill never fires behind a
+  picker or menu, and no settings door, focus stop
+  or shot names the retired page), the roster
+  preview and phone form the chat list and labels
+  lanes file in the live book ride the same chat
+  record as the own and verified stamps from
+  separate books, and the self title reads through
+  the one `display_title` rule in the row and the
+  conversation header alike, so the suffix never
+  drops between surfaces. The community glyph
+  center the owner ordered on 12 Dec 2026 stands
+  unregressed: no lane touched the avatar or rail
+  geometry, and the glyph origin stays
+  `(side - glyph) / 2` on both axes. The i18n pins
+  settle at 3013 checked and 7301 dotted, 1829
+  central keys and 574 GPUI-only, the sum of the
+  lane deltas over the batch 44 pins (labels -1
+  each, conversation +3 each, media +1 each, shell
+  -24 checked and -25 dotted, the rest none, no
+  catalog row added or removed). Gate once on the
+  integration box (folk-integration45,
+  enabled-jawfish-14995, rust large aarch64, https
+  clone reset to `9147cbf` plus the integration
+  patch with sha256
+  e95f7263a6e9ef76edbb77806c98d0d2b9c3a29bc6c9c2bfb991ca6b5ec7527f
+  identical local and box, system link libraries,
+  cmake and libdbus installed on the box, paused
+  after; the first run failed on the missing ALSA
+  library and the tree was re-gated whole on the
+  same box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 999 gpui-app
+  tests passed in the default configuration and
+  1045 with `headless-shots` (0 failed in both; 1
+  ignored capture with the feature, 2 ignored doc
+  tests in both). The capture run painted 310
+  shots, every report line at `missing_tiles=0`,
+  the four retired Account page shots gone from the
+  registry count. Still UNVERIFIED: everything the
+  lane entries above name, none of it re-proven by
+  this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
