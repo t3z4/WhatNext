@@ -1868,6 +1868,26 @@ fn empty_kind(model: &DemoModel) -> EmptyKind {
     }
 }
 
+/// The empty state's glyph, the egui
+/// `draw_chat_list_empty` rule whole: a search names
+/// the search glyph, a named filter its own glyph
+/// (Favorites the star, Groups the people, Archived
+/// the box), and every other cause the plain chat
+/// glyph, the label filter included, since its
+/// filter stands at All. No cause borrows the
+/// search glyph for a list nobody searched.
+fn empty_icon(kind: &EmptyKind) -> Icon {
+    match kind {
+        EmptyKind::Search(_) => Icon::Search,
+        EmptyKind::Archived | EmptyKind::Filter(ChatFilter::Archived) => Icon::Archive,
+        EmptyKind::Filter(ChatFilter::Favorites) => Icon::Star,
+        EmptyKind::Filter(ChatFilter::Groups) => Icon::Group,
+        EmptyKind::Roster
+        | EmptyKind::Label(_)
+        | EmptyKind::Filter(ChatFilter::All | ChatFilter::Unread) => Icon::Chat,
+    }
+}
+
 fn empty_state<T: 'static>(
     theme: Theme,
     model: &DemoModel,
@@ -1876,15 +1896,15 @@ fn empty_state<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let (icon, title, caption, link) = match empty_kind(model) {
+    let kind = empty_kind(model);
+    let icon = empty_icon(&kind);
+    let (title, caption, link) = match kind {
         EmptyKind::Roster => (
-            Icon::ChatPlus,
             i18n::t("chats.none_yet", locale).to_owned(),
             None,
             Some((i18n::t("chats.new_chat", locale).to_owned(), ChatListAction::NewChat)),
         ),
         EmptyKind::Search(query) => (
-            Icon::Search,
             format!("{} \u{201c}{query}\u{201d}", i18n::t("search.no_results", locale)),
             Some(i18n::t("chats.no_match_caption", locale)),
             Some((i18n::t("search.clear", locale).to_owned(), ChatListAction::ClearSearch)),
@@ -1892,7 +1912,6 @@ fn empty_state<T: 'static>(
         // All with every chat archived: the entry row above is
         // the way out, so no link back to All is offered.
         EmptyKind::Filter(ChatFilter::All) => (
-            Icon::Search,
             i18n::t("chats.no_match", locale).to_owned(),
             Some(i18n::t("chats.no_match_caption", locale)),
             None,
@@ -1913,7 +1932,6 @@ fn empty_state<T: 'static>(
                 locale,
             );
             (
-                Icon::Search,
                 i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]),
                 None,
                 Some((
@@ -1923,7 +1941,6 @@ fn empty_state<T: 'static>(
             )
         }
         EmptyKind::Label(name) => (
-            Icon::Label,
             i18n::tf("chats.no_chats_in_filter", locale, &[("filter", &name)]),
             None,
             Some((
@@ -1931,9 +1948,7 @@ fn empty_state<T: 'static>(
                 ChatListAction::ClearLabelFilter,
             )),
         ),
-        EmptyKind::Archived => {
-            (Icon::Archive, i18n::t("chats.archived_empty", locale).to_owned(), None, None)
-        }
+        EmptyKind::Archived => (i18n::t("chats.archived_empty", locale).to_owned(), None, None),
     };
     let mut column = div()
         .flex_1()
@@ -2247,6 +2262,22 @@ mod tests {
         assert_eq!(empty_kind(&model), EmptyKind::Archived);
         model.set_filter(ChatFilter::Favorites);
         assert_eq!(empty_kind(&model), EmptyKind::Filter(ChatFilter::Favorites));
+    }
+
+    #[test]
+    fn empty_icon_names_its_cause() {
+        // The egui glyph rule: only a search wears the
+        // search glyph, a named filter its own, and
+        // the roster, the plain list and a label
+        // filter the plain chat glyph.
+        assert_eq!(empty_icon(&EmptyKind::Roster), Icon::Chat);
+        assert_eq!(empty_icon(&EmptyKind::Search("x".to_owned())), Icon::Search);
+        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::All)), Icon::Chat);
+        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::Unread)), Icon::Chat);
+        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::Favorites)), Icon::Star);
+        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::Groups)), Icon::Group);
+        assert_eq!(empty_icon(&EmptyKind::Label("Work".to_owned())), Icon::Chat);
+        assert_eq!(empty_icon(&EmptyKind::Archived), Icon::Archive);
     }
 
     #[test]
