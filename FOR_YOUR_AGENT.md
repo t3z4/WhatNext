@@ -112,8 +112,10 @@ The GPUI shell (`cargo run -p gpui-app -- --demo
 `--diagnostic-bundle`) answers the same two flags on its
 first frame, debug and test builds only and inert in
 release, over the same counts-only schema 1 minus the git
-and target stamps this crate does not mint. Its bundle
-timeline is the in-app log ring and bodies never ride it.
+and target stamps this crate does not mint; `theme` names
+the standing choice by the egui names (`Dark`, `Light`,
+`Auto` for follow-the-system), not the resolved scheme.
+Its bundle timeline is the in-app log ring and bodies never ride it.
 It also answers `--dev-protocol` below on the same terms,
 and `--debug` stands its banner and inspector there too.
 The banner carries the Overlay (F9) door beside Inspector

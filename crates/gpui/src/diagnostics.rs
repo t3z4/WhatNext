@@ -123,7 +123,9 @@ impl LaunchDiagnostics {
 pub struct StateSnapshot {
     /// The standing destination's stable name.
     pub screen: &'static str,
-    /// The standing color scheme's name.
+    /// The standing theme choice's egui name (`Dark`,
+    /// `Light` or `Auto` for follow-the-system), never
+    /// the scheme it resolved to.
     pub theme: &'static str,
     /// List and conversation take turns full-width.
     pub single_pane: bool,

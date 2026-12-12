@@ -22074,9 +22074,17 @@ impl Shell {
                     Destination::Connect => "connect",
                 }
             },
-            theme: match self.scheme {
-                Scheme::Dark => "Dark",
-                Scheme::Light => "Light",
+            // The egui dump names the theme choice, not
+            // the scheme it resolved to: follow-the-system
+            // reads `Auto` there, so a dump taken under
+            // the default choice must not claim an
+            // explicit Dark or Light the user never made,
+            // and an agent asserting `theme` by the egui
+            // names reads the choice it set.
+            theme: match self.settings_state.theme_choice {
+                ThemeChoice::Dark => "Dark",
+                ThemeChoice::Light => "Light",
+                ThemeChoice::System => "Auto",
             },
             single_pane: self.platform.mode.is_single_pane(),
             portrait: self.platform.mode == LayoutMode::Portrait,
@@ -34120,6 +34128,23 @@ mod tests {
                 shell.dev_action("state", &serde_json::json!({}), cx).expect("state answers");
             assert_eq!(state["dev_protocol"], true);
             assert_eq!(state["live_mode"], false);
+            // The egui dump names the theme choice, not
+            // the resolved scheme: the standing default
+            // choice follows the system, so the dump
+            // reads `Auto` whatever scheme it resolved
+            // to, and an explicit choice reads its own
+            // egui name.
+            assert_eq!(state["theme"], "Auto");
+            shell.settings_state.theme_choice = ThemeChoice::Light;
+            let assertion = shell
+                .dev_action(
+                    "assert_state",
+                    &serde_json::json!({"field": "theme", "equals": "Light"}),
+                    cx,
+                )
+                .expect("assert_state answers the theme choice");
+            assert_eq!(assertion["ok"], true);
+            shell.settings_state.theme_choice = ThemeChoice::System;
             // The egui `logged_out` latch rides the dump:
             // false over the standing demo phase, true
             // once the connect phase stands logged out,
