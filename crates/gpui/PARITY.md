@@ -15167,3 +15167,52 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 48 bug bundle lane (branch
+  `feat/gpui-bugbundle48` over batch 47 integration
+  `f0ae7fa`, the diagnostics surface audited against
+  the egui debug surface and the batch 47 entry).
+  The bundle picked its crash report as the last file
+  in `crashes/` whole, but that folder also holds the
+  bug center's `seen` dismissal marker and its temp
+  sibling, which sort after every `crash-*.json`
+  report, so once a crash had ever been dismissed the
+  bundle carried the marker's timestamp where the
+  export dialog promises the latest crash report. The
+  pick now names the newest crash report file alone,
+  the naming the crash writer and prune rule already
+  share, and a folder holding only the marker bundles
+  no crash member. One new diagnostics test locks the
+  pick over the marker, both spellings, an older
+  report and a missing folder, and the bundle test
+  now stands its report under the real name beside
+  the marker. The trace sections, reveal bodies,
+  motion line and bodies opt-in stay unbuilt: this
+  shell keeps no trace ring, bodies or animation
+  counter to feed them, and the screenshot dev action
+  still refuses by name. The i18n pins stand
+  unchanged at 3039 checked and 7331 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed. Gate on the lane box
+  (folk-bugbundle48, choice-platypus-91550, rust
+  large aarch64, https clone reset to `f0ae7fa` plus
+  the lane patch with sha256
+  ffc13e68fd932d3b50fed19e2054bee531d0bb192c37adbee04b467e76b0c173
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  fresh box, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without `headless-shots`,
+  1008 gpui-app tests passed in the default
+  configuration (1007 before, 1 new) and 1060 with
+  `headless-shots` (1059 before, 1 new; 0 failed in
+  both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: the
+  banner and dialog stand only under `--debug`,
+  which no standing shot arms. Still UNVERIFIED: the
+  dialog and banner painted live in a real window
+  over a real account, a bundle exported from a data
+  dir a real crash and dismissal wrote, the trace
+  sections, reveal bodies toggle, motion line and
+  bodies opt-in, the screenshot dev action,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
