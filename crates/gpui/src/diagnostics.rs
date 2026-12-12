@@ -501,6 +501,31 @@ fn timeline_json() -> String {
     serde_json::to_string_pretty(&rows).unwrap_or_else(|_| "[]".to_owned())
 }
 
+/// The latest crash report under `crashes/`, if any: the
+/// newest `crash-<unix>-<pid>-<n>.json` file, whose name
+/// sorts chronologically. The folder also holds the bug
+/// center's `seen` dismissal marker (and its temp
+/// sibling mid-write), which sorts after every report, so
+/// taking the folder's last file whole would bundle the
+/// marker's timestamp where the dialog promises the latest
+/// crash report the moment a crash was ever dismissed.
+fn latest_crash_report(dir: &Path) -> Option<String> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file()
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("crash-") && name.ends_with(".json"))
+        })
+        .collect();
+    files.sort();
+    files.last().and_then(|last| std::fs::read_to_string(last).ok())
+}
+
 /// Exports the diagnostic bundle zip under
 /// `<data dir>/debug/whatNext-debug-bundle.zip`, the egui
 /// path, and returns where it landed. Debug logs are the
@@ -532,15 +557,7 @@ pub fn export_bundle(
         }
     }
     logs.sort();
-    // Latest crash report, if any.
-    let mut crash: Option<String> = None;
-    if let Ok(read) = std::fs::read_dir(data_dir.join("crashes")) {
-        let mut files: Vec<PathBuf> = read.flatten().map(|entry| entry.path()).collect();
-        files.sort();
-        if let Some(last) = files.last() {
-            crash = std::fs::read_to_string(last).ok();
-        }
-    }
+    let crash = latest_crash_report(&data_dir.join("crashes"));
     let inputs = core::debug::BundleInputs {
         timeline_json: timeline_json(),
         logs,
@@ -817,7 +834,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("crashes")).unwrap();
         std::fs::write(debug.join("whatNext-debug.log.2026-12-12"), "daily log line").unwrap();
         std::fs::write(debug.join("unrelated.txt"), "not a log").unwrap();
-        std::fs::write(dir.join("crashes").join("crash-1.txt"), "crash text").unwrap();
+        std::fs::write(dir.join("crashes").join("crash-100-1-0.json"), "crash text").unwrap();
+        // The dismissal marker sorts after every report;
+        // it must never stand in for the crash itself.
+        std::fs::write(dir.join("crashes").join("seen"), "100").unwrap();
         let path = export_bundle(&dir, state_dump_json(&snapshot(), "0.2.0"), "0.2.0").unwrap();
         assert_eq!(path, debug.join("whatNext-debug-bundle.zip"));
         let bytes = std::fs::read(&path).unwrap();
@@ -849,6 +869,26 @@ mod tests {
             let mode = std::fs::metadata(&dump_path).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn latest_crash_report_skips_the_seen_marker() {
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-crash-pick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // No report yet: the marker alone bundles nothing.
+        std::fs::write(dir.join("seen"), "200").unwrap();
+        std::fs::write(dir.join("seen").with_extension("tmp"), "200").unwrap();
+        assert_eq!(latest_crash_report(&dir), None);
+        // The newest report wins over the older one and
+        // over both marker spellings, which sort after it.
+        std::fs::write(dir.join("crash-100-1-0.json"), "older crash").unwrap();
+        std::fs::write(dir.join("crash-200-1-0.json"), "newest crash").unwrap();
+        assert_eq!(latest_crash_report(&dir).as_deref(), Some("newest crash"));
+        // A missing folder reads as no report, never an error.
+        assert_eq!(latest_crash_report(&dir.join("missing")), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
