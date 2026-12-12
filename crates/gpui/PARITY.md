@@ -14787,3 +14787,61 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 47 bug bundle lane (branch
+  `feat/gpui-bugbundle47` over batch 46 integration
+  `ddec063`, the export dialog batches 44 to 46 left
+  unbuilt audited against the egui debug surface).
+  The banner door read "Export bundle" and wrote the
+  zip on the click itself, where the egui door reads
+  "Export bundle…" and opens its dialog first, so
+  the one surface that states what leaves the machine
+  never stood here and a stray click wrote a bundle
+  nothing had described. It lands over the bundle
+  this shell writes: the banner door carries the
+  egui ellipsis and opens the dialog, centered at
+  the egui 430 pt under the egui title, the contents
+  paragraph whole (redacted logs, timeline, state
+  summary, build info, latest crash report, nothing
+  uploaded), the timeline line over the log ring the
+  bundle carries as its timeline, and Export beside
+  Cancel in the egui order, nothing writing until
+  Export and the egui toast wording on both outcomes
+  unchanged. The bodies opt-in checkbox and its
+  warning stay unbuilt: this shell keeps no
+  body-bearing trace ring, so the timeline line says
+  no entry carries a message body instead of
+  offering a control over data nothing records. The
+  dialog stands over every deferred layer, Escape
+  peels it before the inspector it can stand over,
+  and a plain launch or a release build never arms
+  it, the egui stub rule. One new diagnostics test
+  locks the contents wording and timeline line, and
+  one new headless shell test locks the door gate
+  and the Escape order. The i18n pins stand
+  unchanged at 3028 checked and 7314 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed. Gate on the lane box (the batch
+  46 lane box resumed, folk-bugbundle46,
+  profound-raven-36194, rust large aarch64, https
+  clone reset to `ddec063` plus the lane patch with
+  sha256
+  f3a64e7ee7a84df8d6f70a1df8e7fe74dbecf954d829bdc5782b1037cda142a4
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1004
+  gpui-app tests passed in the default configuration
+  (1003 before, 1 new) and 1054 with `headless-shots`
+  (1052 before, 2 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: the banner and dialog stand
+  only under `--debug`, which no standing shot arms.
+  Still UNVERIFIED: the dialog painted live in a real
+  window over a real account, the trace sections,
+  reveal bodies toggle, motion line and bodies opt-in
+  (this shell keeps no trace ring, bodies or
+  animation counter to feed them), the screenshot dev
+  action, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.

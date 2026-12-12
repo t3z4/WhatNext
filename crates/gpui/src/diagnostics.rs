@@ -2,9 +2,10 @@
 //! `--diagnostic-bundle`, the egui `consume_pending_dev_actions`
 //! contract, the `--dev-protocol` file channel the shell
 //! polls, the egui `poll_dev_protocol` contract, and the
-//! debug banner, inspector and performance overlay the
-//! shell paints while `--debug` stands, the egui
-//! `draw_debug_banner`, `draw_debug_screen` and
+//! debug banner, inspector, export dialog and
+//! performance overlay the shell paints while
+//! `--debug` stands, the egui `draw_debug_banner`,
+//! `draw_debug_screen`, `draw_debug_export` and
 //! `draw_debug_overlay` over the data this shell holds. All compile
 //! into debug and test builds only; in a release build the
 //! flags are inert, exactly as the egui stubs leave them, and
@@ -418,6 +419,37 @@ pub fn overlay_lines(
     ]
 }
 
+/// The export dialog's contents paragraph, the egui
+/// `draw_debug_export` wording whole: every member it
+/// names is a member `export_bundle` writes, and the
+/// no-upload rule is the bundle's own.
+pub const EXPORT_DIALOG_CONTENTS: &str = "The bundle contains: the redacted debug logs, the \
+    event timeline (JSON), a state summary (counts and mode only, no names or bodies), \
+    app/build info, and the latest crash report if one exists. It is written to the app \
+    data dir under debug/, nothing is uploaded anywhere; attach it to a GitHub issue \
+    yourself if you want to share it.";
+
+/// The export dialog's timeline line over the timeline
+/// this shell holds: the in-app log ring `export_bundle`
+/// writes as the timeline, which carries no message body
+/// to opt in, so the line says none stands instead of
+/// offering the egui bodies checkbox over data nothing
+/// records.
+#[must_use]
+pub fn export_timeline_line(entries: usize) -> String {
+    format!("Timeline right now: {entries} entries, none carrying a message body.")
+}
+
+/// Entries standing in the timeline the bundle writes,
+/// the log ring's own count for the export dialog.
+#[must_use]
+pub fn timeline_entry_count() -> usize {
+    core::debug::log_ring()
+        .lock()
+        .map(|ring| ring.filtered(None, "", usize::MAX).len())
+        .unwrap_or_default()
+}
+
 /// Writes a file owner-only on Unix (state dumps and bundles
 /// carry session shape), the egui `write_private`: 0600 from
 /// creation, not a chmod after a default-permissions write,
@@ -747,6 +779,31 @@ mod tests {
         assert_eq!(
             LOG_SEVERITIES.map(|(label, _)| label),
             ["All", "Error", "Warn+", "Info+", "Debug+"]
+        );
+    }
+
+    #[test]
+    fn export_dialog_wording_names_the_bundle_members() {
+        // The contents paragraph is the egui wording
+        // whole, and every member it names is one the
+        // bundle test below finds in the zip.
+        for member in [
+            "redacted debug logs",
+            "event timeline (JSON)",
+            "state summary (counts and mode only, no names or bodies)",
+            "app/build info",
+            "latest crash report",
+            "nothing is uploaded anywhere",
+        ] {
+            assert!(EXPORT_DIALOG_CONTENTS.contains(member), "{member} stands named");
+        }
+        assert_eq!(
+            export_timeline_line(7),
+            "Timeline right now: 7 entries, none carrying a message body."
+        );
+        assert_eq!(
+            export_timeline_line(0),
+            "Timeline right now: 0 entries, none carrying a message body."
         );
     }
 
