@@ -799,11 +799,16 @@ pub const fn star_eligible(item: &MediaItem) -> bool {
 }
 
 /// Whether one item may be downloaded from the
-/// gallery: view-once is never downloaded, the egui
-/// gallery menu rule.
+/// gallery: view-once is never downloaded, and a pure
+/// link item carries no media bytes to save, the egui
+/// gallery rule (its Links rows open the URL and carry
+/// no download door; the message menu's download row
+/// stands on media kinds alone). A photo or document
+/// carrying a caption link keeps its download: the
+/// bytes are the item's own kind, not the link's.
 #[must_use]
 pub const fn download_eligible(item: &MediaItem) -> bool {
-    !item.view_once
+    !item.view_once && !matches!(item.kind, MediaKind::Link { .. })
 }
 
 /// Whether one item may be deleted from the gallery at
@@ -817,7 +822,8 @@ pub const fn delete_eligible(item: &MediaItem) -> bool {
 }
 
 /// Which menu rows one item offers, the egui gallery's gating:
-/// view-once is never forwarded or downloaded, channels carry
+/// view-once is never forwarded or downloaded, a pure link
+/// item carries no download row, channels carry
 /// no forward, star or delete-for-me, and Delete shows only
 /// when a delete form applies (mine anywhere, anyone's
 /// outside channels). The channel standing is the item's
@@ -5143,7 +5149,7 @@ fn viewer_header<T: 'static>(
                 on_action,
             ))
         })
-        .when(!item.view_once, |header| {
+        .when(download_eligible(item), |header| {
             header.child(icon_button(
                 theme,
                 "media-viewer-download",
@@ -8092,6 +8098,34 @@ mod tests {
                 ItemAction::Delete
             ]
         );
+        // A pure link item carries no media bytes: its
+        // menu opens, forwards, stars, copies and locates,
+        // but never offers a download the backend could
+        // only refuse, the egui Links rows' rule. A photo
+        // carrying a caption link keeps its download
+        // beside Copy link: the bytes are the photo's.
+        let link = item(
+            4,
+            MediaKind::Link { url: "https://example.com".to_string(), title: String::new() },
+        );
+        assert!(!download_eligible(&link));
+        assert_eq!(
+            item_menu_rows(&link),
+            vec![
+                ItemAction::Open,
+                ItemAction::Forward,
+                ItemAction::ToggleStar,
+                ItemAction::CopyLink,
+                ItemAction::ShowInChat,
+                ItemAction::Delete
+            ]
+        );
+        let mut captioned = item(5, MediaKind::Photo);
+        captioned.link =
+            Some(MediaLink { url: "https://example.com".to_string(), title: String::new() });
+        assert!(download_eligible(&captioned));
+        assert!(item_menu_rows(&captioned).contains(&ItemAction::Download));
+        assert!(item_menu_rows(&captioned).contains(&ItemAction::CopyLink));
     }
 
     #[test]

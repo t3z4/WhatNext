@@ -14370,3 +14370,48 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 46 media lane (branch `feat/gpui-media46` over
+  batch 45 `e08af71`), auditing the gallery, viewer,
+  download, channel, community and status surfaces
+  against the egui panels. The gallery gates and
+  stale picks, viewer overflow, channel and community
+  confirmations and the status viewer menu stood at
+  parity. One real defect settled in the gallery
+  download gate: a pure link item offered Download in
+  its item menu, a save the backend could only refuse
+  because a text link carries no media bytes, where
+  the egui Links rows open the URL and carry no
+  download door and the message menu's download row
+  stands on media kinds alone. The one
+  `download_eligible` gate now reads the item kind
+  beside the view-once flag, so the item menu row,
+  the viewer header button and the pick revalidation
+  all refuse a pure link item together, while a photo
+  or document carrying a caption link keeps its
+  download beside Copy link, the bytes being its own
+  kind's. The standing item-gates test grows the pure
+  link menu rows and the captioned photo's download;
+  no i18n string changed, so the pins stand at 3013
+  checked and 7301 dotted, 1829 central keys and 574
+  GPUI-only, recounted by the pin tests in the gate
+  below. Gate on the lane box (folk-media46,
+  maximum-piglet-13251, rust large aarch64, https
+  clone reset to `e08af71` plus the lane patch with
+  sha256
+  208caa15c91175fe578bfaaecda2c68b0a950a0a82139e46416c929bba714555
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  box, paused after; the first test link caught the
+  missing xkbcommon-x11 library, installed before the
+  final tree re-gated whole on the same box): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 999 gpui-app tests passed in the
+  default configuration and 1045 with
+  `headless-shots` (0 failed in both; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot opens a
+  link item's menu in the gallery. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, a live link item menu
+  against a real account, Windows and macOS.
