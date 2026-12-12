@@ -7384,6 +7384,14 @@ impl Shell {
         if self.model().chat(id).is_some_and(|chat| chat.is_group()) {
             let _ = self.backend.request_group_info(id);
         }
+        // A drawer standing open over the chat just opened
+        // paints its `@username` line; ask for the public
+        // identity the dock opening would have asked for.
+        if self.platform.drawer_open
+            && self.model().chat(id).is_some_and(|chat| chat.kind == ChatKind::Direct)
+        {
+            let _ = self.backend.request_contact_info(id);
+        }
         self.drain_backend_events();
         self.refresh_view();
         self.arm_safety_card_profile();
@@ -7550,7 +7558,12 @@ impl Shell {
             // the port deduplicates and latches failures.
             if let Some(chat) = self.open_chat.and_then(|id| self.model().chat(id)) {
                 if chat.kind == ChatKind::Direct {
-                    let _ = self.backend.request_business_profile(chat.id, false);
+                    let chat_id = chat.id;
+                    // The dock's `@username` line reads the
+                    // public identity; ask once on open,
+                    // the egui dock fetch whole.
+                    let _ = self.backend.request_contact_info(chat_id);
+                    let _ = self.backend.request_business_profile(chat_id, false);
                     self.drain_backend_events();
                 }
             }

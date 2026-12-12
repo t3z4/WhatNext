@@ -3972,6 +3972,18 @@ pub trait BackendPort {
         Ok(())
     }
 
+    /// Asks for one direct chat's public identity (wire
+    /// `FetchContactInfo`), the answer the contact dock's
+    /// `@username` line reads. Fetch-once per identity;
+    /// the username lands on the chat row itself with a
+    /// [`BackendEvent::ChatUpserted`]. Asked when the dock
+    /// opens on the contact, never per shown row, the egui
+    /// dock rule. The demo model carries its labelled demo
+    /// username already, so the default is a no-op.
+    fn request_contact_info(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Ok(())
+    }
+
     /// Asks the backend for the full display bytes of the
     /// named photo messages, the rows a conversation or
     /// gallery is about to paint. The wire thumbnail
