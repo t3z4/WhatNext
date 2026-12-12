@@ -7978,9 +7978,14 @@ fn person_row<T: 'static>(
     .into_any_element()
 }
 
-/// A choice group: label with the standing value read out at
-/// its right edge, then one segmented track (recessed rail,
-/// selected seat in the chip tone), the Advanced page's own
+/// A choice group, the egui segmented track whole: the
+/// group label semibold in the secondary tone with the
+/// standing value read out in the accent at its right
+/// edge, then the 48 pt recessed rail, the selected seat
+/// in the chip tone inset 4 pt, its label semibold in the
+/// primary tone over an accent detent dot, the rest
+/// regular in the secondary tone over a quiet dot, a hover
+/// wash on the unselected stops. The Advanced page's own
 /// whatNext craft, reused for auto-download rows.
 fn segmented<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -8014,28 +8019,55 @@ fn segmented<T: 'static>(
             let action = *action;
             let actions = actions.clone();
             let node = a11y::radio(format!("{group_label}: {label}"), selected, index + 1, count);
+            // The egui hover wash: the rail tone mixed
+            // toward the alternate panel, unselected only.
+            let hover_wash = theme.colors.bg_search.mix(theme.colors.bg_panel_alt, 0.55).gpui();
             node.apply(
                 div()
                     .id((id_prefix, index))
                     .flex_1()
-                    .h(px(32.0))
-                    .rounded(px(theme.radius.micro))
+                    .h(px(40.0))
+                    .rounded(px(theme.radius.small))
                     .when(selected, |segment| segment.bg(theme.colors.chip_active.gpui()))
+                    .when(!selected, |segment| segment.hover(move |style| style.bg(hover_wash)))
                     .when(selected && group_focused, |segment| {
                         segment.border_1().border_color(theme.colors.focus_ring.gpui())
                     })
                     .flex()
+                    .flex_col()
                     .items_center()
                     .justify_center()
+                    .gap(px(theme.spacing.half))
                     .px(px(theme.spacing.s1))
                     .overflow_hidden()
                     .text_color(
-                        if selected { theme.colors.accent } else { theme.colors.text_secondary }
-                            .gpui(),
+                        if selected {
+                            theme.colors.text_primary
+                        } else {
+                            theme.colors.text_secondary
+                        }
+                        .gpui(),
                     )
-                    .text_size(px(theme.type_scale.caption))
+                    .text_size(px(13.5))
+                    .when(selected, |segment| segment.font_weight(FontWeight::SEMIBOLD))
                     .cursor_pointer()
-                    .child(div().overflow_hidden().truncate().child(*label)),
+                    .child(div().overflow_hidden().truncate().child(*label))
+                    // One detent dot per stop in a fixed
+                    // seat, so the label never shifts: the
+                    // current stop wears the accent at
+                    // 5 pt, the rest stay quiet at 3.6 pt.
+                    .child(
+                        div().h(px(5.0)).flex().items_center().justify_center().child(
+                            div().size(px(if selected { 5.0 } else { 3.6 })).rounded_full().bg(
+                                if selected {
+                                    theme.colors.accent
+                                } else {
+                                    theme.colors.text_faint
+                                }
+                                .gpui(),
+                            ),
+                        ),
+                    ),
             )
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action, cx);
@@ -8064,21 +8096,29 @@ fn segmented<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(div().text_size(px(theme.type_scale.body)).child(label))
                 .child(
                     div()
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.body2))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .text_color(theme.colors.accent.gpui())
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(current),
                 ),
         )
         .child(
             div()
-                .rounded(px(theme.radius.small))
+                .h(px(48.0))
+                .rounded(px(theme.radius.panel))
                 .bg(theme.colors.bg_search.gpui())
-                .p(px(theme.spacing.half))
+                .p(px(theme.spacing.s1))
                 .flex()
-                .gap(px(theme.spacing.half))
+                .gap(px(theme.spacing.s2))
                 .children(segments),
         )
         .into_any_element()
@@ -8917,6 +8957,42 @@ mod tests {
         state.page = SettingsPage::AppLockSetup;
         assert!(state.apply(SettingsAction::Back));
         assert_eq!(state.page, SettingsPage::Advanced);
+    }
+
+    #[test]
+    fn segmented_track_matches_the_egui_anatomy() {
+        // The egui segmented track whole: the group
+        // label semibold in the secondary tone, the
+        // standing value read out in the accent, the
+        // 48 pt recessed rail with the seat inset 4 pt,
+        // the selected label semibold in the primary
+        // tone over an accent detent dot, the rest
+        // regular over a quiet dot, never the retired
+        // 32 pt accent-labelled track.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn segmented").expect("segmented track");
+        let end = start + src[start..].find("fn value_row").expect("value row");
+        let track = &src[start..end];
+        for stands in [
+            ".h(px(48.0))",
+            ".h(px(40.0))",
+            concat!("theme.radius.", "panel"),
+            concat!("theme.colors.", "chip_active"),
+            concat!("theme.colors.", "text_primary"),
+            concat!("theme.colors.", "text_faint"),
+            "FontWeight::SEMIBOLD",
+            "px(13.5)",
+            "px(13.0)",
+            "hover_wash",
+        ] {
+            assert!(track.contains(stands), "{stands} stands on the track");
+        }
+        for gone in [concat!(".h(px(", "32.0))"), concat!("type_scale.", "caption")] {
+            assert!(!track.contains(gone), "{gone} stays off the track");
+        }
+        // The readout and the detent wear the accent;
+        // the selected label itself never does.
+        assert_eq!(track.matches(concat!("theme.colors.", "accent")).count(), 2);
     }
 
     #[test]

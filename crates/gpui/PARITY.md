@@ -14787,3 +14787,53 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 47 shell lane (branch `feat/gpui-shell47` over
+  batch 46 integration `ddec063`), auditing the settings
+  shell and navigation against the egui panel. Privacy,
+  Chats, Notifications, the rail and the Advanced
+  language dropdown stood at parity; the segmented
+  choice track every Advanced group shares did not.
+  The egui track is a 48 pt recessed rail at the panel
+  radius, the selected seat in the chip tone inset
+  4 pt, its label semibold in the primary tone over an
+  accent detent dot, the rest regular in the secondary
+  tone over a quiet dot, a hover wash on the unselected
+  stops, the group label semibold in the secondary
+  tone and the standing value read out in the accent
+  at its right edge, where the GPUI track painted a
+  32 pt seat with an accent caption label, no detent
+  dots and a quiet readout. The shared track now
+  slices to the egui anatomy whole, so render scale,
+  frame rate cap, media quality and cache size on
+  Advanced, the Storage auto-download rows and the
+  custom theme radius presets all paint the one track;
+  the dot sits in a fixed seat so the label never
+  shifts between stops, and selection, keyboard arrows
+  and the radio registry stand unchanged. The anatomy
+  test locks the 48 pt rail, the inset seat, the
+  detent dots and the accent readout over the retired
+  track, and the i18n pins stand at 3028 checked and
+  7314 dotted, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added. Gate on the lane
+  box (folk-shell47, verified-shrimp-10032, rust large
+  aarch64, https clone reset to `ddec063` plus the lane
+  patch with sha256
+  4f8eda305c7ac903590ebc6b21700718054f6396c933a632fab11a59bb4e7c31
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  fresh box, paused after; the first runs caught fmt
+  wraps and dotted test literals the pin scanner names,
+  split with concat so the pins stand): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1004 gpui-app tests
+  passed in the default configuration (1003 before, 1
+  new) and 1053 with `headless-shots` (1052 before, 1
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 310 shots, every report line at
+  `missing_tiles=0`, the Advanced page with its
+  segmented groups among them. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the seat glide between detents, live QR
+  pairing, Windows and macOS.
