@@ -15791,3 +15791,55 @@ report at `missing_tiles=0` in both. A fourth fix
   and interactive-answer resends, native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 49 media lane (branch `feat/gpui-media49` over
+  batch 48 integration `1c683ae`), auditing the gallery,
+  viewer, download, channel, community and status
+  surfaces against the egui panels. The download,
+  channel, community and status surfaces stood at
+  parity. One real defect settled in the gallery
+  filing: a GIF rides the wire as a video with gif
+  playback, and both message mappings, the shell
+  gallery and the proof shots, filed it as a plain
+  video, so it counted and painted on the Videos tab
+  under the play disc and duration chip instead of
+  standing on Photos with its GIF badge, and the
+  viewer stage, which keyed its frame, transport and
+  failure line on the video kind alone, would have
+  left a correctly filed GIF standing on its poster
+  while its player ran. The mapping now lives in one
+  rule on the kind itself, both callers reading it,
+  a GIF files as a GIF, the tile chip seat states
+  the GIF badge where a video states its duration,
+  and the stage reads one playback predicate for
+  video and GIF alike, so the looping badge, the
+  transport with autoplay off and the video failure
+  line all stand as the egui viewer paints them.
+  One new test locks the GIF filing, its Photos
+  count, its playback, the plain video keeping the
+  Videos tab and the link row beside no media; no
+  i18n string changed, the badge reading the standing
+  kind label, so the pins stand at 3043 checked and
+  7335 dotted, 1829 central keys and 574 GPUI-only,
+  recounted by the pin tests in the gate below. Gate
+  on the lane box (folk-media49, just-swift-23827,
+  rust large aarch64, https clone reset to `1c683ae`
+  plus the lane patch with sha256
+  7e7c640b56b244f6cdfd1a2d3c8a68c71e6f0572e535d735ff62becfdde5c0ad
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1016
+  gpui-app tests passed in the default configuration
+  (1015 before, 1 new) and 1068 with `headless-shots`
+  (1067 before, 1 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). The capture run painted 310 shots, every
+  report line at `missing_tiles=0`, the media gallery
+  and viewer among them; no standing shot carries a
+  GIF message, so the badge itself paints in no shot.
+  Still UNVERIFIED: a GIF tile, its badge and its
+  looping viewer painted live in a real window over
+  a real account, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

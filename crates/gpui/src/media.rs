@@ -62,7 +62,7 @@ use gpui::{
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{civil_from_wall_minutes, ChatId, Message, StatusId};
+use crate::model::{civil_from_wall_minutes, ChatId, Message, MessageKind, StatusId};
 use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
 use crate::theme::{Theme, ON_SCRIM};
 
@@ -192,6 +192,59 @@ impl MediaKind {
         match self {
             Self::Video { duration_secs } | Self::Gif { duration_secs } => Some(*duration_secs),
             _ => None,
+        }
+    }
+
+    /// Whether the viewer stage plays a moving picture
+    /// for this kind: a video, or a GIF looping under
+    /// the same player. The frame, the transport and
+    /// the failure line all read this, so a GIF never
+    /// stands on its poster while its player runs.
+    #[must_use]
+    pub const fn has_playback(&self) -> bool {
+        matches!(self, Self::Video { .. } | Self::Gif { .. })
+    }
+
+    /// The gallery kind one port message stands as, or
+    /// `None` when it stands on no tab. A GIF rides the
+    /// wire as a video with gif playback, and files as
+    /// a GIF here, so it counts and paints on the
+    /// Photos tab with its badge instead of borrowing
+    /// the Videos tab's play disc and duration chip;
+    /// a text or voice message carrying a link stands
+    /// as its link row, the carried link the caller
+    /// extracted. The shell gallery and the proof
+    /// shots map through this one rule, so the shot
+    /// can never file a message the gallery would not.
+    #[must_use]
+    pub fn from_message(message: &Message, link: Option<&MediaLink>) -> Option<Self> {
+        match message.kind {
+            MessageKind::Image => Some(Self::Photo),
+            MessageKind::Video if message.gif_playback => {
+                Some(Self::Gif { duration_secs: message.video_secs })
+            }
+            MessageKind::Video => Some(Self::Video { duration_secs: message.video_secs }),
+            MessageKind::Document => Some(Self::Document {
+                // The file name rides its own field; the
+                // body is the caption. The size and page
+                // count land through
+                // `MediaItem::apply_message_media`.
+                name: message.document_name.clone().unwrap_or_default(),
+                size_bytes: None,
+                page_count: None,
+            }),
+            MessageKind::Text
+            | MessageKind::Voice
+            | MessageKind::Location
+            | MessageKind::Contact
+            | MessageKind::Unsupported
+            | MessageKind::Poll
+            | MessageKind::Event
+            | MessageKind::Order
+            | MessageKind::Unavailable
+            | MessageKind::Notice => {
+                link.map(|link| Self::Link { url: link.url.clone(), title: link.title.clone() })
+            }
         }
     }
 }
@@ -4679,8 +4732,13 @@ fn media_cell<T: 'static>(
                 ),
                 _ => tile,
             },
+            // The bottom-right chip seat: a video states
+            // its duration there, a GIF its badge, the
+            // conversation tile's GIF word on the same
+            // scrim chip, so the two moving kinds never
+            // borrow each other's mark.
             TileDisc::Duration => match item.kind {
-                MediaKind::Video { duration_secs } if !item.view_once => tile.child(
+                MediaKind::Video { .. } | MediaKind::Gif { .. } if !item.view_once => tile.child(
                     div()
                         .absolute()
                         .right(px(theme.spacing.s1_5))
@@ -4691,7 +4749,10 @@ fn media_cell<T: 'static>(
                         .bg(colors.modal_backdrop.gpui())
                         .text_color(ON_SCRIM.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .child(format_duration(duration_secs)),
+                        .child(match &item.kind {
+                            MediaKind::Video { duration_secs } => format_duration(*duration_secs),
+                            kind => kind.label(locale).to_string(),
+                        }),
                 ),
                 _ => tile,
             },
@@ -5369,7 +5430,7 @@ fn viewer_stage<T: 'static>(
     let media: AnyElement = if let Some(frame) = props
         .playback
         .and_then(|playback| playback.frame.clone())
-        .filter(|_| matches!(item.kind, MediaKind::Video { .. }) && !item.view_once)
+        .filter(|_| item.kind.has_playback() && !item.view_once)
     {
         sized_image(
             theme,
@@ -5410,9 +5471,10 @@ fn viewer_stage<T: 'static>(
             )
             .into_any_element(),
             (LoadState::Failed, _) => {
-                let label = match item.kind {
-                    MediaKind::Video { .. } => i18n::t("viewer.video_failed", props.locale),
-                    _ => i18n::t("viewer.photo_failed", props.locale),
+                let label = if item.kind.has_playback() {
+                    i18n::t("viewer.video_failed", props.locale)
+                } else {
+                    i18n::t("viewer.photo_failed", props.locale)
                 };
                 stage_placeholder(theme, Icon::Block, label, stage_w, stage_h).into_any_element()
             }
@@ -5454,11 +5516,7 @@ fn viewer_stage<T: 'static>(
     if state.has_next(viewable) {
         stage = stage.child(viewer_arrow(theme, false, cx, on_action));
     }
-    match viewer_video_chrome(
-        matches!(item.kind, MediaKind::Video { .. }),
-        item.view_once,
-        props.playback,
-    ) {
+    match viewer_video_chrome(item.kind.has_playback(), item.view_once, props.playback) {
         ViewerVideoChrome::Transport => {
             let playback = props.playback.expect("transport chrome stands on a player");
             // The real transport, inside the stage's
@@ -8177,6 +8235,46 @@ mod tests {
         assert_eq!(global.visible(&items).len(), 1, "query is case-insensitive");
         global.query = "missing".to_string();
         assert!(global.visible(&items).is_empty());
+    }
+
+    #[test]
+    fn a_gif_message_files_as_a_gif_on_the_photos_tab() {
+        // The wire carries a GIF as a video with gif
+        // playback; the gallery files it as a GIF, so
+        // it counts and paints on Photos with its
+        // badge and still plays in the viewer, while a
+        // plain video keeps the Videos tab.
+        let model = crate::model::DemoModel::demo();
+        let mut message = model
+            .messages_for(ChatId(1))
+            .into_iter()
+            .next()
+            .expect("demo dataset carries a message")
+            .clone();
+        message.kind = MessageKind::Video;
+        message.video_secs = 4;
+        message.gif_playback = true;
+        let kind = MediaKind::from_message(&message, None).expect("a GIF stands on a tab");
+        assert_eq!(kind, MediaKind::Gif { duration_secs: 4 });
+        assert!(kind.has_playback(), "the viewer stage plays it");
+        assert!(GalleryTab::Photos.matches(&kind));
+        assert!(!GalleryTab::Videos.matches(&kind));
+        let gif = item(9, kind);
+        let counts = GalleryState::global().counts(std::slice::from_ref(&gif));
+        assert_eq!((counts.photos, counts.videos), (1, 0));
+        message.gif_playback = false;
+        let kind = MediaKind::from_message(&message, None).expect("a video stands on a tab");
+        assert_eq!(kind, MediaKind::Video { duration_secs: 4 });
+        assert!(GalleryTab::Videos.matches(&kind));
+        // A message with no media and no carried link
+        // stands on no tab; with one it is its link row.
+        message.kind = MessageKind::Text;
+        assert_eq!(MediaKind::from_message(&message, None), None);
+        let link = MediaLink { url: "https://example.com".to_string(), title: String::new() };
+        assert!(matches!(
+            MediaKind::from_message(&message, Some(&link)),
+            Some(MediaKind::Link { .. })
+        ));
     }
 
     #[test]
