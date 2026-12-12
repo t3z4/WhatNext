@@ -4995,7 +4995,7 @@ mod tests {
         // chooser dialog names its title, Cancel and OK
         // keys the catalog already carried at its three
         // label sites, over the retired theme page
-        // title key site. 3037 at batch 45: the labels
+        // title key site. 3013 at batch 45: the labels
         // lane identity circles name the profile copied
         // key the catalog already carried at the share
         // toast site, over the retired link copied and
@@ -5008,8 +5008,12 @@ mod tests {
         // leave-group title, body and Exit keys the
         // catalog already carried at its three sites,
         // over the two exit row label sites it painted
-        // before, no catalog row added.
-        assert_eq!(checked, 3037, "statically named lookup keys scanned");
+        // before, and the shell lane retires the
+        // Account page the egui panel does not carry,
+        // its Privacy door and the toast reasons behind
+        // its dead-end rows, 24 lookup sites over no
+        // catalog row added or removed.
+        assert_eq!(checked, 3013, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17359,7 +17363,7 @@ mod tests {
         // already carried, and the shell lane theme
         // chooser dialog title and action key literal
         // sites land over the retired theme page title
-        // key literal, no catalog row added. 7326 at
+        // key literal, no catalog row added. 7301 at
         // batch 45: the labels lane profile copied
         // literal site lands over the retired link
         // copied and contact save unavailable literal
@@ -17368,8 +17372,12 @@ mod tests {
         // the catalog already carried, and the media
         // lane community exit confirmation title, body
         // and Exit key literal sites land over the two
-        // exit row label literals, no catalog row added.
-        assert_eq!(checked, 7326, "key-shaped literal sites scanned");
+        // exit row label literals, and the shell lane
+        // Account page retirement removes the same 24
+        // lookup sites the checked pin records plus
+        // the Indonesian sweep security caption
+        // literal, no catalog row added or removed.
+        assert_eq!(checked, 7301, "key-shaped literal sites scanned");
     }
 
     #[test]
