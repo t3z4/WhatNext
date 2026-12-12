@@ -5012,16 +5012,20 @@ mod tests {
         // Account page the egui panel does not carry,
         // its Privacy door and the toast reasons behind
         // its dead-end rows, 24 lookup sites over no
-        // catalog row added or removed. 3018 at batch
+        // catalog row added or removed. 3028 at batch
         // 46: the labels lane dock business identity
         // circles name the Add and Share keys the
         // catalog already carried at their two dock
-        // label sites, and the conversation lane
-        // header menu names the disappearing and
-        // favorites keys the catalog already carried
-        // at its three row sites, no catalog row
-        // added.
-        assert_eq!(checked, 3018, "statically named lookup keys scanned");
+        // label sites, the conversation lane header
+        // menu names the disappearing and favorites
+        // keys the catalog already carried at its
+        // three row sites, and the shell lane language
+        // dropdown names the language group and its
+        // three choices through the field, menu and
+        // test sites over the segmented track it
+        // replaces, the system choice naming its own
+        // language key, no catalog row added.
+        assert_eq!(checked, 3028, "statically named lookup keys scanned");
     }
 
     #[test]

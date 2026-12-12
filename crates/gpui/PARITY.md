@@ -14675,3 +14675,59 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, a live link item menu
   against a real account, Windows and macOS.
+- Batch 46 shell lane (branch `feat/gpui-shell46` over
+  batch 45 integration `e08af71`), auditing the settings
+  shell and navigation against the egui panel. Privacy,
+  Chats, Notifications and the rail stood at parity; the
+  Advanced language destination did not. The egui page
+  carries language as a dropdown field, a combobox
+  showing the current language with a chevron down and
+  opening a menu with a check on the current choice, so
+  the picker scales as languages are added, where the
+  GPUI page painted a segmented track of the three
+  choices. The group now slices to the egui anatomy
+  whole: the group label over the 48 pt field on the
+  search fill, the current language at its left and the
+  chevron down at its right, its accessible name the
+  group and current language together in the combobox
+  role with the expanded state, and while it stands
+  open its menu under the field at the field width,
+  System default, English and Bahasa Indonesia in the
+  egui order with a check on the current one, the
+  system choice naming its own language key. The field
+  only opens and closes the menu, persisting nothing; a
+  pick applies live through the standing settings sync,
+  closes the menu and returns the ring to the field,
+  Escape dismisses the menu before the page, any other
+  settings action dismisses it whole, and leaving
+  settings releases it instead of resurfacing on the
+  return. The Advanced anatomy test locks the dropdown
+  over the retired segmented track, a state test locks
+  the open, pick and dismiss transitions, the shell
+  escape test locks the menu peel, and the i18n pins
+  move to 3023 checked and 7301 dotted for the field,
+  menu and test lookup sites over the segmented track,
+  1829 central keys and 574 GPUI-only unchanged, no
+  catalog row added. Gate on the lane box
+  (folk-shell43, faithful-oyster-92054, rust large
+  aarch64, https clone reset to `e08af71` plus the lane
+  patch with sha256
+  c62b65cff211032a6b4fc0de3d326e20c9bdae59ec205f891061add69cb519f8
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after; the first runs caught fmt wraps,
+  the menu surface stateful id and the checked pin
+  move, the pin test re-run whole on the same box):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1000 gpui-app tests
+  passed in the default configuration (999 before, 1
+  new) and 1046 with `headless-shots` (1045 before, 1
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 310 shots, every report line at
+  `missing_tiles=0`, the Advanced page with the
+  language field closed among them. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the menu open in a real window, live QR
+  pairing, Windows and macOS.
