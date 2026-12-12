@@ -28,7 +28,8 @@
 //! 42 pt rows with the label on the 38 pt grid line, hairlines
 //! inset to the label, and the native row order per kind.
 //! Contact: media entry, starred, mute, disappearing, chat
-//! lock, encryption, favorite, clear, block, report, delete.
+//! lock, encryption, favorite, add to list, clear, block,
+//! report, delete.
 //! Group: description, media entry, starred, notification
 //! settings, encryption, disappearing, chat lock, members
 //! (the Add member row leading, per-member admin and
@@ -563,7 +564,7 @@ pub struct GalleryItem<'a> {
 /// for the destructive tail (clear, block, report, delete,
 /// exit) are the caller's dialogs; the dock only reports the
 /// tap, in the native order those rows stand.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum InfoAction {
     /// Header X at the root: close the drawer.
     Close,
@@ -595,6 +596,12 @@ pub enum InfoAction {
     OpenMember(usize),
     /// Favourite row: add or remove, caller reads the chat.
     ToggleFavorite,
+    /// Add to list row, contacts only: open the label
+    /// checklist for this chat at the tap point, the egui
+    /// pointer anchor the picker clamps inside the window.
+    /// The row spec carries the origin; the row's click
+    /// fills in where the tap landed.
+    OpenLabels(f32, f32),
     /// Clear chat row (danger).
     ClearChat,
     /// Block / unblock row, contacts only (danger).
@@ -1566,6 +1573,26 @@ fn contact_sections<T: 'static>(
     sections.push(encryption_row(props, cx, on_action).into_any_element());
     sections.push(separator(theme).into_any_element());
     sections.push(favorite_row(props, cx, on_action).into_any_element());
+    // Add to list stands between favorite and the danger
+    // rows on the contact panel alone, the egui bottom
+    // group: a group, community or channel panel carries
+    // no such row.
+    if props.chat.kind == ChatKind::Direct {
+        sections.push(
+            row(
+                props,
+                RowSpec::action(
+                    "info-add-to-list",
+                    Icon::Label,
+                    tr(props, "profile.add_to_list"),
+                    InfoAction::OpenLabels(0.0, 0.0),
+                ),
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+        );
+    }
     sections.push(
         row(
             props,
@@ -3746,9 +3773,22 @@ fn row_weak<T: 'static>(
         Some(index) => el.id((spec.id, index)),
         None => el.id(spec.id),
     };
-    node.apply(el)
-        .on_click(crate::r#virtual::dispatch(weak, on_action, action, false))
+    let el = node.apply(el);
+    // The label checklist anchors at the tap, the egui
+    // pointer anchor, so its row's click carries the
+    // point it landed at; every other row dispatches
+    // its standing action whole.
+    if matches!(action, InfoAction::OpenLabels(..)) {
+        let weak = weak.clone();
+        el.on_click(move |event: &gpui::ClickEvent, _window, app| {
+            let position = event.position();
+            let action = InfoAction::OpenLabels(f32::from(position.x), f32::from(position.y));
+            let _ = weak.update(app, |this, cx| on_action(this, action, cx));
+        })
         .into_any_element()
+    } else {
+        el.on_click(crate::r#virtual::dispatch(weak, on_action, action, false)).into_any_element()
+    }
 }
 
 fn chevron(theme: Theme) -> Div {
