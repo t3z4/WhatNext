@@ -15546,3 +15546,74 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 49 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 48 `1c683ae`),
+  the chat list search pill, its clear disc and the
+  empty-state link audited against the egui list and
+  the batch 48 chat list entry, which left exactly
+  these three controls standing no keyboard stop of
+  their own. All three were pointer-only: a keyboard
+  user could walk the header, chips, Archived entry
+  and rows but could not land on the search editor,
+  clear a standing query from its disc, or take the
+  empty-state way out. Each now stands a focus stop
+  in painted order, the pill and, while a query
+  stands, its clear disc between the header and the
+  filter chips, the link in place of the row list
+  while the panel paints it. Landing on the pill
+  edits the query, the egui editor's own focus, and
+  the shell keeps the ring and the search edit in
+  step both ways: tabbing onto the pill or the disc
+  holds the edit, tabbing or clicking away to
+  another stop ends it, and surrendering the edit
+  parks the ring on the row list instead of leaving
+  it on a control that no longer holds the keyboard.
+  Enter and Space on the disc clear the query, the
+  same pick the pointer makes. The link's label and
+  pick come from one `empty_link` rule the paint,
+  the shell registry and the keyboard activation
+  share, resolved by the empty cause (new chat on an
+  empty roster, clear the search, view all chats
+  over a filter or label) and standing down while
+  rows paint, in the Archived destination, and on
+  the plain All list with every chat archived; a
+  pick that removes the link's cause parks the ring
+  on the list rather than on a link that no longer
+  paints. The pill ring is the egui field ring in
+  its own seat, the seat standing in the fill at
+  rest so the pill never shifts when the ring lands,
+  and the disc ring sits inside its fixed 24 pt
+  seat. The community composite glyph center the
+  owner ordered on 12 Dec 2026 is untouched; no rail
+  or avatar geometry moved. One new test locks the
+  empty link's cause, label and stand-down rules,
+  and the standing control, registry, gating and
+  caption-edit tests now lock every new stop, its
+  painted order, the search edit sync and the focus
+  returns. The i18n pins move to 3045 checked and
+  7337 dotted for the two registry label sites
+  naming the search and clear keys the catalog
+  already carried, 1829 central keys and 574
+  GPUI-only unchanged, no catalog row added. Gate
+  on the lane box (folk-chatlist49,
+  direct-goshawk-46484, rust large aarch64, clone
+  reset to `1c683ae` plus the lane patch with sha256
+  0f719ffc6d8d790b14f2dee3950a94030d1a6f9124fd3ad6d0b9e75490a52624
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  fresh box, paused after; the first run caught one
+  fmt wrap in the empty-link parking condition, the
+  final tree re-gated whole on the same box): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 1016 gpui-app tests passed in
+  the default configuration (1015 before, 1 new)
+  and 1068 with `headless-shots` (1067 before, 1
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The
+  capture run painted 310 shots, every
+  report line at `missing_tiles=0`. Still
+  UNVERIFIED: the new rings and Tab walk in a real
+  GPU window, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
