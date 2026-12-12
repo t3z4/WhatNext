@@ -27,9 +27,10 @@
 //! staging never needed): their English wording is the
 //! paint itself and
 //! their Indonesian is authored here in the catalogs' style,
-//! because no egui string exists to copy. Three copied keys
+//! because no egui string exists to copy. Four copied keys
 //! also word the GPUI paint itself rather than the egui line
-//! (`advanced_page.renderer_note`, `profile.my_change_photo`,
+//! (`about_page.built_with_summary`,
+//! `advanced_page.renderer_note`, `profile.my_change_photo`,
 //! and the Indonesian app-lock digit lines); every other
 //! shared key matches the locale files verbatim, which the
 //! value guards below check key by key against the files
@@ -264,7 +265,7 @@ pub const EN: &[(&str, &str)] = &[
     ("about_page.built_ureq", "The small HTTPS client behind update checks and downloads."),
     ("about_page.built_whatsapp_rust", "The WhatsApp protocol library the backend speaks through."),
     ("about_page.built_with", "Built with"),
-    ("about_page.built_with_summary", "egui and eframe for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive."),
+    ("about_page.built_with_summary", "GPUI for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive."),
     ("about_page.check_updates", "Check for updates"),
     ("about_page.created_by", "Created by"),
     ("about_page.demo_mode", "Demo mode"),
@@ -2111,7 +2112,7 @@ pub const ID: &[(&str, &str)] = &[
     ("about_page.built_ureq", "Klien HTTPS kecil di balik pemeriksaan dan pengunduhan pembaruan."),
     ("about_page.built_whatsapp_rust", "Pustaka protokol WhatsApp yang digunakan backend untuk berkomunikasi."),
     ("about_page.built_with", "Dibangun dengan"),
-    ("about_page.built_with_summary", "egui dan eframe untuk antarmuka, whatsapp-rust untuk protokol WhatsApp, rusqlite dan SQLCipher untuk arsip lokal."),
+    ("about_page.built_with_summary", "GPUI untuk antarmuka, whatsapp-rust untuk protokol WhatsApp, rusqlite dan SQLCipher untuk arsip lokal."),
     ("about_page.check_updates", "Periksa pembaruan"),
     ("about_page.created_by", "Dibuat oleh"),
     ("about_page.demo_mode", "Mode demo"),
@@ -4325,9 +4326,14 @@ mod tests {
         // Indonesian verbatim, so editing, emptying,
         // placeholder-dropping or swapping any copied value
         // on either side fails here naming the key. The
-        // four documented deviations (module note) are
+        // five documented deviations (module note) are
         // pinned to their exact GPUI wording instead.
         const DEVIATIONS: &[(&str, &str, &str)] = &[
+            (
+                "about_page.built_with_summary",
+                "GPUI for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive.",
+                "GPUI untuk antarmuka, whatsapp-rust untuk protokol WhatsApp, rusqlite dan SQLCipher untuk arsip lokal.",
+            ),
             (
                 "advanced_page.renderer_note",
                 "This build paints with GPUI on the GPU. There is no renderer choice to make here.",
@@ -17449,17 +17455,20 @@ mod tests {
         // lane root account block thought bubble
         // placeholder key literal lands over the retired
         // profile row title and subtitle key literals,
-        // no catalog row added. 7342 at batch 49: the
+        // no catalog row added. 7343 at batch 49: the
         // chat list lane search pill and clear disc
         // keyboard stops name the search and clear key
         // literals over keys the catalog already
         // carried, the labels lane remove-contact row
         // and confirm key literals land over keys the
-        // catalog already carried, and the conversation
+        // catalog already carried, the conversation
         // lane failed disc menu resend key literal
         // lands over the key the catalog already
-        // carried, no catalog row added.
-        assert_eq!(checked, 7342, "key-shaped literal sites scanned");
+        // carried, and the shell lane About built-with
+        // summary deviation names its key literal in
+        // the deviation pin over the key the catalog
+        // already carried, no catalog row added.
+        assert_eq!(checked, 7343, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18097,6 +18106,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xb0f4_4188_c48d_9041, "a table value changed; see the test note");
+        assert_eq!(hash, 0x4603_f4a0_1cd2_0b7f, "a table value changed; see the test note");
     }
 }

@@ -15843,3 +15843,48 @@ report at `missing_tiles=0` in both. A fourth fix
   a real account, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 49 shell lane (branch `feat/gpui-shell49` over
+  batch 48 integration `1c683ae`), auditing the settings
+  shell and navigation against the egui panel. The root
+  account block, Privacy, Chats, Notifications, Advanced
+  and the rail stood at parity; the Help About sub-page
+  did not. Its Built with line carried the egui catalog
+  summary verbatim, naming egui and eframe as the
+  interface toolkit, where this build paints with GPUI,
+  the fact the Advanced renderer row and its note
+  already state, so the one page that says what the app
+  is built with contradicted the page that says how it
+  renders. The summary now names GPUI for the interface
+  in both locales, the whatsapp-rust protocol and
+  rusqlite and SQLCipher archive lines standing as they
+  were, and the key joins the documented deviations
+  from the copied catalog beside the renderer note,
+  pinned to its exact GPUI wording in the value guard
+  instead of the locale files, the paint fallback
+  matching. The Help anatomy test locks the GPUI line
+  over the retired egui claim, and the i18n pins move
+  to 3043 checked and 7336 dotted for the deviation
+  pin naming the key the catalog already carried,
+  1829 central keys and 574 GPUI-only unchanged, no
+  catalog row added or removed. Gate on the lane box
+  (folk-shell49, still-cardinal-60209, rust large
+  aarch64, https clone reset to `1c683ae` plus the lane
+  patch with sha256
+  36fb983f9f618aa59cda4b698340446150b58bd3fc229f225fc0f078e04bda74
+  identical local and box before this entry, system
+  link libraries, cmake, pkg-config, libdbus, libudev,
+  ALSA, fontconfig and xkbcommon-x11 installed on the
+  fresh box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 1015 gpui-app
+  tests passed in the default configuration (1015
+  before, the Help anatomy and value guard tests
+  extended, none added) and 1067 with `headless-shots`
+  (1067 before; 0 failed in both, 1 ignored capture
+  with the feature, 2 ignored doc tests in both). No
+  capture run: the standing settings-help shot paints
+  the Help index, and no shot paints the About
+  sub-page the line stands on. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the About sub-page painted live in a
+  real window, live QR pairing, Windows and macOS.

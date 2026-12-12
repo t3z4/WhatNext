@@ -6350,7 +6350,7 @@ fn help_about_body<T: 'static>(
             label("about_page.built_with", "Built with", props.locale),
             label(
                 "about_page.built_with_summary",
-                "egui and eframe for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive.",
+                "GPUI for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive.",
                 props.locale,
             ),
         ),
@@ -8922,6 +8922,12 @@ mod tests {
         // The index About row drills; only the About
         // sub-page's updates row checks for updates.
         assert_eq!(body.matches("CheckForUpdates").count(), 1);
+        // The About built-with line names this build's
+        // interface toolkit, never the egui shell's: the
+        // copied summary claimed egui and eframe here
+        // while the Advanced renderer row states GPUI.
+        assert!(body.contains(concat!("GPUI for the ", "interface")));
+        assert!(!body.contains(concat!("egui and ", "eframe")));
     }
 
     #[test]
