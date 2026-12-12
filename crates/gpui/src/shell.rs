@@ -8299,17 +8299,19 @@ impl Shell {
                 let chat = self.open_chat.and_then(|id| self.model().chat(id));
                 let group = chat.is_some_and(|chat| chat.is_group());
                 let muted = chat.is_some_and(|chat| chat.muted);
-                // Select messages stands in the DM and
-                // group header menu after Mute, before
-                // the closing separator; channels and
-                // broadcasts carry no such row there. The
-                // egui order puts Disappearing and Add to
-                // favorites between Mute and Select
-                // messages; those rows are another lane's
-                // debt, so this seat is not yet the egui
-                // position.
+                // Disappearing messages, Add to
+                // favorites and Select messages stand in
+                // the DM and group header menu after
+                // Mute, in the egui order, before the
+                // closing separator; channels and
+                // broadcasts carry none of the three
+                // there. The favorites row names the
+                // flip it makes, Remove from favorites
+                // while the chat stands favorited, the
+                // egui label rule.
                 let selectable = chat
                     .is_some_and(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group));
+                let favorite = chat.is_some_and(|chat| chat.favorite);
                 let mut items = vec![
                     MenuItem::new(if group {
                         self.label("profile.group_info", "Group info")
@@ -8327,6 +8329,15 @@ impl Shell {
                     )),
                 ];
                 if selectable {
+                    items.push(MenuItem::new(i18n::t("profile.disappearing", self.locale)));
+                    items.push(MenuItem::new(i18n::t(
+                        if favorite {
+                            "conversation.remove_from_favorites"
+                        } else {
+                            "conversation.add_to_favorites"
+                        },
+                        self.locale,
+                    )));
                     items.push(MenuItem::new(i18n::t("conversation.select_messages", self.locale)));
                 }
                 items.push(MenuItem::separator());
@@ -8517,8 +8528,9 @@ impl Shell {
     }
 
     /// Whether the open chat's header menu carries
-    /// Select messages: a direct or group chat, the
-    /// egui header rows; channels and broadcasts never.
+    /// Disappearing messages, favorites and Select
+    /// messages: a direct or group chat, the egui
+    /// header rows; channels and broadcasts never.
     fn conversation_selectable(&self) -> bool {
         self.open_chat
             .and_then(|id| self.model().chat(id))
@@ -8527,11 +8539,12 @@ impl Shell {
 
     /// The header menu's closing-row indices as painted:
     /// (report, block or exit, clear). The tail starts
-    /// past the separator, one lower while Select
-    /// messages stands; a DM orders Report, Block, Clear
-    /// and every other chat Clear, then its leave row.
+    /// past the separator, three lower while the
+    /// Disappearing, favorites and Select messages rows
+    /// stand; a DM orders Report, Block, Clear and
+    /// every other chat Clear, then its leave row.
     fn header_menu_tail(&self) -> (Option<usize>, usize, usize) {
-        let tail = if self.conversation_selectable() { 5 } else { 4 };
+        let tail = if self.conversation_selectable() { 7 } else { 4 };
         let direct = self
             .open_chat
             .and_then(|id| self.model().chat(id))
@@ -8561,6 +8574,61 @@ impl Shell {
             self.msg_choice = Some(MsgChoice::MuteDuration { chat_id: id });
             self.choice_highlight = None;
             cx.notify();
+        }
+    }
+
+    /// The header menu's Disappearing messages row:
+    /// the info dock opens on its disappearing picker,
+    /// the egui `open_profile_dock` plus
+    /// `disappearing_open` pair. A dock already
+    /// standing keeps standing and only takes the
+    /// picker page; behind a surface that paints
+    /// neither the column nor the drawer the row
+    /// answers nothing, the header mute guard. The
+    /// message-info panel yields, as it does when the
+    /// dock opens.
+    fn header_disappearing(&mut self, cx: &mut Context<Self>) {
+        if self.open_chat.is_none() {
+            self.toast_select_chat_first(cx);
+            return;
+        }
+        if !self.conversation_selectable() || !self.chat_context_painted() {
+            return;
+        }
+        if !self.platform.drawer_open {
+            self.toggle_drawer(cx);
+            if !self.platform.drawer_open {
+                return;
+            }
+        } else {
+            self.close_message_info();
+        }
+        self.drawer_subpage = InfoSubpage::Disappearing;
+        cx.notify();
+    }
+
+    /// The header menu's favorites row: the flip
+    /// applies through the port at once, the egui
+    /// `apply_favorite` rule the row menu and the
+    /// dock row already share. No success toast
+    /// speaks; the label flip is the feedback. A
+    /// refusal toasts in the error voice, the row
+    /// menu rule.
+    fn header_favorite(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.open_chat else {
+            self.toast_select_chat_first(cx);
+            return;
+        };
+        if !self.conversation_selectable() || !self.chat_context_painted() {
+            return;
+        }
+        let favorite = self.model().chat(id).is_some_and(|chat| chat.favorite);
+        match self.backend.set_favorite(id, !favorite) {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
         }
     }
 
@@ -9298,12 +9366,19 @@ impl Shell {
             (MenuKind::ConversationMore, 0) => self.toggle_drawer(cx),
             (MenuKind::ConversationMore, 1) => self.open_in_chat_search(cx),
             (MenuKind::ConversationMore, 2) => self.header_mute(cx),
-            // The Select messages row stands only in a
-            // DM or group header menu, shifting the
-            // closing rows one index down there; the
-            // pick reads the same chat fact the painted
-            // snapshot was built from.
+            // The Disappearing, favorites and Select
+            // messages rows stand only in a DM or group
+            // header menu, in that order after Mute,
+            // shifting the closing rows three indices
+            // down there; the pick reads the same chat
+            // fact the painted snapshot was built from.
             (MenuKind::ConversationMore, 3) if self.conversation_selectable() => {
+                self.header_disappearing(cx)
+            }
+            (MenuKind::ConversationMore, 4) if self.conversation_selectable() => {
+                self.header_favorite(cx)
+            }
+            (MenuKind::ConversationMore, 5) if self.conversation_selectable() => {
                 self.start_message_selection(cx)
             }
             (MenuKind::ConversationMore, index) if Some(index) == self.header_menu_tail().0 => {
@@ -43036,13 +43111,13 @@ mod tests {
             assert_eq!(shell.msg_choice, None);
 
             // The DM header tail: Report, Block, Clear.
-            assert_eq!(shell.header_menu_tail(), (Some(5), 6, 7));
+            assert_eq!(shell.header_menu_tail(), (Some(7), 8, 9));
             let items = shell.menu_items(MenuKind::ConversationMore);
-            assert_eq!(items.len(), 8);
-            assert_eq!(items[5].label, i18n::t("menu.report", shell.locale));
-            assert_eq!(items[6].label, i18n::t("conversation.safety_block", shell.locale));
+            assert_eq!(items.len(), 10);
+            assert_eq!(items[7].label, i18n::t("menu.report", shell.locale));
+            assert_eq!(items[8].label, i18n::t("conversation.safety_block", shell.locale));
             shell.open_chat = Some(ChatId(2));
-            assert_eq!(shell.header_menu_tail(), (None, 6, 5), "group: Clear then Exit");
+            assert_eq!(shell.header_menu_tail(), (None, 8, 7), "group: Clear then Exit");
             shell.open_chat = Some(ChatId(1));
 
             // Pin limit through the row menu toasts the
@@ -43081,6 +43156,80 @@ mod tests {
             shell.on_toast_action(cx);
             assert!(!shell.model().chat(ChatId(3)).unwrap().archived);
             assert!(!shell.model().chat(ChatId(4)).unwrap().archived);
+        });
+    }
+
+    /// Batch 46 conversation lane: Disappearing
+    /// messages and the favorites flip stand in the
+    /// DM and group header menu between Mute and
+    /// Select messages, the egui order. The favorites
+    /// label names the flip, the pick flips through
+    /// the port, and the Disappearing pick opens the
+    /// dock on its picker, keeping a standing dock
+    /// standing. Behind the Status placeholder
+    /// neither row answers.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn header_menu_disappearing_and_favorites_answer_in_egui_order() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Chats;
+            // The demo DM stands favorited, so its row
+            // offers the removal.
+            shell.open_chat = Some(ChatId(1));
+            assert!(shell.model().chat(ChatId(1)).unwrap().favorite);
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            assert_eq!(items[3].label, i18n::t("profile.disappearing", shell.locale));
+            assert_eq!(items[4].label, i18n::t("conversation.remove_from_favorites", shell.locale));
+            assert_eq!(items[5].label, i18n::t("conversation.select_messages", shell.locale));
+
+            // Behind the placeholder the rows answer
+            // nothing: no dock, no flip.
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.destination = Destination::Surface(Surface::Status);
+            shell.on_menu_pick(3, cx);
+            assert!(!shell.platform.drawer_open, "no dock behind the placeholder");
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.on_menu_pick(4, cx);
+            assert!(
+                shell.model().chat(ChatId(1)).unwrap().favorite,
+                "no flip behind the placeholder"
+            );
+            shell.destination = Destination::Chats;
+
+            // The favorites pick flips through the
+            // port and the label follows it both ways.
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.on_menu_pick(4, cx);
+            assert!(!shell.model().chat(ChatId(1)).unwrap().favorite);
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            assert_eq!(items[4].label, i18n::t("conversation.add_to_favorites", shell.locale));
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.on_menu_pick(4, cx);
+            assert!(shell.model().chat(ChatId(1)).unwrap().favorite);
+
+            // The group menu carries the same three
+            // rows, its favorites row offering the add.
+            shell.open_chat = Some(ChatId(2));
+            let items = shell.menu_items(MenuKind::ConversationMore);
+            assert_eq!(items.len(), 9);
+            assert_eq!(items[3].label, i18n::t("profile.disappearing", shell.locale));
+            assert_eq!(items[4].label, i18n::t("conversation.add_to_favorites", shell.locale));
+            assert_eq!(items[5].label, i18n::t("conversation.select_messages", shell.locale));
+
+            // The Disappearing pick opens the dock on
+            // the picker; a second pick over the
+            // standing dock keeps it standing and
+            // returns it to the picker.
+            assert!(!shell.platform.drawer_open);
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.on_menu_pick(3, cx);
+            assert!(shell.platform.drawer_open);
+            assert_eq!(shell.drawer_subpage, InfoSubpage::Disappearing);
+            shell.drawer_subpage = InfoSubpage::Root;
+            shell.open_menu(MenuKind::ConversationMore, cx);
+            shell.on_menu_pick(3, cx);
+            assert!(shell.platform.drawer_open, "the standing dock never toggles shut");
+            assert_eq!(shell.drawer_subpage, InfoSubpage::Disappearing);
         });
     }
 }

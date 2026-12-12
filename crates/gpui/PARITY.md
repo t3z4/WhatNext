@@ -14561,3 +14561,72 @@ report at `missing_tiles=0` in both. A fourth fix
   real window over a real business, a contact save
   from the prefilled form against a real account,
   live QR pairing, Windows and macOS.
+- Batch 46 conversation lane (branch
+  `feat/gpui-conv46`, base `e08af71`), the header
+  menu rows batch 29 left owing. Select messages
+  stood directly after Mute because the egui rows
+  between them were missing: a DM or group header
+  menu offered no Disappearing messages and no
+  favorites flip, so both stood reachable only
+  through the info dock and the chat row. The two
+  rows now stand in the egui seat whole, after Mute
+  and before Select messages, in direct and group
+  menus only, channels and broadcasts carrying
+  none of the three. The favorites row names the
+  flip it makes, Add to favorites or Remove from
+  favorites from the chat record's own standing,
+  and the pick flips through the port at once with
+  no success toast, the egui `apply_favorite` rule,
+  a refusal toasting in the error voice. The
+  Disappearing pick opens the info dock on its
+  disappearing picker, the egui `open_profile_dock`
+  plus `disappearing_open` pair: a standing dock
+  keeps standing and only takes the picker page,
+  the message-info panel yields, and behind a
+  surface painting neither the column nor the
+  drawer neither row answers, the header mute
+  guard. The closing rows shift three indices
+  where the rows stand, Report, Block and Clear in
+  a DM and Clear then Exit in a group. One new
+  headless test locks the row order and both
+  favorites labels in a DM and a group, the flip
+  both ways through the menu pick, the dock
+  opening on the picker and never toggling shut
+  under a second pick, and both rows standing
+  down behind the Status placeholder; the batch 35
+  header tail assertions move with the indices.
+  The i18n pins move to 3016 checked and 7311
+  dotted for the three row lookup sites plus the
+  seven key literals the new test names, no
+  catalog row added. Gate on the lane box
+  (folk-conv46, intimate-unicorn-69828, rust large
+  aarch64, https clone reset to `e08af71` plus the
+  lane patch with sha256
+  efd27553241256c1c1caaa659072fc205f6d03b67248dd624d05c8a006ac4710
+  identical local and box before this entry, system
+  link libraries, cmake, libdbus, libudev, ALSA,
+  fontconfig and xkbcommon-x11 installed on the
+  box, paused after; the first runs caught a fmt
+  wrap, the missing xkbcommon-x11 library and the
+  pin recount, and the final tree re-gated whole
+  on the same box): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 999
+  gpui-app tests passed in the default
+  configuration (999 before, the new test standing
+  in the headless configuration) and 1046 with
+  `headless-shots` (1045 before, 1 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: no
+  standing shot opens the conversation header
+  menu. Still UNVERIFIED: the two rows painted
+  live in a real window over a real account, a
+  live favorites flip and disappearing pick from
+  the header menu against a real chat, the menu
+  rows the egui header carries that this menu
+  still does not (Add to contacts for an unsaved
+  DM, Delete chat in place of the group Exit and
+  channel rows, the per-row icons and neutral
+  closing rows), native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

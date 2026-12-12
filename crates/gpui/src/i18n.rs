@@ -5012,12 +5012,16 @@ mod tests {
         // Account page the egui panel does not carry,
         // its Privacy door and the toast reasons behind
         // its dead-end rows, 24 lookup sites over no
-        // catalog row added or removed. 3015 at batch
+        // catalog row added or removed. 3018 at batch
         // 46: the labels lane dock business identity
         // circles name the Add and Share keys the
         // catalog already carried at their two dock
-        // label sites.
-        assert_eq!(checked, 3015, "statically named lookup keys scanned");
+        // label sites, and the conversation lane
+        // header menu names the disappearing and
+        // favorites keys the catalog already carried
+        // at its three row sites, no catalog row
+        // added.
+        assert_eq!(checked, 3018, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17381,14 +17385,19 @@ mod tests {
         // Account page retirement removes the same 24
         // lookup sites the checked pin records plus
         // the Indonesian sweep security caption
-        // literal, no catalog row added or removed. 7304
+        // literal, no catalog row added or removed. 7314
         // at batch 46: the bug bundle lane performance
         // overlay names the standing slot archive file
-        // once in the shell, and the labels lane dock
+        // once in the shell, the labels lane dock
         // business identity circles name the Add and
         // Share key literal sites over keys the catalog
-        // already carried, no catalog row added.
-        assert_eq!(checked, 7304, "key-shaped literal sites scanned");
+        // already carried, and the conversation lane
+        // header menu disappearing and favorites key
+        // literal sites land over keys the catalog
+        // already carried, its three row sites plus
+        // the seven key literals its header menu test
+        // names, no catalog row added.
+        assert_eq!(checked, 7314, "key-shaped literal sites scanned");
     }
 
     #[test]
