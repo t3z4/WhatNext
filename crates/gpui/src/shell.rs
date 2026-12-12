@@ -2641,6 +2641,11 @@ pub struct Shell {
     /// `--debug-overlay` launch hook toggle it, debug and
     /// test builds only, the egui stub rule.
     debug_overlay: bool,
+    /// The export-bundle dialog stands, the egui
+    /// `debug.export_open`: the banner door opens it,
+    /// Export and Cancel close it, and nothing writes
+    /// until Export, debug and test builds only.
+    debug_export_open: bool,
     /// Recent frame CPU times in ms, the egui
     /// `frame_ms` ring capped at 180, recorded only
     /// while debug mode stands so a normal session pays
@@ -3439,6 +3444,7 @@ impl Shell {
             debug_log_max_rank: None,
             debug_log_filter: String::new(),
             debug_overlay: false,
+            debug_export_open: false,
             debug_frame_ms: VecDeque::new(),
             debug_event_stamps: VecDeque::new(),
             debug_overlay_timer: None,
@@ -10574,6 +10580,7 @@ impl Shell {
             emoji_panel: self.emoji_open,
             photo_editor: self.photo_editor.is_some(),
             debug_inspector: self.debug_inspector_open,
+            debug_export: self.debug_export_open && self.debug_banner_stands(),
         }
     }
 
@@ -23856,6 +23863,9 @@ impl Shell {
         // answer, in their standing order.
         if let Some(layer) = escape_layer(self.escape_stack()) {
             match layer {
+                EscapeLayer::DebugExport => {
+                    self.debug_export_open = false;
+                }
                 EscapeLayer::AboutDialog => {
                     // A save in flight cannot be
                     // cancelled from here, the close
@@ -29836,13 +29846,12 @@ impl Shell {
         }
     }
 
-    /// Exports the diagnostic bundle from the banner,
-    /// the one-click rule the launch flag already
-    /// answers: no dialog and no bodies, ever, with the
-    /// egui toast wording on both outcomes. The egui
-    /// export dialog with its bodies opt-in stays
-    /// unbuilt; this shell keeps no body-bearing trace
-    /// ring to opt in.
+    /// Exports the diagnostic bundle, from the export
+    /// dialog's Export button or the one-click launch
+    /// flag: no bodies, ever, with the egui toast
+    /// wording on both outcomes. This shell keeps no
+    /// body-bearing trace ring to opt in, so the dialog
+    /// names that instead of offering the checkbox.
     fn export_debug_bundle(&mut self, cx: &mut Context<Self>) {
         #[cfg(any(debug_assertions, test))]
         {
@@ -29941,12 +29950,125 @@ impl Shell {
                         cx.notify();
                     }),
                 ))
-                .child(button("debug-banner-export", "Export bundle", true).on_click(
+                .child(button("debug-banner-export", "Export bundle\u{2026}", true).on_click(
                     cx.listener(|shell, _event, _window, cx| {
-                        shell.export_debug_bundle(cx);
+                        shell.open_debug_export();
+                        cx.notify();
                     }),
                 ))
                 .into_any_element(),
+        )
+    }
+
+    /// Opens the export-bundle dialog, the banner door:
+    /// only while the banner stands, so a plain launch
+    /// and a release build never arm it. Answers
+    /// whether it opened. Nothing writes until the
+    /// dialog's Export button, the egui rule.
+    fn open_debug_export(&mut self) -> bool {
+        if !self.debug_banner_stands() {
+            return false;
+        }
+        self.debug_export_open = true;
+        true
+    }
+
+    /// The export-bundle dialog, the egui
+    /// `draw_debug_export` over the bundle this shell
+    /// writes: centered at the egui 430 pt, the contents
+    /// paragraph whole, the timeline line over the log
+    /// ring the bundle carries, and Export beside Cancel
+    /// in the egui order. The bodies opt-in checkbox and
+    /// its warning stay unbuilt: this shell keeps no
+    /// body-bearing trace ring, so the timeline line
+    /// says no entry carries a body instead of offering
+    /// a control over data nothing records. It stands
+    /// over every deferred layer, the window the egui
+    /// banner raises, and Escape peels it first.
+    fn debug_export_dialog(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        if !self.debug_banner_stands() || !self.debug_export_open {
+            return None;
+        }
+        let colors = theme.colors;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            div()
+                .id(id)
+                .aria_label(label)
+                .px(px(theme.spacing.s3))
+                .py(px(theme.spacing.s1))
+                .rounded(px(6.0))
+                .cursor_pointer()
+                .text_size(px(theme.type_scale.caption))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(primary, |el| el.bg(colors.accent.gpui()).text_color(colors.on_accent.gpui()))
+                .when(!primary, |el| {
+                    el.bg(colors.bg_panel_alt.gpui()).text_color(colors.text_primary.gpui())
+                })
+                .child(label)
+        };
+        let card = div()
+            .w(px(430.0_f32.min((self.platform.window.width - 32.0).max(280.0))))
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.s3))
+            .p(px(theme.spacing.s4))
+            .rounded(px(8.0))
+            .bg(colors.bg_panel.gpui())
+            .border_1()
+            .border_color(colors.border.gpui())
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.heading))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Export debug bundle"),
+            )
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(diagnostics::EXPORT_DIALOG_CONTENTS),
+            )
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .child(diagnostics::export_timeline_line(diagnostics::timeline_entry_count())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(theme.spacing.s2))
+                    .child(button("debug-export-confirm", "Export bundle", true).on_click(
+                        cx.listener(|shell, _event, _window, cx| {
+                            shell.debug_export_open = false;
+                            shell.export_debug_bundle(cx);
+                            cx.notify();
+                        }),
+                    ))
+                    .child(button("debug-export-cancel", "Cancel", false).on_click(cx.listener(
+                        |shell, _event, _window, cx| {
+                            shell.debug_export_open = false;
+                            cx.notify();
+                        },
+                    ))),
+            );
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(card),
+            )
+            .with_priority(3)
+            .into_any_element(),
         )
     }
 
@@ -30653,6 +30775,9 @@ impl Render for Shell {
                 root = root.child(overlay);
             }
             if let Some(overlay) = self.about_dialog_overlay(theme, cx) {
+                root = root.child(overlay);
+            }
+            if let Some(overlay) = self.debug_export_dialog(theme, cx) {
                 root = root.child(overlay);
             }
         }
@@ -31458,6 +31583,7 @@ struct EscapeStack {
     emoji_panel: bool,
     photo_editor: bool,
     debug_inspector: bool,
+    debug_export: bool,
 }
 
 /// One deferred layer Escape can peel or hold at, in
@@ -31467,6 +31593,11 @@ struct EscapeStack {
 /// picker before the conversation one it paints over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EscapeLayer {
+    /// The export-bundle dialog paints last among the
+    /// priority 3 layers, the window the debug banner
+    /// raises over the standing surface, so it peels
+    /// first and Cancel is what Escape answers.
+    DebugExport,
     AboutDialog,
     MessageInfo,
     ReactionPicker,
@@ -31500,7 +31631,9 @@ enum EscapeLayer {
 /// selection and the conversation behind them.
 fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
     // Priority 3, reverse child order.
-    if stack.about_dialog {
+    if stack.debug_export {
+        Some(EscapeLayer::DebugExport)
+    } else if stack.about_dialog {
         Some(EscapeLayer::AboutDialog)
     } else if stack.message_info {
         Some(EscapeLayer::MessageInfo)
@@ -33536,6 +33669,35 @@ mod tests {
             shell.debug_frame_ms.clear();
             shell.record_debug_frame(Instant::now());
             assert!(shell.debug_frame_ms.is_empty());
+        });
+    }
+
+    /// The export dialog answers its door whole: the
+    /// banner door refuses without debug mode, opening
+    /// writes nothing and stands over the inspector in
+    /// the Escape stack, and the peel closes the dialog
+    /// alone, the egui Cancel rule.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn debug_export_dialog_opens_over_the_inspector_and_peels_first() {
+        with_headless_shell(|shell, _cx| {
+            assert!(!shell.open_debug_export());
+            assert!(!shell.debug_export_open);
+            shell.debug_mode = true;
+            shell.debug_inspector_open = true;
+            assert!(shell.open_debug_export() && shell.debug_export_open);
+            assert_eq!(
+                escape_layer(shell.escape_stack()),
+                Some(EscapeLayer::DebugExport),
+                "the dialog peels before the inspector it stands over"
+            );
+            shell.debug_export_open = false;
+            assert_eq!(escape_layer(shell.escape_stack()), Some(EscapeLayer::DebugInspector));
+            // A release-shaped shell never arms the stack
+            // entry even with the latch left standing.
+            shell.debug_export_open = true;
+            shell.debug_mode = false;
+            assert!(!shell.escape_stack().debug_export);
         });
     }
 
