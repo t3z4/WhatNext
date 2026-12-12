@@ -2465,6 +2465,10 @@ enum ConfirmAction {
     BlockChat(ChatId),
     ReportChat(ChatId),
     DeleteChat(ChatId),
+    /// Remove the chat's person from the saved
+    /// contacts, the contact dock's tail row behind
+    /// the egui remove-contact confirm.
+    RemoveContact(ChatId),
     ExitGroup(ChatId),
     /// Unfollow the channel the header menu named, the
     /// egui `UiConfirm::UnfollowChannel` modal.
@@ -10001,6 +10005,11 @@ impl Shell {
                 String::new(),
                 i18n::t("common.delete", self.locale),
             ),
+            ConfirmAction::RemoveContact(_) => (
+                i18n::t("profile.remove_contact_title", self.locale).to_owned(),
+                i18n::tf("profile.remove_contact_body", self.locale, &[("name", &name)]),
+                i18n::t("common.remove", self.locale),
+            ),
             ConfirmAction::ExitGroup(_) => (
                 i18n::tf("shell.exit_title", self.locale, &[("name", &name)]),
                 i18n::t("shell.exit_body", self.locale).to_owned(),
@@ -10182,6 +10191,17 @@ impl Shell {
                 Err(error) => {
                     self.toast(ToastKind::Error, error.to_string(), None, cx);
                 }
+            },
+            ConfirmAction::RemoveContact(id) => match self.backend.remove_contact(id) {
+                // The saved entry leaves on the matching
+                // outcome, which is its own feedback; a
+                // refusal here (no number form, worker
+                // gone) speaks its own words.
+                Ok(()) => {
+                    self.drain_backend_events();
+                    cx.notify();
+                }
+                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
             },
             ConfirmAction::UnfollowChannel(id) => {
                 match self.backend.set_channel_following(id, false) {
@@ -11423,6 +11443,7 @@ impl Shell {
             InfoAction::ToggleBlock => self.confirm_open_chat(ConfirmAction::BlockChat, cx),
             InfoAction::Report => self.confirm_open_chat(ConfirmAction::ReportChat, cx),
             InfoAction::DeleteChat => self.confirm_open_chat(ConfirmAction::DeleteChat, cx),
+            InfoAction::RemoveContact => self.confirm_open_chat(ConfirmAction::RemoveContact, cx),
             InfoAction::ExitGroup => self.confirm_open_chat(ConfirmAction::ExitGroup, cx),
             InfoAction::FocusGroupField(field) => {
                 if self.drawer_painted() {

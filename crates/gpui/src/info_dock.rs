@@ -611,6 +611,11 @@ pub enum InfoAction {
     Report,
     /// Delete chat row, contacts only (danger tail).
     DeleteChat,
+    /// Remove contact row, saved direct contacts only:
+    /// stands after the delete row, the egui user body
+    /// tail, and asks for its confirm before anything
+    /// leaves the saved set.
+    RemoveContact,
     /// Exit group row, groups only (danger tail).
     ExitGroup,
     /// A group settings field was tapped for editing.
@@ -1681,6 +1686,37 @@ fn contact_sections<T: 'static>(
         )
         .into_any_element(),
     );
+    // The remove-contact row closes the contact body,
+    // after the bottom danger group, and stands only
+    // for a saved direct contact: removing the saved
+    // entry is the other half of saving one, the egui
+    // user body whole. A channel dock borrowing this
+    // anatomy and an unsaved contact paint no row.
+    if remove_contact_stands(props.chat) {
+        sections.push(
+            row(
+                props,
+                RowSpec::danger(
+                    "info-remove-contact",
+                    Icon::PersonRemove,
+                    tr(props, "profile.remove_contact"),
+                    InfoAction::RemoveContact,
+                ),
+                cx,
+                on_action,
+            )
+            .into_any_element(),
+        );
+    }
+}
+
+/// Whether the remove-contact row stands on this dock:
+/// a direct chat whose person stands in the saved
+/// contacts, the egui `is_saved_contact` gate over the
+/// standing the saved-contacts report already stamps
+/// on the chat.
+fn remove_contact_stands(chat: &Chat) -> bool {
+    chat.kind == ChatKind::Direct && chat.saved
 }
 
 /// One business identity circle of the dock: a filled
@@ -3948,6 +3984,26 @@ mod tests {
         chat.kind = ChatKind::Group;
         chat.username = Some("sarah_miller".to_owned());
         assert_eq!(username_line(&chat), None, "a group dock carries no line");
+    }
+
+    #[test]
+    fn remove_contact_stands_for_saved_direct_contacts_alone() {
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct)
+            .expect("demo model carries a direct chat")
+            .clone();
+        chat.saved = true;
+        assert!(remove_contact_stands(&chat), "a saved contact carries the row");
+        chat.saved = false;
+        assert!(!remove_contact_stands(&chat), "an unsaved contact paints no row");
+        chat.saved = true;
+        chat.kind = ChatKind::Channel;
+        assert!(!remove_contact_stands(&chat), "a channel dock carries no row");
+        chat.kind = ChatKind::Group;
+        assert!(!remove_contact_stands(&chat), "a group dock carries no row");
     }
 
     #[test]

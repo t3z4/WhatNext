@@ -1953,6 +1953,22 @@ pub trait BackendPort {
         Vec::new()
     }
 
+    /// Removes one direct chat's person from the saved
+    /// contacts, the contact dock's danger row behind
+    /// its confirm. The live adapter names the phone
+    /// form the save was keyed by and dispatches the
+    /// wire `RemoveContact`; only its matching
+    /// `ContactRemoved` answer drops the saved entry,
+    /// a failure speaking through
+    /// [`BackendEvent::ActionFailed`] and dropping
+    /// nothing, the egui pending rule. A chat with no
+    /// known number form refuses before dispatch. The
+    /// demo backend drops the standing locally. The
+    /// default refuses.
+    fn remove_contact(&mut self, _id: ChatId) -> BackendResult<()> {
+        Err(BackendError::Unsupported("remove contact"))
+    }
+
     /// Sets a chat's disappearing-messages timer in
     /// seconds (0 off). The live adapter sends the wire
     /// `SetDisappearingTimer` first, applies optimistically,
@@ -4775,6 +4791,15 @@ impl BackendPort for DemoBackend {
                 detail: chat.subtitle.clone(),
             })
             .collect()
+    }
+
+    fn remove_contact(&mut self, id: ChatId) -> BackendResult<()> {
+        if !self.require_chat(id)?.saved {
+            return Ok(());
+        }
+        self.model.set_saved(id, false);
+        self.push_chat_upsert(id);
+        Ok(())
     }
 
     fn set_disappearing_timer(&mut self, id: ChatId, secs: u32) -> BackendResult<()> {
