@@ -5034,12 +5034,15 @@ mod tests {
         // delete and unfollow keys the catalogs
         // already carried at its row sites over the
         // Search and Exit row sites it retires, no
-        // catalog row added. 3042 at batch 48: the chat
+        // catalog row added. 3044 at batch 48: the chat
         // list lane keyboard stops name the back, new
         // chat and filter-by-list keys the catalog
         // already carried at their three registry label
-        // sites, no catalog row added.
-        assert_eq!(checked, 3042, "statically named lookup keys scanned");
+        // sites, and the conversation lane
+        // undecryptable placeholder names the key the
+        // catalog already carried at its bubble and
+        // preview sites, no catalog row added.
+        assert_eq!(checked, 3044, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17422,12 +17425,15 @@ mod tests {
         // and test key literal sites land over keys
         // the catalogs already carried, over the
         // retired Search and Exit row literals, no
-        // catalog row added. 7334 at batch 48: the chat
+        // catalog row added. 7336 at batch 48: the chat
         // list lane keyboard stops name the back, new
         // chat and filter-by-list key literals over keys
-        // the catalog already carried, no catalog row
-        // added.
-        assert_eq!(checked, 7334, "key-shaped literal sites scanned");
+        // the catalog already carried, and the
+        // conversation lane undecryptable placeholder
+        // bubble and preview key literal sites land over
+        // the key the catalog already carried, no
+        // catalog row added.
+        assert_eq!(checked, 7336, "key-shaped literal sites scanned");
     }
 
     #[test]

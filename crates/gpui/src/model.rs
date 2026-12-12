@@ -384,6 +384,14 @@ pub enum MessageKind {
     /// body holds the payload kind's label for
     /// previews, search and export.
     Unsupported,
+    /// A message whose content could not be decrypted:
+    /// a placeholder, not content, the core
+    /// `Unavailable` kind whole. The body stays empty
+    /// by construction; the bubble paints the standard
+    /// undecryptable sentence from the kind, and no
+    /// surface quotes, copies, forwards or searches it
+    /// as content.
+    Unavailable,
     /// An official notice the service placed in the
     /// conversation; which one rides [`Message::notice`]
     /// and the body carries its own text. Never a
@@ -867,6 +875,13 @@ impl Message {
         if self.deleted {
             return label("message.deleted").to_owned();
         }
+        if self.kind == MessageKind::Unavailable {
+            // The placeholder sentence is the whole
+            // preview, the core preview rule: the body
+            // is empty and nothing else may stand for
+            // content that never decrypted.
+            return label("message.undecryptable").to_owned();
+        }
         if self.view_once {
             // Sealed media previews by kind alone: the
             // caption is sealed content and never rides a
@@ -883,6 +898,7 @@ impl Message {
                 | MessageKind::Poll
                 | MessageKind::Event
                 | MessageKind::Order
+                | MessageKind::Unavailable
                 | MessageKind::Notice => label("view_once.label").to_owned(),
             };
         }
@@ -917,6 +933,7 @@ impl Message {
             | MessageKind::Poll
             | MessageKind::Event
             | MessageKind::Order
+            | MessageKind::Unavailable
             | MessageKind::Notice => painted,
         }
     }

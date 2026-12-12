@@ -1183,6 +1183,7 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     | MessageKind::Poll
                     | MessageKind::Event
                     | MessageKind::Order
+                    | MessageKind::Unavailable
                     | MessageKind::Notice => None,
                 };
                 match label {
@@ -3489,6 +3490,17 @@ fn message_body<T: 'static>(
         MessageKind::Notice | MessageKind::Unsupported => {
             text_body(theme, row, weak, on_action, None)
         }
+        // The undecryptable placeholder: the standard
+        // sentence derived from the kind in the oblique
+        // face and the secondary tone, the egui bubble
+        // whole, never the sender's text styling and
+        // never an empty bubble over an empty body.
+        MessageKind::Unavailable => div()
+            .italic()
+            .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
+            .text_color(theme.colors.text_secondary.gpui())
+            .child(i18n::t("message.undecryptable", locale)),
     }
 }
 

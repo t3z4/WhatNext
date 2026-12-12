@@ -259,6 +259,7 @@ pub fn visible_text(message: &Message) -> &str {
         | MessageKind::Poll
         | MessageKind::Event
         | MessageKind::Order
+        | MessageKind::Unavailable
         | MessageKind::Notice => "",
     }
 }

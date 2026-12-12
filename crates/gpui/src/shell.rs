@@ -18355,6 +18355,7 @@ impl Shell {
                     | MessageKind::Poll
                     | MessageKind::Event
                     | MessageKind::Order
+                    | MessageKind::Unavailable
                     | MessageKind::Notice => match &link {
                         Some(link) => media::MediaKind::Link {
                             url: link.url.clone(),
@@ -31561,7 +31562,9 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         {
             search::HitKind::Link
         }
-        MessageKind::Text | MessageKind::Order | MessageKind::Notice => search::HitKind::Text,
+        MessageKind::Text | MessageKind::Order | MessageKind::Unavailable | MessageKind::Notice => {
+            search::HitKind::Text
+        }
     }
 }
 

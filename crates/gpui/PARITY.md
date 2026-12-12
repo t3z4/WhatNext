@@ -15339,3 +15339,58 @@ report at `missing_tiles=0` in both. A fourth fix
   rows the egui dock carries that this dock still does
   not (the groups in common section and the remove
   contact row), live QR pairing, Windows and macOS.
+- Batch 48 conversation lane (branch
+  `feat/gpui-conv48`, base `f0ae7fa`), the bubble,
+  composer, header and message menu audited against
+  the egui conversation and the batch 47 conversation
+  entry. The undecryptable placeholder had no kind of
+  its own here: the live mapping filed it as text with
+  an empty body, so the bubble painted empty, the
+  preview stated nothing, and the message menu offered
+  Reply, Copy text and Forward over content that never
+  decrypted, where the egui bubble paints the standard
+  undecryptable sentence in the oblique face and the
+  secondary tone and its menu withholds exactly those
+  three rows. The placeholder now carries its own
+  message kind whole, the core kind: the live mapping
+  files it bodyless, the bubble paints the sentence
+  from the kind in the egui face and tone, the preview
+  states the sentence whole, and the menu keeps the
+  reaction strip, React, Star, Pin, Report and Delete
+  while Reply and Forward leave beside the Copy and
+  Edit rows the text kind already withheld. The
+  exhaustive kind matches take the new arm in their
+  standing groupings (quote label, bulk copy, gallery
+  link fallthrough, search hit kind, channel post
+  kind), nothing else moving. One new live test locks
+  the kind, the empty body and the preview sentence,
+  and one new menu test locks the row set and the
+  standing strip. The i18n pins move to 3041 checked
+  and 7333 dotted for the bubble and preview lookup
+  sites over the key the catalog already carried,
+  1829 central keys and 574 GPUI-only unchanged, no
+  catalog row added. Gate on the lane box
+  (folk-conv48, rich-hedgehog-25825, rust large
+  aarch64, https clone reset to `f0ae7fa` plus the
+  lane patch with sha256
+  51dcb3a227f6f75f3f30308616471ae185b8d0028bb9fe20a4c0307eaf64fe50
+  identical local and box before this entry, system
+  link libraries, cmake, pkg-config, libdbus,
+  libudev, ALSA, fontconfig and xkbcommon-x11
+  installed on the fresh box, paused after; the first
+  runs caught fmt wraps, the missing system libraries
+  and the pin recount, and the final tree re-gated
+  whole on the same box): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1009
+  gpui-app tests passed in the default configuration
+  (1007 before, 2 new) and 1061 with `headless-shots`
+  (1059 before, 2 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot paints an
+  undecryptable placeholder. Still UNVERIFIED: the
+  placeholder bubble and menu painted live in a real
+  window over a real account, a later decryption
+  upserting the real message over the placeholder,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
