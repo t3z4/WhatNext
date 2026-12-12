@@ -15167,3 +15167,51 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 48 media lane (branch `feat/gpui-media48` over
+  batch 47 `f0ae7fa`), auditing the gallery, viewer,
+  download, channel, community and status surfaces
+  against the egui panels. The gallery gates and
+  stale picks, viewer overflow, channel and community
+  confirmations and the status viewer menu stood at
+  parity. One real defect settled in the gallery
+  link rows: opening one handed its sender-stated
+  preview URL to the raw system opener, where the
+  egui Links rows open through the external
+  allowlist and the dock gallery, preview card and
+  body links here already do, so a preview naming a
+  file, script or app scheme reached the OS handler
+  unchecked. The one link route now reads the shared
+  allowlist predicate before it opens, a refused
+  link locates its message in its chat instead, on
+  its own row and carried beside a captioned photo
+  or document alike, and the shell opener takes the
+  same allowlisted funnel as every other sender
+  link. One new test locks the admitted web and tel
+  targets, the refused schemes, the padded target
+  and the carried link beside its photo; no i18n
+  string changed, so the pins stand at 3039 checked
+  and 7331 dotted, 1829 central keys and 574
+  GPUI-only, recounted by the pin tests in the gate
+  below. Gate on the lane box (folk-media48,
+  welcomed-cougar-60215, rust large aarch64, https
+  clone reset to `f0ae7fa` plus the lane patch with
+  sha256
+  ff9e4c98e70b04cc4a63df91629c405ca073e14eadf53ab679fe2d154def6b49
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus installed on the
+  fresh box, paused after; the first run caught one
+  fmt wrap, fixed in the patch above and the final
+  tree gated whole on the same box): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1008 gpui-app tests
+  passed in the default configuration (1007 before,
+  1 new) and 1060 with `headless-shots` (1059
+  before, 1 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot opens a
+  gallery link row, and the route paints nothing
+  new. Still UNVERIFIED: native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, a refused preview link against a real
+  account, Windows and macOS.
