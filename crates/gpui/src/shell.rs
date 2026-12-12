@@ -11532,6 +11532,18 @@ impl Shell {
                 }
                 cx.notify();
             }
+            InfoAction::OpenCommonGroup(id) => {
+                // A common-group row opens that group
+                // and closes the dock onto it, the egui
+                // open-sibling rule; a stale tap naming
+                // no standing group opens nothing.
+                if self.model().chat(id).is_some_and(|chat| chat.is_group()) {
+                    self.platform.drawer_open = false;
+                    self.activate_chat(id, cx);
+                    return;
+                }
+                cx.notify();
+            }
             InfoAction::ToggleFavorite => {
                 if let Some(id) = self.open_chat {
                     let favorite = self.model().chat(id).is_some_and(|chat| chat.favorite);
@@ -28017,6 +28029,46 @@ impl Shell {
             .enumerate()
             .map(|(index, name)| Member { index, name, subtitle: "", admin: false, is_self: false })
             .collect();
+        // The groups in common come from the port,
+        // which reads only the member lists it already
+        // holds; the shell orders them by the roster
+        // and names the community each belongs to as
+        // its caption, the egui panel whole.
+        let mut common_owned: Vec<(ChatId, Option<String>, String)> =
+            if chat.kind == ChatKind::Direct {
+                self.backend
+                    .common_groups(chat.id)
+                    .into_iter()
+                    .map(|group| {
+                        let caption = self
+                            .model()
+                            .communities()
+                            .iter()
+                            .find(|community| {
+                                community.groups.contains(&group.chat_id)
+                                    || community.announcement_chat == Some(group.chat_id)
+                            })
+                            .map(|community| community.name.clone());
+                        (group.chat_id, caption, group.members_line)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        let roster: Vec<ChatId> = self.model().chats().iter().map(|chat| chat.id).collect();
+        common_owned.sort_by_key(|(id, _, _)| {
+            roster.iter().position(|standing| standing == id).unwrap_or(usize::MAX)
+        });
+        let common_groups: Vec<info_dock::CommonGroup<'_>> = common_owned
+            .iter()
+            .filter_map(|(id, caption, members_line)| {
+                self.model().chat(*id).map(|group| info_dock::CommonGroup {
+                    chat: group,
+                    caption: caption.as_deref(),
+                    members_line,
+                })
+            })
+            .collect();
         let business_profile =
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
@@ -28036,6 +28088,7 @@ impl Shell {
         props.gallery_photos = &gallery_photos;
         props.starred = &starred;
         props.members = &members;
+        props.common_groups = &common_groups;
         props.description = group_info.as_ref().and_then(|info| info.description.as_deref());
         if let Some(info) = &group_info {
             props.group = Some(GroupDock {

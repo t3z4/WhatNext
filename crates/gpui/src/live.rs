@@ -510,10 +510,11 @@ use crate::backend::{
     BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem, BusinessOrderLoad,
     BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
     BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
-    CallWaitingUser, ChannelActionKind, CommunityActionKind, ContactCard, ContactLookup,
-    EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember, GroupPermission,
-    GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia, OutgoingMediaKind,
-    OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit, StatusContactInfo,
+    CallWaitingUser, ChannelActionKind, CommonGroup, CommunityActionKind, ContactCard,
+    ContactLookup, EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember,
+    GroupPermission, GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia,
+    OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit,
+    StatusContactInfo,
 };
 use crate::model::{
     apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, Call, CallDirection,
@@ -8636,6 +8637,33 @@ impl LiveBackend {
             .map(|(form, _)| digits(form))
     }
 
+    /// Whether a group member row names the contact
+    /// whose dock this is, the egui
+    /// `member_row_is_contact` whole: JID to JID with
+    /// device suffixes stripped on both sides, and the
+    /// saved-contact alt forms bridging the phone and
+    /// LID forms of the same person, never a bare user
+    /// part or a display name.
+    fn member_row_is_contact(&self, address: &str, contact_jid: &str) -> bool {
+        fn bare(jid: &str) -> String {
+            match jid.split_once('@') {
+                Some((user, server)) => {
+                    format!("{}@{server}", user.split(':').next().unwrap_or(user))
+                }
+                None => jid.to_owned(),
+            }
+        }
+        let address = bare(address);
+        let contact = bare(contact_jid);
+        if address == contact {
+            return true;
+        }
+        let canonical = |jid: &str| {
+            self.contact_alt_forms.get(jid).map_or_else(|| jid.to_owned(), Clone::clone)
+        };
+        canonical(&address) == canonical(&contact)
+    }
+
     fn resolve_contact_address(&self, address: &str) -> String {
         if self.saved_contacts.contains_key(address) {
             address.to_owned()
@@ -13381,6 +13409,62 @@ impl BackendPort for LiveBackend {
             reported_error: self.group_reported_error.get(&jid).cloned(),
             history_retry: self.group_history_retry.contains(&jid),
         })
+    }
+
+    fn common_groups(&self, contact_id: ChatId) -> Vec<CommonGroup> {
+        let Some(contact_jid) = self.ids().chat_wire.get(&contact_id).cloned() else {
+            return Vec::new();
+        };
+        if self.chats.get(&contact_jid).is_none_or(|entry| entry.chat.kind != ChatKind::Direct) {
+            return Vec::new();
+        }
+        self.chats
+            .iter()
+            .filter(|(_, entry)| entry.chat.is_group() && !entry.chat.locked)
+            .filter_map(|(jid, entry)| {
+                let rows = self.group_members.get(jid)?;
+                rows.iter().any(|row| self.member_row_is_contact(&row.address, &contact_jid)).then(
+                    || CommonGroup {
+                        chat_id: entry.chat.id,
+                        members_line: rows
+                            .iter()
+                            .map(|row| {
+                                // The roster name under
+                                // either address form, so a
+                                // LID member the book knows
+                                // by number still paints by
+                                // name, never by mask.
+                                let bare = row
+                                    .address
+                                    .split_once('@')
+                                    .map(|(user, server)| {
+                                        format!(
+                                            "{}@{server}",
+                                            user.split(':').next().unwrap_or(user)
+                                        )
+                                    })
+                                    .unwrap_or_else(|| row.address.clone());
+                                let roster = self
+                                    .chats
+                                    .get(&row.address)
+                                    .or_else(|| self.chats.get(&bare))
+                                    .or_else(|| {
+                                        self.contact_alt_forms
+                                            .get(&bare)
+                                            .and_then(|canonical| self.chats.get(canonical))
+                                    });
+                                person_label(
+                                    roster.map(|entry| entry.chat.name.as_str()),
+                                    &row.label,
+                                    &row.address,
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    },
+                )
+            })
+            .collect()
     }
 
     fn request_group_info(&mut self, chat_id: ChatId) -> BackendResult<()> {
@@ -19455,6 +19539,78 @@ mod tests {
                 message: Some(message),
             } if message.contains("refused")
         )));
+    }
+
+    #[test]
+    fn common_groups_read_fetched_members_over_the_alt_forms() {
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "120207000000000001@g.us",
+            "Locked Club",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "120207000000000002@g.us",
+            "Unfetched",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_100,
+        )));
+        let dm_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| !chat.is_group())
+            .expect("dm row")
+            .id;
+        let group_id = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.name == "Studio")
+            .expect("group row")
+            .id;
+        // No member list fetched yet: no shared group
+        // stands, however the roster reads.
+        assert!(live.common_groups(dm_id).is_empty(), "unfetched members invent nothing");
+        // The contact stands in Studio under her LID
+        // form with a device suffix, bridged to the
+        // phone form her chat is keyed by; the locked
+        // group names her plainly and still stands on
+        // no row, and the unfetched group neither.
+        live.contact_alt_forms.insert("777000111222@lid".to_owned(), DM.to_owned());
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: GROUP.to_owned(),
+            members: vec![
+                ("777000111222:3@lid".to_owned(), String::new(), false, None),
+                ("10000000002@s.whatsapp.net".to_owned(), "Bimo".to_owned(), false, None),
+            ],
+            own_admin: false,
+            own_label: None,
+        });
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: "120207000000000001@g.us".to_owned(),
+            members: vec![(DM.to_owned(), String::new(), false, None)],
+            own_admin: false,
+            own_label: None,
+        });
+        live.chats.get_mut("120207000000000001@g.us").expect("locked group row").chat.locked = true;
+        assert_eq!(
+            live.common_groups(dm_id),
+            vec![CommonGroup { chat_id: group_id, members_line: "Sarah Miller, Bimo".to_owned() }],
+            "the LID member bridges, the locked and unfetched groups stand down"
+        );
+        assert!(live.common_groups(group_id).is_empty(), "a group carries no section");
     }
 
     #[test]

@@ -30,7 +30,9 @@
 //! Contact: the `@username` line under the identity when
 //! the fetched public identity named one, media entry,
 //! starred, mute, disappearing, chat lock, encryption,
-//! favorite, add to list, clear, block, report, delete.
+//! the groups in common section when the backend holds
+//! a shared member list, favorite, add to list, clear,
+//! block, report, delete, remove contact.
 //! Group: description, media entry, starred, notification
 //! settings, encryption, disappearing, chat lock, members
 //! (the Add member row leading, per-member admin and
@@ -53,7 +55,7 @@ use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{Chat, ChatKind, Message, MessageId, MessageKind};
+use crate::model::{Chat, ChatId, ChatKind, Message, MessageId, MessageKind};
 use crate::theme::Theme;
 
 /// Drawer width in points, divider included. The widest panel
@@ -444,6 +446,18 @@ pub struct Member<'a> {
     pub is_self: bool,
 }
 
+/// One groups-in-common row, caller-resolved: the
+/// group chat itself, so the row paints its own
+/// avatar and title, the community it belongs to as
+/// the caption above the name when it has one, and
+/// the member-names line under the name.
+#[derive(Debug, Clone, Copy)]
+pub struct CommonGroup<'a> {
+    pub chat: &'a Chat,
+    pub caption: Option<&'a str>,
+    pub members_line: &'a str,
+}
+
 /// A group's permission standings as the settings page
 /// paints them; `None` is unreported and paints no
 /// standing choice.
@@ -595,6 +609,9 @@ pub enum InfoAction {
     /// A member row was tapped. Index into the caller's
     /// member slice.
     OpenMember(usize),
+    /// A groups-in-common row was tapped: open that
+    /// group chat, the egui open-chat intent.
+    OpenCommonGroup(ChatId),
     /// Favourite row: add or remove, caller reads the chat.
     ToggleFavorite,
     /// Add to list row, contacts only: open the label
@@ -753,6 +770,10 @@ pub struct InfoDockProps<'a> {
     /// Group members in display order; the caller truncates
     /// long lists the way native pages them.
     pub members: &'a [Member<'a>],
+    /// The groups this contact belongs to, in roster
+    /// order, direct chats alone; empty paints no
+    /// groups-in-common section, the egui rule.
+    pub common_groups: &'a [CommonGroup<'a>],
     /// Current disappearing duration.
     pub disappearing: Disappearing,
     /// Chat lock state.
@@ -818,6 +839,7 @@ impl<'a> InfoDockProps<'a> {
             gallery_photos: &[],
             starred: &[],
             members: &[],
+            common_groups: &[],
             disappearing: Disappearing::Off,
             locked: false,
             blocked: false,
@@ -1607,6 +1629,14 @@ fn contact_sections<T: 'static>(
     sections.push(chat_lock_row(props, cx, on_action).into_any_element());
     sections.push(encryption_row(props, cx, on_action).into_any_element());
     sections.push(separator(theme).into_any_element());
+    // The groups in common stand between the settings
+    // rows and the bottom action group, direct chats
+    // alone, and only while the backend holds a shared
+    // member list, the egui user body whole; a channel
+    // dock borrowing this anatomy paints no section.
+    if props.chat.kind == ChatKind::Direct && !props.common_groups.is_empty() {
+        common_groups_section(props, cx, on_action, sections);
+    }
     sections.push(favorite_row(props, cx, on_action).into_any_element());
     // Add to list stands between favorite and the danger
     // rows on the contact panel alone, the egui bottom
@@ -1717,6 +1747,121 @@ fn contact_sections<T: 'static>(
 /// on the chat.
 fn remove_contact_stands(chat: &Chat) -> bool {
     chat.kind == ChatKind::Direct && chat.saved
+}
+
+/// The groups-in-common section: the count caption in
+/// the secondary tone, then one row per shared group
+/// with a hairline between rows, the egui section
+/// whole.
+fn common_groups_section<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+    sections: &mut Vec<AnyElement>,
+) {
+    let theme = props.theme;
+    let caption = i18n::tf(
+        "profile.groups_in_common",
+        props.locale,
+        &[("count", &props.common_groups.len().to_string())],
+    );
+    sections.push(
+        div()
+            .px(px(theme.layout.drawer_inset_x))
+            .pb(px(theme.spacing.s2))
+            .text_color(theme.colors.text_secondary.gpui())
+            .text_size(px(theme.type_scale.body2))
+            .child(caption)
+            .into_any_element(),
+    );
+    for (index, group) in props.common_groups.iter().enumerate() {
+        if index > 0 {
+            sections.push(separator(theme).into_any_element());
+        }
+        sections.push(common_group_row(props, group, cx, on_action));
+    }
+    // The bottom action group follows after the egui
+    // section space, with no hairline of its own.
+    sections.push(div().h(px(theme.spacing.s2)).into_any_element());
+}
+
+/// One common-group row: the group's avatar disc, then
+/// the community caption, name and member-names stack,
+/// each truncating inside the drawer, at the egui row
+/// heights (54, or 62 under a caption). A tap opens
+/// the group chat.
+fn common_group_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    group: &CommonGroup<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let mut label = String::new();
+    if let Some(caption) = group.caption {
+        label.push_str(caption);
+        label.push_str(", ");
+    }
+    label.push_str(&group.chat.name);
+    if !group.members_line.is_empty() {
+        label.push_str(", ");
+        label.push_str(group.members_line);
+    }
+    let node = a11y::button(label);
+    let weak = cx.entity().downgrade();
+    let el = div()
+        .id(("info-common-group", group.chat.id.0 as usize))
+        .h(px(if group.caption.is_some() { 62.0 } else { 54.0 }))
+        .px(px(theme.layout.drawer_inset_x))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(crate::avatar::seeded_bytes(
+            theme,
+            &group.chat.name,
+            crate::avatar::AvatarKind::for_chat(group.chat),
+            group.chat.photo.as_deref(),
+            44.0,
+            group.chat.avatar_seed,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .when_some(group.caption, |stack, caption| {
+                    stack.child(
+                        div()
+                            .truncate()
+                            .text_color(theme.colors.text_faint.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .child(caption.to_owned()),
+                    )
+                })
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .child(group.chat.name.clone()),
+                )
+                .child(
+                    div()
+                        .truncate()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .child(group.members_line.to_owned()),
+                ),
+        )
+        .on_click(crate::r#virtual::dispatch(
+            &weak,
+            on_action,
+            InfoAction::OpenCommonGroup(group.chat.id),
+            false,
+        ));
+    node.apply(el).into_any_element()
 }
 
 /// One business identity circle of the dock: a filled

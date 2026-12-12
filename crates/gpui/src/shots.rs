@@ -2742,6 +2742,48 @@ mod driver {
                 snippet: Some(("Bima", "Shot fixture reported message.")),
                 reporters: "Alya",
             }];
+            // The groups in common paint from the demo
+            // rule the backend reads: a demo group's
+            // subtitle lists its members by first name,
+            // so the contact stands in every group whose
+            // list carries that name, captioned by its
+            // community where the model names one.
+            let first = chat.name.split_whitespace().next().unwrap_or("");
+            let common_owned: Vec<(crate::model::ChatId, Option<String>, String)> =
+                if chat.kind == crate::model::ChatKind::Direct && !first.is_empty() {
+                    self.model
+                        .chats()
+                        .iter()
+                        .filter(|standing| standing.is_group())
+                        .filter(|standing| {
+                            standing.subtitle.split(',').map(str::trim).any(|name| name == first)
+                        })
+                        .map(|standing| {
+                            let caption = self
+                                .model
+                                .communities()
+                                .iter()
+                                .find(|community| {
+                                    community.groups.contains(&standing.id)
+                                        || community.announcement_chat == Some(standing.id)
+                                })
+                                .map(|community| community.name.clone());
+                            (standing.id, caption, standing.subtitle.clone())
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+            let common_groups: Vec<info_dock::CommonGroup<'_>> = common_owned
+                .iter()
+                .filter_map(|(id, caption, members_line)| {
+                    self.model.chat(*id).map(|standing| info_dock::CommonGroup {
+                        chat: standing,
+                        caption: caption.as_deref(),
+                        members_line,
+                    })
+                })
+                .collect();
             let mut props = info_dock::InfoDockProps::new(self.theme, chat);
             props.locale = self.locale;
             props.subpage = subpage;
@@ -2749,6 +2791,7 @@ mod driver {
             props.gallery_items = &gallery;
             props.starred = &starred;
             props.members = &members;
+            props.common_groups = &common_groups;
             if group {
                 props.group = Some(info_dock::GroupDock {
                     own_admin: true,
