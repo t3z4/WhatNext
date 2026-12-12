@@ -15505,3 +15505,44 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, the account menu opening from the block
   in a real window, live QR pairing, Windows and
   macOS.
+- Batch 48 integration (the six lanes merged in
+  order: bug bundle, chat list, labels, conversation,
+  media, shell). The parity ledger stands whole: the
+  six lane entries total 338 lines in merge order, no
+  duplicate and no interleave. The code seams stand
+  clean: the latest crash report pick over the seen
+  marker, the keyboard reachable chat list controls,
+  the username line in the contact dock, the
+  undecryptable placeholder filed as its own kind,
+  the gallery links through the external allowlist
+  and the settings root head sliced to the egui
+  account block stand beside each other without
+  touching. The community glyph center the owner
+  ordered on 12 Dec 2026 stands unregressed: no
+  lane touched the rail or avatar geometry. The
+  i18n pins settle at 3043 checked and 7335 dotted,
+  1829 central keys and 574 GPUI-only, the sum of
+  the lane deltas over the batch 47 pins (chat list
+  +3 each, conversation +2 each, shell -1 each, the
+  rest none, no catalog row added or removed). Gate
+  once on the integration box (folk-integration45,
+  enabled-jawfish-14995, rust large aarch64, https
+  clone reset to `f0ae7fa` plus the integration
+  patch with sha256
+  b0abdf9f58d5b7dc01c45e19588748726e598f6b88bc3616b8187b58a6258260
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1015
+  gpui-app tests passed in the default configuration
+  (1007 before, 8 new across the lanes) and 1067
+  with `headless-shots` (1059 before, 8 new; 0
+  failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). The capture
+  run painted 310 shots, every report line at
+  `missing_tiles=0`. Still UNVERIFIED: everything
+  the lane entries above name, none of it re-proven
+  by this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
