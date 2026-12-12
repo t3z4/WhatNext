@@ -15216,3 +15216,70 @@ report at `missing_tiles=0` in both. A fourth fix
   bodies opt-in, the screenshot dev action,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 48 chat list lane (branch
+  `feat/gpui-chatlist48` over batch 47 `f0ae7fa`),
+  the chat list, rail, row menu, filter chips and
+  archive row audited against the egui chatlist
+  and the batch 47 chat list entry. The painted
+  controls above the rows were pointer-only: the
+  back chevron, the green new-chat disc, the four
+  filter chips, the standing label chip, the lists
+  chevron and the Archived entry painted no focus
+  ring and registered no keyboard stop, where the
+  egui list makes each of them focusable with its
+  own ring, so a keyboard user could open the
+  kebab and walk the rows but could not filter the
+  list, clear a label filter, start a new chat or
+  enter Archived at all. Each control now stands
+  a focus stop in painted order before the row
+  list, header then selection bar then chips,
+  label chip, chevron and entry, the Archived
+  destination registering the back chevron alone
+  over the list; Enter and Space answer with the
+  same picks the pointer makes, gated by the
+  header that paints them, the back chevron and
+  the All chip asking for the same filter from
+  opposite headers. The chip ring wears the accent
+  inside the chip's own ring seat, the egui chip
+  focus rule, and the registry labels are the
+  painted labels, counts included, through one
+  label rule the paint and the registry share.
+  The community composite glyph center the owner
+  ordered on 12 Dec 2026 is untouched; no rail or
+  avatar geometry moved. One new test locks the
+  chip and Archived focus labels against the
+  paint, and the standing control, registry and
+  gating tests now lock every new stop, its
+  painted order and its Archived shut gate. The
+  i18n pins move to 3042 checked and 7334 dotted
+  for the three registry label sites naming keys
+  the catalog already carried, 1829 central keys
+  and 574 GPUI-only unchanged, no catalog row
+  added. Gate on the lane box (folk-chatlist48,
+  secure-worm-58730, rust large aarch64, https
+  clone reset to `f0ae7fa` plus the lane patch
+  with sha256
+  f7ba2efa47d631cffd8460c409c969a9757626f54067dcfedc6617ddacb19d1a
+  identical local and box before this entry,
+  system link libraries and libdbus installed on
+  the fresh box, paused after; the first runs
+  caught four fmt wraps and the controls struct
+  under a Copy derive its label fields outgrew,
+  the final tree re-gated whole on the same box):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 1008 gpui-app tests
+  passed in the default configuration (1007
+  before, 1 new) and 1060 with `headless-shots`
+  (1059 before, 1 new; 0 failed in both, 1
+  ignored capture with the feature, 2 ignored
+  doc tests in both). No capture run: the shot
+  list is unchanged and no shot scene stands a
+  focus ring on a header, chip or entry control.
+  Still UNVERIFIED: the new rings and Tab walk in
+  a real GPU window, the search pill, its clear
+  disc and the empty-state link, which still
+  stand no keyboard stop of their own,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
