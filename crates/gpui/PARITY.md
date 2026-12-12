@@ -15546,3 +15546,60 @@ report at `missing_tiles=0` in both. A fourth fix
   by this gate, which proves the seams only;
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 49 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 48 integration
+  `1c683ae`, the diagnostics surface audited against
+  the egui debug surface and the batch 48 entry). The
+  state dump dropped the egui `logged_out` latch: the
+  documented schema 1 contract names this shell's dump
+  the egui field set minus the git and target stamps,
+  but a session that had ended logged out answered the
+  same dump as one still starting, and an agent
+  asserting `logged_out` by name through the dev
+  protocol read an unknown-field error instead of the
+  latch the connect screen starts a fresh link from.
+  The snapshot now carries the latch over the connect
+  phase this shell holds, standing true from the
+  logged-out phase until a fresh session restarts the
+  pairing flow, and the dump names it beside the link
+  status in the egui seat, so the state dump, the dev
+  protocol answers and the bundle state summary all
+  carry it. The trace sections, reveal bodies, motion
+  line and bodies opt-in stay unbuilt: this shell
+  keeps no trace ring, bodies or animation counter to
+  feed them, and the screenshot dev action still
+  refuses by name. One new diagnostics test locks the
+  dump key set exact against the egui schema minus
+  the stamps, the standing dump test grows the latch
+  value, and the headless dev protocol test grows the
+  latch false over the demo phase and asserted true
+  over the logged-out phase. FOR_YOUR_AGENT.md names
+  the latch in the schema list. The i18n pins stand
+  unchanged at 3043 checked and 7335 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed. Gate on the lane box (the batch
+  48 lane box resumed, folk-bugbundle48,
+  choice-platypus-91550, rust large aarch64, https
+  clone reset to `1c683ae` plus the lane patch with
+  sha256
+  feb0e77fb89df9d7e7625b9247aab6a8dca7786772df993dbd964e7a55e490cb
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after; the first fmt run caught one
+  wrap, fixed in the patch above and the final tree
+  re-gated whole on the same box): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without `headless-shots`,
+  1016 gpui-app tests passed in the default
+  configuration (1015 before, 1 new) and 1068 with
+  `headless-shots` (1067 before, 1 new; 0 failed in
+  both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: the
+  dump paints nothing and the banner stands only
+  under `--debug`, which no standing shot arms.
+  Still UNVERIFIED: a dump or bundle taken from a
+  real account after a real logout in a live window,
+  the trace sections, reveal bodies toggle, motion
+  line and bodies opt-in, the screenshot dev action,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

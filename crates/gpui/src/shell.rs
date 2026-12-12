@@ -21979,6 +21979,14 @@ impl Shell {
                 (_, ConnectionState::Crashed(_)) => "Crashed",
                 (_, ConnectionState::Banned) => "Banned",
             },
+            // The egui `logged_out` latch over the phase
+            // this shell holds: the session ended logged
+            // out and no fresh session has restarted the
+            // pairing flow since, so the dump and the
+            // bundle summary name it beside the link
+            // status instead of leaving an agent to guess
+            // it from the connect screen.
+            logged_out: matches!(self.platform.connect.phase, platform::ConnectPhase::LoggedOut),
             debug_mode: self.debug_mode,
             dev_protocol: self.dev_protocol,
             chats: self.view.chats().len(),
@@ -33930,6 +33938,22 @@ mod tests {
                 shell.dev_action("state", &serde_json::json!({}), cx).expect("state answers");
             assert_eq!(state["dev_protocol"], true);
             assert_eq!(state["live_mode"], false);
+            // The egui `logged_out` latch rides the dump:
+            // false over the standing demo phase, true
+            // once the connect phase stands logged out,
+            // so an agent can assert it by name instead
+            // of reading an unknown-field error.
+            assert_eq!(state["logged_out"], false);
+            shell.platform.connect.logged_out();
+            let assertion = shell
+                .dev_action(
+                    "assert_state",
+                    &serde_json::json!({"field": "logged_out", "equals": true}),
+                    cx,
+                )
+                .expect("assert_state answers the logged_out latch");
+            assert_eq!(assertion["ok"], true);
+            shell.platform.connect = platform::ConnectState::default();
             let surfaces =
                 shell.dev_action("surfaces", &serde_json::json!({}), cx).expect("surfaces answers");
             assert!(surfaces["surfaces"]
