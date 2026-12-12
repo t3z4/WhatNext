@@ -9438,10 +9438,15 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Unsupported(label) => (MessageKind::Unsupported, label.clone()),
         LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
         LiveMessageKind::Order { .. } => (MessageKind::Order, live.body.clone()),
+        // The undecryptable placeholder keeps its own
+        // kind and no body, the contract whole: filing
+        // it as text painted an empty bubble whose menu
+        // offered to reply to, copy and forward content
+        // that never decrypted.
+        LiveMessageKind::Unavailable => (MessageKind::Unavailable, String::new()),
         LiveMessageKind::Buttons { .. }
         | LiveMessageKind::ListMsg { .. }
-        | LiveMessageKind::Carousel { .. }
-        | LiveMessageKind::Unavailable => (MessageKind::Text, live.body.clone()),
+        | LiveMessageKind::Carousel { .. } => (MessageKind::Text, live.body.clone()),
     }
 }
 
@@ -12773,6 +12778,7 @@ impl BackendPort for LiveBackend {
                             | MessageKind::Unsupported
                             | MessageKind::Event
                             | MessageKind::Order
+                            | MessageKind::Unavailable
                             | MessageKind::Notice => ChannelPostKind::Unsupported,
                             MessageKind::Poll => ChannelPostKind::Poll,
                         }
@@ -21837,6 +21843,22 @@ mod tests {
         let message = live.messages(chat_id).unwrap().pop().unwrap();
         assert_eq!(message.kind, MessageKind::Unsupported);
         assert_eq!(message.body, "Live location", "the label stays for preview and search");
+    }
+
+    #[test]
+    fn an_undecryptable_message_files_as_its_own_kind_not_empty_text() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut lost = LiveMessage::text("x1", DM, None, "", 1_700_000_400, false);
+        lost.kind = LiveMessageKind::Unavailable;
+        live.apply_wire_event(WireEvent::MessageUpsert(lost));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.kind, MessageKind::Unavailable);
+        assert_eq!(message.body, "", "no body stands for content that never decrypted");
+        assert_eq!(
+            message.preview(),
+            "This message could not be decrypted. It may arrive again when your phone reconnects.",
+            "the placeholder sentence is the whole preview"
+        );
     }
 
     #[test]

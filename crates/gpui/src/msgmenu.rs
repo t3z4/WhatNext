@@ -144,7 +144,11 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
         }
         return rows;
     }
-    if !context.in_channel {
+    // The undecryptable placeholder has no content to
+    // quote, so no Reply row stands on it, the egui
+    // reply gate whole; Copy and Edit already leave
+    // with the text kind it is not.
+    if !context.in_channel && message.kind != MessageKind::Unavailable {
         rows.push(MessageMenuRow::Reply);
     }
     rows.push(MessageMenuRow::React);
@@ -162,8 +166,10 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
         rows.push(MessageMenuRow::CancelEvent);
     }
     // View-once media is viewed once, in place: no
-    // Forward row ever stands on it.
-    if !message.view_once && !context.in_channel {
+    // Forward row ever stands on it, and the
+    // undecryptable placeholder has no content to
+    // relay either, the egui forward gate whole.
+    if !message.view_once && message.kind != MessageKind::Unavailable && !context.in_channel {
         rows.push(MessageMenuRow::Forward);
     }
     if !context.in_channel {
@@ -425,6 +431,28 @@ mod tests {
         let rows = message_menu_rows(&message, Default::default());
         assert!(rows.contains(&MessageMenuRow::Unstar));
         assert!(rows.contains(&MessageMenuRow::Unpin));
+    }
+
+    #[test]
+    fn undecryptable_placeholder_offers_no_content_rows() {
+        // The egui menu over the placeholder: the strip
+        // and React, Star, Pin, Report and Delete stand,
+        // but Reply, Copy and Forward leave with the
+        // content that never decrypted.
+        let context = MessageMenuContext { live: true, ..Default::default() };
+        let mut placeholder = message(false, MessageKind::Unavailable);
+        placeholder.body = String::new();
+        assert_eq!(
+            message_menu_rows(&placeholder, context),
+            [
+                MessageMenuRow::React,
+                MessageMenuRow::Star,
+                MessageMenuRow::Pin,
+                MessageMenuRow::Report,
+                MessageMenuRow::DeleteForMe,
+            ]
+        );
+        assert!(reaction_strip_allowed(&placeholder), "the strip stands, the egui menu");
     }
 
     #[test]

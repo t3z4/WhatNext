@@ -1413,7 +1413,10 @@ mod driver {
             MessageKind::Contact => search::HitKind::Contact,
             MessageKind::Unsupported => search::HitKind::Text,
             MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
-            MessageKind::Text | MessageKind::Order | MessageKind::Notice => search::HitKind::Text,
+            MessageKind::Text
+            | MessageKind::Order
+            | MessageKind::Unavailable
+            | MessageKind::Notice => search::HitKind::Text,
         }
     }
 
@@ -2341,6 +2344,7 @@ mod driver {
                         | MessageKind::Poll
                         | MessageKind::Event
                         | MessageKind::Order
+                        | MessageKind::Unavailable
                         | MessageKind::Notice => match &link {
                             Some(link) => media::MediaKind::Link {
                                 url: link.url.clone(),
