@@ -4995,17 +4995,21 @@ mod tests {
         // chooser dialog names its title, Cancel and OK
         // keys the catalog already carried at its three
         // label sites, over the retired theme page
-        // title key site. 3036 at batch 45: the labels
+        // title key site. 3037 at batch 45: the labels
         // lane identity circles name the profile copied
         // key the catalog already carried at the share
         // toast site, over the retired link copied and
-        // contact save unavailable sites, and the
+        // contact save unavailable sites, the
         // conversation lane pill focus stops name the
         // unblock, safety Block and safety Continue
         // keys the catalog already carried at their
-        // three registry label sites, no catalog row
-        // added.
-        assert_eq!(checked, 3036, "statically named lookup keys scanned");
+        // three registry label sites, and the media
+        // lane community exit confirmation names the
+        // leave-group title, body and Exit keys the
+        // catalog already carried at its three sites,
+        // over the two exit row label sites it painted
+        // before, no catalog row added.
+        assert_eq!(checked, 3037, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17355,15 +17359,17 @@ mod tests {
         // already carried, and the shell lane theme
         // chooser dialog title and action key literal
         // sites land over the retired theme page title
-        // key literal, no catalog row added. 7325 at
+        // key literal, no catalog row added. 7326 at
         // batch 45: the labels lane profile copied
         // literal site lands over the retired link
         // copied and contact save unavailable literal
-        // sites, and the conversation lane pill focus
+        // sites, the conversation lane pill focus
         // registry label literal sites land over keys
-        // the catalog already carried, no catalog row
-        // added.
-        assert_eq!(checked, 7325, "key-shaped literal sites scanned");
+        // the catalog already carried, and the media
+        // lane community exit confirmation title, body
+        // and Exit key literal sites land over the two
+        // exit row label literals, no catalog row added.
+        assert_eq!(checked, 7326, "key-shaped literal sites scanned");
     }
 
     #[test]
