@@ -1387,6 +1387,8 @@ pub struct NewChatState {
     pub group_query: String,
     /// Recipient picker search text.
     pub broadcast_query: String,
+    /// Broadcast lists page search text.
+    pub broadcast_lists_query: String,
     /// Country list search text.
     pub country_query: String,
     /// Labels page search text.
@@ -1439,14 +1441,12 @@ impl NewChatState {
             NewChatPage::Picker => &self.picker_query,
             NewChatPage::GroupParticipants => &self.group_query,
             NewChatPage::BroadcastRecipients => &self.broadcast_query,
+            NewChatPage::BroadcastLists => &self.broadcast_lists_query,
             NewChatPage::CountryPicker => &self.country_query,
             NewChatPage::Labels | NewChatPage::LabelChats(_) => &self.labels_query,
             NewChatPage::Starred => &self.starred_query,
             NewChatPage::Blocked | NewChatPage::BlockPicker => &self.blocked_query,
-            NewChatPage::ContactForm
-            | NewChatPage::GroupInfo
-            | NewChatPage::BroadcastLists
-            | NewChatPage::LabelEditor(_) => "",
+            NewChatPage::ContactForm | NewChatPage::GroupInfo | NewChatPage::LabelEditor(_) => "",
         }
     }
 
@@ -1455,14 +1455,12 @@ impl NewChatState {
             NewChatPage::Picker => Some(&mut self.picker_query),
             NewChatPage::GroupParticipants => Some(&mut self.group_query),
             NewChatPage::BroadcastRecipients => Some(&mut self.broadcast_query),
+            NewChatPage::BroadcastLists => Some(&mut self.broadcast_lists_query),
             NewChatPage::CountryPicker => Some(&mut self.country_query),
             NewChatPage::Labels | NewChatPage::LabelChats(_) => Some(&mut self.labels_query),
             NewChatPage::Starred => Some(&mut self.starred_query),
             NewChatPage::Blocked | NewChatPage::BlockPicker => Some(&mut self.blocked_query),
-            NewChatPage::ContactForm
-            | NewChatPage::GroupInfo
-            | NewChatPage::BroadcastLists
-            | NewChatPage::LabelEditor(_) => None,
+            NewChatPage::ContactForm | NewChatPage::GroupInfo | NewChatPage::LabelEditor(_) => None,
         }
     }
 
@@ -2023,6 +2021,7 @@ impl NewChatState {
             NewChatPage::BroadcastLists => props
                 .broadcast_lists
                 .iter()
+                .filter(|list| broadcast_list_matches(list, &self.broadcast_lists_query))
                 .map(|list| NewChatAction::OpenBroadcast(list.id.clone()))
                 .collect(),
             NewChatPage::Labels => props
@@ -2106,6 +2105,13 @@ impl NewChatState {
             NavKey::Left | NavKey::Right | NavKey::Tab | NavKey::BackTab | NavKey::Char(_) => None,
         }
     }
+}
+
+/// Whether a broadcast list matches the lists page
+/// search: its name, case-folded, the labels page rule.
+#[must_use]
+pub fn broadcast_list_matches(list: &BroadcastList, query: &str) -> bool {
+    list.name.to_lowercase().contains(&query.trim().to_lowercase())
 }
 
 /// Whether a starred row matches the page search: body,
@@ -3624,10 +3630,23 @@ fn broadcast_lists_body<T: 'static>(
             Some(strings.broadcast_empty_caption.to_owned()),
         ));
     }
-    let size = props.broadcast_lists.len();
+    let hits: Vec<&BroadcastList> = props
+        .broadcast_lists
+        .iter()
+        .filter(|list| broadcast_list_matches(list, &state.broadcast_lists_query))
+        .collect();
+    if hits.is_empty() {
+        return col.child(empty_state(
+            theme,
+            Icon::Megaphone,
+            i18n::t("search.no_results", locale).to_owned(),
+            Some(i18n::t("chats.no_match_caption", locale).to_owned()),
+        ));
+    }
+    let size = hits.len();
     let mut list =
         div().id("new-chat-broadcast-list").flex_1().overflow_y_scroll().flex().flex_col();
-    for (index, item) in props.broadcast_lists.iter().enumerate() {
+    for (index, item) in hits.into_iter().enumerate() {
         let count = match item.recipient_count {
             Some(1) => strings.recipient_one.to_owned(),
             Some(count) => fill(strings.recipient_many, &[("count", &count.to_string())]),
@@ -3695,7 +3714,6 @@ fn broadcast_lists_body<T: 'static>(
             ));
         list = list.child(row);
     }
-    let _ = locale;
     col.child(list)
 }
 
@@ -5024,6 +5042,32 @@ mod tests {
         state.settle_broadcast_saved();
         assert_eq!(state.page, NewChatPage::BroadcastLists);
         assert!(state.broadcast.recipients.is_empty());
+    }
+
+    /// The broadcast lists page paints a search pill, so
+    /// its query stands in the pill and filters the lists
+    /// the keyboard walks, like every other list page.
+    #[test]
+    fn broadcast_lists_search_filters_the_lists() {
+        let list = |id: &str, name: &str| BroadcastList {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            recipient_count: None,
+            last_label: String::new(),
+            unread_count: 0,
+        };
+        let props = NewChatProps {
+            broadcast_lists: vec![list("l1", "Family"), list("l2", "Work updates")],
+            ..NewChatProps::default()
+        };
+        let mut state = NewChatState::new();
+        state.page = NewChatPage::BroadcastLists;
+        assert!(state.page.has_search_pill());
+        state.set_query("work");
+        assert_eq!(state.query(), "work");
+        assert_eq!(state.keyboard_rows(&props), [NewChatAction::OpenBroadcast("l2".to_owned())]);
+        state.set_query("nobody");
+        assert!(state.keyboard_rows(&props).is_empty());
     }
 
     /// Lookup outcomes settle only for the standing input,
