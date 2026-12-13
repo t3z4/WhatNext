@@ -20121,3 +20121,49 @@ window paint, Windows and macOS.
   GPU window paint and frame time, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+
+- Channels list lane (branch
+  `feat/gpui-channels-list`, base `579a56fb`):
+  an archived channel no longer stands on the
+  followed list or in its unread total. The egui
+  channels panel and the portrait Channels section
+  both filter their rows to channels that are not
+  archived, and the core `channels_have_unread`
+  rule keeps archived channels quiet, but the GPUI
+  `ChannelEntry` carried no archive standing, so
+  an archived channel painted as a followed row
+  and its unread posts counted. The entry now
+  carries `archived`, read in the shell from the
+  linked roster chat, the same link the row photo
+  reads, with no link claiming no archive standing;
+  `filter_followed` leaves archived rows off the
+  list under a blank query and a title match
+  alike, and `unread_total` keeps muted and
+  archived channels silent and saturates instead
+  of overflowing on wire counts, the core
+  `total_unread` rule. The bench and shots
+  fixtures construct their entries unarchived, as
+  their other standing fields already stand. Two
+  existing tests grow to lock it:
+  `followed_filter_matches_titles_only` now holds
+  an archived title match off the list, and
+  `unread_total_keeps_muted_channels_silent` now
+  holds archived unread silent and a maximum wire
+  count saturating the total. No i18n string
+  changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Still
+  UNVERIFIED: no live account has archived a
+  channel against this list, so the roster link
+  reading the archive standing is proven by the
+  seam and its tests only; the backend channel
+  record itself still carries no archive field,
+  and a channel with no linked roster chat claims
+  no archive standing; no curated native WhatsApp
+  reference corpus stands in the workspace, so no
+  numeric visual diff against the native client
+  ran; GPU window paint and frame time, live QR
+  pairing, Windows and macOS. The GPUI client is
+  still a wired demo, not a usable WhatsApp
+  client.

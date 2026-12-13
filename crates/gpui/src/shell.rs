@@ -15805,6 +15805,15 @@ impl Shell {
                     follower_muted: channel.follower_muted,
                     favorite: channel.favorite,
                     blocked: channel.blocked,
+                    // The archive standing lives on the
+                    // linked roster chat, the photo rule:
+                    // no link, no archive claim.
+                    archived: channel
+                        .chat_id
+                        .and_then(|chat_id| {
+                            self.model().chats().iter().find(|chat| chat.id == chat_id)
+                        })
+                        .is_some_and(|chat| chat.archived),
                     id,
                     name: channel.name.clone(),
                     description: channel.description.clone(),
