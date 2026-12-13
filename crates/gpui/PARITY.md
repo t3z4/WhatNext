@@ -21468,7 +21468,7 @@ window paint, Windows and macOS.
   `ArchiveAccess` gained targeted writers (one
   flag bit, edited body, row delete, reaction
   tally) bound to the store's
-  `update_message_flag`, `set_message_body`,
+  `update_message_flag`, `set_message_body_and_edited`,
   `delete_message` and `set_message_reactions`,
   each flushing queued batch writes first so a
   targeted update never misses a row the batch
@@ -21490,7 +21490,8 @@ window paint, Windows and macOS.
   whole; each optimistic write and its failure
   restore reach the targeted writers in order;
   and a real in-memory store restart pages the
-  star, pin, edited body, both reaction actors,
+  star, pin, edited body, a refused edit's original
+  body with no edited mark, both reaction actors,
   opened view-once, played voice and tombstone
   back in with the settled delete-for-me gone.
   No i18n string changed, pin delta zero, pins

@@ -269,11 +269,14 @@ pub type ArchiveDeliveryWriter = Arc<dyn Fn(&str, &str, backend::DeliveryState) 
 /// 32, voice played 128.
 pub type ArchiveMessageFlagWriter = Arc<dyn Fn(&str, &str, i64, bool) + Send + Sync>;
 
-/// One message's edited body into the archive,
-/// mirroring `Store::set_message_body`, so a restart
+/// One message's body and edited mark into the
+/// archive, mirroring
+/// `Store::set_message_body_and_edited`, so a restart
 /// pages the edited text in instead of the pre-edit
-/// body the upsert filed.
-pub type ArchiveMessageBodyWriter = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
+/// body the upsert filed, and a refused edit's
+/// restore pages the original back without an edited
+/// mark it never earned.
+pub type ArchiveMessageBodyWriter = Arc<dyn Fn(&str, &str, &str, bool) + Send + Sync>;
 
 /// One message row out of the archive, mirroring
 /// `Store::delete_message`: a settled delete-for-me
@@ -643,9 +646,10 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 eprintln!("whatNext-gpui: archive message flag write failed: {error}");
             }
         }),
-        save_message_body: Arc::new(move |chat_jid, message_id, body| {
+        save_message_body: Arc::new(move |chat_jid, message_id, body, edited| {
             let store = body_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Err(error) = store.set_message_body(chat_jid, message_id, body) {
+            if let Err(error) = store.set_message_body_and_edited(chat_jid, message_id, body, edited)
+            {
                 eprintln!("whatNext-gpui: archive message body write failed: {error}");
             }
         }),
@@ -3388,13 +3392,13 @@ impl LiveBackend {
 
     /// One edited body through to the archive, the
     /// flag write's flush rule beside it.
-    fn archive_message_body(&mut self, chat_jid: &str, message_id: &str, body: &str) {
+    fn archive_message_body(&mut self, chat_jid: &str, message_id: &str, body: &str, edited: bool) {
         if self.archive_save_message_body.is_none() {
             return;
         }
         self.flush_archive_writes();
         if let Some(save_body) = &self.archive_save_message_body {
-            save_body(chat_jid, message_id, body);
+            save_body(chat_jid, message_id, body, edited);
         }
     }
 
@@ -4426,7 +4430,7 @@ impl LiveBackend {
                 // archive with the report, mirror or
                 // no mirror, or a restart pages the
                 // pre-edit text back in.
-                self.archive_message_body(&chat_jid, &message_id, &new_body);
+                self.archive_message_body(&chat_jid, &message_id, &new_body, true);
                 if let Some(message) = self.messages.get_mut(&key) {
                     message.body = new_body;
                     message.edited = true;
@@ -4445,7 +4449,7 @@ impl LiveBackend {
                     let standing =
                         self.messages.get(&key).map(|cached| (cached.body.clone(), cached.edited));
                     if standing.as_ref() == Some(&optimistic) {
-                        self.archive_message_body(&chat_jid, &message_id, &confirmed.0);
+                        self.archive_message_body(&chat_jid, &message_id, &confirmed.0, confirmed.1);
                     }
                     if standing.as_ref() == Some(&optimistic) {
                         if let Some(cached) = self.messages.get_mut(&key) {
@@ -12487,7 +12491,7 @@ impl BackendPort for LiveBackend {
             message.body = new_body.trim().to_owned();
             message.edited = true;
         }
-        self.archive_message_body(&key.0, &key.1, new_body.trim());
+        self.archive_message_body(&key.0, &key.1, new_body.trim(), true);
         let chat_id = self.ids().chat(&key.0);
         self.pending.push(PortEvent::MessageEdited { chat_id, message_id: id });
         Ok(())
@@ -16159,7 +16163,7 @@ mod tests {
             save_message: Arc::new(|_messages| {}),
             save_delivery: Arc::new(|_chat_jid, _message_id, _delivery| {}),
             save_message_flag: Arc::new(|_chat_jid, _message_id, _bit, _on| {}),
-            save_message_body: Arc::new(|_chat_jid, _message_id, _body| {}),
+            save_message_body: Arc::new(|_chat_jid, _message_id, _body, _edited| {}),
             delete_message: Arc::new(|_chat_jid, _message_id| {}),
             save_message_reactions: Arc::new(|_chat_jid, _message_id, _reactions, _mine| {}),
             delete_chat: Arc::new(|_chat_jid| {}),
@@ -23596,7 +23600,7 @@ mod tests {
         // refused. The sink records every targeted
         // write in order.
         let flags: Arc<Mutex<Vec<(String, i64, bool)>>> = Arc::new(Mutex::new(Vec::new()));
-        let bodies: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let bodies: Arc<Mutex<Vec<(String, String, bool)>>> = Arc::new(Mutex::new(Vec::new()));
         type ReactionWrites = Vec<(String, Vec<(String, u32)>, Option<String>)>;
         let reactions: Arc<Mutex<ReactionWrites>> = Arc::new(Mutex::new(Vec::new()));
         let flag_sink = flags.clone();
@@ -23606,8 +23610,11 @@ mod tests {
             save_message_flag: Arc::new(move |_chat_jid, message_id, bit, on| {
                 flag_sink.lock().unwrap().push((message_id.to_owned(), bit, on));
             }),
-            save_message_body: Arc::new(move |_chat_jid, message_id, body| {
-                body_sink.lock().unwrap().push((message_id.to_owned(), body.to_owned()));
+            save_message_body: Arc::new(move |_chat_jid, message_id, body, edited| {
+                body_sink
+                    .lock()
+                    .unwrap()
+                    .push((message_id.to_owned(), body.to_owned(), edited));
             }),
             save_message_reactions: Arc::new(move |_chat_jid, message_id, tally, mine| {
                 reaction_sink.lock().unwrap().push((
@@ -23667,8 +23674,11 @@ mod tests {
         });
         assert_eq!(
             *bodies.lock().unwrap(),
-            vec![("m9".to_owned(), "after".to_owned()), ("m9".to_owned(), "before".to_owned())],
-            "the edited body and its restore reach the archive"
+            vec![
+                ("m9".to_owned(), "after".to_owned(), true),
+                ("m9".to_owned(), "before".to_owned(), false),
+            ],
+            "the edited body and its unedited restore reach the archive"
         );
 
         live.set_message_reaction(own_id, Some("\u{2764}")).unwrap();
@@ -23775,6 +23785,12 @@ mod tests {
             1_700_000_350,
             false,
         )));
+        live.apply_wire_event(WireEvent::MessageUpsert(text(
+            "m7",
+            "never edited",
+            1_700_000_360,
+            true,
+        )));
         let id_of = |live: &LiveBackend, body: &str| {
             live.messages(chat_id)
                 .unwrap()
@@ -23787,6 +23803,7 @@ mod tests {
         let m2 = id_of(&live, "before");
         let m5 = id_of(&live, "take it back");
         let m6 = id_of(&live, "only for me");
+        let m7 = id_of(&live, "never edited");
         let m4 = live
             .messages(chat_id)
             .unwrap()
@@ -23812,6 +23829,14 @@ mod tests {
             chat_jid: DM.to_owned(),
             message_id: "m2".to_owned(),
             new_body: "after".to_owned(),
+        });
+        // A refused edit restores the original body
+        // and its unedited standing together.
+        live.edit_message(m7, "refused edit").unwrap();
+        live.apply_wire_event(WireEvent::EditMessageFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m7".to_owned(),
+            message: "refused".to_owned(),
         });
         live.set_message_reaction(m1, Some("\u{2764}")).unwrap();
         live.apply_wire_event(WireEvent::ReactionUpdate {
@@ -23859,7 +23884,7 @@ mod tests {
         let chat_id = live.chat_id_for_jid(DM).unwrap();
         assert!(live.page_chat_fully(chat_id), "the archive pages in");
         let messages = live.messages(chat_id).unwrap();
-        assert_eq!(messages.len(), 5, "the settled delete-for-me stays gone");
+        assert_eq!(messages.len(), 6, "the settled delete-for-me stays gone");
         let by_body = |body: &str| messages.iter().find(|message| message.body == body);
         let kept = by_body("keep this").expect("m1 pages in");
         assert!(kept.starred && kept.pinned, "the star and pin bits page in");
@@ -23872,6 +23897,9 @@ mod tests {
         let edited = by_body("after").expect("the edited body pages in, never the pre-edit one");
         assert!(edited.edited);
         assert!(by_body("before").is_none());
+        let restored = by_body("never edited").expect("the refused edit pages its original in");
+        assert!(!restored.edited, "a refused edit earns no edited mark");
+        assert!(by_body("refused edit").is_none());
         let opened = messages.iter().find(|message| message.view_once).expect("m3 pages in");
         assert!(opened.view_once_opened, "the opened view-once never reseals");
         let played = messages
