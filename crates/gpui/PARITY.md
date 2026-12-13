@@ -22092,3 +22092,37 @@ Still UNVERIFIED: a bundle exported from a data dir a
 real torn crash wrote, the crash dialog and bug center
 painted live in a real GPU window, Windows and macOS.
 The parity map connect item stands unchecked.
+
+## Avatar and emoji lane: hue stable across the push-name marker
+
+The avatar facade and the color emoji registration were
+audited against the egui construction in the same repo
+(`crates/ui-kit/src/widgets/avatars.rs` and
+`crates/ui-kit/src/emoji_font.rs`): the initial letter and
+silhouette rule, the glyph proportions per kind, the three
+photo states, the community composite geometry, the emoji
+candidate locations, the fontconfig lookup and the fallback
+family order all already match, so they stand unchanged.
+One gap stood in the name-only seed: `initial` strips the
+push-name marker and the egui initial does the same, but
+`seed_for` hashed the marker and folded case ASCII only,
+so one identity painted the same initial in two hues
+depending on whether a seat carried the marker, and a
+non-ASCII name changed hue across case variants. The seed
+now normalizes the name the way `initial` reads it, so the
+marker form, the plain form and case variants share one
+seed, while plain ASCII names keep the seed they had. The
+extended `seed_is_stable_per_identity` test pins the
+marker, bare number and non-ASCII cases. No i18n string or
+lookup site was added, so the pin delta is zero. Lane gate
+once on the Upstash box `direct-dingo-01086`
+(folk-upstash-65, https clone of the pushed branch at
+34ea3f45, system link libraries installed on the box):
+`cargo fmt --all -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0, and
+`cargo test -p gpui-app` 1141 passed and 0 failed. Still
+UNVERIFIED: avatar pixels against native, the light slot
+colors the egui table marks unverified, the native seed
+assignment rule, a live profile photo end to end, and
+color emoji pixels on a real device in a GPU window. The
+parity map avatar and emoji items stand unchecked.
