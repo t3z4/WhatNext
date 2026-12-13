@@ -1037,15 +1037,14 @@ pub const MENU_ICONS: &[Icon] = &[
     Icon::ChevronDown,
 ];
 
-/// Settings rows and subpages: profile, privacy, chats,
-/// notifications, appearance, help, keyboard shortcuts, plus
-/// the drill-in chevrons and back arrow. Audited against the
-/// egui settings pages (`crates/app/src/settings/`) and the
-/// GPUI settings page: the advanced row's gear, the
-/// notification categories' chat bubble, the blocked list's
-/// add-contact action, the custom theme send action and the
-/// advanced page's dropdown chevron all draw here, and no
-/// settings page in either shell draws a shield.
+/// Every mark the settings pages draw, audited whole: the
+/// GPUI settings page (`settings_deep.rs`) names thirty-nine
+/// of these and the egui settings pages
+/// (`crates/app/src/settings/`) add the left chevron, so the
+/// inventory names all forty. No settings page in either
+/// shell draws a shield, so the inventory claims none. The
+/// egui pointing hand has no GPUI mark yet and is not named
+/// here.
 pub const SETTINGS_ICONS: &[Icon] = &[
     Icon::AccountCircle,
     Icon::Person,
@@ -1070,6 +1069,23 @@ pub const SETTINGS_ICONS: &[Icon] = &[
     Icon::ChevronLeft,
     Icon::ChevronDown,
     Icon::Check,
+    Icon::AddPhoto,
+    Icon::AtSign,
+    Icon::Contrast,
+    Icon::Copy,
+    Icon::Database,
+    Icon::Document,
+    Icon::Edit,
+    Icon::Heart,
+    Icon::Minus,
+    Icon::PersonRemove,
+    Icon::PhotoCamera,
+    Icon::Plus,
+    Icon::Schedule,
+    Icon::Search,
+    Icon::Timer,
+    Icon::Update,
+    Icon::X,
 ];
 
 /// Status list, viewer and composer: add, camera, text status
@@ -1862,12 +1878,10 @@ mod tests {
 
     #[test]
     fn settings_inventory_matches_the_settings_pages() {
-        // The egui settings pages and the GPUI settings page
-        // draw these marks: the panel rows, the notification
-        // category bubble, the blocked list add action, the
-        // custom theme send action and the dropdown chevron.
-        // No settings page in either shell draws a shield, so
-        // the inventory must not claim one.
+        // The GPUI settings page draws thirty-nine of these
+        // marks and the egui settings pages add the left
+        // chevron. No settings page in either shell draws a
+        // shield, so the inventory must not claim one.
         assert_eq!(
             SETTINGS_ICONS,
             &[
@@ -1894,6 +1908,23 @@ mod tests {
                 Icon::ChevronLeft,
                 Icon::ChevronDown,
                 Icon::Check,
+                Icon::AddPhoto,
+                Icon::AtSign,
+                Icon::Contrast,
+                Icon::Copy,
+                Icon::Database,
+                Icon::Document,
+                Icon::Edit,
+                Icon::Heart,
+                Icon::Minus,
+                Icon::PersonRemove,
+                Icon::PhotoCamera,
+                Icon::Plus,
+                Icon::Schedule,
+                Icon::Search,
+                Icon::Timer,
+                Icon::Update,
+                Icon::X,
             ]
         );
         assert!(!SETTINGS_ICONS.contains(&Icon::Shield));

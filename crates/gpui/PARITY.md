@@ -22105,9 +22105,14 @@ both settings shells draw (the advanced row gear, the
 notification category chat bubble, the blocked list add
 action, the custom theme send action and the dropdown
 chevron) and claimed a shield no settings page in either
-shell draws. The inventory now names the 23 marks the
-pages draw, and a test pins the list whole and checks
-every mark paints paths in both states. The module notes
+shell draws. Independent criticism then caught the
+inventory still short of the whole settings surface: the
+GPUI settings page also draws contrast, database, search,
+edit and more. The inventory now names all forty marks
+the two shells draw (thirty-nine from the GPUI page plus
+the egui left chevron; the egui pointing hand has no
+GPUI mark yet), and a test pins the list whole and
+checks every mark paints paths in both states. The module notes
 also counted ten glyphs outside the bundled subset fonts;
 the count is twelve, the settings contrast, database and
 history trio included, and the notes now say so. The
