@@ -5202,23 +5202,23 @@ mod tests {
             state.keyboard_rows(&props).iter().any(|row| matches!(row, NewChatAction::RunLookup(_)))
         };
         let mut state = NewChatState::new();
-        state.set_query("@emma.wilson");
+        state.set_query("@emma_wilson");
         assert!(offered(&state), "idle offers the row");
-        state.begin_lookup(&LookupQuery::Username("emma.wilson".to_owned()));
+        state.begin_lookup(&LookupQuery::Username("emma_wilson".to_owned()));
         assert!(!offered(&state), "no second dispatch while checking");
-        state.settle_username_key_required("emma.wilson");
+        state.settle_username_key_required("emma_wilson");
         assert!(!offered(&state), "the key demand retires the row");
         assert!(
-            !state.lookup.offers_row(&LookupQuery::Username("@Emma.Wilson".to_owned())),
+            !state.lookup.offers_row(&LookupQuery::Username("@Emma_Wilson".to_owned())),
             "spelling is presentation, not identity"
         );
         assert!(
-            state.lookup.offers_row(&LookupQuery::Username("sarah.miller".to_owned())),
+            state.lookup.offers_row(&LookupQuery::Username("sarah_miller".to_owned())),
             "the next handle still looks up"
         );
-        state.set_query("@emma.wilson");
-        state.begin_lookup(&LookupQuery::Username("emma.wilson".to_owned()));
-        state.settle_username_not_found("emma.wilson");
+        state.set_query("@emma_wilson");
+        state.begin_lookup(&LookupQuery::Username("emma_wilson".to_owned()));
+        state.settle_username_not_found("emma_wilson");
         assert!(offered(&state), "not found keeps the retry row");
         state.set_query("+1 555 010 1010");
         assert!(offered(&state));
