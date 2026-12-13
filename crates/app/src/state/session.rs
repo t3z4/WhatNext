@@ -250,7 +250,11 @@ pub(crate) struct SessionState {
     /// rewrites exactly that sender's labels instead of scanning
     /// every mirrored message.
     pub(crate) sender_msgs: std::collections::HashMap<String, std::collections::HashSet<u64>>,
-    /// Chat ID → protocol IDs of unread incoming messages (live).
+    /// Chat ID → protocol IDs of this session's unread
+    /// incoming pushes (live). Session-scoped: it starts
+    /// empty on every start, so read engagement unions it
+    /// with the stored unread tail the badge stands for
+    /// (see `App::mark_selected_chat_read`).
     pub(crate) unread_live: std::collections::HashMap<u64, Vec<String>>,
     /// (Chat ID, protocol ID) pairs a self receipt has already
     /// adopted this session, so a redelivered or overlapping
