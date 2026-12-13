@@ -1558,6 +1558,12 @@ pub struct StatusState {
     pub viewer: Option<ViewerState>,
     /// Composer overlay, while it stands.
     pub composer: Option<ComposerState>,
+    /// The closed composer's parked stage: the egui
+    /// composer fields outlive the overlay, so closing
+    /// keeps the draft, background, font and emoji sheet
+    /// state for the next open, while the staged file,
+    /// the error and the sheets drop with the close.
+    parked_composer: Option<ComposerState>,
     /// Item id awaiting delete confirmation.
     pub delete_confirm: Option<String>,
     /// Feed scroll state kept across frames for the
@@ -1578,11 +1584,39 @@ impl StatusState {
         self.viewer.is_some() || self.composer.is_some()
     }
 
+    /// The standing composer, else the parked one a close
+    /// left behind, else a fresh stage: every open door
+    /// lands on the same fields the egui composer keeps.
+    fn take_composer(&mut self) -> ComposerState {
+        self.composer.take().or_else(|| self.parked_composer.take()).unwrap_or_default()
+    }
+
+    /// Parks the standing composer for the next open, the
+    /// egui close: the staged file, the error and both
+    /// sheets drop, the draft and stage choices stand.
+    /// `clear_draft` is the posted landing, where the
+    /// draft goes with the post and only the stage
+    /// choices stand.
+    fn park_composer(&mut self, clear_draft: bool) {
+        if let Some(mut composer) = self.composer.take().or_else(|| self.parked_composer.take()) {
+            composer.staged = None;
+            composer.error = None;
+            composer.emoji_open = false;
+            composer.privacy_open = false;
+            composer.posting = false;
+            if clear_draft {
+                composer.draft.clear();
+            }
+            self.parked_composer = Some(composer);
+        }
+    }
+
     /// Opens the text composer (create menu, badge, share
-    /// circle). A standing composer keeps its draft.
+    /// circle). A standing composer keeps its draft, and
+    /// a parked one returns with the draft its close kept.
     pub fn open_text_composer(&mut self) {
         if self.composer.is_none() {
-            self.composer = Some(ComposerState::default());
+            self.composer = Some(self.parked_composer.take().unwrap_or_default());
         }
         self.create_menu_open = false;
         self.kebab_open = false;
@@ -1591,11 +1625,12 @@ impl StatusState {
     /// Opens the composer on a staged file, the media
     /// pick's landing. While a post is in flight the stage
     /// does not swap under it; returns whether it staged.
+    /// A parked draft rides in as the caption, as in egui.
     pub fn open_media_composer(&mut self, staged: StagedMedia) -> bool {
         if self.composer.as_ref().is_some_and(|composer| composer.posting) {
             return false;
         }
-        let mut composer = self.composer.take().unwrap_or_default();
+        let mut composer = self.take_composer();
         composer.staged = Some(staged);
         composer.error = None;
         self.composer = Some(composer);
@@ -1605,18 +1640,20 @@ impl StatusState {
 
     /// Opens the composer carrying a refusal (wrong kind,
     /// unreadable file): the composer is where the refusal
-    /// renders, so it never stays silent.
+    /// renders, so it never stays silent. A parked draft
+    /// stands behind the refusal, as in egui.
     pub fn open_composer_error(&mut self, error: String) {
-        let mut composer = self.composer.take().unwrap_or_default();
+        let mut composer = self.take_composer();
         composer.error = Some(error);
         self.composer = Some(composer);
         self.create_menu_open = false;
     }
 
     /// The post landed: the composer closes and its draft
-    /// goes with it.
+    /// goes with it, the stage choices parked for the
+    /// next open like the egui fields.
     pub fn note_posted(&mut self) {
-        self.composer = None;
+        self.park_composer(true);
         self.picker = None;
     }
 
@@ -1751,7 +1788,7 @@ impl StatusState {
     }
 
     fn close_composer(&mut self) {
-        self.composer = None;
+        self.park_composer(false);
         if self.picker.as_ref().is_some_and(|picker| picker.origin == PickerOrigin::Composer) {
             self.picker = None;
         }
@@ -6558,6 +6595,70 @@ mod tests {
         assert!(state.apply(&StatusAction::RemoveStaged, Locale::En));
         state.note_posted();
         assert!(state.composer.is_none());
+    }
+
+    #[test]
+    fn composer_draft_survives_close_and_clears_on_post() {
+        let mut state = StatusState::new();
+        assert!(state.apply(&StatusAction::CreateText, Locale::En));
+        state.set_draft("Morning run".to_owned());
+        assert!(state.apply(&StatusAction::CycleBackground, Locale::En));
+        assert!(state.apply(&StatusAction::CycleFont, Locale::En));
+        state.set_emoji_query("sun".to_owned());
+        assert!(state.apply(&StatusAction::EmojiTab(2), Locale::En));
+        // A staged file, an error and an open sheet all
+        // drop with the close; the draft and the stage
+        // choices stand for the next open, as in egui.
+        assert!(state.open_media_composer(StagedMedia {
+            name: "run.jpg".to_owned(),
+            size_label: "1 MB".to_owned(),
+            video: false,
+            image: None,
+        }));
+        state.note_post_failed("offline".to_owned());
+        assert!(state.apply(&StatusAction::OpenAudienceSheet, Locale::En));
+        assert!(state.apply(&StatusAction::CloseComposer, Locale::En));
+        assert!(state.composer.is_none());
+        assert!(state.apply(&StatusAction::CreateText, Locale::En));
+        let composer = state.composer.as_ref().unwrap();
+        assert_eq!(composer.draft, "Morning run");
+        assert_eq!(composer.background, 1);
+        assert_eq!(composer.font, 1);
+        assert_eq!(composer.emoji_query, "sun");
+        assert_eq!(composer.emoji_tab, 2);
+        assert!(composer.staged.is_none());
+        assert!(composer.error.is_none());
+        assert!(!composer.emoji_open && !composer.privacy_open);
+        // The parked draft also rides into a media pick
+        // as its caption, and behind a refusal.
+        assert!(state.escape());
+        assert!(state.open_media_composer(StagedMedia {
+            name: "run.jpg".to_owned(),
+            size_label: "1 MB".to_owned(),
+            video: false,
+            image: None,
+        }));
+        assert_eq!(state.composer.as_ref().unwrap().draft, "Morning run");
+        assert!(state.apply(&StatusAction::CloseComposer, Locale::En));
+        state.open_composer_error("unsupported file".to_owned());
+        let composer = state.composer.as_ref().unwrap();
+        assert_eq!(composer.draft, "Morning run");
+        assert_eq!(composer.error.as_deref(), Some("unsupported file"));
+        // Posting clears the draft alone: the next open
+        // starts empty on the same stage choices.
+        let post = StatusAction::PostStatus(PostPayload::Text {
+            body: "Morning run".to_owned(),
+            background_argb: composer_bg_argb(1),
+            font: composer_font_value(1),
+        });
+        assert!(!state.apply(&post, Locale::En));
+        state.note_posted();
+        assert!(state.composer.is_none());
+        assert!(state.apply(&StatusAction::CreateText, Locale::En));
+        let composer = state.composer.as_ref().unwrap();
+        assert!(composer.draft.is_empty());
+        assert_eq!(composer.background, 1);
+        assert_eq!(composer.font, 1);
     }
 
     #[test]

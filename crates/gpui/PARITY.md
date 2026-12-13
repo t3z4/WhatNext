@@ -18192,3 +18192,38 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 status lane (branch `feat/gpui-status50`
+  over batch 56 integration `bd2de33`), auditing the
+  status composer close against the egui composer.
+  Closing the composer dropped the whole stage, so a
+  typed draft, its background and font choices and
+  the emoji sheet state were gone on the next open,
+  where the egui close (`draw_status_composer` in
+  `crates/app/src/panels/status.rs`) drops only the
+  staged file, the error and the sheets and the
+  fields stand for the next open; a posted status
+  there clears the draft alone, the stage choices
+  standing. The closed composer now parks in the
+  status state under that contract whole: close and
+  Escape park the draft and choices with the staged
+  file, error and sheets dropped, every open door
+  (text, a media pick landing as caption over the
+  parked draft, a refusal rendering over it) takes
+  the parked stage back, and a landed post parks it
+  with the draft cleared. One new pure test walks
+  the close, the media and refusal doors and the
+  posted landing. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3082 checked
+  and 7367 dotted, 1829 central keys and 574
+  GPUI-only, unrecounted here. No gate ran on the
+  lane by the batch rule; the gate runs once at
+  batch integration. Still UNVERIFIED: compilation,
+  the new test and the pin recount unexecuted, the
+  parked draft painted live on reopen in light and
+  dark, the shell navigating away from Status
+  dropping the standing composer outright where the
+  egui fields stand (a shared shell file outside
+  this lane), native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
