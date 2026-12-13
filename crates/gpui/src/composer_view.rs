@@ -252,6 +252,27 @@ pub fn mention_send_set(body: &str, picks: &[MentionPick]) -> Vec<String> {
     set
 }
 
+/// The mention row a stored highlight names under
+/// the standing caret prefix, the egui stored
+/// selection rule: the same prefix keeps the row,
+/// clamped to the matches standing, and any other
+/// prefix resets to the first match, so an edit or a
+/// caret move that re-ranks the list never leaves
+/// Enter pointing at a row chosen for another
+/// fragment.
+fn mention_highlight_for(
+    stored_prefix: &str,
+    highlight: usize,
+    prefix: &str,
+    count: usize,
+) -> usize {
+    if stored_prefix == prefix {
+        highlight.min(count.saturating_sub(1))
+    } else {
+        0
+    }
+}
+
 /// Take the draft for sending exactly as typed, with
 /// the mention set its standing picks still name.
 /// Completing a standing popup is Enter's alone (see
@@ -598,7 +619,14 @@ pub struct ComposerView {
     /// for the send path; a programmatic text replacement
     /// clears them with the draft they belonged to.
     mention_picks: Vec<MentionPick>,
+    /// Highlighted popup row and the caret prefix it
+    /// was chosen under: the selection resets whenever
+    /// the fragment text moves, the egui rule, so a
+    /// widened or narrowed fragment starts at the
+    /// first match instead of keeping a row the
+    /// re-ranked list no longer means.
     mention_highlight: usize,
+    mention_highlight_prefix: String,
     quick_replies: Vec<QuickReplyCandidate>,
     /// Highlighted chooser row and the caret prefix it
     /// was chosen under: the selection resets whenever
@@ -669,6 +697,7 @@ impl ComposerView {
             mentions: Vec::new(),
             mention_picks: Vec::new(),
             mention_highlight: 0,
+            mention_highlight_prefix: String::new(),
             mention_dismissed: None,
             quick_replies: Vec::new(),
             quick_reply_highlight: 0,
@@ -842,6 +871,7 @@ impl ComposerView {
     pub fn set_mentions(&mut self, mentions: Vec<MentionCandidate>, cx: &mut Context<Self>) {
         self.mentions = mentions;
         self.mention_highlight = 0;
+        self.mention_highlight_prefix.clear();
         cx.notify();
     }
 
@@ -898,6 +928,39 @@ impl ComposerView {
 
     fn mention_open(&self) -> bool {
         !self.mention_candidates().is_empty()
+    }
+
+    /// The highlighted row for the standing prefix: a
+    /// highlight chosen under another fragment resets
+    /// to the first match, the egui rule the quick
+    /// reply chooser already reads.
+    fn mention_highlight(&self, count: usize) -> usize {
+        mention_highlight_for(
+            &self.mention_highlight_prefix,
+            self.mention_highlight,
+            &self.state.text()[..self.state.cursor()],
+            count,
+        )
+    }
+
+    /// Re-key the standing highlight to the caret
+    /// prefix after an edit or a caret move: while a
+    /// fragment stands, a prefix the highlight was not
+    /// chosen under resets it to the first match and
+    /// takes the prefix over, so moving the caret out
+    /// of a fragment and back starts fresh exactly as
+    /// the egui chooser's stored selection does. No
+    /// fragment standing leaves the stored selection
+    /// untouched, the egui closed-chooser rule.
+    fn sync_mention_highlight(&mut self) {
+        if self.state.mention_query().is_none() {
+            return;
+        }
+        let prefix = &self.state.text()[..self.state.cursor()];
+        if self.mention_highlight_prefix != prefix {
+            self.mention_highlight_prefix = prefix.to_owned();
+            self.mention_highlight = 0;
+        }
     }
 
     /// The caret prefix and slash byte index while a
@@ -1004,6 +1067,7 @@ impl ComposerView {
             self.mention_picks.push(MentionPick { address: candidate.address.clone(), span });
         }
         self.mention_highlight = 0;
+        self.mention_highlight_prefix.clear();
         self.mention_dismissed = None;
         true
     }
@@ -1017,9 +1081,7 @@ impl ComposerView {
             return false;
         }
         let candidates = self.mention_candidates();
-        let Some(candidate) =
-            candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1)))
-        else {
+        let Some(candidate) = candidates.get(self.mention_highlight(candidates.len())) else {
             return false;
         };
         let candidate = (*candidate).clone();
@@ -1033,6 +1095,7 @@ impl ComposerView {
 
     fn reset_popups(&mut self) {
         self.mention_highlight = 0;
+        self.mention_highlight_prefix.clear();
         self.mention_dismissed = None;
         self.quick_reply_highlight = 0;
         self.quick_reply_highlight_prefix.clear();
@@ -1044,6 +1107,7 @@ impl ComposerView {
     // -- change plumbing -------------------------------------------------------
 
     fn changed(&mut self, cx: &mut Context<Self>) {
+        self.sync_mention_highlight();
         cx.emit(ComposerEvent::Changed { user_edit: true });
         cx.notify();
     }
@@ -1051,6 +1115,7 @@ impl ComposerView {
     /// A change the user did not type: programmatic
     /// text replacement or a bare selection move.
     fn changed_programmatic(&mut self, cx: &mut Context<Self>) {
+        self.sync_mention_highlight();
         cx.emit(ComposerEvent::Changed { user_edit: false });
         cx.notify();
     }
@@ -1265,7 +1330,8 @@ impl ComposerView {
         let quick_count = self.quick_reply_candidates().len();
         if count > 0 {
             // The egui chooser wraps at both ends.
-            self.mention_highlight = (self.mention_highlight.min(count - 1) + count - 1) % count;
+            self.mention_highlight = (self.mention_highlight(count) + count - 1) % count;
+            self.mention_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if quick_count > 0 {
             let highlight = self.quick_reply_highlight(quick_count);
@@ -1287,7 +1353,8 @@ impl ComposerView {
         let count = self.mention_candidates().len();
         let quick_count = self.quick_reply_candidates().len();
         if count > 0 {
-            self.mention_highlight = (self.mention_highlight.min(count - 1) + 1) % count;
+            self.mention_highlight = (self.mention_highlight(count) + 1) % count;
+            self.mention_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if quick_count > 0 {
             let highlight = self.quick_reply_highlight(quick_count);
@@ -1733,6 +1800,7 @@ impl EntityInputHandler for ComposerView {
         self.state.replace_text_in_range_utf16(range, text);
         self.convert_emoticons();
         self.mention_highlight = 0;
+        self.mention_highlight_prefix.clear();
         self.changed(cx);
     }
 
@@ -1835,9 +1903,7 @@ impl ComposerView {
             return false;
         }
         let candidates = self.mention_candidates();
-        let Some(candidate) =
-            candidates.get(self.mention_highlight.min(candidates.len().saturating_sub(1)))
-        else {
+        let Some(candidate) = candidates.get(self.mention_highlight(candidates.len())) else {
             return false;
         };
         let candidate = (*candidate).clone();
@@ -2045,7 +2111,7 @@ impl ComposerView {
             return None;
         }
         let colors = theme.colors;
-        let highlight = self.mention_highlight.min(candidates.len() - 1);
+        let highlight = self.mention_highlight(candidates.len());
         let rows: Vec<gpui::Stateful<gpui::Div>> = candidates
             .into_iter()
             .enumerate()
@@ -2625,6 +2691,22 @@ mod tests {
         // panes shrink the popup instead of clipping it.
         assert_eq!(mention_popup_max_width(Theme::dark()), 440.0);
         assert_eq!(mention_popup_max_width(Theme::light()), 440.0);
+    }
+
+    #[test]
+    fn mention_highlight_resets_when_the_fragment_moves() {
+        // The egui stored selection: arrowing under one
+        // fragment keeps the row for that fragment,
+        // clamped as the matches narrow, and any other
+        // prefix, a backspace widening the fragment or
+        // the caret stepping inside it, starts again
+        // at the first match Enter would pick.
+        assert_eq!(mention_highlight_for("hi @an", 2, "hi @an", 5), 2);
+        assert_eq!(mention_highlight_for("hi @an", 2, "hi @an", 2), 1);
+        assert_eq!(mention_highlight_for("hi @an", 2, "hi @a", 5), 0);
+        assert_eq!(mention_highlight_for("hi @an", 2, "hi @ana", 5), 0);
+        assert_eq!(mention_highlight_for("", 0, "hi @", 3), 0);
+        assert_eq!(mention_highlight_for("hi @an", 2, "hi @an", 0), 0);
     }
 
     fn quick_reply(
