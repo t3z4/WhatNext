@@ -5068,8 +5068,11 @@ mod tests {
         // status row names the status title key at
         // its row site and the nine phase keys (+10)
         // the catalog already carried, no catalog
-        // row added.
-        assert_eq!(checked, 3061, "statically named lookup keys scanned");
+        // row added. 3062 at batch 51 labels lane: the
+        // group dock community section names the
+        // community key the catalog already carried at
+        // its heading site (+1), no catalog row added.
+        assert_eq!(checked, 3062, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17480,8 +17483,12 @@ mod tests {
         // and the shell lane Updates status row title
         // and nine phase key literals (+10) land over
         // keys the catalog already carried, no
-        // catalog row added.
-        assert_eq!(checked, 7354, "key-shaped literal sites scanned");
+        // catalog row added. 7355 at batch 51 labels
+        // lane: the group dock community section
+        // heading key literal (+1) lands over the key
+        // the catalog already carried, no catalog row
+        // added.
+        assert_eq!(checked, 7355, "key-shaped literal sites scanned");
     }
 
     #[test]

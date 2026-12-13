@@ -11586,10 +11586,11 @@ impl Shell {
                 }
                 cx.notify();
             }
-            InfoAction::OpenCommonGroup(id) => {
-                // A common-group row opens that group
-                // and closes the dock onto it, the egui
-                // open-sibling rule; a stale tap naming
+            InfoAction::OpenCommonGroup(id) | InfoAction::OpenSiblingGroup(id) => {
+                // A common-group or community sibling
+                // row opens that group and closes the
+                // dock onto it, the egui open-chat and
+                // open-sibling rules; a stale tap naming
                 // no standing group opens nothing.
                 if self.model().chat(id).is_some_and(|chat| chat.is_group()) {
                     self.platform.drawer_open = false;
@@ -28186,6 +28187,20 @@ impl Shell {
                 })
             })
             .collect();
+        // The community section comes from the model
+        // standings the backend already holds, the egui
+        // panel rule: the community whose joined or
+        // announcement group this is, with the sibling
+        // groups standing beside it in roster order.
+        let community_owned = info_dock::community_standing(
+            self.model().communities(),
+            self.model().chats(),
+            chat.id,
+        );
+        let sibling_chats: Vec<&crate::model::Chat> = community_owned
+            .as_ref()
+            .map(|(_, siblings)| siblings.iter().filter_map(|id| self.model().chat(*id)).collect())
+            .unwrap_or_default();
         let business_profile =
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
@@ -28206,6 +28221,9 @@ impl Shell {
         props.starred = &starred;
         props.members = &members;
         props.common_groups = &common_groups;
+        props.community = community_owned
+            .as_ref()
+            .map(|(name, _)| info_dock::CommunitySection { name, siblings: &sibling_chats });
         props.description = group_info.as_ref().and_then(|info| info.description.as_deref());
         if let Some(info) = &group_info {
             props.group = Some(GroupDock {
