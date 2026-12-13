@@ -1234,14 +1234,67 @@ pub fn viewer_step_target(index: usize, len: usize, step: i32) -> (usize, bool) 
 
 /// Reaction tallies as the viewers sheet reads them:
 /// "emoji count" pairs joined wide, empty while none.
+/// One pair per emoji, in first-seen order: a tally
+/// that arrives split across entries for one emoji
+/// folds into one pair, and the fold ignores the
+/// variation selector, so the bare heart this shell
+/// sends (U+2764) and the emoji-presentation heart
+/// other clients send (U+2764 U+FE0F, the egui
+/// heart) read as the one heart tally the native
+/// sheet shows, never two heart pairs. The painted glyph is the
+/// variation-selector form where any entry carries
+/// it, so the pair keeps emoji presentation. An empty
+/// glyph is a removal on the wire, never a tally, and
+/// a zero count stands for nobody: neither paints.
 #[must_use]
 pub fn reactions_summary(reactions: &[(String, u32)]) -> String {
-    reactions
-        .iter()
-        .filter(|(_, count)| *count > 0)
-        .map(|(emoji, count)| format!("{emoji} {count}"))
-        .collect::<Vec<_>>()
-        .join("   ")
+    let bare = |glyph: &str| glyph.chars().filter(|c| *c != '\u{fe0f}').collect::<String>();
+    let mut merged: Vec<(String, u32)> = Vec::new();
+    for (emoji, count) in reactions {
+        if emoji.is_empty() || *count == 0 {
+            continue;
+        }
+        let key = bare(emoji);
+        match merged.iter_mut().find(|(seen, _)| bare(seen) == key) {
+            Some((glyph, total)) => {
+                *total = total.saturating_add(*count);
+                if !glyph.contains('\u{fe0f}') && emoji.contains('\u{fe0f}') {
+                    *glyph = emoji.clone();
+                }
+            }
+            None => merged.push((emoji.clone(), *count)),
+        }
+    }
+    merged.iter().map(|(emoji, count)| format!("{emoji} {count}")).collect::<Vec<_>>().join("   ")
+}
+
+#[cfg(test)]
+mod reactions_summary_tests {
+    use super::reactions_summary;
+
+    #[test]
+    fn parity_summary_folds_one_emoji_into_one_pair() {
+        // The bare heart this shell sends and the
+        // variation-selector heart other clients send
+        // are one tally, painted in emoji presentation
+        // at the first-seen seat.
+        let split = vec![
+            ("\u{2764}".to_owned(), 1),
+            ("\u{1f602}".to_owned(), 2),
+            ("\u{2764}\u{fe0f}".to_owned(), 3),
+        ];
+        assert_eq!(reactions_summary(&split), "\u{2764}\u{fe0f} 4   \u{1f602} 2");
+        // Exact repeats fold the same way, and a
+        // removal glyph or a zero count paints nothing.
+        let repeats = vec![
+            ("\u{1f44d}".to_owned(), 1),
+            (String::new(), 5),
+            ("\u{1f44d}".to_owned(), 2),
+            ("\u{1f622}".to_owned(), 0),
+        ];
+        assert_eq!(reactions_summary(&repeats), "\u{1f44d} 3");
+        assert_eq!(reactions_summary(&[]), "");
+    }
 }
 
 // ----------------------------------------------------------------
