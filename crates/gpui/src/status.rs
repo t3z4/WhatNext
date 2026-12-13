@@ -1236,13 +1236,12 @@ pub fn viewer_step_target(index: usize, len: usize, step: i32) -> (usize, bool) 
 /// "emoji count" pairs joined wide, empty while none.
 /// One pair per emoji, in first-seen order: a tally
 /// that arrives split across entries for one emoji
-/// folds
-/// into one pair, and the fold ignores the variation
-/// selector, so the bare heart this shell sends
-/// (U+2764) and the emoji-presentation heart other
-/// clients send (U+2764 U+FE0F, the egui heart) read
-/// as the one heart tally the native sheet shows,
-/// never two heart pairs. The painted glyph is the
+/// folds into one pair, and the fold ignores the
+/// variation selector, so the bare heart this shell
+/// sends (U+2764) and the emoji-presentation heart
+/// other clients send (U+2764 U+FE0F, the egui
+/// heart) read as the one heart tally the native
+/// sheet shows, never two heart pairs. The painted glyph is the
 /// variation-selector form where any entry carries
 /// it, so the pair keeps emoji presentation. An empty
 /// glyph is a removal on the wire, never a tally, and
