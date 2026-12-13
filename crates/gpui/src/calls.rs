@@ -5259,6 +5259,22 @@ fn link_send_sheet<T: 'static>(
     )
 }
 
+/// The add-people picker's targets: people only, never a
+/// group chat (the egui candidates are DM chats or group
+/// members, so a group row could only invite the group
+/// itself), narrowed by the search and minus whoever
+/// already stands in the call.
+fn invite_targets<'a>(
+    contacts: &'a [Contact],
+    query: &str,
+    in_call: &std::collections::HashSet<&str>,
+) -> Vec<&'a Contact> {
+    picker_targets(contacts, query)
+        .into_iter()
+        .filter(|c| !c.group && !in_call.contains(c.id.as_str()))
+        .collect()
+}
+
 /// The in-call add-people picker: search, then contacts
 /// not already in the call. Everyone here already paints
 /// the everyone-here line instead of an empty list.
@@ -5275,10 +5291,7 @@ fn invite_sheet<T: 'static>(
         .as_ref()
         .map(|call| call.participants.iter().map(|p| p.id.as_str()).collect())
         .unwrap_or_default();
-    let targets: Vec<&Contact> = picker_targets(props.contacts, &state.invite_search)
-        .into_iter()
-        .filter(|c| !in_call.contains(c.id.as_str()))
-        .collect();
+    let targets = invite_targets(props.contacts, &state.invite_search, &in_call);
     let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
         theme,
         locale,
@@ -6604,6 +6617,24 @@ mod tests {
         let targets: Vec<&str> =
             picker_targets(&contacts, "").iter().map(|c| c.id.as_str()).collect();
         assert_eq!(targets, ["1", "2", "4"], "channels have no call");
+    }
+
+    #[test]
+    fn invite_targets_are_people_not_group_chats() {
+        let person = contact("1", "Emma");
+        let mut group = contact("2", "Weekend plans");
+        group.group = true;
+        let mut channel = contact("3", "News");
+        channel.channel = true;
+        let standing = contact("4", "Sofia");
+        let contacts = vec![person, group, channel, standing];
+        let in_call: std::collections::HashSet<&str> = ["4"].into_iter().collect();
+        let targets: Vec<&str> = invite_targets(&contacts, "", &in_call)
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect();
+        assert_eq!(targets, ["1"], "no group, channel or standing participant");
+        assert!(invite_targets(&contacts, "weekend", &in_call).is_empty());
     }
 
     #[test]
