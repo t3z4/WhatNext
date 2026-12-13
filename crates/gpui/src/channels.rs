@@ -1411,10 +1411,37 @@ pub struct EditDraft {
     pub seed_description: String,
     /// The channel the form was seeded for.
     pub seeded_for: Option<String>,
-    /// A save is in flight.
+    /// A save is in flight for the seeded channel.
     pub saving: bool,
     /// The last failure, in user words.
     pub error: Option<String>,
+    /// The channel the standing save was dispatched
+    /// for, cleared when the form seeds another channel
+    /// or the save settles.
+    saving_for: Option<String>,
+    /// The dispatch sequence the standing save owns.
+    saving_seq: Option<u64>,
+    /// Every dispatched save still awaiting its
+    /// outcome, oldest first, across channels: seeding
+    /// another channel frees this form to save too, so
+    /// several outcomes can be outstanding at once and
+    /// each must settle only the save that sent it.
+    pending_saves: Vec<PendingEditSave>,
+    /// The next dispatch sequence to hand out.
+    next_save_seq: u64,
+}
+
+/// One dispatched admin edit save awaiting its outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingEditSave {
+    /// Dispatch sequence, unique per save.
+    seq: u64,
+    /// The channel the save was dispatched for.
+    channel: Option<String>,
+    /// The submitted name, trimmed.
+    name: String,
+    /// The submitted description, trimmed.
+    description: String,
 }
 
 impl EditDraft {
@@ -1439,6 +1466,8 @@ impl EditDraft {
             self.seed_description.clone_from(&entry.description);
             self.seeded_for = Some(entry.id.clone());
             self.saving = false;
+            self.saving_for = None;
+            self.saving_seq = None;
             self.error = None;
         }
     }
@@ -1463,13 +1492,107 @@ impl EditDraft {
         name.is_some() || description.is_some()
     }
 
+    /// Marks the seeded channel's save dispatched: the
+    /// form rests until that save's own outcome lands,
+    /// and the dispatch joins the outstanding queue so
+    /// an outcome for an earlier save, this channel's
+    /// or another's, cannot settle it.
+    pub fn begin_save(&mut self) {
+        let seq = self.next_save_seq;
+        self.next_save_seq += 1;
+        self.pending_saves.push(PendingEditSave {
+            seq,
+            channel: self.seeded_for.clone(),
+            name: self.name.trim().to_owned(),
+            description: self.description.trim().to_owned(),
+        });
+        self.saving = true;
+        self.saving_for.clone_from(&self.seeded_for);
+        self.saving_seq = Some(seq);
+        self.error = None;
+    }
+
+    /// The dispatch never left, so no outcome is
+    /// coming: its queue entry drops with the mark,
+    /// and `error` stands in place when one is given.
+    pub fn note_save_not_dispatched(&mut self, error: Option<String>) {
+        self.drop_standing_dispatch();
+        self.saving = false;
+        self.saving_for = None;
+        self.saving_seq = None;
+        if error.is_some() {
+            self.error = error;
+        }
+    }
+
+    /// Settles one save outcome against the oldest
+    /// outstanding dispatch for its channel, the order
+    /// the backend itself settles in. The outcome
+    /// touches the form only when that dispatch is the
+    /// standing save: a success baselines the submitted
+    /// values, a failure speaks in place. An outcome
+    /// for a save the form has since left behind, on
+    /// another channel or an earlier dispatch on this
+    /// one, is consumed and changes nothing here, so
+    /// it can neither baseline edits never sent nor
+    /// rest a failure on the wrong channel nor release
+    /// a lock it does not own. Returns whether the
+    /// form settled.
+    pub fn settle_save(&mut self, channel_id: Option<&str>, success: bool, error: String) -> bool {
+        let Some(at) = self
+            .pending_saves
+            .iter()
+            .position(|pending| channel_id.is_none_or(|id| pending.channel.as_deref() == Some(id)))
+        else {
+            return false;
+        };
+        let pending = self.pending_saves.remove(at);
+        if !self.saving
+            || self.saving_seq != Some(pending.seq)
+            || self.saving_for != pending.channel
+            || self.seeded_for != pending.channel
+        {
+            return false;
+        }
+        if success {
+            self.seed_name = pending.name;
+            self.seed_description = pending.description;
+            self.error = None;
+        } else {
+            self.error = Some(error);
+        }
+        self.saving = false;
+        self.saving_for = None;
+        self.saving_seq = None;
+        true
+    }
+
+    /// Drops the standing save's queue entry, when one
+    /// stands.
+    fn drop_standing_dispatch(&mut self) {
+        if let Some(seq) = self.saving_seq {
+            self.pending_saves.retain(|pending| pending.seq != seq);
+        }
+    }
+
     /// The submitted values become the new baseline after
     /// a dispatched save, so reverting a field to its
     /// pre-save value diffs as the change it now is.
     pub fn note_saved(&mut self) {
-        self.seed_name = self.name.trim().to_owned();
-        self.seed_description = self.description.trim().to_owned();
+        let submitted = self.saving_seq.and_then(|seq| {
+            self.pending_saves
+                .iter()
+                .find(|pending| pending.seq == seq)
+                .map(|pending| (pending.name.clone(), pending.description.clone()))
+        });
+        self.drop_standing_dispatch();
+        let (name, description) = submitted
+            .unwrap_or_else(|| (self.name.trim().to_owned(), self.description.trim().to_owned()));
+        self.seed_name = name;
+        self.seed_description = description;
         self.saving = false;
+        self.saving_for = None;
+        self.saving_seq = None;
         self.error = None;
     }
 }
@@ -1919,8 +2042,7 @@ impl ChannelsState {
                 if !self.edit.dirty() || self.edit.saving {
                     return true;
                 }
-                self.edit.saving = true;
-                self.edit.error = None;
+                self.edit.begin_save();
                 false
             }
             ChannelsAction::ReportPickReason(reason) => {
@@ -5977,6 +6099,82 @@ mod tests {
             "this channel save sends instead of resting on the old mark"
         );
         assert!(state.edit.saving);
+    }
+
+    #[test]
+    fn edit_save_outcome_settles_only_its_own_save() {
+        let mut first = entry("1@newsletter", "City News", Role::Owner);
+        first.description = "Headlines".to_owned();
+        let mut second = entry("2@newsletter", "Rust Weekly", Role::Owner);
+        second.description = "Releases".to_owned();
+
+        // A cross-channel success neither baselines this
+        // channel's unsent edits nor releases its lock;
+        // this channel's own failure then speaks here.
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        state.seed_edit(&second);
+        state.edit.description = "Releases and RFCs".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(
+            !state.edit.settle_save(Some("1@newsletter"), true, String::new()),
+            "the other channel success settles nothing here"
+        );
+        assert!(state.edit.saving, "this channel lock stands");
+        assert!(state.edit.dirty(), "unsent edits stay unbaselined");
+        assert!(state.edit.error.is_none());
+        assert!(state.edit.settle_save(
+            Some("2@newsletter"),
+            false,
+            "That name is taken.".to_owned()
+        ));
+        assert!(!state.edit.saving);
+        assert_eq!(state.edit.error.as_deref(), Some("That name is taken."));
+        assert!(state.edit.dirty(), "a refused save baselines nothing");
+
+        // A cross-channel failure rests no error here and
+        // releases no lock; this channel's own success
+        // baselines the values it submitted.
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        state.seed_edit(&second);
+        state.edit.description = "Releases and RFCs".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(
+            !state.edit.settle_save(Some("1@newsletter"), false, "That name is taken.".to_owned()),
+            "the other channel failure settles nothing here"
+        );
+        assert!(state.edit.saving, "this channel lock stands");
+        assert!(state.edit.error.is_none(), "no foreign error rests here");
+        assert!(state.edit.settle_save(Some("2@newsletter"), true, String::new()));
+        assert!(!state.edit.saving);
+        assert!(!state.edit.dirty(), "the submitted values baseline");
+
+        // Returning to a channel and saving again queues
+        // behind its earlier dispatch: the earlier
+        // outcome is consumed first and settles nothing,
+        // the later one settles the standing save.
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        state.seed_edit(&second);
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and sport".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(
+            !state.edit.settle_save(Some("1@newsletter"), true, String::new()),
+            "the earlier dispatch outcome settles nothing here"
+        );
+        assert!(state.edit.saving, "the standing save still waits");
+        assert!(state.edit.dirty(), "its edits stay unbaselined");
+        assert!(state.edit.settle_save(Some("1@newsletter"), true, String::new()));
+        assert!(!state.edit.saving);
+        assert!(!state.edit.dirty());
     }
 
     #[test]

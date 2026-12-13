@@ -6046,16 +6046,18 @@ impl Shell {
                 }
             }
             ChannelActionKind::UpdateInfo => {
-                if success {
-                    if self.channels_state.edit.saving {
-                        self.channels_state.edit.note_saved();
-                    }
-                } else {
-                    self.channels_state.edit.saving = false;
-                    self.channels_state.edit.error = Some(message.unwrap_or_else(|| {
+                // Scoped to the save that sent it: an
+                // outcome for a channel the form has
+                // since left, or an earlier dispatch on
+                // this one, settles nothing here.
+                let channel_id = channel_id.map(|id| id.0.to_string());
+                self.channels_state.edit.settle_save(
+                    channel_id.as_deref(),
+                    success,
+                    message.unwrap_or_else(|| {
                         i18n::t("shell.channel_save_failed", self.locale).to_owned()
-                    }));
-                }
+                    }),
+                );
             }
             ChannelActionKind::SetPicture
             | ChannelActionKind::CreatePoll
@@ -16346,13 +16348,14 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.channels_state.edit.saving = false;
-                            self.channels_state.edit.error = Some(error.to_string());
+                            self.channels_state
+                                .edit
+                                .note_save_not_dispatched(Some(error.to_string()));
                             cx.notify();
                         }
                     },
                     None => {
-                        self.channels_state.edit.saving = false;
+                        self.channels_state.edit.note_save_not_dispatched(None);
                         cx.notify();
                     }
                 }
