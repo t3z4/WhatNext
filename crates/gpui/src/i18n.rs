@@ -5072,7 +5072,11 @@ mod tests {
         // group dock community section names the
         // community key the catalog already carried at
         // its heading site (+1), no catalog row added.
-        assert_eq!(checked, 3062, "statically named lookup keys scanned");
+        // 3063 at batch 51 media lane: the dock Docs
+        // row meta names the yesterday key the catalog
+        // already carried at its one lookup site (+1),
+        // no catalog row added.
+        assert_eq!(checked, 3063, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17487,8 +17491,11 @@ mod tests {
         // lane: the group dock community section
         // heading key literal (+1) lands over the key
         // the catalog already carried, no catalog row
-        // added.
-        assert_eq!(checked, 7355, "key-shaped literal sites scanned");
+        // added. 7356 at batch 51 media lane: the dock
+        // Docs row meta yesterday key literal (+1)
+        // lands over the key the catalog already
+        // carried, no catalog row added.
+        assert_eq!(checked, 7356, "key-shaped literal sites scanned");
     }
 
     #[test]

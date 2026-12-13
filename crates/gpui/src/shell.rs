@@ -28006,7 +28006,8 @@ impl Shell {
             .map(|message| match tab {
                 // Link rows name the preview or the host
                 // over the URL, document rows the file
-                // name, the egui sections; media tiles keep
+                // name over the size, day and clock meta,
+                // the egui sections; media tiles keep
                 // the localized preview as their label.
                 MediaTab::Links => {
                     let url = info_dock::gallery_link_url(message).unwrap_or_default();
@@ -28024,7 +28025,15 @@ impl Shell {
                         .clone()
                         .filter(|name| !name.is_empty())
                         .unwrap_or_else(|| i18n::t("message.document", self.locale).to_owned()),
-                    crate::model::format_clock(message.sent_at),
+                    media::document_row_meta(
+                        message.document_size_bytes,
+                        &crate::model::format_day_label(
+                            message.sent_at,
+                            self.model().now_minutes(),
+                        ),
+                        &crate::model::format_clock(message.sent_at),
+                        self.locale,
+                    ),
                 ),
                 MediaTab::Media => {
                     (message.preview_in(self.locale), crate::model::format_clock(message.sent_at))
