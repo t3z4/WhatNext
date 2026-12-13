@@ -18226,3 +18226,35 @@ report at `missing_tiles=0` in both. A fourth fix
   standing unregressed by inspection only,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 57 composer lane (branch
+  `feat/gpui-composer50` over batch 56 integration
+  `bd2de33`), auditing the voice waveform resample
+  against the egui recorder after the batch 56 quick
+  reply preview. A take with no more level taps than
+  bars stretched across the whole strip: the resample
+  folded every bar from the standing taps, so the
+  first tap of a recording already filled all 24 live
+  bars and a short note's opening taps duplicated
+  across its 28 bubble bars, where the egui resample
+  stands a short take as it is and pads empty bars on
+  the right, so the live bar grows left to right as
+  the take lands and only a longer take folds down by
+  slice peak. The resample now reads that rule whole,
+  which also settles the sent waveform bytes a short
+  take carries: one loud tap is one peak bar over the
+  floor, not a full strip of peak bars. One new test,
+  `short_takes_pad_empty_bars_instead_of_stretching`,
+  locks the right padding, the exact and empty takes,
+  the longer fold and the one tap waveform. No i18n
+  string changed, so the pin delta is zero by
+  construction; the asserted pins in `i18n.rs` stand
+  at 3082 checked and 7367 dotted, 1829 central keys
+  and 574 GPUI-only, as read on this lane and
+  unrecounted here. No gate ran on this lane by the
+  batch rule; the gate runs once at batch
+  integration. Still UNVERIFIED: compilation, the new
+  test and the pin recount unexecuted, the live bar
+  growing and the short note bubble painted live in
+  light and dark, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
