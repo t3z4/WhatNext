@@ -17715,3 +17715,39 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 56 composer lane (branch
+  `feat/gpui-composer49` over batch 55 integration
+  `3044768`), auditing the slash quick-reply chooser
+  rows against the egui popup after the batch 55
+  mention fragment. The row preview cut a long reply
+  at 47 characters with the ellipsis inside the
+  count, and cut by character alone, so a combining
+  mark or a flag pair standing at the cut split and
+  the row painted a bare base letter or a lone
+  regional indicator, where the egui row keeps the
+  message whole up to 48 characters and past that
+  paints the longest prefix inside 48 characters,
+  floored to a grapheme boundary through its
+  ellipsize search, the ellipsis standing after the
+  prefix. The preview now reads that rule whole,
+  flooring the 48 character cut through the composer
+  state's own grapheme boundaries. The standing
+  preview test grows the full prefix with its
+  ellipsis, a combining cluster at the cut and a
+  flag pair at the cut, both dropped whole. No i18n
+  string changed, so the pins stand at 3081 checked
+  and 7365 dotted, 1829 central keys and 574
+  GPUI-only, no catalog row added or removed, to be
+  recounted by the pin tests in the batch gate. No
+  lane gate ran: static audit only, the gate stands
+  once at the end of the batch on the coordinator
+  box, so compilation, the extended test and the
+  pin recount stand UNVERIFIED until it runs, and
+  no capture run, no standing shot opens the slash
+  chooser over a reply past the preview cap. Still
+  UNVERIFIED: the preview painted live over a real
+  account's synced replies in a real window, the
+  local grapheme floor against exotic clusters the
+  egui segmentation floors exactly, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
