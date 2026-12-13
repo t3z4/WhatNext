@@ -21171,4 +21171,39 @@ window paint, Windows and macOS.
   reference pixel pairs, live search behaviour,
   GPU window paint and frame time, Windows and
   macOS. No parity map item rises to checked on
-  this lane.
+  this lane. Correction after the critic review of
+  PR #677: the first paint of that claim was wrong
+  in layout. The preview dropped its `truncate` and
+  painted the 96 character window as a wrapping row
+  of segment divs, so a long preview wrapped to two
+  or three lines, grew the row past its 72 pt, and
+  put the archived and label chat lists, which reuse
+  the row under `uniform_list`, at risk of clipped
+  or overlapping rows. Highlighted text now paints
+  as one styled run (`highlighted_run` joins the
+  segments and keeps each match range inside the
+  joined text), the chat-list preview construction:
+  the chat row name and preview and the message
+  snippet ellipsize on one line under `truncate`
+  with the highlight inside what survives, the
+  label and blocked names keep the `truncate` they
+  already stood under and now actually ellipsize,
+  and the starred body still wraps as prose in its
+  card. The window only chooses which text the one
+  line carries. One new test,
+  `highlighted_run_joins_segments_into_one_truncatable_run`,
+  pins the joined text, the match bytes inside it,
+  and the standing occurrence marked apart; the
+  one-line ellipsize itself has no layout harness
+  in this crate and stands on the chat-list
+  construction, still UNVERIFIED painted. No
+  catalog lookup site stands new or retired, pin
+  delta zero. Gate once thin on the lane box
+  (folk-upstash-83, enabling-mantis-44910): fmt
+  check exit 0, clippy gpui-app all targets with
+  warnings denied exit 0, and the gpui-app tests
+  1119 passed and 0 failed (2 ignored doc tests),
+  the one new test included; the first test link
+  on that box needed a `libxkbcommon-x11.so`
+  symlink to the runtime library before it ran.
+  The UNVERIFIED list above stands unchanged.
