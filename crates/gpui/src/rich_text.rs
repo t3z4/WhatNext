@@ -2584,10 +2584,7 @@ mod tests {
         let parsed = parse_body(body, &[]);
         assert_eq!(parsed.blocks.len(), 1);
         assert!(matches!(parsed.blocks[0], Block::Quote(_)));
-        assert_eq!(
-            plain_text(body, &[]),
-            "first example.com\nsecond bold example.org\nthird"
-        );
+        assert_eq!(plain_text(body, &[]), "first example.com\nsecond bold example.org\nthird");
         assert_eq!(parsed.links, vec!["https://example.com", "https://example.org"]);
         assert!(parsed.blocks[0].segments().iter().any(|s| s.style.has(Style::BOLD)));
         // A blank line ends the passage: the next quote
