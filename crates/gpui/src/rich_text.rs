@@ -2150,7 +2150,13 @@ fn link_hover(scope: u64, block: usize, first_link: usize, text: &str) -> bool {
 /// clears only this block's own entry: a hover exit
 /// delivered after the pointer already entered another
 /// block must not clear that block's entry.
-fn set_link_hover(scope: u64, block: usize, first_link: usize, text: &str, over_link: bool) -> bool {
+fn set_link_hover(
+    scope: u64,
+    block: usize,
+    first_link: usize,
+    text: &str,
+    over_link: bool,
+) -> bool {
     if link_hover(scope, block, first_link, text) == over_link {
         return false;
     }
