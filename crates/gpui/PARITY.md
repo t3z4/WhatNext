@@ -17633,3 +17633,42 @@ report at `missing_tiles=0` in both. A fourth fix
   knob's hover growth, native-reference pixel pairs,
   GPU window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 55 shell lane (branch `feat/gpui-shell49` over
+  batch 54 integration `6bf39c0`), auditing the settings
+  shell and navigation against the egui panel. The Help
+  identity block painted an invented initial disc, a
+  search-rung circle carrying a W at a 12 pt gap under
+  a 22 pt wordmark, where the egui block paints the
+  app's own brand raster at 44 pt, the black mark on
+  light grounds and its white twin on dark, 8 pt from
+  the 19 pt semibold wordmark; and the repository link
+  row still painted its address bare, where the egui
+  `github_row` sets the GitHub mark at the 16 pt row
+  size beside the link, 8 pt from it, the releases row
+  beside it bare. Both marks now paint whole through
+  one adaptive raster seat over the packaged rasters
+  the egui shell paints, never a drawn stand-in, a
+  sniff failure keeping the empty seat rather than
+  improvising a glyph: the brand mark at 44 pt with
+  the 8 pt gap and the 19 pt wordmark on the identity
+  block, the retired initial disc gone, and a marked
+  link trailing carrying the GitHub mark at 16 pt
+  beside the repository address only, the whole row
+  still the click target with its button role, focus
+  stop, action and spoken address unchanged. The
+  standing help anatomy test grows the brand mark
+  standing with no initial disc and the marked link
+  trailing among the four link rows, and the row a11y
+  seams test grows the marked link speaking its
+  address. No i18n string changed, so the pins stand
+  unchanged at 3081 checked and 7365 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed. No gate ran on this lane by the
+  batch rule; the gate runs once at batch integration.
+  Still UNVERIFIED: the extended tests and the pin
+  counts unexecuted, both marks painted live in light
+  and dark and at narrow widths where the egui
+  repository control stacks under its title and this
+  row truncates the address instead, native-reference
+  pixel pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS.

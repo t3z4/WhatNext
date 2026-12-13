@@ -79,7 +79,7 @@ use crate::icons::{self, Icon};
 use crate::model::{format_clock, Privacy};
 use crate::platform::{self, ShortcutSection};
 use crate::primitives::{slider, surface, SliderState};
-use crate::theme::{Color, Theme};
+use crate::theme::{Color, Scheme, Theme};
 
 /// Panel width in points: the native list width the settings
 /// panel replaces (`Layout::chat_list`). The caller places the
@@ -6378,7 +6378,7 @@ fn storage_body<T: 'static>(
 // ----------------------------------------------------------------
 
 /// The Help index, the egui page whole: the identity
-/// block (brand disc, wordmark, tagline) over three
+/// block (brand mark, wordmark, tagline) over three
 /// chevron rows, one per sub-page. The About row
 /// carries the version as its value and drills to the
 /// About sub-page; it never fires the update check the
@@ -6394,10 +6394,10 @@ fn help_body<T: 'static>(
         div()
             .flex()
             .items_center()
-            .gap(px(theme.spacing.s3))
+            .gap(px(theme.spacing.s2))
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s4))
-            .child(avatar_disc(theme, "W", 44.0))
+            .child(brand_mark(theme))
             .child(
                 div()
                     .flex()
@@ -6405,7 +6405,7 @@ fn help_body<T: 'static>(
                     .gap(px(theme.spacing.half))
                     .child(
                         div()
-                            .text_size(px(theme.type_scale.heading))
+                            .text_size(px(19.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("whatNext"),
                     )
@@ -6656,14 +6656,20 @@ fn help_about_body<T: 'static>(
 /// One external-link row on a Help sub-page: the
 /// title at the page inset and the address as the
 /// accent link on the right edge, no icon seat and
-/// no chevron, the egui link row. The whole row
-/// stays the click target and its button role,
-/// focus stop and action stand unchanged.
+/// no chevron, the egui link row. The repository
+/// row alone carries the GitHub mark beside its
+/// address, the egui `github_row` control; the
+/// releases row beside it paints the bare link.
+/// The whole row stays the click target and its
+/// button role, focus stop and action stand
+/// unchanged.
+#[allow(clippy::too_many_arguments)]
 fn help_link_row<T: 'static>(
     props: &SettingsDeepProps<'_>,
     id: &'static str,
     title: &'static str,
     address: String,
+    github_mark: bool,
     action: SettingsAction,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
@@ -6674,7 +6680,11 @@ fn help_link_row<T: 'static>(
         None,
         title.to_string(),
         String::new(),
-        Trailing::Link(address),
+        if github_mark {
+            Trailing::GitHubLink(address)
+        } else {
+            Trailing::Link(address)
+        },
         false,
         action,
         cx,
@@ -6700,6 +6710,7 @@ fn help_project_body<T: 'static>(
             "settings-help-repository",
             "GitHub",
             format!("github.com/{repo}"),
+            true,
             SettingsAction::OpenRepository,
             cx,
             on_action,
@@ -6709,6 +6720,7 @@ fn help_project_body<T: 'static>(
             "settings-help-releases",
             label("help_page.releases", "Releases", props.locale),
             format!("github.com/{repo}/releases"),
+            false,
             SettingsAction::OpenReleases,
             cx,
             on_action,
@@ -6755,6 +6767,7 @@ fn help_whatsapp_body<T: 'static>(
             "settings-help-center",
             label("help_page.help_center", "Help Center", props.locale),
             ["faq", "whatsapp", "com"].join("."),
+            false,
             SettingsAction::OpenHelpCenter,
             cx,
             on_action,
@@ -6764,6 +6777,7 @@ fn help_whatsapp_body<T: 'static>(
             "settings-help-privacy-policy",
             label("help_page.privacy_policy", "Privacy Policy", props.locale),
             ["whatsapp", "com/legal/privacy-policy"].join("."),
+            false,
             SettingsAction::OpenPrivacyPolicy,
             cx,
             on_action,
@@ -7974,11 +7988,12 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
         | Trailing::Button(_)
         | Trailing::SecondaryButton(_)
         | Trailing::Link(_)
+        | Trailing::GitHubLink(_)
         | Trailing::None => a11y::button(title.to_owned()),
     };
     let trailing_words = match trailing {
         Trailing::Button(label) | Trailing::SecondaryButton(label) => Some(*label),
-        Trailing::Link(address) => Some(address.as_str()),
+        Trailing::Link(address) | Trailing::GitHubLink(address) => Some(address.as_str()),
         _ => None,
     };
     if !subtitle.is_empty() && subtitle != title {
@@ -8065,6 +8080,11 @@ enum Trailing {
     /// beside its title; the whole row stays the
     /// click target.
     Link(String),
+    /// The repository link with the GitHub mark
+    /// beside its address, the egui `github_row`
+    /// control; the whole row stays the click
+    /// target.
+    GitHubLink(String),
     None,
 }
 
@@ -8164,6 +8184,15 @@ fn row<T: 'static>(
         Trailing::Button(label) => el.child(row_button(theme, label, false)),
         Trailing::SecondaryButton(label) => el.child(row_button(theme, label, true)),
         Trailing::Link(address) => el.child(link_action(theme, address)),
+        Trailing::GitHubLink(address) => el.child(
+            div()
+                .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(github_mark(theme))
+                .child(link_action(theme, address)),
+        ),
         Trailing::None => el,
     };
     let el = match id {
@@ -8621,18 +8650,46 @@ fn icon_seat(theme: Theme, mark: RowMark) -> Div {
     }
 }
 
-/// Initial avatar disc on the search rung.
-fn avatar_disc(theme: Theme, initial: &str, size: f32) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(theme.colors.bg_search.gpui())
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(theme.colors.text_secondary.gpui())
-        .text_size(px(size * 0.4))
-        .child(initial.to_string())
+/// One adaptive raster mark: the black raster on
+/// light grounds and its white twin on dark, the
+/// ui-kit brand rule both shells paint from. The
+/// bytes are the packaged rasters the egui shell
+/// paints, never a drawn stand-in; a sniff failure
+/// keeps the empty seat rather than improvising a
+/// glyph, the egui decode-failure rule.
+fn adaptive_mark(theme: Theme, light: &[u8], dark: &[u8], size: f32) -> AnyElement {
+    let bytes = if theme.scheme == Scheme::Light { light } else { dark };
+    match crate::avatar::photo_source(bytes) {
+        Some(source) => img(source)
+            .w(px(size))
+            .h(px(size))
+            .flex_none()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element(),
+        None => div().size(px(size)).flex_none().into_any_element(),
+    }
+}
+
+/// The app's own mark at the Help identity block's
+/// 44 pt, the egui `brand_texture` seat.
+fn brand_mark(theme: Theme) -> AnyElement {
+    adaptive_mark(
+        theme,
+        include_bytes!("../../../packaging/icons/whatNext-256.png"),
+        include_bytes!("../../../packaging/icons/whatNext-white-256.png"),
+        44.0,
+    )
+}
+
+/// The GitHub mark at the egui row size, 16 pt
+/// (`SIZE_ROW`), beside the repository link.
+fn github_mark(theme: Theme) -> AnyElement {
+    adaptive_mark(
+        theme,
+        include_bytes!("../../../packaging/icons/github-256.png"),
+        include_bytes!("../../../packaging/icons/github-white-256.png"),
+        16.0,
+    )
 }
 
 fn chevron(theme: Theme) -> Div {
@@ -9040,6 +9097,21 @@ mod tests {
         assert_eq!(filled.label.as_deref(), Some("Contact us"));
         assert_eq!(filled.description.as_deref(), Some("Report a bug"));
         assert!(filled.validate().is_empty());
+        // The marked repository link speaks its
+        // address the same way; the mark beside it
+        // adds no words.
+        let marked = row_a11y(
+            "GitHub",
+            "",
+            &Trailing::GitHubLink(["github", "com/example"].join(".")),
+        );
+        assert_eq!(marked.role, Some(Role::Button));
+        assert_eq!(marked.label.as_deref(), Some("GitHub"));
+        assert_eq!(
+            marked.description.as_deref(),
+            Some(["github", "com/example"].join(".").as_str())
+        );
+        assert!(marked.validate().is_empty());
         assert!(row_key_activates("enter"));
         assert!(row_key_activates("space"));
         assert!(!row_key_activates("tab"));
@@ -9361,6 +9433,18 @@ mod tests {
         assert_eq!(body.matches("nav_row(").count(), 1, "only the updates row drills");
         assert_eq!(body.matches("help_link_row(").count(), 4, "four link rows");
         assert!(body.contains(concat!("Trailing::", "Link")), "the link trailing");
+        assert!(
+            body.contains(concat!("Trailing::", "GitHubLink")),
+            "the marked link trailing"
+        );
+        // The identity block paints the app's own
+        // raster mark at the egui seat, never an
+        // initial disc standing in for it.
+        assert!(body.contains(concat!("brand_", "mark(theme)")), "the brand mark stands");
+        assert!(
+            !body.contains(concat!("avatar_", "disc")),
+            "no initial disc on the Help identity"
+        );
         assert!(
             body.contains(concat!("Trailing::", "SecondaryButton")),
             "the filled button trailing"
