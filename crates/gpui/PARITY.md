@@ -21140,3 +21140,42 @@ window paint, Windows and macOS.
   pairs, live call behaviour against a real
   account, GPU window paint and frame time, Windows
   and macOS.
+- In-chat search lane (branch
+  `feat/gpui-in-chat-search` over `282ed1be`),
+  auditing the in-chat search counter and stepper
+  against the egui strip. Handing over a recomputed
+  match list always landed the strip on the newest
+  match, so a recompute under the same query yanked
+  the counter and the reveal away from the message
+  stood on, where the egui strip keeps its standing
+  match by id. `set_matches` now answers the egui
+  `resolve_current` rule: a fresh query lands on
+  the newest, a recompute keeps the standing match
+  by id with its index free to move, a standing
+  match that left the list clamps to the nearest
+  surviving position, and matches returning after
+  none land on the newest again. One new test,
+  `in_chat_recompute_keeps_the_standing_match`,
+  pins the newer match arriving, the older match
+  shifting the index, the revoked match clamping,
+  the return after none, and the fresh query
+  landing on the newest. No catalog lookup site
+  stands new or retired, so the i18n pins settle
+  unchanged at 3090 checked and 7372 dotted, 1830
+  central keys and 575 GPUI-only, pin delta zero.
+  Gate once thin on the lane box (folk-upstash-81,
+  rested-pig-69412, clone reset to the lane code
+  head `aa0ba4e0`, a stale 22 GB target directory
+  cleared after the first test run hit a full
+  disk): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1118 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. Still UNVERIFIED: the in-chat bar
+  painted against a real conversation in light
+  and dark, no numeric visual diff against the
+  native client ran for this surface, native
+  reference pixel pairs, live search behaviour
+  against a real account, GPU window paint and
+  frame time, Windows and macOS. No parity map
+  item rises to checked on this lane.
