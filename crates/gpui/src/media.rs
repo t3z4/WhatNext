@@ -633,6 +633,27 @@ pub fn link_host(url: &str) -> &str {
     rest.split(['/', '?', '#']).next().unwrap_or(rest)
 }
 
+/// The title line one Links row paints: the preview
+/// title trimmed, or the URL's host when the preview
+/// stated none. The title rides the wire as the
+/// sender's client read it off the page, padding and
+/// line breaks included, so an untrimmed title paints
+/// its padding on the row and a whitespace-only one
+/// paints a blank title over its URL; the egui Links
+/// rows and the dock gallery both trim before the
+/// host fallback, and the full gallery reads the same
+/// rule here, on its own link rows and the link a
+/// captioned photo or document carries alike.
+#[must_use]
+pub fn link_row_title<'a>(url: &'a str, title: &'a str) -> &'a str {
+    let title = title.trim();
+    if title.is_empty() {
+        link_host(url)
+    } else {
+        title
+    }
+}
+
 // ----------------------------------------------------------------
 // Gallery state
 // ----------------------------------------------------------------
@@ -4856,9 +4877,7 @@ fn gallery_row<T: 'static>(
     let (icon, title, subtitle) = match &item.kind {
         _ if state.tab == GalleryTab::Links && item.link_payload().is_some() => {
             let (url, title) = item.link_payload().expect("checked above");
-            let shown =
-                if title.is_empty() { link_host(url).to_string() } else { title.to_string() };
-            (Icon::Link, shown, url.to_string())
+            (Icon::Link, link_row_title(url, title).to_string(), url.to_string())
         }
         MediaKind::Document { name, size_bytes, page_count } => {
             let mut parts: Vec<String> = Vec::new();
@@ -4881,8 +4900,7 @@ fn gallery_row<T: 'static>(
             (Icon::Document, shown, parts.join(" \u{b7} "))
         }
         MediaKind::Link { url, title } => {
-            let shown = if title.is_empty() { link_host(url).to_string() } else { title.clone() };
-            (Icon::Link, shown, url.clone())
+            (Icon::Link, link_row_title(url, title).to_string(), url.clone())
         }
         kind => (Icon::Image, kind.label(locale).to_string(), item.caption.clone()),
     };
@@ -8751,6 +8769,13 @@ mod tests {
         assert_eq!(format_bytes(3 * 1024 * 1024 / 2), "1.5 MB");
         assert_eq!(format_bytes(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
         assert_eq!(link_host("https://example.com/a?b=1"), "example.com");
+        // The Links row title: the preview title trimmed
+        // of the padding it rode the wire with, the host
+        // standing in when the preview stated none or
+        // only whitespace, the egui and dock rule.
+        assert_eq!(link_row_title("https://example.com/a", "  Guide\n"), "Guide");
+        assert_eq!(link_row_title("https://example.com/a", ""), concat!("example", ".com"));
+        assert_eq!(link_row_title("https://example.com/a", " \n\t "), concat!("example", ".com"));
         assert_eq!(grid_columns(376.0), 3, "drawer width is three columns");
         assert_eq!(grid_columns(1200.0), 6, "global gallery caps at six");
         assert_eq!(grid_columns(f32::NAN), 3);

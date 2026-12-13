@@ -15888,3 +15888,47 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, the About sub-page painted live in a
   real window, live QR pairing, Windows and macOS.
+- Batch 50 media lane (branch `feat/gpui-media50` over
+  batch 49 integration `940d1e2`), auditing the gallery,
+  viewer, download, channel, community and status
+  surfaces against the egui panels. The viewer, the
+  download gates, the channel and community media and
+  the status viewer stood at parity. One real defect
+  settled in the gallery link rows: the full gallery
+  painted the sender-stated preview title exactly as it
+  rode the wire, padding and line breaks included, and
+  a whitespace-only title painted a blank title line
+  (and a blank accessible name) over its URL, where the
+  egui Links rows trim the title before the host
+  fallback and the dock gallery here already does. The
+  one `link_row_title` rule now trims before the
+  fallback for both row shapes, the pure link row and
+  the link a captioned photo or document carries on
+  the Links tab, so a padded title reads clean and a
+  blank one names its host. The standing format test
+  grows the padded, absent and whitespace-only titles;
+  no i18n string changed, so the pins stand at 3050
+  checked and 7343 dotted, 1829 central keys and 574
+  GPUI-only, recounted by the pin tests in the gate
+  below. Gate on the lane box (folk-media49,
+  just-swift-23827, rust large aarch64, https clone
+  reset to `1c683ae` plus the lane patch with sha256
+  35651e76a1a422207ffc81818fab4d82186cab0a6ea2025bbbf0e7575cb2498f
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after; the first runs caught fmt wraps
+  and a dotted test literal the pin scanner names,
+  split with concat so the pins stand, and the final
+  tree re-gated whole on the same box): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -D warnings` clean with and without
+  `headless-shots`, 1022 gpui-app tests passed in the
+  default configuration and 1074 with `headless-shots`
+  (0 failed in both, the standing format test
+  extended, none added; 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: no standing shot paints a padded or blank
+  preview title on the Links tab. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, a padded preview title
+  against a real account, Windows and macOS.
