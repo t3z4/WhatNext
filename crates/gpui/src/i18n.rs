@@ -5106,8 +5106,12 @@ mod tests {
         // 3082 at batch 55 chat list lane: the row
         // spoken description names the draft prefix key
         // the catalog already carried at its helper
-        // site (+1), no catalog row added.
-        assert_eq!(checked, 3082, "statically named lookup keys scanned");
+        // site (+1), no catalog row added. 3084 at
+        // batch 57 integration: the channels edited
+        // meta and the settings audience edit label
+        // each name a key the catalog already carried
+        // (+2), no catalog row added.
+        assert_eq!(checked, 3084, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17553,8 +17557,12 @@ mod tests {
         // twelve lanes name one net key-shaped literal
         // more than they retire, the communities join
         // dialog keys among them, no central catalog
+        // row added. 7368 at batch 57 integration:
+        // the channels and settings lanes name one
+        // key-shaped literal each over the labels
+        // lane retiring one net, no central catalog
         // row added.
-        assert_eq!(checked, 7367, "key-shaped literal sites scanned");
+        assert_eq!(checked, 7368, "key-shaped literal sites scanned");
     }
 
     #[test]
