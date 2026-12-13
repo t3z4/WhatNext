@@ -20473,3 +20473,77 @@ window paint, Windows and macOS.
   live QR pairing, Windows and macOS. The GPUI
   client is still a wired demo, not a usable
   WhatsApp client.
+
+- Channels create and admin lane (branch
+  `feat/gpui-channels-create`, base gpui `579a56fb`,
+  channels create and admin region only). One real
+  gap against the egui channel admin form: seeding
+  the edit form for a different channel kept the
+  in-flight saving mark from the channel left
+  behind, so the freshly seeded form rested its
+  Save disabled until that other channel outcome
+  landed, and the outcome then baselined edits on
+  this channel that were never sent. The egui form
+  carries no such lock across channels; its Save
+  stands live on the freshly seeded form. Seeding a
+  different channel now drops the saving mark with
+  the error it already dropped, while a refresh for
+  the same channel keeps the mark so a second
+  submit cannot ride over the first. One new test,
+  `edit_seed_for_another_channel_drops_the_saving_mark`,
+  pins the same-channel lock, the cross-channel
+  release, and this channel save sending after it.
+  No new catalog lookup site stands, so the i18n
+  pins settle unchanged at 3090 checked and 7370
+  dotted. Gate once thin on the lane box
+  (folk-chatlist49, direct-goshawk-46484) at this
+  head: fmt `--all --check`, clippy `-p gpui-app
+  --all-targets -- -D warnings`, and the gpui-app
+  tests, results in the lane report. Still
+  UNVERIFIED: creating a channel and saving admin
+  edits against a live account, the cross-channel
+  save outcome landing in the shell, native
+  reference pixel pairs for the create and admin
+  pages, GPU window paint and frame time, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.
+
+- Channels create and admin lane, outcome scoping fix
+  (same branch, on `47c23e18`). The seed fix above
+  freed a freshly seeded form to save while the
+  previous channel save was still outstanding, but
+  the shell settlement ignored which channel an
+  outcome belonged to: that earlier outcome then
+  baselined this channel edits that were never sent
+  on success, or rested its failure here and
+  released this channel lock on refusal. Each
+  dispatched save now queues with its channel and
+  submitted values, oldest first, and an outcome
+  settles the form only when it answers the standing
+  dispatch; a foreign outcome, another channel or an
+  earlier dispatch on this one after leaving and
+  returning, is consumed and changes nothing. A save
+  that never dispatched drops its queue entry with
+  its mark. One new test,
+  `edit_save_outcome_settles_only_its_own_save`,
+  pins the cross-channel success and failure, the
+  own-channel failure and success, and the
+  leave-and-return resave order. No new catalog
+  lookup site stands, so the i18n pins settle
+  unchanged at 3090 checked and 7370 dotted, pin
+  delta zero. The initial lane full suite stood
+  UNVERIFIED (the lane client timed out on it);
+  this fix closes it. Gate once thin on the lane
+  box (folk-chatlist49, direct-goshawk-46484) at
+  this fix head: fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and the gpui-app tests 1099 passed and 0 failed
+  (2 ignored), the one new test included.
+  Still UNVERIFIED: creating a channel and saving
+  admin edits against a live account, the
+  cross-channel save outcome landing in the shell
+  against a live account, native reference pixel
+  pairs for the create and admin pages, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS. No parity map item rises to checked on this
+  lane.
