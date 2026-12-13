@@ -18688,6 +18688,51 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Home row lane (branch `feat/gpui-home-row` over
+  batch 57 integration `e0c7c55c`), the chat list
+  header audited against the egui header and parity
+  map section 2, whose header item stands BELUM. The
+  Archived destination painted its title at the brand
+  title's 22 pt semibold over a 40 pt back disc with
+  a menu-size glyph and a 4 pt gap, so the sub-page
+  read as a second brand header, where the egui
+  filtered back row (`draw_chat_list_back_row`)
+  stands a 28 pt icon button, one 8 pt item gap and
+  the destination title at the medium 15 pt filtered
+  measure (`FILTERED_TITLE_SIZE`), the plain header
+  keeping its 22 pt semibold panel title and 40 pt
+  action discs. The Archived header now paints that
+  back row whole: the 28 pt disc with the row-size
+  glyph the egui button snaps to, the 8 pt gap and
+  the medium 15 title truncating into the panel,
+  centred in the plain header's 40 pt row so the
+  explainer below stands where it stood; the title
+  size and weight read one seam the paint and the
+  test share, and the disc diameter and glyph size
+  stand stated at each header call. One new chat
+  list test,
+  `archived_header_keeps_the_filtered_back_row_measures`,
+  locks the archived and plain title measures in
+  both schemes and the two disc diameters. No i18n
+  string changed and no keyed lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only, the pin tests in
+  the lane gate recounting them green. Gate on the
+  lane box (folk-chatlist49, direct-goshawk-46484,
+  https clone reset to the pushed head `3756085a`,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  1070 gpui-app tests passed in the default
+  configuration (1069 before, 1 new; 0 failed, 2
+  ignored doc tests). Still UNVERIFIED: the back
+  row painted live in light and dark and at narrow
+  widths in a real GPU window, the named group
+  typing line the egui row paints, which needs a
+  typing name on the shared model this lane may not
+  touch, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.
 - Home round avatar lane (branch
   `feat/gpui-home-avatar` over batch 57 integration
   `e0c7c55c`), auditing the avatar facade against the
