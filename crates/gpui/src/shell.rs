@@ -15805,6 +15805,10 @@ impl Shell {
                     follower_muted: channel.follower_muted,
                     favorite: channel.favorite,
                     blocked: channel.blocked,
+                    // The record carries the roster
+                    // archive standing, merged by the
+                    // backend snapshot, the favorite rule.
+                    archived: channel.archived,
                     id,
                     name: channel.name.clone(),
                     description: channel.description.clone(),
@@ -27280,7 +27284,7 @@ impl Shell {
             {
                 self.privacy_list(kind).len()
             }
-            _ => status_record.list.len(),
+            _ => status_record.list_count(),
         };
         props.version = Some(env!("CARGO_PKG_VERSION"));
         props.storage = self.storage_report.as_ref().map(|report| settings_deep::StorageUsage {

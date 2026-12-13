@@ -497,6 +497,46 @@ pub const fn directory_body_state(
     }
 }
 
+/// What stands below the directory rows for one frame.
+/// A failure over standing entries is a retry, whether
+/// the caller filed it as [`LoadState::PartialFailed`]
+/// or as a plain [`LoadState::Failed`] beside the rows
+/// it still holds: the rows stay, so the failure rides
+/// below them instead of vanishing, and it never shares
+/// the frame with a load-more ask. A fetch already in
+/// flight asks for nothing more, so a second page cannot
+/// be requested over the first. Load more stands only
+/// on a settled answer that says more pages stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryFooter {
+    /// Nothing below the rows.
+    None,
+    /// The failed fetch and its retry.
+    Retry,
+    /// The next page ask.
+    LoadMore,
+}
+
+/// Classifies the directory footer from where its fetch
+/// stands, how many entries the caller holds, and
+/// whether more pages stand behind them. A failed first
+/// fetch carries its retry in the body itself
+/// ([`DirectoryBody::Failed`]), so the footer stays
+/// empty there rather than doubling it.
+#[must_use]
+pub const fn directory_footer_state(
+    load: &LoadState,
+    entries: usize,
+    has_more: bool,
+) -> DirectoryFooter {
+    match load {
+        LoadState::PartialFailed(_) => DirectoryFooter::Retry,
+        LoadState::Failed(_) if entries > 0 => DirectoryFooter::Retry,
+        LoadState::Ready if has_more => DirectoryFooter::LoadMore,
+        _ => DirectoryFooter::None,
+    }
+}
+
 /// One channel as the caller resolved it: the roster row
 /// facts (preview, time, unread) folded with the backend
 /// metadata the roster cannot say (role, follower count,
@@ -542,6 +582,11 @@ pub struct ChannelEntry {
     pub favorite: bool,
     /// The channel sits in the blocked set.
     pub blocked: bool,
+    /// The channel's roster chat sits in the archive.
+    /// The egui panel and portrait section both leave
+    /// archived channels off the followed list: the
+    /// archive folder is where they stand.
+    pub archived: bool,
     /// Directory category in the caller's words, when the
     /// directory groups by one.
     pub category: Option<String>,
@@ -1322,13 +1367,17 @@ pub const fn guest_notice_stacks(pane_width: f32) -> bool {
 
 /// The followed rows a query leaves standing: title match
 /// over the account's own channels, newest first as the
-/// caller ordered them. A blank query leaves the list
-/// whole; the answer is never a directory suggestion.
+/// caller ordered them. Archived channels never stand
+/// here, the egui panel and portrait rule: the archive
+/// folder carries them. A blank query leaves the rest of
+/// the list whole; the answer is never a directory
+/// suggestion.
 #[must_use]
 pub fn filter_followed<'a>(entries: &'a [ChannelEntry], query: &str) -> Vec<&'a ChannelEntry> {
     let query = query.trim().to_lowercase();
     entries
         .iter()
+        .filter(|entry| !entry.archived)
         .filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query))
         .collect()
 }
@@ -1353,11 +1402,17 @@ pub fn filter_directory<'a>(
         .collect()
 }
 
-/// Unread updates across the followed rows, muted
-/// channels silent: the rail badge's count.
+/// Unread updates across the followed rows, muted and
+/// archived channels silent: the rail badge's count, the
+/// core `channels_have_unread` quiet rule. Each count is
+/// adopted from the wire, so the total saturates instead
+/// of overflowing, the core `total_unread` rule.
 #[must_use]
 pub fn unread_total(entries: &[ChannelEntry]) -> u32 {
-    entries.iter().filter(|entry| !entry.muted).map(|entry| entry.unread).sum()
+    entries
+        .iter()
+        .filter(|entry| !entry.muted && !entry.archived)
+        .fold(0u32, |total, entry| total.saturating_add(entry.unread))
 }
 
 // ----------------------------------------------------------------
@@ -3570,26 +3625,35 @@ fn directory_body<T: 'static>(
             .collect();
         body = body.children(painted);
     }
-    if matches!(props.directory_load, LoadState::PartialFailed(_)) {
-        body = body.child(partial_failed_row(
-            theme,
-            locale,
-            ChannelsAction::RetryDirectory,
-            cx,
-            on_action,
-        ));
-    } else if props.directory_has_more {
-        body =
-            body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(pill_button(
+    match directory_footer_state(
+        props.directory_load,
+        props.directory.len(),
+        props.directory_has_more,
+    ) {
+        DirectoryFooter::Retry => {
+            body = body.child(partial_failed_row(
                 theme,
-                "channels-directory-more",
-                s("channels.find_caption", locale).to_owned(),
-                true,
-                false,
-                ChannelsAction::LoadMoreDirectory,
+                locale,
+                ChannelsAction::RetryDirectory,
                 cx,
                 on_action,
-            )));
+            ));
+        }
+        DirectoryFooter::LoadMore => {
+            body = body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(
+                pill_button(
+                    theme,
+                    "channels-directory-more",
+                    s("channels.find_caption", locale).to_owned(),
+                    true,
+                    false,
+                    ChannelsAction::LoadMoreDirectory,
+                    cx,
+                    on_action,
+                ),
+            ));
+        }
+        DirectoryFooter::None => {}
     }
     body
 }
@@ -5604,6 +5668,7 @@ mod tests {
             photo: None,
             favorite: false,
             blocked: false,
+            archived: false,
             category: None,
         }
     }
@@ -5721,15 +5786,22 @@ mod tests {
 
     #[test]
     fn followed_filter_matches_titles_only() {
+        let mut archived = entry("3@newsletter", "Rust Archive", Role::Follower);
+        archived.archived = true;
         let entries = vec![
             entry("1@newsletter", "whatNext Updates", Role::Owner),
             entry("2@newsletter", "Rust Weekly", Role::Follower),
+            archived,
         ];
         assert_eq!(filter_followed(&entries, "").len(), 2);
         assert_eq!(filter_followed(&entries, "  ").len(), 2);
         assert_eq!(filter_followed(&entries, "rust").len(), 1);
         assert_eq!(filter_followed(&entries, "RUST")[0].name, "Rust Weekly");
         assert!(filter_followed(&entries, "missing").is_empty());
+        // An archived channel stays off the list even
+        // when its title is the whole query, the egui
+        // panel rule: the archive folder carries it.
+        assert!(filter_followed(&entries, "Rust Archive").is_empty());
     }
 
     #[test]
@@ -5753,8 +5825,18 @@ mod tests {
         let mut quiet = entry("2@newsletter", "Quiet", Role::Follower);
         quiet.unread = 5;
         quiet.muted = true;
-        assert_eq!(unread_total(&[loud, quiet]), 3);
+        let mut archived = entry("3@newsletter", "Archived", Role::Follower);
+        archived.unread = 7;
+        archived.archived = true;
+        assert_eq!(unread_total(&[loud, quiet, archived]), 3);
         assert_eq!(unread_total(&[]), 0);
+        // Wire counts saturate the total instead of
+        // overflowing it, the core total rule.
+        let mut huge = entry("4@newsletter", "Huge", Role::Follower);
+        huge.unread = u32::MAX;
+        let mut one = entry("5@newsletter", "One", Role::Follower);
+        one.unread = 1;
+        assert_eq!(unread_total(&[huge, one]), u32::MAX);
     }
 
     #[test]
@@ -6123,6 +6205,29 @@ mod tests {
             directory_body_state(&LoadState::PartialFailed(None), 2, 2, false),
             DirectoryBody::Rows
         );
+        // The footer follows the same frame: a failure
+        // over standing entries retries below them, filed
+        // either way, and never beside a load-more ask; a
+        // fetch in flight asks for no second page; load
+        // more stands only on a settled answer with more
+        // behind it, and the failed first fetch keeps its
+        // single retry in the body.
+        assert_eq!(
+            directory_footer_state(&LoadState::PartialFailed(None), 2, true),
+            DirectoryFooter::Retry
+        );
+        assert_eq!(
+            directory_footer_state(&LoadState::Failed(None), 2, true),
+            DirectoryFooter::Retry
+        );
+        assert_eq!(
+            directory_footer_state(&LoadState::Failed(None), 0, true),
+            DirectoryFooter::None
+        );
+        assert_eq!(directory_footer_state(&LoadState::Loading, 2, true), DirectoryFooter::None);
+        assert_eq!(directory_footer_state(&LoadState::Unavailable, 0, true), DirectoryFooter::None);
+        assert_eq!(directory_footer_state(&LoadState::Ready, 2, true), DirectoryFooter::LoadMore);
+        assert_eq!(directory_footer_state(&LoadState::Ready, 2, false), DirectoryFooter::None);
         // The unavailable words stand in both locales and
         // differ from the answered-empty words.
         for locale in [Locale::En, Locale::Id] {
