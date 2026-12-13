@@ -19808,7 +19808,13 @@ impl Shell {
                 self.event_edit = None;
                 // Seeded at the next whole local hour,
                 // the egui opening rule, never blank.
-                self.event_draft = media::EventDraft::new_at(self.model().now_minutes());
+                // The seed reads the backend snapshot
+                // fresh, not the render view: the view
+                // only rebuilds when drained events say
+                // the backend moved, so an idle shell
+                // would seed from a stale clock.
+                self.event_draft =
+                    media::EventDraft::new_at(self.backend.snapshot().now_minutes());
                 self.media_overlay = Some(MediaOverlay::Event);
             }
             AttachKind::PhotoVideo => {
@@ -34894,9 +34900,23 @@ mod tests {
             assert!(shell.media_overlay.is_none());
             assert_eq!(shell.location_state, media::LocationState::default());
             shell.event_draft.name = "Cancelled event".to_owned();
+            // The render view only rebuilds when drained
+            // events say the backend moved, so an idle
+            // shell holds a stale clock in the view. Move
+            // the view clock two days past the backend
+            // clock: the seed must follow the backend
+            // snapshot, never the frozen view.
+            shell.view.advance_minutes(2 * 24 * 60);
             shell.on_attach_kind(AttachKind::Event, cx);
             assert_eq!(shell.media_overlay, Some(MediaOverlay::Event));
-            assert_eq!(shell.event_draft, media::EventDraft::new_at(shell.model().now_minutes()));
+            assert_eq!(
+                shell.event_draft,
+                media::EventDraft::new_at(shell.backend.snapshot().now_minutes())
+            );
+            assert_ne!(
+                shell.event_draft,
+                media::EventDraft::new_at(shell.model().now_minutes())
+            );
             assert!(shell.event_draft.start_time.ends_with(":00"));
             assert_eq!(shell.event_draft.end_date, shell.event_draft.start_date);
             assert!(shell.event_draft.end_time.is_empty());
