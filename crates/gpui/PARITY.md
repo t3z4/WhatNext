@@ -20847,3 +20847,60 @@ window paint, Windows and macOS.
   paint and frame time, live QR pairing, Windows and
   macOS. No parity map item rises to checked on this
   lane.
+
+- Communities round integration (the five lanes merged
+  in conflict map order through small pull requests
+  against the gpui trunk: create #666, members #667,
+  home #668, join #669 and list #670, over the status
+  and channels integration `c55b3acf` and the live-gaps
+  merge `5f8180ae`, landing at `951128b9`, with a format
+  pass on the create typing guard at `4b1379d4`). The
+  one independent communities surface critic passed
+  five of five with no blocking findings. The gaps
+  settled, one per lane: the create form holds whole
+  while creation is pending, Back, field focus, photo
+  picking and typing all resting until the settlement;
+  the member row paints the trailing column the egui
+  way, the filled Group admin pill over the number,
+  right aligned; the home Groups you are in section
+  and its chat list caption wait for a group row that
+  really stands there; a parked confirm sheet rests
+  when its subject or the own admin rights leave
+  under it; and the overview See all label stands on
+  the group name column at the egui row height.
+  Recorded non-blocking critic notes, not fixed in
+  this merge: no create settlement timeout stands, a
+  silent backend holding the form until account reset
+  while the rail still leaves the surface; the create
+  focus highlight can linger while typing rests; a
+  rested sheet returns if its subject returns; the
+  home announcement-only and active-only shapes carry
+  no direct test; and the member number carries no
+  truncation, bounded by its digit check. The create
+  lane gate counted 1093 tests against the 1103 base;
+  its diff removes no test, the test attribute count
+  standing identical, and the whole gate below
+  recounts the suite green. The pins stand at 3090
+  checked and 7372 dotted, 1830 central keys and 575
+  GPUI-only, the delta carried by the live-gaps repin,
+  zero across the five communities lanes. Gate once
+  whole on the integration box (folk-integrate49,
+  clone reset to the integration head `4b1379d4`,
+  clean tree): fmt `--all --check` exit 0 after the
+  one format spot the first run caught, clippy
+  `-p gpui-app --all-targets -- -D warnings` exit 0 in
+  the default configuration and with `headless-shots`,
+  1111 gpui-app tests passed in the default
+  configuration (0 failed) and 1165 with
+  `headless-shots` (0 failed, 1 ignored), the capture
+  run painted 310 PNG shots, every shot at
+  `missing_tiles=0`, 310 of 310, and `cargo check
+  -p gpui-app --features whatsapp` exit 0. Still
+  UNVERIFIED: everything the lane entries above name;
+  no curated native WhatsApp desktop reference corpus
+  stands in the workspace, so no numeric visual diff
+  against the native client ran for this surface and
+  no parity map item rises to checked on this round;
+  native-reference pixel pairs, live community
+  behaviour against a real account, GPU window paint
+  and frame time, Windows and macOS.
