@@ -666,6 +666,14 @@ pub enum InfoAction {
     ToggleChatLock,
     /// A disappearing duration was picked.
     SetDisappearing(Disappearing),
+    /// The disappearing page's Learn more link: open
+    /// the Help Center article in the system browser,
+    /// the egui page whole.
+    OpenDisappearingHelp,
+    /// The disappearing page footer's default-timer
+    /// link: close the dock onto the default timer row
+    /// in Settings, the egui footer whole.
+    OpenDefaultTimerSettings,
     /// A starred entry was tapped: locate it in the
     /// conversation. Index into the caller's starred slice.
     OpenStarred(usize),
@@ -952,6 +960,29 @@ fn mute_bell_icon(muted: bool) -> Icon {
 /// its mute switch, the egui page whole.
 fn notifications_explanation(locale: Locale) -> &'static str {
     i18n::t("profile.notifications_body", locale)
+}
+
+/// The Help Center article the disappearing page's
+/// Learn more link opens, the egui page whole.
+pub const DISAPPEARING_HELP_URL: &str = "https://faq.whatsapp.com/673193694148537";
+
+/// The Learn more link word under the disappearing
+/// explanation, the egui page whole.
+fn disappearing_learn_more(locale: Locale) -> &'static str {
+    i18n::t("profile.disappearing_learn_more", locale)
+}
+
+/// The disappearing page footer sentence in its three
+/// painted segments: the prose before the link, the
+/// default-timer link word itself and the prose after
+/// it, the egui footer whole. Joined they read as the
+/// one sentence the page closes with.
+fn disappearing_footer(locale: Locale) -> (&'static str, &'static str, &'static str) {
+    (
+        i18n::t("profile.disappearing_footer_before", locale),
+        i18n::t("profile.disappearing_footer_link", locale),
+        i18n::t("profile.disappearing_footer_after", locale),
+    )
 }
 
 /// Accessible node for a [`RowSpec`] row: a toggle row is a
@@ -3155,8 +3186,37 @@ fn notifications_body<T: 'static>(
         ))
 }
 
-/// Disappearing picker: native heading and body prose, then
-/// the four radio durations.
+/// One accent link word inside the disappearing page:
+/// the tap target is the word itself, announced as a
+/// button under its painted label, the egui inline
+/// link whole.
+fn disappearing_link<T: 'static>(
+    theme: Theme,
+    id: &'static str,
+    label: &'static str,
+    action: InfoAction,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    a11y::button(label)
+        .apply(
+            div()
+                .id(id)
+                .cursor_pointer()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(label)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, action.clone(), cx);
+                })),
+        )
+        .into_any_element()
+}
+
+/// Disappearing picker: native heading and body prose
+/// with its Learn more link, the four radio durations,
+/// then the footer sentence whose default-timer link
+/// leads to Settings, the egui page whole.
 fn disappearing_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
@@ -3168,6 +3228,19 @@ fn disappearing_body<T: 'static>(
         .flex_col()
         .child(section_label(theme, tr(props, "profile.disappearing_heading")))
         .child(prose(theme, tr(props, "profile.disappearing_body")))
+        .child(
+            div()
+                .px(px(theme.layout.drawer_inset_x))
+                .pt(px(theme.spacing.s1))
+                .child(disappearing_link(
+                    theme,
+                    "info-disappearing-learn-more",
+                    disappearing_learn_more(props.locale),
+                    InfoAction::OpenDisappearingHelp,
+                    cx,
+                    on_action,
+                )),
+        )
         .child(div().h(px(theme.spacing.s3)));
     for (index, duration) in Disappearing::ALL.into_iter().enumerate() {
         let selected = duration == props.disappearing;
@@ -3196,7 +3269,31 @@ fn disappearing_body<T: 'static>(
             ),
         );
     }
-    body
+    // The footer sentence closes the page: prose, the
+    // default-timer link word and prose again on one
+    // wrapping line, the segments trimmed so the row
+    // gap stands where the catalog spaces stood.
+    let (before, link, after) = disappearing_footer(props.locale);
+    body.child(div().h(px(theme.spacing.s4))).child(
+        div()
+            .px(px(theme.layout.drawer_inset_x))
+            .flex()
+            .flex_wrap()
+            .items_baseline()
+            .gap_x(px(4.0))
+            .text_color(theme.colors.text_secondary.gpui())
+            .text_size(px(theme.type_scale.body2))
+            .child(div().child(before.trim_end().to_owned()))
+            .child(disappearing_link(
+                theme,
+                "info-disappearing-default-timer",
+                link,
+                InfoAction::OpenDefaultTimerSettings,
+                cx,
+                on_action,
+            ))
+            .child(div().child(after.trim_start().to_owned())),
+    )
 }
 
 /// Encryption page: what end-to-end means here, and the
@@ -4375,6 +4472,30 @@ mod tests {
                 .expect("notification settings row");
             assert_eq!(row.icon, icon, "muted {muted}");
         }
+    }
+
+    /// The disappearing page carries its two links in
+    /// both locales: the Learn more word under the
+    /// explanation, opening the Help Center article the
+    /// egui page names, and the footer sentence whose
+    /// middle segment is the default-timer link, joined
+    /// reading as the one sentence the page closes
+    /// with, the egui page whole.
+    #[test]
+    fn disappearing_page_links_resolve_in_both_locales() {
+        assert_eq!(disappearing_learn_more(Locale::En), "Learn more");
+        assert_eq!(disappearing_learn_more(Locale::Id), "Pelajari selengkapnya");
+        assert_eq!(DISAPPEARING_HELP_URL, "https://faq.whatsapp.com/673193694148537");
+        let (before, link, after) = disappearing_footer(Locale::En);
+        assert_eq!(
+            format!("{before}{link}{after}"),
+            "Update your default message timer in Settings"
+        );
+        let (before, link, after) = disappearing_footer(Locale::Id);
+        assert_eq!(
+            format!("{before}{link}{after}"),
+            "Perbarui pengatur waktu pesan default di Pengaturan"
+        );
     }
 
     /// The community standing resolves from the model

@@ -11522,6 +11522,19 @@ impl Shell {
                     cx.notify();
                 }
             }
+            InfoAction::OpenDisappearingHelp => {
+                cx.open_url(info_dock::DISAPPEARING_HELP_URL);
+            }
+            InfoAction::OpenDefaultTimerSettings => {
+                // The footer link closes the dock onto
+                // the Privacy page, where the default
+                // timer row stands, the egui landing
+                // whole.
+                self.platform.drawer_open = false;
+                self.drawer_subpage = InfoSubpage::Root;
+                self.settings_state.page = SettingsPage::Privacy;
+                self.land(Destination::Surface(Surface::Settings), cx);
+            }
             InfoAction::OpenStarred(index) => {
                 if let Some(message_id) = self.starred_message_id(index) {
                     self.locate_message(message_id);

@@ -16859,3 +16859,39 @@ report at `missing_tiles=0` in both. A fourth fix
   only; native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 53 labels lane (branch `feat/gpui-labels49`
+  over batch 52 integration `d10e309`), auditing the
+  labels and info dock surfaces against the egui
+  panel. The disappearing page painted its heading,
+  explanation and radio durations alone: the Learn
+  more link under the explanation and the footer
+  sentence under the radios stood nowhere, so the
+  Help Center article and the account default timer
+  in Settings were both unreachable from the page
+  that names them, where the egui page carries both
+  links whole. The page now paints the Learn more
+  link under the explanation, opening the same Help
+  Center article in the system browser, and closes
+  with the footer sentence in its three segments,
+  the default-timer link word in the accent between
+  its prose, a tap closing the dock onto the Privacy
+  page where the default timer row stands, the egui
+  landing whole, drilling inside the dock as before.
+  One new info dock test locks both links in both
+  locales, the footer segments joined as the one
+  sentence and the article address. The i18n pins
+  move to 3079 checked and 7363 dotted (+4 on both
+  counts over batch 52 integration 3075 and 7359)
+  for the Learn more and footer lookup sites over
+  keys the catalog already carried, 1829 central
+  keys and 574 GPUI-only unchanged, no catalog row
+  added. No gate on this lane: static verification
+  only, the batch gate stands with the coordinator.
+  Still UNVERIFIED: the gate itself, the links and
+  the footer painted live in a real window, the
+  Settings landing against a linked account, the
+  native illustration the egui page paints above
+  its heading that this page still does not,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
