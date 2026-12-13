@@ -17124,3 +17124,45 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 54 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 53 integration
+  `79a6062`, the debug surfaces audited against the
+  egui banner, export dialog and inspector and the
+  batch 53 entry, whose standing screen name stands
+  and is not repeated). The debug controls stamped
+  a bare accessible label with no role: the banner
+  Overlay, Inspector and Export bundle buttons, the
+  export dialog Export and Cancel pair and the
+  inspector severity choices all painted an id and
+  a label assistive technology never reports,
+  because a node is only reported with both a
+  stable id and a role, so every debug door stood
+  mouse-only to a screen reader where the egui
+  buttons and selectable labels announce
+  themselves, the standing severity included. The
+  controls now go through the a11y constructors
+  the rest of the shell uses, in `shell.rs` where
+  the debug painting lives: plain buttons on the
+  banner, the export dialog card naming itself as
+  the modal dialog it paints with Export as its
+  default button beside a plain Cancel, the
+  severity choices as toggle buttons carrying
+  their pressed state, the filter-chip anatomy,
+  and the inspector title stamped as the level one
+  heading the egui heading paints. The standing
+  a11y constructor test grows the toggle pressed
+  state, the default button role and the heading
+  level the slice relies on. No i18n string
+  changed, so the pins stand unchanged at 3080
+  checked and 7364 dotted, 1829 central keys and
+  574 GPUI-only, no catalog row added or removed.
+  No lane gate ran: the gate stands once at the
+  batch end with the coordinator, so compilation,
+  the extended test and the pin recount stand
+  UNVERIFIED until it runs. Still UNVERIFIED: the
+  debug controls announced by a real screen
+  reader in a live window, keyboard focus stops
+  for the debug surfaces, which no registry entry
+  names yet, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
