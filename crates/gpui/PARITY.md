@@ -18733,3 +18733,49 @@ report at `missing_tiles=0` in both. A fourth fix
   touch, native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows
   and macOS.
+- Home round avatar lane (branch
+  `feat/gpui-home-avatar` over batch 57 integration
+  `e0c7c55c`), auditing the avatar facade against the
+  egui painter in `crates/ui-kit/src/widgets/avatars.rs`.
+  One real gap settled: the facade carried only an
+  `Option` photo, so a caller whose picture fetch was
+  still in flight had no state to pass and `None`
+  painted the default initial, silhouette or glyph
+  standing in for a picture that might still arrive,
+  where the egui three-state rule (`AvatarPhoto`,
+  `paint_chat_avatar_state`) paints the plain tile
+  disc for every kind while loading and reserves the
+  default forms, the Meta AI flower included, for an
+  identity known to have no picture. The facade now
+  carries that rule whole: `AvatarPhoto::{Photo,
+  Loading, Absent}` and `seeded_state`, the loading
+  paint the plain tile tone in the kind's shape (the
+  community rounded square, a disc for the rest, no
+  skeleton), the older `Option` seats reading `None`
+  as known-absent exactly as before, so no painted
+  surface changes until a caller with a fetch behind
+  it passes the state; the live adapter already marks
+  its avatar fetches, and carrying that mark through
+  the model to the chat row is the wiring that
+  remains. One new test locks the dispatch for all
+  six kinds: loading never resolves to the default
+  form, absent never to the tile disc, a landed photo
+  paints itself, and the loading shape follows the
+  kind. No i18n string changed and no lookup site was
+  added or removed, so the pin delta is zero and the
+  pins stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Gate on the lane
+  box (folk-media49, just-swift-23827, https clone
+  reset to the pushed branch head): fmt `--all
+  --check` clean after one format fix, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  after dropping a `Debug` derive the image source
+  cannot carry, and `cargo test -p gpui-app` 1070
+  passed, 0 failed (1069 at batch 57, the one new
+  test the difference; 2 ignored doc tests). Still
+  UNVERIFIED: the loading disc painted live on a chat
+  row whose fetch is in flight in light and dark, the
+  fetch mark carried through the model, a contact
+  with and without a real photo end to end,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
