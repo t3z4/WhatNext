@@ -882,13 +882,17 @@ pub fn unread_badge_label(unread: u32, locale: Locale) -> Option<String> {
 
 /// Which region of the shell a focusable control belongs to.
 /// Declaration order is Tab order across regions, the painted
-/// order: rail first, then the panel (the list, or the
-/// settings and business panels replacing it), then the
-/// conversation and composer, then the drawer. Dialog and
-/// menu sort last because they only exist while open, where
-/// a trap scopes traversal to them anyway.
+/// order: the debug banner strip over the body first while
+/// debug mode stands, then the rail, then the panel (the
+/// list, or the settings and business panels replacing it),
+/// then the conversation and composer, then the drawer.
+/// Dialog and menu sort last because they only exist while
+/// open, where a trap scopes traversal to them anyway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FocusGroup {
+    /// Debug banner doors and the inspector controls
+    /// under them, only while `--debug` stands.
+    Debug,
     /// Navigation rail.
     Rail,
     /// Chat list panel, search first.
@@ -1015,6 +1019,14 @@ impl FocusRegistry {
         let before = self.entries.len();
         self.entries.retain(|e| e.group != group);
         before - self.entries.len()
+    }
+
+    /// Keep only the stops `keep` answers for, order and
+    /// registration slots intact: a surface standing over
+    /// the whole body scopes the walk to its own stops
+    /// without rebuilding the registry around it.
+    pub fn retain(&mut self, keep: impl Fn(&FocusEntry) -> bool) {
+        self.entries.retain(|entry| keep(entry));
     }
 
     /// Flip enabled state without disturbing order. Returns

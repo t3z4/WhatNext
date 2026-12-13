@@ -17423,3 +17423,54 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 55 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 54 integration
+  `6bf39c0`, the debug surfaces audited against the
+  egui banner, export dialog and inspector and the
+  batch 54 entry, whose assistive-technology roles
+  stand and are not repeated). The debug controls
+  announced themselves but no keyboard could reach
+  them: no registry entry named the banner doors,
+  the inspector severity choices and filter field or
+  the export dialog pair, Tab held under the
+  inspector and export layers, and Enter and Space
+  dispatched none of them, where the egui buttons,
+  selectable labels and text edit are Tab stops in
+  painted order. The stops now register in a debug
+  group ahead of the rail, the banner strip's
+  painted place: the three doors, then the five
+  severity choices under stable stop ids and the
+  filter field, whose landing already armed its
+  edit, and the export pair in the dialog group,
+  where the registry trap scopes Tab to the modal.
+  While the inspector or the export dialog is the
+  top layer the registry retains only the debug
+  stops and the toast floating over them, so no
+  body stop behind either takes Tab, and Tab
+  answers under those two layers where it held
+  before. Enter and Space fire the standing debug
+  stop's click action, the doors behind the export
+  dialog inert, a filter edit under the dialog
+  releasing when it opens, and a ring on the
+  inspector choices or the export pair returns to
+  its banner door when the surface closes. The
+  focus ring paints on the standing debug stop,
+  the rail button rule. A new pure test walks the
+  stops in painted order, scopes a body stop out
+  and traps the export pair; a new headless test
+  activates the severity, door and Cancel stops
+  through the real shell and reads the ring
+  returns; the standing Tab test grows the two
+  debug layers. No i18n string changed, so the
+  pins stand unchanged at 3081 checked and 7365
+  dotted, 1829 central keys and 574 GPUI-only, no
+  catalog row added or removed. No lane gate ran:
+  the gate stands once at the batch end with the
+  coordinator, so compilation, the new tests and
+  the pin recount stand UNVERIFIED until it runs.
+  Still UNVERIFIED: the debug stops walked and
+  fired from a real keyboard in a live window, the
+  debug controls announced by a real screen reader,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
