@@ -3088,6 +3088,7 @@ impl LiveBackend {
                         voice_played: false,
                         video_secs: 0,
                         gif_playback: false,
+                        video_note: false,
                         video_source: None,
                         video_fetch: crate::model::StatusMediaFetch::Ready,
                         poll: None,
@@ -7703,6 +7704,7 @@ impl LiveBackend {
             voice_played,
             video_secs,
             gif_playback: live.gif_playback,
+            video_note: live.video_note,
             video_source,
             video_fetch,
             poll: poll_standing,
@@ -9944,6 +9946,7 @@ impl LiveBackend {
             voice_played: false,
             video_secs: 0,
             gif_playback: false,
+            video_note: false,
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
@@ -10167,22 +10170,51 @@ impl BackendPort for LiveBackend {
         if previous > 0 {
             self.pending_reads.entry(jid.clone()).or_default().push(previous, 0);
         }
-        if self.settings.read_receipts {
-            let message_ids: Vec<String> = self
-                .messages
-                .iter()
-                .filter(|((chat, _), message)| {
-                    chat == &jid && !message.is_outgoing() && message.status != MessageStatus::Read
-                })
-                .map(|((_, message_id), _)| message_id.clone())
-                .collect();
-            if !message_ids.is_empty() {
+        // The per-message receipts always go, the egui
+        // rule whole: the library holds the account's
+        // read-receipts privacy and downgrades a direct
+        // chat's receipt to read-self (own devices only)
+        // when receipts are off, and group receipts are
+        // never downgraded. Gating here on the local
+        // setting would suppress that sync and every
+        // group receipt with it. A group receipt names
+        // one participant, so the ids go out grouped by
+        // author, one command per sender in first-seen
+        // order; a message whose author was never
+        // recorded groups under no sender.
+        let unread: Vec<String> = self
+            .messages
+            .iter()
+            .filter(|((chat, _), message)| {
+                chat == &jid && !message.is_outgoing() && message.status != MessageStatus::Read
+            })
+            .map(|((_, message_id), _)| message_id.clone())
+            .collect();
+        if jid.ends_with("@g.us") {
+            let mut by_sender: Vec<(Option<String>, Vec<String>)> = Vec::new();
+            for message_id in unread {
+                let sender = self
+                    .message_meta
+                    .get(&(jid.clone(), message_id.clone()))
+                    .and_then(|meta| meta.sender_jid.clone());
+                match by_sender.iter_mut().find(|(known, _)| *known == sender) {
+                    Some((_, ids)) => ids.push(message_id),
+                    None => by_sender.push((sender, vec![message_id])),
+                }
+            }
+            for (sender_jid, message_ids) in by_sender {
                 self.send(WireCommand::MarkAsRead {
                     chat_jid: jid.clone(),
-                    sender_jid: None,
+                    sender_jid,
                     message_ids,
                 })?;
             }
+        } else if !unread.is_empty() {
+            self.send(WireCommand::MarkAsRead {
+                chat_jid: jid.clone(),
+                sender_jid: None,
+                message_ids: unread,
+            })?;
         }
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.set_unread_count(0);
@@ -10813,6 +10845,7 @@ impl BackendPort for LiveBackend {
             voice_played: false,
             video_secs: 0,
             gif_playback: false,
+            video_note: false,
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,
@@ -12189,6 +12222,7 @@ impl BackendPort for LiveBackend {
                         voice_played: false,
                         video_secs: 0,
                         gif_playback: false,
+                        video_note: false,
                         video_source: None,
                         video_fetch: crate::model::StatusMediaFetch::Ready,
                         poll: None,
@@ -12425,16 +12459,16 @@ impl BackendPort for LiveBackend {
             // Once-guard: a second view sends no second receipt.
             return Ok(());
         }
-        if self.settings.read_receipts {
-            // The receipt leaves before the local mark lands, so
-            // a dead channel cannot strand a seen status whose
-            // author was never told.
-            self.send(WireCommand::MarkAsRead {
-                chat_jid: STATUS_BROADCAST_JID.to_owned(),
-                sender_jid: Some(self.statuses[&wire_id].author_jid.clone()),
-                message_ids: vec![wire_id.clone()],
-            })?;
-        }
+        // The receipt leaves before the local mark lands, so
+        // a dead channel cannot strand a seen status whose
+        // author was never told. It always goes: the
+        // library downgrades it to read-self when the
+        // account's receipts are off, the chat rule whole.
+        self.send(WireCommand::MarkAsRead {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            sender_jid: Some(self.statuses[&wire_id].author_jid.clone()),
+            message_ids: vec![wire_id.clone()],
+        })?;
         if let Some(entry) = self.statuses.get_mut(&wire_id) {
             entry.status.seen = true;
         }
@@ -17749,6 +17783,115 @@ mod tests {
         let messages = live.messages(chat_id).unwrap();
         let reply = messages.iter().find(|message| message.body == "agreed").unwrap();
         assert_eq!(reply.quoted_body, None, "deleted original states no excerpt");
+    }
+
+    #[test]
+    fn incoming_reply_files_its_quote_whole() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let original_id = live.messages(chat_id).unwrap()[0].id;
+        let mut reply = LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "agreed",
+            1_700_000_400,
+            false,
+        );
+        reply.quoted_id = Some("m1".to_owned());
+        reply.quoted_sender = Some("Sarah Miller".to_owned());
+        reply.quoted_body = Some("Sure, I will send the notes".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(reply));
+        let messages = live.messages(chat_id).unwrap();
+        let reply = messages.iter().find(|message| message.body == "agreed").unwrap();
+        assert_eq!(reply.reply_to, Some(original_id));
+        assert_eq!(reply.quoted_sender.as_deref(), Some("Sarah Miller"));
+        assert_eq!(reply.quoted_body.as_deref(), Some("Sure, I will send the notes"));
+    }
+
+    #[test]
+    fn video_note_upsert_keeps_its_round_identity() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut note = LiveMessage::text(
+            "ptv1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Video",
+            1_700_000_400,
+            false,
+        );
+        note.kind = LiveMessageKind::Media {
+            media: backend::MediaKind::Video,
+            caption: String::new(),
+            seconds: 9,
+            size_bytes: 129_498,
+        };
+        note.video_note = true;
+        live.apply_wire_event(WireEvent::MessageUpsert(note));
+        let messages = live.messages(chat_id).unwrap();
+        let note = messages.iter().find(|message| message.video_secs == 9).unwrap();
+        assert!(note.video_note);
+        assert_eq!(note.preview(), "Video note");
+    }
+
+    #[test]
+    fn mark_read_sends_receipts_even_when_receipts_are_off() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.settings.read_receipts = false;
+        live.mark_read(chat_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatRead { .. })));
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::MarkAsRead { chat_jid, sender_jid, message_ids }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(sender_jid, None);
+                assert_eq!(message_ids, vec!["m1".to_owned()]);
+            }
+            other => panic!("expected MarkAsRead, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn group_mark_read_groups_receipts_by_sender() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        for (id, sender) in [
+            ("g1", "10000000001@s.whatsapp.net"),
+            ("g2", "10000000002@s.whatsapp.net"),
+            ("g3", "10000000001@s.whatsapp.net"),
+        ] {
+            let mut message = LiveMessage::text(
+                id,
+                GROUP,
+                Some("Sarah Miller".to_owned()),
+                "group note",
+                1_700_000_300,
+                false,
+            );
+            message.sender_jid = Some(sender.to_owned());
+            live.apply_wire_event(WireEvent::MessageUpsert(message));
+        }
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        live.drain_events();
+        live.mark_read(chat_id).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatRead { .. })));
+        let mut receipts = Vec::new();
+        while let Ok(WireCommand::MarkAsRead { sender_jid, message_ids, .. }) = cmd_rx.try_recv() {
+            receipts.push((sender_jid, message_ids));
+        }
+        assert_eq!(
+            receipts,
+            vec![
+                (
+                    Some("10000000001@s.whatsapp.net".to_owned()),
+                    vec!["g1".to_owned(), "g3".to_owned()]
+                ),
+                (Some("10000000002@s.whatsapp.net".to_owned()), vec!["g2".to_owned()]),
+            ]
+        );
     }
 
     #[test]

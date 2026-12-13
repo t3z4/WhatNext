@@ -1306,6 +1306,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
             } else {
                 let label = match quoted.kind {
                     MessageKind::Image => Some(i18n::t("message.photo", locale).to_owned()),
+                    MessageKind::Video if quoted.video_note => {
+                        Some(i18n::t("message.video_note", locale).to_owned())
+                    }
                     MessageKind::Video => Some(i18n::t("message.video", locale).to_owned()),
                     MessageKind::Voice => Some(i18n::t("voice.record_label", locale).to_owned()),
                     MessageKind::Location => Some(i18n::t("attach.location", locale).to_owned()),
@@ -3772,6 +3775,7 @@ fn meta_overlays_media(message: &Message) -> bool {
     // A view-once bubble is a sealed row, never a tile, so
     // its meta keeps the line under the body.
     !message.view_once
+        && !message.video_note
         && matches!(message.kind, MessageKind::Image | MessageKind::Video)
         && message.body.is_empty()
 }
@@ -4017,34 +4021,39 @@ fn video_body<T: 'static>(
     // The presented frame belongs to this tile only:
     // a frame keyed to another message, or standing
     // on a plain video, never paints here.
+    // A round video note stands in the square round
+    // tile, never the wide video rectangle: the wire
+    // slot it arrived in is the whole distinction, and
+    // the bubble is where it shows.
+    let (tile_w, tile_h) = if message.video_note { (MEDIA_H, MEDIA_H) } else { (MEDIA_W, MEDIA_H) };
     let live_frame = gif_frame
         .filter(|(id, _)| *id == message.id && message.gif_playback)
         .map(|(_, source)| source.clone());
     let content: AnyElement = match live_frame {
-        Some(source) => img(source)
-            .w(px(MEDIA_W))
-            .h(px(MEDIA_H))
-            .object_fit(ObjectFit::Cover)
-            .into_any_element(),
+        Some(source) => {
+            img(source).w(px(tile_w)).h(px(tile_h)).object_fit(ObjectFit::Cover).into_any_element()
+        }
         None => match row.photo.as_deref().and_then(crate::avatar::media_source) {
             Some(source) => {
                 let loading = theme;
                 let fallback = theme;
                 img(source)
-                    .w(px(MEDIA_W))
-                    .h(px(MEDIA_H))
+                    .w(px(tile_w))
+                    .h(px(tile_h))
                     .object_fit(ObjectFit::Cover)
                     .with_loading(move || {
                         div()
-                            .w(px(MEDIA_W))
-                            .h(px(MEDIA_H))
+                            .w(px(tile_w))
+                            .h(px(tile_h))
                             .bg(loading.colors.bg_tile.gpui())
                             .into_any_element()
                     })
-                    .with_fallback(move || video_placeholder(fallback, locale).into_any_element())
+                    .with_fallback(move || {
+                        video_placeholder(fallback, locale, tile_w).into_any_element()
+                    })
                     .into_any_element()
             }
-            None => video_placeholder(theme, locale).into_any_element(),
+            None => video_placeholder(theme, locale, tile_w).into_any_element(),
         },
     };
     let animating = matches!(gif_frame, Some((id, _)) if *id == message.id) && message.gif_playback;
@@ -4053,9 +4062,9 @@ fn video_body<T: 'static>(
     let mut tile = div()
         .id(("video-tile", id.0 as usize))
         .relative()
-        .w(px(MEDIA_W))
-        .h(px(MEDIA_H))
-        .rounded(px(theme.radius.micro))
+        .w(px(tile_w))
+        .h(px(tile_h))
+        .rounded(if message.video_note { px(tile_w / 2.0) } else { px(theme.radius.micro) })
         .overflow_hidden()
         .bg(colors.bg_tile.gpui())
         .cursor_pointer()
@@ -4069,8 +4078,8 @@ fn video_body<T: 'static>(
         tile = tile.child(
             div()
                 .absolute()
-                .left(px((MEDIA_W - 48.0) / 2.0))
-                .top(px((MEDIA_H - 48.0) / 2.0))
+                .left(px((tile_w - 48.0) / 2.0))
+                .top(px((tile_h - 48.0) / 2.0))
                 .size(px(48.0))
                 .rounded_full()
                 .bg(colors.modal_backdrop.gpui())
@@ -4092,7 +4101,7 @@ fn video_body<T: 'static>(
         tile = tile.child(
             div()
                 .absolute()
-                .left(px(theme.spacing.s2))
+                .left(px(if message.video_note { tile_w / 2.0 - 20.0 } else { theme.spacing.s2 }))
                 .bottom(px(theme.spacing.s2))
                 .px(px(theme.spacing.s1_5))
                 .py(px(2.0))
@@ -4121,16 +4130,23 @@ fn video_body<T: 'static>(
     if meta_overlays_media(message) {
         tile = tile.child(meta_overlay(theme, message, locale));
     }
-    let tile = a11y::button(i18n::t("message.video", locale).to_owned()).apply(tile).on_click(
-        move |_event, _window, app| {
-            let _ = weak_open.update(app, |this, cx| {
-                cx.stop_propagation();
-                on_action(this, ConversationAction::OpenVideo(id), cx);
-            });
-        },
-    );
+    let tile = a11y::button(
+        i18n::t(if message.video_note { "message.video_note" } else { "message.video" }, locale)
+            .to_owned(),
+    )
+    .apply(tile)
+    .on_click(move |_event, _window, app| {
+        let _ = weak_open.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::OpenVideo(id), cx);
+        });
+    });
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
-    if message.body.is_empty() {
+    // A video note wears no caption line, the native
+    // round bubble whole; a caption the wire stated on
+    // the note slot stays in the body for search and
+    // previews, never painted under the circle.
+    if message.body.is_empty() || message.video_note {
         body
     } else {
         body.child(div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(
@@ -4147,10 +4163,10 @@ fn video_body<T: 'static>(
 /// The labelled placeholder a video tile stands on
 /// until its poster resolves: the video mark over
 /// the plain label, the photo tile's rung.
-fn video_placeholder(theme: Theme, locale: Locale) -> Div {
+fn video_placeholder(theme: Theme, locale: Locale, tile_w: f32) -> Div {
     let colors = theme.colors;
     div()
-        .w(px(MEDIA_W))
+        .w(px(tile_w))
         .h(px(MEDIA_H))
         .bg(colors.bg_tile.gpui())
         .flex()

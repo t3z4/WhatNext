@@ -735,6 +735,11 @@ pub struct Message {
     /// The sender marked the clip as a GIF: it loops
     /// and wears the GIF badge, the wire `gifPlayback`.
     pub gif_playback: bool,
+    /// The clip arrived as a round video note (the wire
+    /// `ptvMessage` slot): the bubble is the round tile
+    /// with no caption, and previews name it a video
+    /// note, never an ordinary video.
+    pub video_note: bool,
     /// Where the video's moving picture stands once its
     /// fetch lands; `None` while the poster is all the
     /// tile holds. Always `None` for view-once video,
@@ -801,6 +806,7 @@ impl Message {
             voice_played: false,
             video_secs: 0,
             gif_playback: false,
+            video_note: false,
             video_source: None,
             video_fetch: StatusMediaFetch::Ready,
             poll: None,
@@ -927,6 +933,7 @@ impl Message {
             // chat-list row, a quote or a search snippet.
             return match self.kind {
                 MessageKind::Image => label("message.photo").to_owned(),
+                MessageKind::Video if self.video_note => label("message.video_note").to_owned(),
                 MessageKind::Video => label("message.video").to_owned(),
                 MessageKind::Voice => label("voice.record_label").to_owned(),
                 MessageKind::Document => label("message.document").to_owned(),
@@ -948,6 +955,9 @@ impl Message {
         match self.kind {
             MessageKind::Text => painted,
             MessageKind::Image => labelled(label("message.photo"), &painted),
+            MessageKind::Video if self.video_note => {
+                labelled(label("message.video_note"), &painted)
+            }
             MessageKind::Video => labelled(label("message.video"), &painted),
             MessageKind::Voice => {
                 if self.voice_secs > 0 {
