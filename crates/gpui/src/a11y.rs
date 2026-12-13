@@ -187,8 +187,9 @@ pub struct A11y {
     /// Text value: input contents, progress readout.
     pub value: Option<String>,
     /// Placeholder read when a text input is empty. Never
-    /// a repeat of the label: the constructors drop that
-    /// spelling and [`A11y::validate`] flags it.
+    /// words the label already speaks whole: the
+    /// constructors drop that spelling and
+    /// [`A11y::validate`] flags it.
     pub placeholder: Option<String>,
     /// Numeric value with its range and step: slider, meter,
     /// progress. All four travel together or not at all.
@@ -420,7 +421,7 @@ impl A11y {
             }
         }
         if let Some(placeholder) = &self.placeholder {
-            if !label.is_empty() && placeholder.trim() == label {
+            if !label.is_empty() && placeholder_repeats_label(label, placeholder) {
                 issues.push(A11yIssue::PlaceholderRepeatsLabel);
             }
         }
@@ -499,8 +500,8 @@ pub enum A11yIssue {
     MissingLabel,
     /// Description repeats the label and would be read twice.
     DescriptionRepeatsLabel,
-    /// Placeholder repeats the label and would be read twice
-    /// over an empty field, where the name already says it.
+    /// Placeholder repeats words the label already speaks
+    /// whole and would be read twice over an empty field.
     PlaceholderRepeatsLabel,
     /// Hidden node with a focusable role.
     HiddenFocusable,
@@ -718,15 +719,36 @@ pub fn alert_dialog(label: impl Into<String>) -> A11y {
     node
 }
 
-/// One text field node whole. A placeholder that only
-/// repeats the label is dropped, never stamped: the egui
-/// field carries its hint alone with no separate name, so
-/// a surface naming the field by that same hint (the
-/// debug log filter is one) would otherwise announce the
-/// words twice over the empty field, the double reading
-/// the description rule already refuses. The painted hint
-/// is the surface's own child and stands either way; a
-/// placeholder saying more than the name keeps its place.
+/// Whether the label already speaks the placeholder
+/// whole: as the whole name (the debug log filter names
+/// itself by its egui hint alone) or as its closing
+/// clause (the empty composer's name ends with the
+/// painted hint, "Message composer, empty. Type a
+/// message"). A placeholder that is only a word inside
+/// a longer name is not spoken whole and does not
+/// repeat. One trailing full stop on either side is
+/// punctuation, not wording.
+fn placeholder_repeats_label(label: &str, placeholder: &str) -> bool {
+    let label = label.trim().trim_end_matches('.');
+    let placeholder = placeholder.trim().trim_end_matches('.');
+    if placeholder.is_empty() {
+        return false;
+    }
+    let Some(head) = label.strip_suffix(placeholder) else {
+        return false;
+    };
+    head.is_empty() || head.ends_with(". ") || head.ends_with(", ")
+}
+
+/// One text field node whole. A placeholder the label
+/// already speaks is dropped, never stamped, and an
+/// empty one with it: stamping either would announce
+/// the words twice over the empty field, or announce
+/// nothing where a hint was promised, the double
+/// reading the description rule already refuses. The
+/// painted hint is the surface's own child and stands
+/// either way; a placeholder saying more than the name
+/// keeps its place.
 fn input_node(
     role: Role,
     label: impl Into<String>,
@@ -737,7 +759,7 @@ fn input_node(
     let placeholder = placeholder.into();
     let mut node = A11y::new(role, label.clone());
     node.value = Some(value.into());
-    if placeholder.trim() != label.trim() {
+    if !placeholder.trim().is_empty() && !placeholder_repeats_label(&label, &placeholder) {
         node.placeholder = Some(placeholder);
     }
     node
@@ -1781,6 +1803,43 @@ mod tests {
         node = A11y::new(Role::Label, "Chats");
         node.toggled = Some(TriState::On);
         assert_eq!(node.validate(), vec![A11yIssue::ToggledOnWrongRole]);
+    }
+
+    #[test]
+    fn composer_empty_field_speaks_its_placeholder_once() {
+        // The empty composer's name already ends with the
+        // painted hint, so the node must not stamp it a
+        // second time as the placeholder.
+        let node = multiline_input("Message composer, empty. Type a message", "", "Type a message");
+        assert_eq!(node.label.as_deref(), Some("Message composer, empty. Type a message"));
+        assert_eq!(node.value.as_deref(), Some(""));
+        assert_eq!(node.placeholder, None);
+        assert!(node.validate().is_empty());
+
+        // A trailing full stop is punctuation, and a
+        // comma clause speaks the words just as whole.
+        let node =
+            multiline_input("Message composer, empty. Type a message.", "", "Type a message");
+        assert_eq!(node.placeholder, None);
+        let node = text_input("Caption, Add a caption", "", "Add a caption");
+        assert_eq!(node.placeholder, None);
+
+        // Once the draft stands, the name no longer
+        // carries the hint and the placeholder keeps its
+        // place; a word inside a longer name is not the
+        // placeholder spoken whole either.
+        let node = multiline_input("Message composer, 5 characters", "hello", "Type a message");
+        assert_eq!(node.placeholder.as_deref(), Some("Type a message"));
+        let node = search_input("Search chats", "", "Search");
+        assert_eq!(node.placeholder.as_deref(), Some("Search"));
+
+        // An empty placeholder stamps nothing, and a
+        // hand-built node carrying the repeated clause
+        // fails the audit the constructors pass.
+        assert_eq!(text_input("Name", "", "  ").placeholder, None);
+        let mut node = multiline_input("Message composer, 5 characters", "hello", "Type a message");
+        node.label = Some("Message composer, empty. Type a message".to_owned());
+        assert_eq!(node.validate(), vec![A11yIssue::PlaceholderRepeatsLabel]);
     }
 
     #[test]
