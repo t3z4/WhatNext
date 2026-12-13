@@ -21451,3 +21451,45 @@ window paint, Windows and macOS.
   feature store-restart test 1 passed, all exit 0.
   Still UNVERIFIED: the flag standings across a
   real restart in a GPU window, Windows and macOS.
+- Photo editor aspect preset lane (branch
+  `feat/gpui-photo-editor` over gpui `23a9b67`),
+  section 12 media round: rotating the working image
+  turned the crop with it, which swaps the frame's
+  pixel width and height and inverts its ratio, but
+  the aspect preset stood still, so a 4:3 frame turned
+  to 3:4 while the 4:3 chip stayed selected and the
+  next crop drag reshaped the frame back to the stale
+  ratio instead of answering the pointer. The egui
+  editor carries the same seam: its rotate turns the
+  crop so a locked preset keeps describing the frame,
+  without turning the preset itself. `CropAspect`
+  now answers `turned`, swapping FourThree with
+  ThreeFour and SixteenNine with NineSixteen and
+  standing Free, Square and Original, whose ratio
+  already resolves against the turned image, and
+  `rotate` applies it beside the turned crop. The
+  undo snapshot taken before the turn carries the
+  pre-turn preset, so undo and redo restore each
+  orientation's own. One new test,
+  `aspect_preset_turns_with_the_crop`, pins the swap
+  table and walks a 400x300 editor through select
+  4:3, rotate to a 300x400 frame standing 3:4 with
+  the frame ratio matching the preset, rotate back
+  to 4:3, and undo and redo across the turn. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero. Gate once thin
+  on the lane box folk-gpui-photo-editor
+  (concise-giraffe-11213, https clone of the pushed
+  branch at `1bcc02e`, apt deps for dbus, xkbcommon,
+  wayland, fontconfig, freetype, alsa, udev, cmake
+  and clang installed on the box): fmt `--all
+  --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0, and `cargo
+  test -p gpui-app` 1128 passed and 0 failed
+  (2 ignored doc tests), the one new test included.
+  Still UNVERIFIED: the turned preset chip and the
+  first crop drag after a rotate in a real GPU
+  window, a live edit and send of a real photo
+  against the second number, the native editor diff
+  for section 12, Windows and macOS. The parity map
+  photo editor item stands unchecked.

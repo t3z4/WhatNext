@@ -117,6 +117,28 @@ impl CropAspect {
             Self::NineSixteen => Some(9.0 / 16.0),
         }
     }
+
+    /// The preset describing the same framed rectangle
+    /// after a quarter turn of the image. Turning the
+    /// crop swaps its pixel width and height, so its
+    /// ratio inverts: a 4:3 frame stands 3:4 on the
+    /// turned image, and 16:9 stands 9:16. Free and
+    /// Square invert to themselves, and Original already
+    /// resolves against the turned image, so those three
+    /// stand. Without the swap the selected chip names a
+    /// ratio the frame no longer has, and the next crop
+    /// drag reshapes the frame back to the stale ratio
+    /// instead of answering the pointer.
+    #[must_use]
+    pub fn turned(self) -> Self {
+        match self {
+            Self::FourThree => Self::ThreeFour,
+            Self::ThreeFour => Self::FourThree,
+            Self::SixteenNine => Self::NineSixteen,
+            Self::NineSixteen => Self::SixteenNine,
+            Self::Free | Self::Original | Self::Square => self,
+        }
+    }
 }
 
 /// The editor's tools, in native toolbar order after crop:
@@ -413,7 +435,11 @@ impl PhotoEditor {
     /// Turn the working image a quarter turn clockwise:
     /// the elements and the crop turn with it, so a framed
     /// crop survives a rotate instead of silently widening
-    /// back to the full frame.
+    /// back to the full frame, and the aspect preset turns
+    /// with the crop it describes, so the selected chip
+    /// keeps naming the frame's standing ratio. The undo
+    /// snapshot taken first carries the pre-turn preset,
+    /// so undo and redo restore each orientation's own.
     pub fn rotate(&mut self) {
         self.push_undo();
         let (w, h) = self.image_size();
@@ -421,6 +447,7 @@ impl PhotoEditor {
         self.image = self.image.rotate90();
         self.rotations = (self.rotations + 1) % 4;
         self.crop = rotated_crop(self.crop);
+        self.aspect = self.aspect.turned();
         self.refresh_preview();
     }
 
@@ -2947,6 +2974,49 @@ mod tests {
             assert!((got - want).abs() < 1e-6, "{turned:?} vs {crop:?}");
         }
         assert_eq!(rotated_crop([0.0, 0.0, 1.0, 1.0]), [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    /// The aspect preset turns with the crop it
+    /// describes: turning the frame inverts its pixel
+    /// ratio, so a 4:3 preset stands 3:4 after one
+    /// rotate and 4:3 again after the next, the chip
+    /// naming the ratio the frame actually has at each
+    /// step. Free, Square and Original invert to
+    /// themselves. Undo restores the pre-turn preset
+    /// with the pre-turn frame.
+    #[test]
+    fn aspect_preset_turns_with_the_crop() {
+        assert_eq!(CropAspect::SixteenNine.turned(), CropAspect::NineSixteen);
+        assert_eq!(CropAspect::NineSixteen.turned(), CropAspect::SixteenNine);
+        for standing in [CropAspect::Free, CropAspect::Original, CropAspect::Square] {
+            assert_eq!(standing.turned(), standing);
+        }
+        let mut editor =
+            PhotoEditor::new(1, ChatId(1), image::DynamicImage::new_rgb8(400, 300), Vec::new());
+        editor.select_aspect(CropAspect::FourThree);
+        let frame_ratio = |editor: &PhotoEditor| {
+            let (w, h) = editor.image_size();
+            (editor.crop[2] - editor.crop[0]) * w as f32
+                / ((editor.crop[3] - editor.crop[1]) * h as f32)
+        };
+        assert!((frame_ratio(&editor) - 4.0 / 3.0).abs() < 1e-6);
+        editor.rotate();
+        assert_eq!(editor.image_size(), (300, 400));
+        assert_eq!(editor.aspect, CropAspect::ThreeFour);
+        assert!(
+            (frame_ratio(&editor) - editor.aspect.ratio(0.75).expect("locked")).abs() < 1e-6,
+            "the preset names the turned frame: {:?}",
+            editor.crop
+        );
+        editor.rotate();
+        assert_eq!(editor.aspect, CropAspect::FourThree);
+        assert!((frame_ratio(&editor) - 4.0 / 3.0).abs() < 1e-6);
+        editor.undo();
+        assert_eq!(editor.aspect, CropAspect::ThreeFour);
+        assert_eq!(editor.image_size(), (300, 400));
+        editor.redo();
+        assert_eq!(editor.aspect, CropAspect::FourThree);
+        assert_eq!(editor.image_size(), (400, 300));
     }
 
     #[test]
