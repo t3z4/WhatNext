@@ -21140,3 +21140,41 @@ window paint, Windows and macOS.
   pairs, live call behaviour against a real
   account, GPU window paint and frame time, Windows
   and macOS.
+- New chat lane (branch `feat/gpui-new-chat` over
+  `282ed1be`), auditing the new chat, contact, group,
+  broadcast and message-yourself region. The broadcast
+  lists page painted its search pill like every list
+  page, but the page owned no query buffer: typing
+  stood nowhere, the painted lists never filtered and
+  the keyboard rows walked every list. The page now
+  owns its query through the same `query` and
+  `set_query` seam as the other list pages, the body
+  and the keyboard rows filter through one
+  `broadcast_list_matches` name check, the labels page
+  rule, and a query with no hit paints the shared
+  no-results state under the new-list row while an
+  account with no lists keeps the native empty state.
+  One new test,
+  `broadcast_lists_search_filters_the_lists`, pins the
+  pill standing, the query reading back, the filtered
+  keyboard row and the empty no-hit walk. The
+  no-match state names its title and caption keys the
+  catalog already carried at their other page sites,
+  so the i18n pins settle at 3092 checked and 7374
+  dotted, 1830 central keys and 575 GPUI-only, pin
+  delta plus two and plus two with no catalog row
+  added. Gate once thin on the lane box
+  (folk-upstash-82, assuring-quagga-90442, fresh clone
+  reset to the lane code head `65ffa49f`, the missing
+  `libxkbcommon-x11-dev` system package installed on
+  the box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and the gpui-app tests 1118 passed and 0 failed
+  (2 ignored doc tests), the one new test included.
+  Still UNVERIFIED: the broadcast lists page painted
+  against a real account in light and dark, no
+  numeric visual diff against the native client ran
+  for this surface, native reference pixel pairs,
+  live broadcast behaviour against a real account,
+  GPU window paint and frame time, Windows and macOS.
+  No parity map item rises to checked on this lane.
