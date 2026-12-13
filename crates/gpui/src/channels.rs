@@ -497,6 +497,46 @@ pub const fn directory_body_state(
     }
 }
 
+/// What stands below the directory rows for one frame.
+/// A failure over standing entries is a retry, whether
+/// the caller filed it as [`LoadState::PartialFailed`]
+/// or as a plain [`LoadState::Failed`] beside the rows
+/// it still holds: the rows stay, so the failure rides
+/// below them instead of vanishing, and it never shares
+/// the frame with a load-more ask. A fetch already in
+/// flight asks for nothing more, so a second page cannot
+/// be requested over the first. Load more stands only
+/// on a settled answer that says more pages stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryFooter {
+    /// Nothing below the rows.
+    None,
+    /// The failed fetch and its retry.
+    Retry,
+    /// The next page ask.
+    LoadMore,
+}
+
+/// Classifies the directory footer from where its fetch
+/// stands, how many entries the caller holds, and
+/// whether more pages stand behind them. A failed first
+/// fetch carries its retry in the body itself
+/// ([`DirectoryBody::Failed`]), so the footer stays
+/// empty there rather than doubling it.
+#[must_use]
+pub const fn directory_footer_state(
+    load: &LoadState,
+    entries: usize,
+    has_more: bool,
+) -> DirectoryFooter {
+    match load {
+        LoadState::PartialFailed(_) => DirectoryFooter::Retry,
+        LoadState::Failed(_) if entries > 0 => DirectoryFooter::Retry,
+        LoadState::Ready if has_more => DirectoryFooter::LoadMore,
+        _ => DirectoryFooter::None,
+    }
+}
+
 /// One channel as the caller resolved it: the roster row
 /// facts (preview, time, unread) folded with the backend
 /// metadata the roster cannot say (role, follower count,
@@ -3562,26 +3602,35 @@ fn directory_body<T: 'static>(
             .collect();
         body = body.children(painted);
     }
-    if matches!(props.directory_load, LoadState::PartialFailed(_)) {
-        body = body.child(partial_failed_row(
-            theme,
-            locale,
-            ChannelsAction::RetryDirectory,
-            cx,
-            on_action,
-        ));
-    } else if props.directory_has_more {
-        body =
-            body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(pill_button(
+    match directory_footer_state(
+        props.directory_load,
+        props.directory.len(),
+        props.directory_has_more,
+    ) {
+        DirectoryFooter::Retry => {
+            body = body.child(partial_failed_row(
                 theme,
-                "channels-directory-more",
-                s("channels.find_caption", locale).to_owned(),
-                true,
-                false,
-                ChannelsAction::LoadMoreDirectory,
+                locale,
+                ChannelsAction::RetryDirectory,
                 cx,
                 on_action,
-            )));
+            ));
+        }
+        DirectoryFooter::LoadMore => {
+            body = body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(
+                pill_button(
+                    theme,
+                    "channels-directory-more",
+                    s("channels.find_caption", locale).to_owned(),
+                    true,
+                    false,
+                    ChannelsAction::LoadMoreDirectory,
+                    cx,
+                    on_action,
+                ),
+            ));
+        }
+        DirectoryFooter::None => {}
     }
     body
 }
@@ -6092,6 +6141,29 @@ mod tests {
             directory_body_state(&LoadState::PartialFailed(None), 2, 2, false),
             DirectoryBody::Rows
         );
+        // The footer follows the same frame: a failure
+        // over standing entries retries below them, filed
+        // either way, and never beside a load-more ask; a
+        // fetch in flight asks for no second page; load
+        // more stands only on a settled answer with more
+        // behind it, and the failed first fetch keeps its
+        // single retry in the body.
+        assert_eq!(
+            directory_footer_state(&LoadState::PartialFailed(None), 2, true),
+            DirectoryFooter::Retry
+        );
+        assert_eq!(
+            directory_footer_state(&LoadState::Failed(None), 2, true),
+            DirectoryFooter::Retry
+        );
+        assert_eq!(
+            directory_footer_state(&LoadState::Failed(None), 0, true),
+            DirectoryFooter::None
+        );
+        assert_eq!(directory_footer_state(&LoadState::Loading, 2, true), DirectoryFooter::None);
+        assert_eq!(directory_footer_state(&LoadState::Unavailable, 0, true), DirectoryFooter::None);
+        assert_eq!(directory_footer_state(&LoadState::Ready, 2, true), DirectoryFooter::LoadMore);
+        assert_eq!(directory_footer_state(&LoadState::Ready, 2, false), DirectoryFooter::None);
         // The unavailable words stand in both locales and
         // differ from the answered-empty words.
         for locale in [Locale::En, Locale::Id] {

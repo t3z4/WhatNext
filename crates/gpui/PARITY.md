@@ -20121,3 +20121,49 @@ window paint, Windows and macOS.
   GPU window paint and frame time, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+
+- Channels directory lane (branch
+  `feat/gpui-channels-directory`, base `579a56fb`):
+  the Find channels footer now follows the same
+  frame the body classifies, through one pure
+  `directory_footer_state` beside
+  `directory_body_state`. Before, the footer read
+  only `PartialFailed` for its retry and otherwise
+  offered load more whenever the caller said more
+  pages stand, so a plain `Failed` beside standing
+  entries painted no retry at all and could still
+  offer the next page, and a fetch already in
+  flight could be asked for a second page over the
+  first. Now a failure over standing entries
+  retries below them filed either way, load more
+  stands only on a settled `Ready` answer with
+  more behind it, and the failed first fetch keeps
+  its single retry in the body. No directory fetch
+  was invented: the shell still passes
+  `LoadState::Unavailable`, the honest notice
+  stands alone, and no contract was faked. The
+  existing `directory_body_states_stay_honest`
+  test gains the footer transitions. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted. Lane gate
+  on the Upstash box folk-shell51
+  (generous-hyena-99932, https clone reset to
+  `579a56fb` plus the lane patch with sha256
+  74be8ab4c13d2005da7c7ddb19fd5476b719c9898199b72c87713948148fc314
+  identical local and box before this entry): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1097
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1097 at the base, assertions added to an
+  existing test). Still UNVERIFIED: the directory
+  has no backend contract, so no directory rows,
+  categories, paging or follow from the directory
+  paint against real data; no curated native
+  WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against the
+  native client ran and no parity map item rises
+  to checked on this lane; GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
+  The GPUI client is still a wired demo, not a
+  usable WhatsApp client.
