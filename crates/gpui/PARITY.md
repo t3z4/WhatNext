@@ -15888,3 +15888,62 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, the About sub-page painted live in a
   real window, live QR pairing, Windows and macOS.
+- Batch 50 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 49 integration
+  `940d1e2`), the chat list search audited against
+  the egui pill and shortcut handler and the batch
+  49 chat list entry, which made the pill, its clear
+  disc and the empty-state link keyboard stops. The
+  Escape way out of search was one press doing both
+  egui steps at once, and only while the field held
+  the edit: a standing query cleared and the edit
+  surrendered together, leaving the ring on the pill
+  or on the clear disc the clear had just unpainted,
+  and a query left standing by a chip or row pick
+  answered no Escape at all, so the press closed the
+  conversation under a query it left standing. The
+  egui rule is two steps: a live query clears first
+  and the press goes no further, wherever the
+  keyboard stands on the list, and only an
+  already-empty field surrenders its edit. The step
+  now stands as one `search_escape` rule the shell
+  Escape branch reads whole: the clear keeps the
+  edit and the ring where they stood, bar a ring on
+  the clear disc or the empty-state link, which the
+  clear unpaints, so that ring parks on the row
+  list; the surrender parks a pill or disc ring on
+  the list, the ring and the edit leaving together;
+  neither standing leaves the press to the layer
+  behind, so only the press after the surrender
+  closes the conversation. One new test locks the
+  step rule over the live and empty query with and
+  without the edit, and one new headless shell test
+  walks the clear, the surrender, the disc-ring
+  clear with no edit standing and the closing press
+  after. No i18n string changed, so the pins stand
+  at 3050 checked and 7343 dotted, 1829 central
+  keys and 574 GPUI-only, recounted by the pin
+  tests in the gate below. Gate on the lane box
+  (folk-chatlist49, direct-goshawk-46484, rust large
+  aarch64, https clone reset to `1c683ae` plus the
+  patch from `1c683ae` to the lane tree with sha256
+  d615458ffd3d2a951e0a31fe48296d87d3b5f3a5e567068d1760e2992e335234
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after; the first test run outlived
+  the client read timeout and its output was lost,
+  so both test configurations were re-run whole to
+  a box log and read from there): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 1023 gpui-app tests passed in
+  the default configuration (1022 before, 1 new)
+  and 1076 with `headless-shots` (1074 before, 2
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the slice moves no paint, only which layer
+  one Escape press answers. Still UNVERIFIED: the
+  two Escape steps in a real GPU window over a real
+  account, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.

@@ -24376,6 +24376,14 @@ impl Shell {
         // single-pane conversation page stands for the
         // return while the press peels the painted
         // conversation layers and then the page itself.
+        // The chat search step reads the standing query
+        // and edit once, before any body branch moves
+        // either; the branches ahead of it return or
+        // stand exclusive, so it cannot go stale.
+        let search_step = chat_list::search_escape(
+            !self.search_text.is_empty() || !self.search_query.is_empty(),
+            self.text_target == TextTarget::ChatSearch,
+        );
         if self.settings_painted() && self.gradient_editor.is_some() {
             let editor = self.gradient_editor.take().expect("checked standing");
             self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
@@ -24462,12 +24470,45 @@ impl Shell {
             // behind it.
             self.chat_selection = None;
             self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
-        } else if self.panel_is(Destination::Chats) && self.text_target == TextTarget::ChatSearch {
-            self.text_target = TextTarget::None;
-            self.search_text.clear();
-            self.search_query.clear();
-            self.view.clear_search();
-            self.prune_selection();
+        } else if self.panel_is(Destination::Chats) && search_step.is_some() {
+            // The egui two-step way out of search: a live
+            // query clears first and the press goes no
+            // further, wherever the keyboard stands on
+            // the list, so Escape never closes the
+            // conversation under a query it left standing;
+            // only an already-empty field surrenders its
+            // edit. The clear keeps the edit and the ring
+            // where they stood, bar a ring on the clear
+            // disc or the empty-state link, which the
+            // clear unpaints, so that ring parks on the
+            // row list instead of a control that left.
+            // The surrender parks a pill or disc ring on
+            // the list the same way, the ring and the
+            // edit leaving together.
+            match search_step {
+                Some(chat_list::SearchEscape::ClearQuery) => {
+                    self.search_text.clear();
+                    self.search_query.clear();
+                    self.view.clear_search();
+                    self.prune_selection();
+                    if matches!(
+                        self.focus_stop.as_deref(),
+                        Some(chat_list::FOCUS_SEARCH_CLEAR | chat_list::FOCUS_EMPTY_LINK)
+                    ) {
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                    }
+                }
+                Some(chat_list::SearchEscape::SurrenderEdit) => {
+                    self.text_target = TextTarget::None;
+                    if matches!(
+                        self.focus_stop.as_deref(),
+                        Some(chat_list::FOCUS_SEARCH | chat_list::FOCUS_SEARCH_CLEAR)
+                    ) {
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                    }
+                }
+                None => {}
+            }
         } else if self.conversation_painted() && self.recording.is_some() {
             // Escape cancels a live recording before it
             // can close the chat over a hot microphone,
@@ -37550,6 +37591,53 @@ mod tests {
                 faces.iter().all(|(_, passed)| *passed),
                 "sheet and conversation page do not carry root navigation: {faces:?}"
             );
+        });
+    }
+
+    /// Escape leaves the chat search the egui way: a
+    /// live query clears first and the press goes no
+    /// further, the edit and the conversation standing,
+    /// whether the field holds the edit or the ring
+    /// stands on the clear disc the clear unpaints;
+    /// the next press surrenders the empty field and
+    /// parks its ring on the row list, and only the
+    /// press after that closes the conversation.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn escape_clears_the_chat_search_before_surrendering_it() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.destination = Destination::Chats;
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.open_chat = Some(chat);
+            shell.search_text = "emma".to_owned();
+            shell.search_query = "emma".to_owned();
+            shell.text_target = TextTarget::ChatSearch;
+            shell.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+            shell.escape(cx);
+            assert!(shell.search_text.is_empty() && shell.search_query.is_empty());
+            assert_eq!(shell.text_target, TextTarget::ChatSearch, "the edit stands");
+            assert_eq!(shell.focus_stop.as_deref(), Some(chat_list::FOCUS_SEARCH));
+            assert_eq!(shell.open_chat, Some(chat), "the conversation stands");
+            shell.escape(cx);
+            assert_eq!(shell.text_target, TextTarget::None, "the empty field surrenders");
+            assert_eq!(shell.focus_stop.as_deref(), Some(chat_list::FOCUS_LIST));
+            assert_eq!(shell.open_chat, Some(chat), "the conversation still stands");
+            // A live query clears the same way with no
+            // edit standing and the ring on the clear
+            // disc: the disc unpaints, so the ring parks
+            // on the row list, and the conversation
+            // stands for the next press.
+            shell.search_text = "emma".to_owned();
+            shell.search_query = "emma".to_owned();
+            shell.focus_stop = Some(chat_list::FOCUS_SEARCH_CLEAR.to_owned());
+            shell.escape(cx);
+            assert!(shell.search_text.is_empty() && shell.search_query.is_empty());
+            assert_eq!(shell.text_target, TextTarget::None);
+            assert_eq!(shell.focus_stop.as_deref(), Some(chat_list::FOCUS_LIST));
+            assert_eq!(shell.open_chat, Some(chat), "the clear takes the press");
+            shell.escape(cx);
+            assert_eq!(shell.open_chat, None, "the next press closes the conversation");
         });
     }
 

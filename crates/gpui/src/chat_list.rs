@@ -203,6 +203,35 @@ pub fn control_action(stop: &str) -> Option<ChatListAction> {
     }
 }
 
+/// What one Escape press does to the chat search, the
+/// egui two-step way out: a live query clears first and
+/// the press goes no further, wherever the keyboard
+/// stands on the list, and only an already-empty field
+/// surrenders its edit. `None` while no query stands and
+/// the field holds no edit, so the press peels the layer
+/// behind the list instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchEscape {
+    /// Clear the live query and stay: the edit and the
+    /// ring stand where they stood, bar a ring on a
+    /// control the clear unpaints.
+    ClearQuery,
+    /// Surrender the empty field's edit.
+    SurrenderEdit,
+}
+
+/// The Escape step for the standing query and edit.
+#[must_use]
+pub fn search_escape(query_live: bool, editing: bool) -> Option<SearchEscape> {
+    if query_live {
+        Some(SearchEscape::ClearQuery)
+    } else if editing {
+        Some(SearchEscape::SurrenderEdit)
+    } else {
+        None
+    }
+}
+
 /// The focus stop one selection-bar bulk action stands
 /// on, so a pointer pick and the keyboard record agree.
 #[must_use]
@@ -2203,6 +2232,19 @@ fn empty_state<T: 'static>(
 mod tests {
     use super::*;
     use crate::model::ChatId;
+
+    #[test]
+    fn search_escape_clears_a_live_query_before_surrendering() {
+        // The egui two-step way out: a live query
+        // clears first whether or not the field holds
+        // the edit, an empty field surrenders only
+        // while it holds the edit, and neither standing
+        // leaves the press to the layer behind.
+        assert_eq!(search_escape(true, true), Some(SearchEscape::ClearQuery));
+        assert_eq!(search_escape(true, false), Some(SearchEscape::ClearQuery));
+        assert_eq!(search_escape(false, true), Some(SearchEscape::SurrenderEdit));
+        assert_eq!(search_escape(false, false), None);
+    }
 
     #[test]
     fn snapshot_orders_pinned_first_and_hides_archived() {
