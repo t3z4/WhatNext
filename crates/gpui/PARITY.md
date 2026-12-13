@@ -19864,3 +19864,36 @@ report at `missing_tiles=0` in both. A fourth fix
   window paint and frame time, Windows and macOS. The
   GPUI client is still a wired demo, not a usable
   WhatsApp client.
+- Status composer lane (status round, base `d406195d`):
+  the Aa font cycle now previews the face it posts. The
+  stage and the Aa glyph read weight alone before, so
+  the script and courier faces stood identical to the
+  system face while posting different protocol fonts;
+  the egui composer previews each face whole through
+  `composer_font_id` (semibold, oblique, monospace,
+  proportional) at both the 19pt Aa glyph and the 32pt
+  centred stage text. `composer_font_preview` ports
+  that table beside `composer_font_value`, the courier
+  naming the platform monospace family the rich text
+  run names because GPUI does not resolve the generic
+  name, and both composer render sites paint weight,
+  oblique and family from the one preview. One new
+  test, `composer_font_preview_stands_in_each_aa_face`,
+  locks each Aa index and the cycle wrap. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins stand
+  at 3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the lane box
+  (folk-labels49, immense-warthog-00547, https fetch
+  reset to the pushed branch head, box paused after):
+  fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1093 gpui-app tests passed, 0 failed, the new
+  test named ok in the log. Still UNVERIFIED: the
+  oblique and monospace previews painting in a real
+  GPU window, the platform monospace family resolving
+  on Windows and macOS, native-reference pixel pairs
+  and any numeric visual diff, posting a text status
+  in each face from a live account, and live QR
+  pairing. The parity map section 7 composer item
+  stands unchecked.
