@@ -84,8 +84,10 @@
 //! state, a fetch in flight renders loading rows and never
 //! the empty text, and a failure says so with its retry.
 //! A channel with no photo keeps the channel glyph disc, a post
-//! with no view count paints none (the egui shell draws no
-//! view counts; none reach it), and the follower sample
+//! with no view count paints none and a follower or guest
+//! paints none either (the server reports counters to admins
+//! and the owner alone, so one on hand after a downgrade is
+//! stale; egui `views_hidden`), and the follower sample
 //! is labelled a sample while the caller says it is one.
 //! Channel posts carry no forward and no star row, the
 //! media module's settled rule.
@@ -709,7 +711,7 @@ pub struct Post {
     /// The post was edited after posting.
     pub edited: bool,
     /// View count, only when the caller truly has one;
-    /// the egui shell draws none and `None` paints none.
+    /// `None` paints none, never a fabricated zero.
     pub views: Option<u64>,
 }
 
@@ -718,6 +720,19 @@ impl Post {
     #[must_use]
     pub fn reaction_total(&self) -> u32 {
         self.reactions.iter().map(|(_, count)| count).sum()
+    }
+
+    /// The view counter this role may see: the server
+    /// reports counters to admins and the owner alone, so
+    /// a follower or guest holding one holds a stale
+    /// counter from before a downgrade and paints none
+    /// (egui `views_hidden` in the bubble tail).
+    #[must_use]
+    pub const fn visible_views(&self, role: Role) -> Option<u64> {
+        match role {
+            Role::Admin | Role::Owner => self.views,
+            Role::Follower | Role::Guest => None,
+        }
     }
 }
 
@@ -4053,8 +4068,8 @@ fn post_media<T: 'static>(
 
 /// One channel post: the day divider where the stream
 /// opens a day, then the incoming bubble with media,
-/// body, poll, the edited mark, time and view count
-/// where the caller truly has one, and the reaction pills
+/// body, poll, the edited mark, time and the view count
+/// where the role may see one, and the reaction pills
 /// under it. The trailing menu control opens the post
 /// menu, the pointer twin of the native long-press.
 fn post_row<T: 'static>(
@@ -4143,7 +4158,7 @@ fn post_row<T: 'static>(
     if post.edited {
         meta = meta.child(icons::element(Icon::Edit, icons::SIZE_BADGE, colors.text_faint, false));
     }
-    if let Some(views) = post.views {
+    if let Some(views) = post.visible_views(props.open_role()) {
         meta = meta
             .child(icons::element(Icon::Eye, icons::SIZE_BADGE, colors.text_faint, false))
             .child(
@@ -5580,6 +5595,20 @@ mod tests {
         assert!(!Role::Guest.can_unfollow(), "a guest has nothing to leave");
         assert_eq!(Role::Owner.note_key(), Some("channels.role_owner"));
         assert_eq!(Role::Follower.note_key(), None);
+    }
+
+    #[test]
+    fn view_counters_paint_for_admins_and_the_owner_alone() {
+        let mut update = post("1", "Morning update");
+        update.views = Some(12_480);
+        assert_eq!(update.visible_views(Role::Owner), Some(12_480));
+        assert_eq!(update.visible_views(Role::Admin), Some(12_480));
+        // A counter on hand after a downgrade is stale:
+        // followers and guests paint none.
+        assert_eq!(update.visible_views(Role::Follower), None);
+        assert_eq!(update.visible_views(Role::Guest), None);
+        update.views = None;
+        assert_eq!(update.visible_views(Role::Owner), None, "no counter, no zero");
     }
 
     #[test]
