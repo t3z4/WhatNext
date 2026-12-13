@@ -7469,6 +7469,16 @@ impl Shell {
         if self.view.chat(id).is_none() {
             return;
         }
+        // Opening pages the chat's archived history in
+        // first: after a restart the roster seeds from
+        // the archive but the stream cache stands empty,
+        // and the conversation must paint its real
+        // history, not only what this session received.
+        // The latch inside the port keeps a reopen from
+        // re-reading an exhausted archive.
+        if self.backend.page_chat_fully(id) {
+            self.refresh_view();
+        }
         // The unread count at open time, captured before
         // the mark-read below clears the badge: the
         // divider snapshot is taken from it against the
