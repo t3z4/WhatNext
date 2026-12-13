@@ -492,24 +492,37 @@ impl MediaItem {
     /// Whether this item answers a gallery search query. The
     /// caller lowercases nothing; matching is case-insensitive
     /// over caption, sender, chat, file name and link text.
+    /// A view-once item answers only on the lines its tile
+    /// and row paint, sender, chat and a document name: its
+    /// caption and carried link stay sealed here as they do
+    /// on the tile, in the viewer and through
+    /// [`link_payload`](Self::link_payload), so a search
+    /// word can never probe content the gallery must not
+    /// surface, the core rule that view-once content stays
+    /// out of the gallery links.
     #[must_use]
     pub fn matches_query(&self, query: &str) -> bool {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
             return true;
         }
-        let mut haystacks = vec![&self.caption, &self.sender, &self.chat_name];
+        let mut haystacks = vec![&self.sender, &self.chat_name];
+        if !self.view_once {
+            haystacks.push(&self.caption);
+        }
         match &self.kind {
             MediaKind::Document { name, .. } => haystacks.push(name),
-            MediaKind::Link { url, title } => {
+            MediaKind::Link { url, title } if !self.view_once => {
                 haystacks.push(url);
                 haystacks.push(title);
             }
             _ => {}
         }
-        if let Some(link) = &self.link {
-            haystacks.push(&link.url);
-            haystacks.push(&link.title);
+        if !self.view_once {
+            if let Some(link) = &self.link {
+                haystacks.push(&link.url);
+                haystacks.push(&link.title);
+            }
         }
         haystacks.iter().any(|text| text.to_lowercase().contains(&query))
     }
@@ -9151,6 +9164,46 @@ mod tests {
             Some(MediaLink { url: "file:///etc/passwd".to_string(), title: String::new() });
         assert_eq!(open_route_on_tab(&photo, GalleryTab::Links), OpenRoute::LocateInChat);
         assert_eq!(open_route_on_tab(&photo, GalleryTab::Photos), OpenRoute::Viewer);
+    }
+
+    #[test]
+    fn view_once_caption_and_link_stay_out_of_gallery_search() {
+        // The sealed item paints a placeholder tile and no
+        // caption or link anywhere in the gallery, so its
+        // caption and carried link must not answer a search
+        // either; the sender and chat lines the tile and
+        // row do paint still answer, and the same item
+        // unsealed answers on its caption and link whole.
+        let mut photo = item(1, MediaKind::Photo);
+        photo.sender = "Emma".to_string();
+        photo.chat_name = "Weekend".to_string();
+        photo.caption = "harbour lights".to_string();
+        photo.link = Some(MediaLink {
+            url: "https://example/guide".to_string(),
+            title: "Harbour guide".to_string(),
+        });
+        assert!(photo.matches_query("harbour"));
+        assert!(photo.matches_query("example"));
+        photo.view_once = true;
+        assert!(!photo.matches_query("harbour"), "sealed caption answers no search");
+        assert!(!photo.matches_query("example"), "sealed link answers no search");
+        assert!(photo.matches_query("emma"), "the painted sender still answers");
+        assert!(photo.matches_query("weekend"), "the painted chat still answers");
+        assert!(photo.matches_query(""), "no query narrows nothing away");
+        // A view-once document row paints its file name, so
+        // the name answers while its caption stays sealed.
+        let mut document = item(
+            2,
+            MediaKind::Document {
+                name: "report".to_string(),
+                size_bytes: Some(2048),
+                page_count: None,
+            },
+        );
+        document.caption = "harbour lights".to_string();
+        document.view_once = true;
+        assert!(document.matches_query("report"));
+        assert!(!document.matches_query("harbour"));
     }
 
     #[test]
