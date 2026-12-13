@@ -19785,12 +19785,12 @@ mod tests {
         live.apply_wire_event(WireEvent::MediaSaved {
             chat_jid: DM.to_owned(),
             message_id: "m1".to_owned(),
-            path: "/tmp/field-notes".to_owned(),
+            path: "/tmp/notes.pdf".to_owned(),
         });
         assert!(live.drain_events().iter().any(|event| matches!(
             event,
             PortEvent::MediaSaved { message_id, path }
-                if *message_id == seeded_id && path == "/tmp/field-notes"
+                if *message_id == seeded_id && path == "/tmp/notes.pdf"
         )));
         live.apply_wire_event(WireEvent::MediaDownloadFailed {
             chat_jid: DM.to_owned(),
