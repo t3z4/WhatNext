@@ -21944,3 +21944,39 @@ unchanged. Still UNVERIFIED: the resting sections in a
 real GPU window against native reference shots, and
 any live away or greeting save, which no linked-device
 command backs yet.
+
+## Business round integration: section thirteen lands with its gate
+
+The five business lanes merged into gpui in order:
+catalog add tap stops before the product row
+(267899a7), business profile fetch failure message
+(1e949cf0), order detail without a load state settles
+unavailable (01a8cbe4), business label edit door split
+from the filter row (ae29ee93), away and greeting
+sections rest while off or unavailable (daf3b948).
+Independent surface criticism then returned one
+blocking finding: the hours lane dropped only the
+module focus paint, while the shell typing target
+still edited the faint field, so the fix above landed
+as PR #696 (be1a0e87, merge a975452e) with a headless
+shell test, and the i18n pins the tools lane moved
+repin 3092 to 3094 and 7374 to 7376 as PR #697
+(395b5476, merge 628e8e0b), no catalog row added.
+Orders and payments stay honestly unavailable with
+their reason stated up front; no command contract
+backs them, and that is a recorded limit, not parity.
+Full gate on folk-integrate49 at daf3b948: fmt exit 0,
+clippy default and headless-shots exit 0, test 1138
+default and 1193 headless-shots with only the two
+i18n pins failing, capture 310 PNG missing_tiles=0
+on 310 of 310, check --features whatsapp exit 0.
+Closing gate at 395b5476: fmt 0, clippy 0 and 0,
+test 1140 default and 1196 headless-shots, 0 failed,
+whatsapp check 0; capture stands from daf3b948
+because the delta after it is the shell typing test
+and the pins alone. Still UNVERIFIED: every business
+surface in a real GPU window against native reference
+shots, live catalog, label, profile and order data,
+Windows and macOS. No parity map business item is
+checked; there is no numeric screenshot diff against
+a native desktop reference yet.
