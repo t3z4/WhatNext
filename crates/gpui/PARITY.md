@@ -19336,3 +19336,29 @@ report at `missing_tiles=0` in both. A fourth fix
   live conversation behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Composer round emoji lane (branch
+  `feat/gpui-composer-emoji`, base `3b105267`): the
+  device emoji family registration now reaches the
+  fallback list. Before this lane the fallback named
+  only the three known families, so a Linux device
+  whose fontconfig `emoji` answer is another color
+  face (Twemoji is the common one) registered that
+  font under its own family name and then never named
+  it, leaving the picker and skin tone row painting
+  tofu behind a registered, unused font; the old log
+  line said as much. The egui shell never had the hole
+  because it registers the discovered bytes under its
+  own font name, while GPUI resolves by family name.
+  Registration now remembers the family it actually
+  found, from the backend name diff across `add_fonts`
+  or the fontconfig family answer (which also takes
+  the already resolvable shortcut the known three
+  take, with no file read), and `font_fallbacks` puts
+  that device family first ahead of the known three,
+  never twice. Pure tests cover the fontconfig family
+  parse, the backend diff and the fallback order. No
+  i18n string changed and no lookup site was added or
+  removed, so the pin delta is zero. Still UNVERIFIED:
+  color emoji pixels in a real window on a device
+  whose emoji font is outside the known three, and
+  Windows and macOS.
