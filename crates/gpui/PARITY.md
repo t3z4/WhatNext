@@ -17862,3 +17862,34 @@ report at `missing_tiles=0` in both. A fourth fix
   egui segmentation floors exactly, native-reference
   pixel pairs, GPU window paint and frame time,
   live QR pairing, Windows and macOS.
+- Batch 56 media lane (branch `feat/gpui-media49` over
+  batch 55 integration `3044768`), auditing the photo
+  viewer zoom against the egui viewer, whose transport
+  gaps batch 55 settled and are not repeated. The zoom
+  scale stood invented below fit: it clamped at 0.25,
+  so zooming out from fit shrank the photo inside the
+  stage step by step, where the egui `ViewerZoom` scale
+  clamps at 1.0 and zooming out at fit leaves the photo
+  fitted, its minus step the same 1.25 divisor and its
+  cap the same four times fit. Both zoom steps now
+  clamp at 1.0 to 4.0 whole, so no standing below fit
+  is reachable from the viewer state. The standing
+  viewer walk test grows the zoom out at fit staying
+  fitted and twenty zoom outs from the cap flooring at
+  fit beside the cap it already locked. No i18n string
+  changed, so the pins stand at 3081 checked and 7365
+  dotted, 1829 central keys and 574 GPUI-only,
+  unrecounted here. No gate ran on the lane: the batch
+  gate runs once at the end on the coordinator box, so
+  compilation, the extended test and the pin recount
+  stand UNVERIFIED, and no capture ran, so the shot
+  count the docs name stands at 310. Still UNVERIFIED:
+  the fitted floor painted live over a real photo in
+  the media viewer, the egui zoom gestures this state
+  does not carry (wheel and pinch toward the pointer,
+  double click toggling fit and twice fit, drag pan
+  while zoomed) and the painted zoom buttons the egui
+  viewer does not paint, whose removal stands with the
+  shell action and stop handling outside this lane,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

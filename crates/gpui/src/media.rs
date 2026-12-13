@@ -1037,7 +1037,10 @@ pub fn viewer_overflow_rows(item: &MediaItem) -> Vec<ViewerOverflow> {
 pub struct ViewerState {
     /// The item on stage.
     pub current: MediaId,
-    /// Photo zoom factor, `0.25..=4.0`, 1 is fit.
+    /// Photo zoom factor, `1.0..=4.0`, 1 is fit: the
+    /// egui viewer's scale never drops below fit, so
+    /// zooming out at fit leaves the photo fitted
+    /// rather than shrinking it inside the stage.
     pub zoom: f32,
     /// Header and footer chrome visible.
     pub chrome: bool,
@@ -1098,14 +1101,17 @@ impl ViewerState {
         self.position_in(viewable).is_some_and(|index| index + 1 < viewable.len())
     }
 
-    /// Zoom one step in, clamped.
+    /// Zoom one step in, clamped at four times fit,
+    /// the egui viewer's cap.
     pub fn zoom_in(&mut self) {
-        self.zoom = (self.zoom * 1.25).clamp(0.25, 4.0);
+        self.zoom = (self.zoom * 1.25).clamp(1.0, 4.0);
     }
 
-    /// Zoom one step out, clamped.
+    /// Zoom one step out, clamped at fit: the egui
+    /// scale floors at 1.0, so this never shrinks the
+    /// photo below its fitted size.
     pub fn zoom_out(&mut self) {
-        self.zoom = (self.zoom / 1.25).clamp(0.25, 4.0);
+        self.zoom = (self.zoom / 1.25).clamp(1.0, 4.0);
     }
 
     /// Keyboard for the overlay: arrows walk, Escape asks
@@ -8464,12 +8470,21 @@ mod tests {
         assert!(!viewer.previous(&viewable), "stops at the start");
         assert!(viewer.next(&viewable));
         assert!(!viewer.next(&viewable), "stops at the end");
+        // Zooming out at fit leaves the photo fitted:
+        // the egui scale floors at 1.0 and never shrinks
+        // the photo inside the stage.
+        viewer.zoom_out();
+        assert_eq!(viewer.zoom, 1.0, "zoom out at fit stays fitted");
         viewer.zoom_in();
         assert!(viewer.zoom > 1.0);
         for _ in 0..20 {
             viewer.zoom_in();
         }
         assert_eq!(viewer.zoom, 4.0, "zoom clamps");
+        for _ in 0..20 {
+            viewer.zoom_out();
+        }
+        assert_eq!(viewer.zoom, 1.0, "zoom out floors at fit");
     }
 
     #[test]
