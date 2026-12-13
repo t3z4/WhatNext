@@ -21451,3 +21451,35 @@ window paint, Windows and macOS.
   feature store-restart test 1 passed, all exit 0.
   Still UNVERIFIED: the flag standings across a
   real restart in a GPU window, Windows and macOS.
+- Document bubble caption lane (branch
+  `feat/gpui-document-bubble` over gpui `23a9b67`).
+  The document card painted its caption whenever the
+  body was non-empty, so an uncaptioned document
+  whose body repeats its file name (the egui measure
+  comment's search shape, and the headless-shots
+  fixture's own document) stated the name twice, on
+  the card and again under it. `document_caption`
+  now carries the egui measure and paint rule whole:
+  a body equal to the file's own name paints no
+  caption, a real caption paints even when it reads
+  as the localized kind label an unnamed file stands
+  on, and an empty body paints nothing. The preview
+  banner, size and page sub-line, view-once state
+  and the received file's download chip were audited
+  against egui with no further gap taken this lane.
+  One new test locks the repeated-name, real-caption,
+  empty and unnamed cases. No i18n string changed,
+  pins stand. Lane gate on the fresh Upstash box
+  folk-gpui-document-bubble (ethical-cat-44929, rust
+  large aarch64, https clone of the pushed branch at
+  `ce264be`, system link libraries and libdbus
+  installed on the box, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean, `cargo test -p gpui-app`
+  1128 passed, 0 failed, 0 ignored in the unit
+  suite plus 2 ignored doc tests, all exit 0. Still
+  UNVERIFIED: the document card and its caption line
+  in a real GPU window, a native-reference pixel
+  pair for the card, the download chip against a
+  live linked account, live QR pairing, Windows and
+  macOS.
