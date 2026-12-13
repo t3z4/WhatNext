@@ -17715,3 +17715,40 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 56 status lane (branch `feat/gpui-status49`
+  over batch 55 integration `3044768`), auditing the
+  status viewer keyboard layers against the egui
+  viewer. Two layers stood missing. Escape while the
+  reply field held focus closed the viewer outright,
+  where the egui peel surrenders the reply focus
+  first and the viewer stands, its timer resuming as
+  the pause reason lifts; and the arrow step answered
+  under the viewers sheet (and, at the state seam,
+  while typing a reply), where the egui arrows step
+  only while neither owns them, so the run stepped
+  and the sheet fell with the step. Escape now peels
+  the reply focus between the viewer menu and the
+  viewer, the egui order, and the arrow step eats
+  its press while the reply field is focused or the
+  viewers sheet stands, the stage tap keeping its
+  own narrower sheet-only guard as in egui. One new
+  pure test walks both layers: no step while typing,
+  Escape surrendering the focus with the viewer
+  standing unpaused, the arrows and the closing
+  Escape answering after, and the sheet owning the
+  arrows until its own Escape peel. No i18n string
+  changed, so the pins stand at 3081 checked and
+  7365 dotted, 1829 central keys and 574 GPUI-only,
+  no catalog row added or removed, unrecounted here.
+  No gate ran on the lane: the batch gate runs once
+  at the end on the coordinator box, so compilation,
+  the new test and the pin recount stand UNVERIFIED
+  until it runs, and no capture ran, no standing
+  shot types in the viewer reply field or opens the
+  viewers sheet over an arrow press. Still
+  UNVERIFIED: the reply focus surrender and the held
+  arrows live in a real window over a real account,
+  including the shell text target clearing beside
+  the peel, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
