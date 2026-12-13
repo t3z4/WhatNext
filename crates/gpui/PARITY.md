@@ -18082,3 +18082,34 @@ report at `missing_tiles=0` in both. A fourth fix
   the video stage file outside this lane, native
   reference pixel pairs, GPU window paint and frame
   time, live QR pairing, Windows and macOS.
+- Batch 56 labels lane (branch `feat/gpui-labels49`
+  over `3044768`), auditing the labels and info dock
+  surfaces against the egui panel. The group info
+  dock's Add member row painted the generic nav
+  anatomy, a person-add glyph in the secondary ink
+  beside a primary label with a chevron, where the
+  egui `add_member_row` paints the group-add glyph
+  at 18 pt in the on-accent ink on a filled accent
+  disc of radius 15, the label medium in the accent,
+  and no chevron. The row now paints that anatomy
+  whole in the painted body and past the
+  virtualization line alike: a 30 pt accent disc
+  centred in the 22 pt icon seat with its overhang
+  taken back in negative side margins, so the label
+  line stands where every dock row puts it, the
+  group-add glyph at 18 pt in the on-accent ink on
+  the disc, the label medium in the accent, and no
+  chevron, the drill to the add-participants page
+  unchanged. One new info dock test locks the disc
+  measure and its overhang and the row's glyph,
+  accent standing, bare trailing, label and action
+  in the virtual root. No i18n string changed, so
+  the pin delta is zero and the pins stand
+  unrecounted here. No gate ran on this lane by the
+  batch rule; the gate runs once at batch
+  integration. Still UNVERIFIED: the gate itself,
+  the new test unexecuted, the disc, glyph and
+  accent label painted live in light and dark and
+  at narrow widths, native-reference pixel pairs,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS.
