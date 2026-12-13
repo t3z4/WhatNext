@@ -19785,12 +19785,12 @@ mod tests {
         live.apply_wire_event(WireEvent::MediaSaved {
             chat_jid: DM.to_owned(),
             message_id: "m1".to_owned(),
-            path: "/tmp/notes.pdf".to_owned(),
+            path: "/tmp/field-notes".to_owned(),
         });
         assert!(live.drain_events().iter().any(|event| matches!(
             event,
             PortEvent::MediaSaved { message_id, path }
-                if *message_id == seeded_id && path == "/tmp/notes.pdf"
+                if *message_id == seeded_id && path == "/tmp/field-notes"
         )));
         live.apply_wire_event(WireEvent::MediaDownloadFailed {
             chat_jid: DM.to_owned(),
@@ -23505,7 +23505,7 @@ mod tests {
             data: vec![4; 12],
             mime: "application/pdf".to_owned(),
             caption: "the notes".to_owned(),
-            file_name: Some("notes.pdf".to_owned()),
+            file_name: Some("field-notes".to_owned()),
             seconds: 0,
             view_once: false,
             waveform: None,
@@ -23564,7 +23564,7 @@ mod tests {
                 size_bytes: 12,
             }
         );
-        assert_eq!(rows[1].document_name.as_deref(), Some("notes.pdf"));
+        assert_eq!(rows[1].document_name.as_deref(), Some("field-notes"));
         assert_eq!(
             rows[2].kind,
             LiveMessageKind::Location {
