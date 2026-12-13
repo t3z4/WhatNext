@@ -1462,6 +1462,7 @@ mod tests {
             voice_played: false,
             video_secs: 0,
             gif_playback: false,
+            video_note: false,
             video_source: None,
             video_fetch: crate::model::StatusMediaFetch::Ready,
             poll: None,

@@ -868,6 +868,15 @@ pub(super) fn history_message(
     msg.sticker_ref = super::util::sticker_ref_of(proto);
     carry_media_extras(&mut msg, proto);
     msg.mentions = super::util::mentioned_jids_of(proto);
+    // Quote context, the live path's rule whole: a reply
+    // restored from history keeps its quoted author,
+    // excerpt and stanza ID, or reopening the chat would
+    // strip every quote the live path had painted.
+    if let Some(quoted) = super::util::quoted_context_of(proto) {
+        msg.quoted_sender = quoted.0.map(|author_jid| book.author_label(&author_jid));
+        msg.quoted_body = quoted.1;
+        msg.quoted_id = Some(quoted.2);
+    }
     // The payload states the sender's certified business name
     // on the message itself when the sender holds one. The
     // name is a display source only; the verification tier
@@ -1063,6 +1072,7 @@ pub(in super::super) fn forward_upsert(
 /// other kinds, so this runs unconditionally.
 fn carry_media_extras(msg: &mut LiveMessage, proto: &whatsapp_rust::prelude::wa::Message) {
     msg.gif_playback = super::util::gif_playback_of(proto);
+    msg.video_note = super::util::video_note_of(proto);
     let (animated, lottie) = super::util::sticker_flags_of(proto);
     msg.sticker_animated = animated;
     msg.sticker_lottie = lottie;

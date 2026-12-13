@@ -444,7 +444,8 @@ pub struct MemberRow {
     /// Display name, or the phone number when no name is
     /// known.
     pub label: String,
-    /// About or phone line under the name, when known.
+    /// Phone number for the trailing column, under the
+    /// admin pill, when resolved.
     pub detail: Option<String>,
     /// Community admin: the Group admin tag stands.
     pub admin: bool,
@@ -703,9 +704,9 @@ pub fn member_detail(address: &str, label: &str) -> Option<String> {
 
 /// One member row's painted lines: the name (You for the
 /// self row), the member's own label beside it, and the
-/// detail line under it. The label and the detail are
-/// separate facts and both paint, the egui member row;
-/// neither replaces the other.
+/// number for the trailing column. The label and the
+/// number are separate facts and both paint, the egui
+/// member row; neither replaces the other.
 fn member_lines(
     member: &MemberRow,
     is_self: bool,
@@ -726,11 +727,11 @@ fn member_a11y_label(member: &MemberRow, is_self: bool, locale: Locale) -> Strin
     if let Some(label) = label {
         parts.push(label);
     }
-    if let Some(detail) = detail {
-        parts.push(detail);
-    }
     if member.admin {
         parts.push(s("profile.group_admin", locale).to_owned());
+    }
+    if let Some(detail) = detail {
+        parts.push(detail);
     }
     parts.join(", ")
 }
@@ -1245,6 +1246,13 @@ impl CommunitiesState {
         use CommunitiesAction as A;
         match action {
             A::Back => {
+                // A create in flight holds its page: the
+                // egui form closes on dispatch, so no door
+                // here may leave or edit the draft the
+                // settlement will clear or fail in place.
+                if self.create_pending && self.page == Page::Create {
+                    return true;
+                }
                 self.page = Page::Overview;
                 self.sheet = Sheet::None;
                 self.create_error = None;
@@ -1281,6 +1289,11 @@ impl CommunitiesState {
                 true
             }
             A::FocusField(field) => {
+                if self.create_pending
+                    && matches!(field, Field::CreateName | Field::CreateDescription)
+                {
+                    return true;
+                }
                 self.focused = Some(field);
                 true
             }
@@ -1405,10 +1418,10 @@ impl CommunitiesState {
                 self.sheet = Sheet::None;
                 false
             }
+            A::PickCreatePhoto => self.create_pending,
             A::OpenChat(_)
             | A::RetryLoad
             | A::OpenExamples
-            | A::PickCreatePhoto
             | A::FetchInvite
             | A::CopyInvite(_)
             | A::ResetInvite => false,
@@ -1975,11 +1988,44 @@ fn group_row<T: 'static>(
     div().child(node.apply(row))
 }
 
+/// The member row's admin pill height, the egui row's
+/// 18 pt pill, fully rounded at half its height. The
+/// info dock member row carries the same pill; the two
+/// rows never drift apart.
+const MEMBER_ADMIN_PILL_H: f32 = 18.0;
+/// The admin pill's text step, the egui micro size.
+const MEMBER_ADMIN_PILL_TEXT: f32 = 10.0;
+
+/// One piece of the member row's trailing column, in
+/// paint order: the filled Group admin pill on top, the
+/// phone number under it, both right aligned, the egui
+/// `dock_member_row_labeled` anatomy. The number never
+/// rides under the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MemberTrailing {
+    AdminPill,
+    Number(String),
+}
+
+/// The trailing column for one member: the pill for an
+/// admin, the number when one resolved, neither for a
+/// plain member with no number.
+fn member_trailing(admin: bool, detail: Option<String>) -> Vec<MemberTrailing> {
+    let mut trailing = Vec::new();
+    if admin {
+        trailing.push(MemberTrailing::AdminPill);
+    }
+    if let Some(number) = detail {
+        trailing.push(MemberTrailing::Number(number));
+    }
+    trailing
+}
+
 /// One member row: avatar, name (You for the self row)
-/// with the member's own label beside it, the detail
-/// line under the name, the Group admin tag trailing,
-/// and for admins the kebab menu against everyone but
-/// themselves. Label and detail both paint, the egui
+/// with the member's own label beside it, the trailing
+/// column (admin pill over the phone number), and for
+/// admins the kebab menu against everyone but
+/// themselves. Label and number both paint, the egui
 /// member row.
 #[allow(clippy::too_many_arguments)]
 fn member_row<T: 'static>(
@@ -2022,24 +2068,7 @@ fn member_row<T: 'static>(
                 .child(label),
         );
     }
-    let mut text = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.half))
-        .child(name_line);
-    if let Some(line) = detail {
-        text = text.child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(line),
-        );
-    }
+    let text = div().flex_1().min_w(px(0.0)).overflow_hidden().flex().flex_col().child(name_line);
     let mut row = div()
         .id(("communities-member", position))
         .min_h(px(ROW_H))
@@ -2050,18 +2079,32 @@ fn member_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .child(avatar(theme, &member.label, member.photo.as_ref(), AVATAR))
         .child(text);
-    if member.admin {
-        row = row.child(
-            div()
-                .flex_none()
-                .px(px(theme.spacing.s1_5))
-                .py(px(theme.spacing.half))
-                .rounded(px(theme.radius.tiny))
-                .bg(colors.chip_active.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.accent.gpui())
-                .child(s("profile.group_admin", locale).to_owned()),
-        );
+    let trailing = member_trailing(member.admin, detail);
+    if !trailing.is_empty() {
+        let mut column =
+            div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.half));
+        for piece in trailing {
+            column = column.child(match piece {
+                MemberTrailing::AdminPill => div()
+                    .flex_none()
+                    .h(px(MEMBER_ADMIN_PILL_H))
+                    .px(px(MEMBER_ADMIN_PILL_H / 2.0))
+                    .rounded(px(MEMBER_ADMIN_PILL_H / 2.0))
+                    .bg(colors.accent.gpui())
+                    .flex()
+                    .items_center()
+                    .text_size(px(MEMBER_ADMIN_PILL_TEXT))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.on_accent.gpui())
+                    .child(s("profile.group_admin", locale).to_owned()),
+                MemberTrailing::Number(number) => div()
+                    .flex_none()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_faint.gpui())
+                    .child(number),
+            });
+        }
+        row = row.child(column);
     }
     if own_admin && !is_self {
         row = row.child(icon_button(
@@ -3077,7 +3120,7 @@ fn create_body<T: 'static>(
         .gap(px(theme.spacing.s3));
     if props.live_mode {
         let label = s("community.add_photo", locale).to_owned();
-        let node = a11y::button(label.clone());
+        let node = a11y::button(label.clone()).with_disabled(state.create_pending);
         let disc: AnyElement = match props.create_photo {
             Some(source) => avatar(theme, "", Some(source), CREATE_PHOTO),
             None => div()
@@ -3096,23 +3139,24 @@ fn create_body<T: 'static>(
                 ))
                 .into_any_element(),
         };
-        let step = div()
+        let mut step = div()
             .id("communities-create-photo")
             .flex()
             .flex_col()
             .items_center()
             .gap(px(theme.spacing.s1))
-            .cursor_pointer()
             .child(disc)
             .child(
                 div()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.accent.gpui())
                     .child(label),
-            )
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            );
+        if !state.create_pending {
+            step = step.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, CommunitiesAction::PickCreatePhoto, cx);
             }));
+        }
         body = body.child(node.apply(step));
     }
     body = body
@@ -4117,9 +4161,18 @@ mod tests {
         assert!(!state.apply(CommunitiesAction::SubmitCreate));
         assert!(state.create_pending);
         assert!(state.apply(CommunitiesAction::SubmitCreate), "double press waits");
+        // The pending create holds the whole form, not
+        // just its buttons: no leaving, no field focus,
+        // no new photo pick until it settles.
+        assert!(state.apply(CommunitiesAction::Back));
+        assert_eq!(state.page, Page::Create, "back waits for the settlement");
+        assert!(state.apply(CommunitiesAction::FocusField(Field::CreateName)));
+        assert_eq!(state.focused, None, "create fields rest while pending");
+        assert!(state.apply(CommunitiesAction::PickCreatePhoto), "photo pick waits");
         state.note_create_failed("server said no".to_owned());
         assert!(!state.create_pending);
         assert_eq!(state.create_name, "  Weekend  ", "draft stands for retry");
+        assert!(!state.apply(CommunitiesAction::PickCreatePhoto), "doors reopen on failure");
         assert!(!state.apply(CommunitiesAction::SubmitCreate));
         state.note_create_settled();
         assert_eq!(state.page, Page::Overview);
@@ -4469,17 +4522,40 @@ mod tests {
             member_label: Some("Chair".to_owned()),
             photo: None,
         };
-        // The label rides beside the name and the detail
-        // under it; neither replaces the other.
+        // The label rides beside the name and the number
+        // in the trailing column; neither replaces the
+        // other. The accessible name follows paint order:
+        // name, label, admin pill, number under it.
         assert_eq!(
             member_lines(&member, false, Locale::En),
             ("Emma".to_owned(), Some("Chair".to_owned()), Some("+628123456789".to_owned()))
         );
         assert_eq!(
             member_a11y_label(&member, false, Locale::En),
-            "Emma, Chair, +628123456789, Group admin"
+            "Emma, Chair, Group admin, +628123456789"
         );
         assert_eq!(member_lines(&member, true, Locale::En).0, "You");
+    }
+
+    #[test]
+    fn member_trailing_is_pill_over_number() {
+        // The egui right column whole: filled pill on
+        // top, number under it, each alone when the
+        // other fact is absent, nothing for a plain
+        // member with no resolved number.
+        assert_eq!(
+            member_trailing(true, Some("+628123456789".to_owned())),
+            [MemberTrailing::AdminPill, MemberTrailing::Number("+628123456789".to_owned()),]
+        );
+        assert_eq!(member_trailing(true, None), [MemberTrailing::AdminPill]);
+        assert_eq!(
+            member_trailing(false, Some("+628123456789".to_owned())),
+            [MemberTrailing::Number("+628123456789".to_owned())]
+        );
+        assert!(member_trailing(false, None).is_empty());
+        assert_eq!(MEMBER_ADMIN_PILL_H, 18.0, "the egui pill height");
+        assert_eq!(MEMBER_ADMIN_PILL_H / 2.0, 9.0, "fully rounded, the egui chip radius");
+        assert_eq!(MEMBER_ADMIN_PILL_TEXT, 10.0, "the egui micro text step");
     }
 
     #[test]

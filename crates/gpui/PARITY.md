@@ -20621,6 +20621,127 @@ window paint, Windows and macOS.
   native-reference pixel pairs, live status and
   channel behaviour against a real account, GPU
   window paint and frame time, Windows and macOS.
+- Live-gaps lane (branch `fix/gpui-live-gaps` over
+  `3aaa96e`, PR #665), closing the four gaps the 13 Dec
+  live session left unproven. A reply restored from
+  history dropped its quote whole (the live path filed
+  quoted id, sender and body, the history path filed
+  none); history translation now carries the quote the
+  same way. A round video note arrived in its own wire
+  slot (`ptvMessage`) and was flattened into an
+  ordinary video; the marker now travels as
+  `video_note` through the backend contract, the
+  archive and the model, and the bubble paints the
+  square round tile with no caption line, the meta
+  under it, and a Video note preview and quote label.
+  An outgoing reaction got no success echo from the
+  real backend, so the optimistic write stayed pending
+  forever; the backend now emits the same
+  ReactionUpdate actor Me echo the fake backend sent
+  and the UI settles on. Read receipts were gated on
+  the local read-receipts setting, suppressing the
+  read-self sync and every group receipt, and group
+  receipts named no participant; receipts now always
+  go (the library downgrades direct chats itself),
+  grouped by author in groups, status receipts
+  likewise, and a refused receipt in the backend is
+  spoken instead of swallowed. Seven new or extended
+  tests pin the history quote, the video-note flag on
+  both slots, its archive round trip, the incoming
+  reply quote, the round-note identity, receipts with
+  the setting off, and group receipts by sender. The
+  one new catalog key (`message.video_note`, both
+  locales) moves the pins to 3090 checked and 7372
+  dotted, 1830 central keys and 575 GPUI-only,
+  recounted by the lane gate. Gate thin on the lane
+  box (folk-upstash-41, mighty-ferret-60697) at
+  `7819a90`: fmt `--all --check` clean, clippy
+  `-p backend -p store -p gpui-app --all-targets --
+  -D warnings` clean, backend and store tests 640
+  passed and 0 failed, gpui-app tests 1102 passed
+  with the five i18n pin tests failing on the new
+  key, repinned and rerun 17 of 17 i18n tests green
+  for 1107 in all, check `-p gpui-app --features
+  whatsapp` exit 0. Still UNVERIFIED live: a reply
+  arriving from the second number, blue ticks seen on
+  the sender, a Read receipt arriving, the round tile
+  painted against a native frame, GPU window paint
+  and frame time, Windows and macOS. No parity map
+  item rises to checked on this lane.
+
+
+- Communities create lane (branch
+  `feat/gpui-communities-create` over `c55b3acf`),
+  auditing the create page against the egui form. The
+  pending lock covered only the Cancel and Create
+  buttons: while a creation was in flight the back
+  chevron still left the page, the name and
+  description fields still took focus and typing, and
+  the photo disc still opened the picker, where the
+  egui form closes on dispatch and cannot be edited
+  until it settles. Edits made after dispatch were
+  then cleared by the success settlement or failed
+  in place on a page the user had already left. The
+  lock now holds the whole form: Back, create field
+  focus and the photo pick are eaten while pending,
+  the disc paints disabled with no pointer, and the
+  shell drops typing into the create fields until
+  the settlement; failure reopens every door with
+  the draft standing for retry. The standing
+  `create_guard_eats_blank_and_double_presses` test
+  now pins the held doors and the reopening. No
+  catalog lookup site stands, so the i18n pins settle
+  unchanged at 3086 checked and 7366 dotted, pin
+  delta zero. Gate once thin on the lane box
+  (folk-bugbundle51, closing-bison-57027, clone reset
+  to the lane head): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1093 passed and 0
+  failed (2 ignored). Still UNVERIFIED: creating a
+  community against a live account, the held form
+  painted in light and dark, native reference pixel
+  pairs for the create page, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
+  No parity map item rises to checked on this lane.
+
+
+- Communities members and header lane (branch
+  `feat/gpui-communities-members` over `c55b3acf`),
+  auditing the member row, panel header and Add group
+  bar against the egui surfaces. The member row
+  painted the phone number under the name at body2 in
+  the secondary ink and the Group admin tag as a
+  tinted chip, where the egui `dock_member_row_labeled`
+  anatomy, and the GPUI info dock member row with it,
+  carry a right aligned trailing column: a filled
+  accent pill, 18 pt and fully rounded, medium micro
+  text in the on-accent ink, with the number under it
+  at caption in the faint ink. The row now paints
+  that column whole, pill over number, each alone
+  when the other fact is absent, and the accessible
+  name follows the new paint order. The header and
+  the pinned Add group bar stand as they were. One
+  new test, `member_trailing_is_pill_over_number`,
+  pins the trailing order, the empty case and the
+  pill metrics. No catalog row was added or removed
+  and the one `profile.group_admin` lookup only
+  moved, so the i18n pins settle unchanged at 3086
+  checked and 7366 dotted, pin delta zero. Gate once
+  thin on the lane box (folk-comm-members,
+  choice-possum-99698, created for this lane after
+  the numbered stock boxes refused to resume, system
+  link libraries and libdbus installed on the box,
+  clone reset to the lane head, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and the
+  gpui-app tests 1104 passed and 0 failed, the one
+  new test included. Still UNVERIFIED: the trailing
+  column painted over a real community member list
+  in light and dark, native reference pixel pairs
+  for the community home, GPU window paint and frame
+  time, live QR pairing, Windows and macOS. No
+  parity map item rises to checked on this lane.
+
 
 - Communities home lane (branch
   `feat/gpui-communities-home` over `c55b3acf`),
