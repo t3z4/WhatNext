@@ -17124,3 +17124,47 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 54 conversation lane (branch
+  `feat/gpui-conv49` over batch 53 integration
+  `79a6062`), auditing the composer mention popup
+  against the egui chooser. The highlighted row
+  survived the fragment it was chosen under: typing
+  reset it, but a backspace widening the fragment,
+  a word delete, cut, paste, undo or a caret step
+  inside the fragment kept the row while the match
+  list re-ranked under it, so the popup painted,
+  and Enter and Tab picked, a participant chosen
+  for another fragment instead of the best match
+  standing, where the egui chooser stores its
+  selection under the caret prefix and resets to
+  the first match whenever the prefix moves, the
+  rule the quick reply chooser here already read.
+  The mention highlight now stands keyed to its
+  caret prefix the same way: every read, the
+  painted row, the arrow step and both Enter paths,
+  resolves through the one prefix rule, arrowing
+  records the prefix it chose under, and every
+  edit and caret move re-keys the standing
+  highlight while a fragment stands, so stepping
+  out of a fragment and back starts fresh and a
+  closed chooser keeps its stored selection, the
+  egui discipline whole. One new composer test
+  locks the rule: the same prefix keeps the row
+  clamped as matches narrow, a widened, narrowed
+  or fresh prefix resets to the first match, and
+  no matches name no row. No i18n string changed,
+  so the pins stand at 3080 checked and 7364
+  dotted, 1829 central keys and 574 GPUI-only, no
+  catalog row added or removed, to be recounted
+  by the pin tests in the batch gate. No lane gate
+  ran: static audit only, the gate stands once at
+  the end of the batch on the coordinator box, so
+  compilation, the new test and the pin recount
+  stand UNVERIFIED until it runs, and no capture
+  run, no standing shot arrows the mention popup
+  and then edits its fragment. Still UNVERIFIED:
+  the highlight resetting over a backspace and a
+  caret step in a real window over a real account
+  group, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.
