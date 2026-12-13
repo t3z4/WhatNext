@@ -77,7 +77,10 @@ use std::ops::Range;
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, Stateful};
+use gpui::{
+    div, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, HighlightStyle,
+    Stateful, StyledText,
+};
 
 use crate::a11y;
 use crate::business::{label_color, Label};
@@ -1844,8 +1847,11 @@ fn archived_tag(theme: Theme, locale: Locale) -> Div {
 /// wash and semibold on every match, the standing occurrence
 /// (in-chat search) one step stronger. `current` counts
 /// matches inside this text only; `None` highlights all
-/// alike, the global-results paint. Segments wrap as words
-/// only where the caller gives the div room; row snippets
+/// alike, the global-results paint. One styled run, never a
+/// row of segment divs: a bubble wraps it as prose, and a
+/// one-line row ellipsizes it whole under `truncate`, the
+/// chat-list preview construction, so a long preview can
+/// never wrap a fixed-height row taller. Row snippets
 /// window first through [`snippet_segments`].
 #[must_use]
 pub fn render_highlighted_text(
@@ -1853,34 +1859,56 @@ pub fn render_highlighted_text(
     text: &str,
     query: &str,
     current: Option<usize>,
-) -> Div {
+) -> StyledText {
     let segments: Vec<(String, bool)> = highlight_segments(text, query);
     highlighted_segments(theme, &segments, current)
 }
 
 /// [`render_highlighted_text`] over pre-windowed segments,
 /// for snippets that cut around the first match.
-fn highlighted_segments(theme: Theme, segments: &[(String, bool)], current: Option<usize>) -> Div {
+fn highlighted_segments(
+    theme: Theme,
+    segments: &[(String, bool)],
+    current: Option<usize>,
+) -> StyledText {
     let colors = theme.colors;
+    let (text, marks) = highlighted_run(segments, current);
+    StyledText::new(text).with_highlights(marks.into_iter().map(|(range, standing)| {
+        let wash =
+            if standing { colors.accent.mix(colors.bg_panel, 0.45) } else { colors.selection };
+        (
+            range,
+            HighlightStyle {
+                color: Some(gpui::rgb_to_hsla(colors.text_primary.gpui())),
+                background_color: Some(gpui::rgb_to_hsla(wash.gpui())),
+                font_weight: Some(FontWeight::SEMIBOLD),
+                ..Default::default()
+            },
+        )
+    }))
+}
+
+/// Segments joined into the one run [`highlighted_segments`]
+/// paints, with each match's byte range in the joined text
+/// and whether it is the standing occurrence. Named apart
+/// from the paint so the run the row truncates is the run
+/// the test pins.
+fn highlighted_run(
+    segments: &[(String, bool)],
+    current: Option<usize>,
+) -> (String, Vec<(Range<usize>, bool)>) {
+    let mut text = String::new();
+    let mut marks = Vec::new();
     let mut match_index = 0usize;
-    let spans: Vec<Div> = segments
-        .iter()
-        .map(|(segment, is_match)| {
-            let span = div().child(segment.clone());
-            if !is_match {
-                return span;
-            }
-            let standing = current == Some(match_index);
+    for (segment, is_match) in segments {
+        let start = text.len();
+        text.push_str(segment);
+        if *is_match {
+            marks.push((start..text.len(), current == Some(match_index)));
             match_index += 1;
-            let wash =
-                if standing { colors.accent.mix(colors.bg_panel, 0.45) } else { colors.selection };
-            span.bg(wash.gpui())
-                .rounded(px(theme.radius.tiny))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text_primary.gpui())
-        })
-        .collect();
-    div().flex().flex_wrap().children(spans)
+        }
+    }
+    (text, marks)
 }
 
 /// One search pill: search glyph, query or placeholder, the
@@ -2203,6 +2231,8 @@ fn header<T: 'static>(
 /// with the query highlighted beside the title, so a
 /// preview-only match must show its term instead of
 /// standing unexplained or truncated past the row edge.
+/// The row ellipsizes the windowed run on one line, so the
+/// window only chooses which text the one line carries.
 /// A blank query windows from the start and marks nothing,
 /// the recent-chats resting row.
 fn chat_preview_segments(preview: &str, query: &str) -> Vec<(String, bool)> {
@@ -2237,7 +2267,9 @@ fn chat_row<T: 'static>(
     let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
+            .truncate()
             .text_size(px(theme.type_scale.body))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text_primary.gpui())
@@ -2296,6 +2328,7 @@ fn chat_row<T: 'static>(
             .child(
                 div()
                     .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.body2))
                     .text_color(colors.text_secondary.gpui())
                     .child(highlighted_segments(
@@ -2373,12 +2406,13 @@ fn message_row<T: 'static>(
             snippet_row = snippet_row.child(div().child(kind_label.to_owned()));
         }
     } else {
-        snippet_row =
-            snippet_row.child(div().flex_1().overflow_hidden().child(highlighted_segments(
+        snippet_row = snippet_row.child(
+            div().flex_1().min_w(px(0.0)).overflow_hidden().truncate().child(highlighted_segments(
                 theme,
                 &snippet_segments(&hit.snippet, query, SNIPPET_CHARS),
                 None,
-            )));
+            )),
+        );
     }
     pressable(
         theme,
@@ -4588,6 +4622,33 @@ mod tests {
         // A blank query marks nothing, the recent row.
         let resting = chat_preview_segments("the studio slice", "");
         assert_eq!(resting, vec![("the studio slice".to_owned(), false)]);
+    }
+
+    #[test]
+    fn highlighted_run_joins_segments_into_one_truncatable_run() {
+        // The row paints one styled run under `truncate`,
+        // never a wrapping row of segment divs, so the
+        // joined text and the match ranges inside it are
+        // the layout contract: a long preview ellipsizes
+        // on one line and the highlight rides the bytes
+        // it matched, standing occurrence marked apart.
+        let preview = format!("{}the studio slice{}", "word ".repeat(30), " tail".repeat(30));
+        let segments = chat_preview_segments(&preview, "studio");
+        let (text, marks) = highlighted_run(&segments, None);
+        let joined: String = segments.iter().map(|(s, _)| s.as_str()).collect();
+        assert_eq!(text, joined);
+        assert_eq!(marks.len(), 1);
+        assert_eq!(&text[marks[0].0.clone()], "studio");
+        assert!(!marks[0].1, "no standing occurrence in global results");
+        // In-chat stepping marks only the standing match.
+        let segments = highlight_segments("studio and studio", "studio");
+        let (text, marks) = highlighted_run(&segments, Some(1));
+        assert_eq!(text, "studio and studio");
+        assert_eq!(marks, vec![(0..6, false), (11..17, true)]);
+        // No match, no marks, text whole.
+        let (text, marks) = highlighted_run(&highlight_segments("plain", "absent"), None);
+        assert_eq!(text, "plain");
+        assert!(marks.is_empty());
     }
 
     #[test]
