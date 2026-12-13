@@ -21804,6 +21804,8 @@ stands unavailable, the switch itself rests while
 unavailable, and a schedule or recipients pick that
 still arrives under a resting switch settles unmoved
 instead of changing the page or asking for a picker.
+Switching off also drops the message field focus, so
+typing cannot keep editing the faint field.
 Opening hours and quick replies audited against the
 egui shell in the same pass: interval validation,
 overnight open status, the schedule template summary,

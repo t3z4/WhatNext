@@ -2600,8 +2600,24 @@ impl BusinessState {
                 true
             }
             BusinessAction::ToggleAutoMessage(kind) => {
-                let message = self.auto_message_mut(kind);
-                message.enabled = !message.enabled;
+                let enabled = {
+                    let message = self.auto_message_mut(kind);
+                    message.enabled = !message.enabled;
+                    message.enabled
+                };
+                // The shell edits a message purely from the
+                // focused field, so switching off drops that
+                // focus: typing must not keep changing the
+                // faint field under a resting switch.
+                if !enabled {
+                    let field = match kind {
+                        AutoKind::Away => FieldId::AwayMessage,
+                        AutoKind::Greeting => FieldId::GreetingMessage,
+                    };
+                    if self.focused == Some(field) {
+                        self.focused = None;
+                    }
+                }
                 true
             }
             // The sections under a resting switch offer no
@@ -8073,6 +8089,29 @@ mod tests {
         // Back at the root hands back too.
         state.page = BusinessPage::Tools;
         assert!(!state.apply(BusinessAction::Back));
+    }
+
+    #[test]
+    fn toggling_an_auto_message_off_clears_its_message_focus() {
+        // Switching on keeps the standing focus.
+        let mut state = BusinessState { focused: Some(FieldId::AwayMessage), ..Default::default() };
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert_eq!(state.focused, Some(FieldId::AwayMessage));
+        // Switching off drops its own message focus, so
+        // typing cannot keep editing the faint field.
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert_eq!(state.focused, None);
+        // Another field's focus stands through the toggle.
+        state.focused = Some(FieldId::GreetingMessage);
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert_eq!(state.focused, Some(FieldId::GreetingMessage));
+        // The greeting switch clears its own field the
+        // same way, and only on the way off.
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Greeting)));
+        assert_eq!(state.focused, Some(FieldId::GreetingMessage));
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Greeting)));
+        assert_eq!(state.focused, None);
     }
 
     #[test]
