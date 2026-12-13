@@ -21788,3 +21788,29 @@ window paint, Windows and macOS.
   number, Windows and macOS. The parity map
   archive, search, media and live roster items
   stand unchecked until that evidence lands.
+- Business labels edit door and swatch radio round
+  (section 13 labels lane): the labels row split the
+  egui way, the filter click on the row body left of
+  the edit button and the edit control as its sibling,
+  so opening the editor no longer also filters the
+  chat list through the nested click; the editor
+  swatches answer as radios in the twenty-color set
+  with the standing color checked and its place
+  announced, the egui `draw_label_color_grid` node
+  and the general label editor's construction,
+  instead of plain buttons. The palette, the
+  100-character name cap, the duplicate-name refusal
+  and the save and delete backend doors already
+  matched egui and stand unchanged. One test extends
+  `label_palette_wraps_and_sort_folds_case` over the
+  swatch node. Lane gate on a fresh Upstash box
+  (folk-gpui-biz-labels, busy-bluegill-33218, https
+  clone of the pushed branch, system link libraries
+  installed on the box): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  finished clean and `cargo test -p gpui-app` 1136
+  passed and 0 failed. Still UNVERIFIED: the labels
+  row and editor in a real GPU window against
+  native, a label saved and deleted live to the
+  second number, Windows and macOS. The parity map
+  business item stands unchecked.
