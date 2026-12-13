@@ -910,6 +910,20 @@ pub fn contains_folded(text: &str, query: &str) -> bool {
     query.split_whitespace().all(|token| !phrase_ranges(text, token).is_empty())
 }
 
+/// Whether one row's fields together carry every word of
+/// `query`, each word against any field: the core
+/// `filter_chats` rule the egui chat list searches by, so a
+/// name plus a word from the preview (or a starred sender
+/// plus a word from the body) finds the row the way the
+/// native search does, instead of demanding every word
+/// inside one field. A blank query carries everything, the
+/// resting list.
+fn matches_fields(fields: &[Option<&str>], query: &str) -> bool {
+    query
+        .split_whitespace()
+        .all(|token| fields.iter().flatten().any(|field| !phrase_ranges(field, token).is_empty()))
+}
+
 /// `text` split into `(segment, is_match)` runs for
 /// painting. Adjacent runs alternate, no run is empty, and
 /// the segments concatenate back to `text` exactly.
@@ -1290,15 +1304,17 @@ impl SearchState {
     }
 
     /// Starred rows the page query leaves standing, matched
-    /// on body and chat name.
+    /// word by word across body, chat name and sender.
     #[must_use]
     pub fn visible_starred<'a>(&self, props: &'a SearchProps) -> Vec<&'a StarredItem> {
         props
             .starred
             .iter()
             .filter(|item| {
-                contains_folded(&item.body, &self.starred_query)
-                    || contains_folded(&item.chat_name, &self.starred_query)
+                matches_fields(
+                    &[Some(&item.body), Some(&item.chat_name), item.sender_label.as_deref()],
+                    &self.starred_query,
+                )
             })
             .collect()
     }
@@ -1313,40 +1329,42 @@ impl SearchState {
             .collect()
     }
 
-    /// Label chats the page query leaves standing.
+    /// Label chats the page query leaves standing, matched
+    /// word by word across name and preview.
     #[must_use]
     pub fn visible_label_chats<'a>(&self, props: &'a SearchProps) -> Vec<&'a LabelChat> {
         props
             .label_chats
             .iter()
-            .filter(|chat| contains_folded(&chat.name, &self.label_chats_query))
+            .filter(|chat| {
+                matches_fields(&[Some(&chat.name), Some(&chat.preview)], &self.label_chats_query)
+            })
             .collect()
     }
 
     /// Blocked contacts the page query leaves standing,
-    /// matched on name and detail line.
+    /// matched word by word across name and detail line.
     #[must_use]
     pub fn visible_blocked<'a>(&self, props: &'a SearchProps) -> Vec<&'a BlockedItem> {
         props
             .blocked
             .iter()
             .filter(|item| {
-                contains_folded(&item.name, &self.blocked_query)
-                    || item
-                        .detail
-                        .as_deref()
-                        .is_some_and(|detail| contains_folded(detail, &self.blocked_query))
+                matches_fields(&[Some(&item.name), item.detail.as_deref()], &self.blocked_query)
             })
             .collect()
     }
 
-    /// Archived chats the page query leaves standing.
+    /// Archived chats the page query leaves standing,
+    /// matched word by word across name and preview.
     #[must_use]
     pub fn visible_archived<'a>(&self, props: &'a SearchProps) -> Vec<&'a ArchivedItem> {
         props
             .archived
             .iter()
-            .filter(|item| contains_folded(&item.name, &self.archived_query))
+            .filter(|item| {
+                matches_fields(&[Some(&item.name), Some(&item.preview)], &self.archived_query)
+            })
             .collect()
     }
 
@@ -4909,6 +4927,70 @@ mod tests {
             Some("Family")
         );
         assert!(props.open_label(&SearchPage::Global).is_none());
+    }
+
+    #[test]
+    fn destination_search_matches_word_by_word_across_fields() {
+        // The core filter_chats rule: each query word may land
+        // in a different field of the row, so a name plus a
+        // preview word (or a sender plus a body word) finds
+        // the row, while a word no field carries narrows it
+        // away.
+        let props = SearchProps {
+            starred: vec![StarredItem {
+                chat_id: ChatId(2),
+                message_id: MessageId(2),
+                chat_name: "Studio".to_owned(),
+                sender_label: Some("Liam".to_owned()),
+                body: "menu primitive".to_owned(),
+                date_label: "Today".to_owned(),
+                kind: HitKind::Text,
+                outgoing: false,
+            }],
+            label_chats: vec![LabelChat {
+                chat_id: ChatId(3),
+                name: "Emma".into(),
+                preview: "harbor photos".into(),
+                time_label: "Today".into(),
+                unread_count: 0,
+                mentioned: false,
+                muted: false,
+                pinned: false,
+                group: false,
+            }],
+            blocked: vec![BlockedItem {
+                id: "c1".into(),
+                name: "Liam".into(),
+                detail: Some("@northgate".into()),
+            }],
+            archived: vec![ArchivedItem {
+                chat_id: ChatId(6),
+                name: "Noah".into(),
+                preview: "studio notes".into(),
+                time_label: "Yesterday".into(),
+                unread_count: 0,
+                mentioned: false,
+                muted: false,
+                pinned: false,
+                group: false,
+            }],
+            ..SearchProps::default()
+        };
+        let mut state = SearchState::new();
+        state.starred_query = "liam menu".to_owned();
+        assert_eq!(state.visible_starred(&props).len(), 1, "sender plus body word");
+        state.starred_query = "studio menu".to_owned();
+        assert_eq!(state.visible_starred(&props).len(), 1, "chat name plus body word");
+        state.starred_query = "liam harbor".to_owned();
+        assert!(state.visible_starred(&props).is_empty(), "a word no field carries");
+        state.label_chats_query = "emma harbor".to_owned();
+        assert_eq!(state.visible_label_chats(&props).len(), 1, "name plus preview word");
+        state.blocked_query = "liam northgate".to_owned();
+        assert_eq!(state.visible_blocked(&props).len(), 1, "name plus detail word");
+        state.archived_query = "noah studio".to_owned();
+        assert_eq!(state.visible_archived(&props).len(), 1, "name plus preview word");
+        state.archived_query = "studio".to_owned();
+        assert_eq!(state.visible_archived(&props).len(), 1, "preview alone matches");
     }
 
     #[test]

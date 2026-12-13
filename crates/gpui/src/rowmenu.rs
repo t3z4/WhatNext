@@ -279,11 +279,15 @@ pub fn kebab_menu_width(longest_label_chars: usize) -> f32 {
 }
 
 /// One row of the chat-list kebab. The native personal
-/// rows stand first in native order (New group, Starred,
-/// Labels for a known business account, Select chats,
-/// separator, Log out), the egui `list_kebab_menu` set;
-/// the shell rows this rewrite already carried stand
-/// after them as the named deviation, Business tools
+/// rows keep their native relative order (New group,
+/// Starred, Labels for a known business account, Select
+/// chats, then Log out closing the menu under its
+/// separator), the egui `list_kebab_menu` set; the
+/// shell rows this rewrite already carried stand
+/// between Select chats and that separator as the named
+/// deviation, so Log out still closes the menu exactly
+/// as it closes the egui one instead of standing
+/// mid-menu between two separators. Business tools is
 /// gated on the same known-business fact as Labels so a
 /// business row never shows on a guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,12 +358,7 @@ pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
     if is_business {
         rows.push(KebabRow::Labels);
     }
-    rows.extend([
-        KebabRow::SelectChats,
-        KebabRow::Separator,
-        KebabRow::LogOut,
-        KebabRow::Separator,
-    ]);
+    rows.push(KebabRow::SelectChats);
     if is_business {
         rows.push(KebabRow::BusinessTools);
     }
@@ -369,6 +368,11 @@ pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
         KebabRow::Settings,
         KebabRow::LinkedDevices,
         KebabRow::About,
+        // The one separator stands directly above Log
+        // out, where the native menu breaks before the
+        // account row, and Log out closes the menu.
+        KebabRow::Separator,
+        KebabRow::LogOut,
     ]);
     rows
 }
@@ -892,13 +896,24 @@ mod tests {
 
     #[test]
     fn kebab_rows_carry_the_native_set_and_business_gating() {
+        // The whole order stands pinned: the native rows
+        // in their relative order, the shell rows between
+        // Select chats and the separator, and Log out
+        // closing the menu under that one separator, the
+        // egui menu's closing shape. Log out never stands
+        // mid-menu between two separators again.
         let personal = kebab_rows(false);
         assert_eq!(
-            &personal[..5],
-            &[
+            personal,
+            vec![
                 KebabRow::NewGroup,
                 KebabRow::Starred,
                 KebabRow::SelectChats,
+                KebabRow::Media,
+                KebabRow::Shortcuts,
+                KebabRow::Settings,
+                KebabRow::LinkedDevices,
+                KebabRow::About,
                 KebabRow::Separator,
                 KebabRow::LogOut,
             ]
@@ -906,8 +921,24 @@ mod tests {
         assert!(!personal.contains(&KebabRow::Labels));
         assert!(!personal.contains(&KebabRow::BusinessTools));
         let business = kebab_rows(true);
-        assert_eq!(business[2], KebabRow::Labels, "Labels after Starred, the native slot");
-        assert!(business.contains(&KebabRow::BusinessTools));
+        assert_eq!(
+            business,
+            vec![
+                KebabRow::NewGroup,
+                KebabRow::Starred,
+                KebabRow::Labels,
+                KebabRow::SelectChats,
+                KebabRow::BusinessTools,
+                KebabRow::Media,
+                KebabRow::Shortcuts,
+                KebabRow::Settings,
+                KebabRow::LinkedDevices,
+                KebabRow::About,
+                KebabRow::Separator,
+                KebabRow::LogOut,
+            ],
+            "Labels after Starred, the native slot, Log out still closing"
+        );
         // The kebab hugs its longest label inside the
         // egui popup range, never the fixed 220 slab:
         // short labels rest on the floor, a long locale
