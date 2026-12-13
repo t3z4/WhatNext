@@ -1831,14 +1831,75 @@ pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f3
 /// single truncated line, because the card itself is the
 /// tap target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RichOptions {
+pub(crate) struct RichOptions<'a> {
     pub interactive_links: bool,
     pub single_line: bool,
+    /// The standing in-chat search term, trimmed by the
+    /// caller; empty paints no mark. Only a bubble body
+    /// or caption carries it, never a quote preview.
+    pub search_term: &'a str,
 }
 
-impl RichOptions {
-    pub(crate) const BUBBLE: Self = Self { interactive_links: true, single_line: false };
-    pub(crate) const QUOTE: Self = Self { interactive_links: false, single_line: true };
+impl RichOptions<'static> {
+    pub(crate) const BUBBLE: Self =
+        Self { interactive_links: true, single_line: false, search_term: "" };
+    pub(crate) const QUOTE: Self =
+        Self { interactive_links: false, single_line: true, search_term: "" };
+}
+
+/// The highlights one block paints with the in-chat
+/// search mark laid over them: every elementary span
+/// between the standing highlights' and the term
+/// ranges' edges keeps the style covering it, and a
+/// span inside a term range takes the warning wash as
+/// its ground, the egui `paint_search_highlights`
+/// colour at its alpha, under the same glyphs. Spans
+/// neither styled nor marked paint plain and stand
+/// aside, so an empty term returns the standing
+/// highlights untouched in shape.
+fn overlay_search_mark(
+    theme: Theme,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    term_ranges: &[Range<usize>],
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    if term_ranges.is_empty() {
+        return highlights;
+    }
+    let wash = Color::with_alpha(theme.colors.warning.hex, 115);
+    let mut edges: Vec<usize> = Vec::new();
+    for (range, _) in &highlights {
+        edges.push(range.start);
+        edges.push(range.end);
+    }
+    for range in term_ranges {
+        edges.push(range.start);
+        edges.push(range.end);
+    }
+    edges.sort_unstable();
+    edges.dedup();
+    let mut painted = Vec::new();
+    for span in edges.windows(2) {
+        let range = span[0]..span[1];
+        if range.is_empty() {
+            continue;
+        }
+        let standing = highlights
+            .iter()
+            .find(|(styled, _)| styled.start <= range.start && range.end <= styled.end)
+            .map(|(_, style)| *style);
+        let marked = term_ranges
+            .iter()
+            .any(|term| term.start <= range.start && range.end <= term.end);
+        if standing.is_none() && !marked {
+            continue;
+        }
+        let mut style = standing.unwrap_or_default();
+        if marked {
+            style.background_color = Some(gpui::rgb_to_hsla(wash.gpui()));
+        }
+        painted.push((range, style));
+    }
+    painted
 }
 
 /// The rich text element for one body or caption at the
@@ -1858,6 +1919,7 @@ pub(crate) fn element(
     scope: u64,
     body: &str,
     spans: &[MentionSpan],
+    search_term: &str,
     on_link: impl Fn(usize, &mut App) + 'static,
 ) -> Stateful<Div> {
     element_sized(
@@ -1868,7 +1930,7 @@ pub(crate) fn element(
         spans,
         theme.type_scale.body,
         theme.type_scale.leading_body,
-        RichOptions::BUBBLE,
+        RichOptions { search_term, ..RichOptions::BUBBLE },
         on_link,
     )
 }
@@ -1926,7 +1988,7 @@ pub(crate) fn element_sized(
     spans: &[MentionSpan],
     size: f32,
     leading: f32,
-    options: RichOptions,
+    options: RichOptions<'_>,
     on_link: impl Fn(usize, &mut App) + 'static,
 ) -> Stateful<Div> {
     let parsed = parse_cached(body, spans);
@@ -2050,7 +2112,7 @@ fn set_link_selection(
 /// How one block paints: the theme and type size it
 /// inherits, where its links sit in body order, and the
 /// surface's link behaviour.
-struct BlockPaint {
+struct BlockPaint<'a> {
     theme: Theme,
     size: f32,
     leading: f32,
@@ -2058,7 +2120,7 @@ struct BlockPaint {
     /// link selection's scope.
     scope: u64,
     first_link: usize,
-    options: RichOptions,
+    options: RichOptions<'a>,
     /// More blocks stand below a single-line surface, so
     /// the painted line carries an ellipsis.
     clipped: bool,
@@ -2066,7 +2128,7 @@ struct BlockPaint {
 
 /// One block's element and how many links it carries.
 fn block_element(
-    paint: BlockPaint,
+    paint: BlockPaint<'_>,
     block_index: usize,
     block: &Block,
     on_link: LinkHandler,
@@ -2147,6 +2209,15 @@ fn block_element(
             text.push('\u{2026}');
         }
     }
+    // The in-chat search mark paints inside the bubble
+    // while its strip stands, the native mark that
+    // shows why a message matched; the locate wash
+    // still singles out the match the strip stands on.
+    let highlights = overlay_search_mark(
+        theme,
+        highlights,
+        &crate::search::in_chat_term_ranges(&text, options.search_term),
+    );
     let links_here = if options.interactive_links { link_ranges.len() } else { 0 };
     let rtl = crate::composer::first_strong_direction(&text) == TextDirection::Rtl;
     let styled = StyledText::new(text.clone())
@@ -2994,6 +3065,29 @@ mod tests {
                 selected.underline.map(|underline| underline.thickness)
             );
         }
+    }
+
+    #[test]
+    fn search_mark_overlays_the_standing_styles() {
+        let theme = Theme::dark();
+        let bold = highlight(theme, Style::BOLD, false);
+        // A term range crossing a styled run splits it:
+        // the marked spans take the wash, the bold
+        // inside the mark keeps its weight, and the
+        // unmarked bold keeps no ground.
+        let painted = overlay_search_mark(theme, vec![(4..10, bold)], &[0..6, 12..14]);
+        let ranges: Vec<Range<usize>> = painted.iter().map(|(range, _)| range.clone()).collect();
+        assert_eq!(ranges, vec![0..4, 4..6, 6..10, 12..14]);
+        assert!(painted[0].1.background_color.is_some(), "plain marked span washes");
+        assert!(painted[0].1.font_weight.is_none());
+        assert!(painted[1].1.background_color.is_some(), "styled marked span washes");
+        assert_eq!(painted[1].1.font_weight, Some(FontWeight::BOLD), "its style stands");
+        assert!(painted[2].1.background_color.is_none(), "unmarked style keeps no ground");
+        assert_eq!(painted[2].1.font_weight, Some(FontWeight::BOLD));
+        // No term, no change in shape.
+        let standing = overlay_search_mark(theme, vec![(4..10, bold)], &[]);
+        assert_eq!(standing.len(), 1);
+        assert_eq!(standing[0].0, 4..10);
     }
 
     #[test]

@@ -16671,5 +16671,45 @@ report at `missing_tiles=0` in both. A fourth fix
   runs the new test. Still UNVERIFIED: the whole
   sender painted over a real account group in a
   real GPU window, native-reference pixel pairs,
+- Batch 52 conversation lane (branch
+  `feat/gpui-conv49` over batch 51 integration
+  `2487d7e`), auditing search in chat against the
+  egui strip. The strip counted and stepped its
+  matches and the locate wash singled out the match
+  it stands on, but the matched term itself painted
+  nowhere inside the bubbles, so a stepped-to
+  message never showed why it matched, where the
+  egui strip publishes its term and
+  `paint_search_highlights` marks the whole phrase
+  inside every visible bubble body and media
+  caption in the warning wash. The term now rides
+  the pane the same way: the shell hands the
+  trimmed query only while the strip stands on the
+  open chat, a strip left on another chat marks
+  nothing here, and every rich text body and
+  caption the conversation paints through
+  `text_body` (text, photo, video, document and
+  album captions, the notice and card fallbacks)
+  marks the whole phrase case-folded and
+  non-overlapping, never word by word, because the
+  strip matched the phrase whole. The mark overlays
+  the standing run styles span by span, so a bold
+  or link run inside the term keeps its style under
+  the wash, and the quote preview and the Meta AI
+  math body paint no mark, the egui call sites
+  whole. Two new tests lock the whole-phrase ranges
+  (phrase, repeat, blank and absent cases) and the
+  overlay splitting a styled run at the term edges
+  with the unmarked style keeping no ground. No
+  i18n string changed, so the pins stand at 3072
+  checked and 7356 dotted, 1829 central keys and
+  574 GPUI-only, to be recounted by the pin tests
+  in the batch gate. No lane gate run: the gate
+  stands once at the end of the batch on the
+  coordinator box, and no capture run, no standing
+  shot opens the in-chat search strip. Still
+  UNVERIFIED: the term mark painted live in a real
+  window over a real account, its wash against the
+  native reference, native-reference pixel pairs,
   GPU window paint and frame time, live QR
   pairing, Windows and macOS.
