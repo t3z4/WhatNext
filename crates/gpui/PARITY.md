@@ -20621,3 +20621,33 @@ window paint, Windows and macOS.
   native-reference pixel pairs, live status and
   channel behaviour against a real account, GPU
   window paint and frame time, Windows and macOS.
+
+- Communities list lane (branch
+  `feat/gpui-communities-list` over `c55b3acf`),
+  auditing the overview region against the egui
+  panel. The See all link under a community preview
+  stood on the group rows avatar column at a 40 row
+  height, where the egui panel puts its label on the
+  rows name column (`TEXT_X`) at 36, the native fixed
+  preview link. The label inset is now the group row
+  name column itself, row inset plus avatar plus gap
+  (77 at the native spacing), and the row height is
+  the egui 36. One new test,
+  `see_all_label_stands_on_the_group_name_column`,
+  pins the inset arithmetic and the height. No
+  catalog lookup site stands new or retired, so the
+  i18n pins settle unchanged at 3086 checked and 7366
+  dotted, pin delta zero. Gate once thin on the lane
+  box (folk-comm-list, guided-caribou-60004, fresh
+  box after the paused high-number stock refused to
+  resume, apt deps installed on the box, clone reset
+  to the lane head): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1104 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. Still UNVERIFIED: the overview painted
+  against a real community in light and dark, native
+  reference pixel pairs for the list, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS. No parity map item rises to checked on this
+  lane.
