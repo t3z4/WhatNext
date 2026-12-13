@@ -2056,13 +2056,7 @@ fn member_row<T: 'static>(
                 .child(label),
         );
     }
-    let text = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(name_line);
+    let text = div().flex_1().min_w(px(0.0)).overflow_hidden().flex().flex_col().child(name_line);
     let mut row = div()
         .id(("communities-member", position))
         .min_h(px(ROW_H))
@@ -2075,12 +2069,8 @@ fn member_row<T: 'static>(
         .child(text);
     let trailing = member_trailing(member.admin, detail);
     if !trailing.is_empty() {
-        let mut column = div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_end()
-            .gap(px(theme.spacing.half));
+        let mut column =
+            div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.half));
         for piece in trailing {
             column = column.child(match piece {
                 MemberTrailing::AdminPill => div()
@@ -4480,10 +4470,7 @@ mod tests {
         // member with no resolved number.
         assert_eq!(
             member_trailing(true, Some("+628123456789".to_owned())),
-            [
-                MemberTrailing::AdminPill,
-                MemberTrailing::Number("+628123456789".to_owned()),
-            ]
+            [MemberTrailing::AdminPill, MemberTrailing::Number("+628123456789".to_owned()),]
         );
         assert_eq!(member_trailing(true, None), [MemberTrailing::AdminPill]);
         assert_eq!(
