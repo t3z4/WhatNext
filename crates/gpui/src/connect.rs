@@ -133,6 +133,38 @@ pub const BRAND_BAR_H: f32 = 64.0;
 /// The brand mark's seat on the brand bar, the egui
 /// `brand_row` square.
 pub const BRAND_MARK: f32 = 30.0;
+/// The footer block's row gaps under the card, top to
+/// bottom: the egui `footer` spaces after the sign-up
+/// line, the encryption line and the terms line. They
+/// are not one uniform gap.
+pub const FOOTER_GAPS: [f32; 3] = [16.0, 12.0, 8.0];
+/// The demo entry pill's height, the egui `demo_entry`
+/// measure.
+pub const DEMO_ENTRY_H: f32 = 34.0;
+/// The demo pill's accent dot diameter (the egui disc
+/// of radius 3 centred 16 pt from the pill's left edge).
+pub const DEMO_DOT: f32 = 6.0;
+/// The demo pill's left padding, putting the dot's
+/// centre at the egui 16 pt once the 1 pt border,
+/// which lays out outside the padding, is counted.
+pub const DEMO_PAD_LEFT: f32 = 12.0;
+/// The space between the demo dot and its label: with
+/// the paddings and the 1 pt border on each side it
+/// puts the label's left edge 30 pt in and leaves
+/// 14 pt after it, the egui text centre standing
+/// 8 pt right of the pill's centre in a pill 44 pt
+/// wider than its text.
+pub const DEMO_GAP: f32 = 11.0;
+/// The demo pill's right padding; see [`DEMO_GAP`].
+pub const DEMO_PAD_RIGHT: f32 = 13.0;
+
+/// The sign-up link's painted label: the words and the
+/// diagonal arrow as one underlined run, the egui
+/// `footer` construction, never a separate icon beside
+/// an underline that stops at the words.
+fn get_started_label(label: &str) -> String {
+    format!("{label} \u{2197}")
+}
 
 /// The card's width for a window: the max sheet, or the window
 /// minus a page margin on each side when narrower.
@@ -2384,7 +2416,6 @@ fn connect_footer<T: 'static>(
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(12.0))
         .child(
             div()
                 .flex()
@@ -2396,19 +2427,20 @@ fn connect_footer<T: 'static>(
                 .child(underlined_link(
                     pal,
                     "connect-get-started",
-                    strings.get_started.to_owned(),
-                    Some(Icon::OpenInNew),
+                    get_started_label(strings.get_started),
+                    None,
                     ConnectAction::GetStarted,
                     cx,
                     on_action,
                 )),
         )
+        .child(div().h(px(FOOTER_GAPS[0])))
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, pal.ink_secondary))
+                .child(icons::element_resting(Icon::Lock, 15.0, pal.ink_secondary))
                 .child(
                     div()
                         .text_color(pal.ink_secondary.gpui())
@@ -2416,6 +2448,7 @@ fn connect_footer<T: 'static>(
                         .child(strings.footer_encrypted),
                 ),
         )
+        .child(div().h(px(FOOTER_GAPS[1])))
         .child(
             pressable(
                 "connect-terms",
@@ -2428,6 +2461,7 @@ fn connect_footer<T: 'static>(
             .text_size(px(12.5))
             .child(strings.terms_privacy),
         )
+        .child(div().h(px(FOOTER_GAPS[2])))
         .child(div().text_color(pal.ink_faint.gpui()).text_size(px(11.5)).child(strings.disclaimer))
 }
 
@@ -2441,18 +2475,19 @@ fn demo_entry<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     pressable("connect-demo", a11y::button(strings.try_demo), ConnectAction::TryDemo, cx, on_action)
-        .h(px(34.0))
-        .px(px(22.0))
+        .h(px(DEMO_ENTRY_H))
+        .pl(px(DEMO_PAD_LEFT))
+        .pr(px(DEMO_PAD_RIGHT))
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(DEMO_GAP))
         .rounded_full()
         .border_1()
         .border_color(pal.hairline.gpui())
         .text_color(pal.ink_secondary.gpui())
         .text_size(px(13.0))
         .hover(move |style| style.bg(pal.button_green.mix(pal.card, 0.88).gpui()))
-        .child(div().size(px(6.0)).rounded_full().bg(pal.button_green.gpui()))
+        .child(div().size(px(DEMO_DOT)).flex_none().rounded_full().bg(pal.button_green.gpui()))
         .child(strings.try_demo)
 }
 
@@ -4771,6 +4806,26 @@ mod tests {
         assert!(crate::avatar::photo_source(brand_bytes(false)).is_some());
         assert!(crate::avatar::photo_source(brand_bytes(true)).is_some());
         assert_ne!(brand_bytes(false), brand_bytes(true));
+    }
+
+    #[test]
+    fn footer_block_keeps_the_egui_anatomy() {
+        // The row gaps are the egui footer's own spaces,
+        // not one uniform gap.
+        assert_eq!(FOOTER_GAPS, [16.0, 12.0, 8.0]);
+        // The sign-up arrow rides inside the underlined
+        // run, as the egui footer paints it.
+        assert_eq!(get_started_label("Get started"), "Get started \u{2197}");
+        // The demo pill stands 44 pt wider than its text
+        // at 34 pt tall, its dot centred 16 pt from the
+        // left edge and the label 30 pt in with 14 pt
+        // after it, the egui demo entry measures. The
+        // 1 pt border lays out outside the padding, so
+        // it counts once on the left and twice overall.
+        assert_eq!(DEMO_ENTRY_H, 34.0);
+        assert_eq!(1.0 + DEMO_PAD_LEFT + DEMO_DOT / 2.0, 16.0);
+        assert_eq!(1.0 + DEMO_PAD_LEFT + DEMO_DOT + DEMO_GAP, 30.0);
+        assert_eq!(2.0 + DEMO_PAD_LEFT + DEMO_DOT + DEMO_GAP + DEMO_PAD_RIGHT, 44.0);
     }
 
     #[test]
