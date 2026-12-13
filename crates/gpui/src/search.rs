@@ -885,6 +885,19 @@ fn phrase_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
     ranges
 }
 
+/// Byte ranges of the in-chat search term inside one
+/// painted bubble body or caption: the whole trimmed
+/// phrase, case-folded, non-overlapping, the egui
+/// `phrase_ranges` the strip publishes its term for.
+/// Unlike [`match_ranges`] the words never mark apart,
+/// because the strip matched the phrase whole, so the
+/// mark never claims a word the search did not match
+/// on. A blank term marks nothing.
+#[must_use]
+pub(crate) fn in_chat_term_ranges(text: &str, term: &str) -> Vec<Range<usize>> {
+    phrase_ranges(text, term.trim())
+}
+
 /// Whether `text` contains every word of `query`,
 /// case-folded, in any order: the egui chat-list search
 /// rule, so a two-word query narrows instead of widening.
@@ -4712,6 +4725,25 @@ mod tests {
         assert_eq!(state.in_chat.current_match(), Some(MessageId(2)));
         assert!(!state.apply(&in_chat_enter_action(true)));
         assert_eq!(state.in_chat.current_match(), Some(MessageId(3)));
+    }
+
+    #[test]
+    fn in_chat_term_marks_the_whole_phrase_in_a_bubble() {
+        // The egui term mark: the whole phrase marks in
+        // every visible bubble, never word by word.
+        assert_eq!(
+            in_chat_term_ranges("the Report card report", "report"),
+            vec![4..10, 16..22]
+        );
+        assert_eq!(
+            in_chat_term_ranges("report card, report cards", "report card"),
+            vec![0..11, 13..24],
+            "the phrase marks whole, not word by word"
+        );
+        assert_eq!(in_chat_term_ranges("aaaa", "aa"), vec![0..2, 2..4], "non-overlapping");
+        assert!(in_chat_term_ranges("hello", "").is_empty(), "a blank term marks nothing");
+        assert!(in_chat_term_ranges("hello", "  ").is_empty());
+        assert!(in_chat_term_ranges("hello", "bye").is_empty());
     }
 
     #[test]

@@ -194,6 +194,10 @@ struct StreamRoom<'a> {
     /// the egui jump landing (search, starred,
     /// gallery and pinned reveals).
     locate: Option<(MessageId, u8)>,
+    /// The standing in-chat search term for this chat,
+    /// trimmed; empty while no strip stands, so no
+    /// bubble paints a mark, the egui published term.
+    search_term: &'a str,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -1348,6 +1352,12 @@ pub struct Conversation<'a> {
     /// landing and clears it at the span's end, the
     /// egui highlight state whole.
     pub locate_highlight: Option<(MessageId, u8)>,
+    /// The standing in-chat search term for the open
+    /// chat, trimmed; empty while no strip stands. The
+    /// caller hands it only for the chat the strip
+    /// searches, so the mark never paints under a
+    /// query another chat left standing.
+    pub search_term: &'a str,
     /// The account's own profile name, for the self
     /// chat's header title (the own name plus the
     /// localized "(You)" suffix, the egui
@@ -1390,6 +1400,7 @@ impl<'a> Conversation<'a> {
             selection: None,
             focused_stop: None,
             locate_highlight: None,
+            search_term: "",
             own_profile_name: "",
             show_back: false,
         }
@@ -1438,6 +1449,9 @@ impl<'a> Conversation<'a> {
             self.selection.map(|selection| Rc::new(selection.selected().clone()));
         let focused_pick = self.focused_stop.and_then(selection_pick_id);
         let locate = self.locate_highlight;
+        // The list closure is 'static: the term rides
+        // in owned, the picked set's own pattern.
+        let search_term = self.search_term.to_owned();
         let focused_stop = self.focused_stop;
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
@@ -1448,6 +1462,7 @@ impl<'a> Conversation<'a> {
                 selected: selected.as_deref(),
                 focused_pick,
                 locate,
+                search_term: &search_term,
             };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
@@ -2597,7 +2612,7 @@ fn album_row<T: 'static>(
             div()
                 .px(px(ALBUM_CAPTION_INSET))
                 .pt(px(theme.spacing.s1))
-                .child(text_body(theme, caption, weak, on_action, None)),
+                .child(text_body(theme, caption, weak, on_action, None, room.search_term)),
         );
     }
     // The run's label tags, unioned in item order: the
@@ -3477,11 +3492,17 @@ fn message_body<T: 'static>(
 ) -> Div {
     let message = &row.message;
     match message.kind {
-        MessageKind::Text => text_body(theme, row, weak, on_action, math_room(row, room)),
-        MessageKind::Image => media_body(theme, row, locale, weak, on_action),
-        MessageKind::Video => video_body(theme, row, locale, weak, on_action, gif_frame),
+        MessageKind::Text => {
+            text_body(theme, row, weak, on_action, math_room(row, room), room.search_term)
+        }
+        MessageKind::Image => media_body(theme, row, locale, weak, on_action, room.search_term),
+        MessageKind::Video => {
+            video_body(theme, row, locale, weak, on_action, gif_frame, room.search_term)
+        }
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
-        MessageKind::Document => document_body(theme, row, locale, weak, on_action),
+        MessageKind::Document => {
+            document_body(theme, row, locale, weak, on_action, room.search_term)
+        }
         MessageKind::Location => location_body(theme, row, locale),
         MessageKind::Contact => contact_body(theme, row, locale, room, weak, on_action),
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
@@ -3492,7 +3513,7 @@ fn message_body<T: 'static>(
         // body; the text fallback keeps the match
         // total without inventing a second anatomy.
         MessageKind::Notice | MessageKind::Unsupported => {
-            text_body(theme, row, weak, on_action, None)
+            text_body(theme, row, weak, on_action, None, room.search_term)
         }
         // The undecryptable placeholder: the standard
         // sentence derived from the kind in the oblique
@@ -3537,6 +3558,7 @@ fn text_body<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
     math: Option<f32>,
+    search_term: &str,
 ) -> Div {
     let message = &row.message;
     let id = message.id;
@@ -3557,6 +3579,7 @@ fn text_body<T: 'static>(
         id.0,
         message.display_text(),
         &message.mention_spans,
+        search_term,
         move |index, app| {
             let _ = weak_link.update(app, |this, cx| {
                 on_action(this, ConversationAction::OpenLink(id, index), cx);
@@ -3666,6 +3689,7 @@ fn media_body<T: 'static>(
     locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    search_term: &str,
 ) -> Div {
     let colors = theme.colors;
     let message = &row.message;
@@ -3714,7 +3738,7 @@ fn media_body<T: 'static>(
             div()
                 .w(px(MEDIA_W))
                 .px(px(theme.spacing.half))
-                .child(text_body(theme, row, weak, on_action, None)),
+                .child(text_body(theme, row, weak, on_action, None, search_term)),
         )
     }
 }
@@ -3805,6 +3829,7 @@ fn video_body<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
     gif_frame: Option<&(MessageId, ImageSource)>,
+    search_term: &str,
 ) -> Div {
     let colors = theme.colors;
     let message = &row.message;
@@ -3934,7 +3959,7 @@ fn video_body<T: 'static>(
             div()
                 .w(px(MEDIA_W))
                 .px(px(theme.spacing.half))
-                .child(text_body(theme, row, weak, on_action, None)),
+                .child(text_body(theme, row, weak, on_action, None, search_term)),
         )
     }
 }
@@ -4223,6 +4248,7 @@ fn document_body<T: 'static>(
     locale: Locale,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
+    search_term: &str,
 ) -> Div {
     let message = &row.message;
     let name = message
@@ -4277,7 +4303,11 @@ fn document_body<T: 'static>(
         .gap(px(theme.spacing.s1))
         .child(card)
         .when(!message.body.is_empty(), |body| {
-            body.child(div().w(px(MEDIA_W)).child(text_body(theme, row, weak, on_action, None)))
+            body.child(
+                div()
+                    .w(px(MEDIA_W))
+                    .child(text_body(theme, row, weak, on_action, None, search_term)),
+            )
         })
 }
 
@@ -4533,7 +4563,7 @@ fn contact_body<T: 'static>(
     let colors = theme.colors;
     let message = &row.message;
     let Some(contact) = &message.contact else {
-        return text_body(theme, row, weak, on_action, None);
+        return text_body(theme, row, weak, on_action, None, room.search_term);
     };
     let card_w = card_width_for_pane(CONTACT_W, room.pane_width, room.extra);
     let id = message.id;
@@ -4637,7 +4667,7 @@ fn order_body<T: 'static>(
     let colors = theme.colors;
     let message = &row.message;
     let Some(order) = &message.order else {
-        return text_body(theme, row, weak, on_action, None);
+        return text_body(theme, row, weak, on_action, None, room.search_term);
     };
     let id = message.id;
     let summary = crate::business::order_summary_line(
@@ -4727,7 +4757,7 @@ fn poll_body<T: 'static>(
     let Some(poll) = &message.poll else {
         // A poll kind with no standing paints its
         // question alone, never an invented option set.
-        return text_body(theme, row, weak, on_action, None);
+        return text_body(theme, row, weak, on_action, None, room.search_term);
     };
     let total = poll.total_votes().max(1);
     let reveal = poll.quiz_revealed(outgoing);
@@ -5040,7 +5070,7 @@ fn event_body<T: 'static>(
     let message = &row.message;
     let outgoing = message.is_outgoing();
     let Some(event) = &message.event else {
-        return text_body(theme, row, weak, on_action, None);
+        return text_body(theme, row, weak, on_action, None, room.search_term);
     };
     let id = message.id;
     let tile = div()
@@ -5713,6 +5743,7 @@ mod tests {
             selected: None,
             focused_pick: None,
             locate: None,
+            search_term: "",
         };
         let row = |meta_ai: bool, kind: MessageKind, body: &str| {
             let mut message = Message::outgoing(1, 1, body, 0);
