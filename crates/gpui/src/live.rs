@@ -8722,6 +8722,7 @@ impl LiveBackend {
                 follower_muted: live.follower_muted,
                 favorite: previous.is_some_and(|entry| entry.channel.favorite),
                 blocked: self.blocked_jids.contains(&live.jid),
+                archived: previous.is_some_and(|entry| entry.channel.archived),
                 invite_code: live.invite_code.clone(),
                 chat_id,
                 // The creation day rides the metadata; a
@@ -8775,6 +8776,7 @@ impl LiveBackend {
             channel.last_post = roster.chat.preview.clone();
             channel.last_activity = roster.chat.last_activity;
             channel.favorite = roster.chat.favorite;
+            channel.archived = roster.chat.archived;
         }
         channel.blocked = self.blocked_jids.contains(jid);
         Some(channel)
@@ -12839,11 +12841,13 @@ impl BackendPort for LiveBackend {
     }
 
     fn channel_unread_count(&self) -> u32 {
+        // Muted and archived channels stay silent and
+        // wire counts saturate, the model badge rule:
+        // the snapshot carries the roster archive flag.
         self.channels()
             .iter()
-            .filter(|channel| !channel.muted)
-            .map(|channel| channel.unread_count)
-            .sum()
+            .filter(|channel| !channel.muted && !channel.archived)
+            .fold(0u32, |total, channel| total.saturating_add(channel.unread_count))
     }
 
     fn mark_channel_read(&mut self, id: ChannelId) -> BackendResult<()> {
@@ -20043,6 +20047,24 @@ mod tests {
         assert_eq!(live.channel_unread_count(), 4);
         // Channel unread is not double-counted in the chat badge.
         assert_eq!(live.unread_badge_count(), 0);
+        // Archiving the roster row takes the channel off
+        // the followed list and out of the badge the
+        // shell paints, unread and all.
+        let mut archived_roster =
+            live_chat(CHANNEL, "City News", LiveChatKind::Channel, 1_700_000_100);
+        archived_roster.unread = 4;
+        archived_roster.preview = "Announcement".to_owned();
+        archived_roster.archived = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(archived_roster));
+        assert!(live.channels()[0].archived);
+        assert_eq!(live.channel_unread_count(), 0);
+        let mut restored_roster =
+            live_chat(CHANNEL, "City News", LiveChatKind::Channel, 1_700_000_100);
+        restored_roster.unread = 4;
+        restored_roster.preview = "Announcement".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(restored_roster));
+        assert!(!live.channels()[0].archived);
+        assert_eq!(live.channel_unread_count(), 4);
         live.set_channel_muted(channels[0].id, true).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetChannelMuted { muted: true, .. })));
         assert_eq!(live.channel_unread_count(), 0);
