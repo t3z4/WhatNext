@@ -19284,3 +19284,55 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, live voice
   playback from a paired session, GPU window
   paint and frame time, Windows and macOS.
+- Conversation round integration (the six lanes
+  merged in conflict map order through small pull
+  requests against the gpui trunk: conversation
+  #631, media #632, voice #633, rich #634, message
+  menu #635 and message info #636, over home round
+  integration `b2f0bd9b`, then the voice timing fix
+  #637, landing at `3730faa6`). Every lane passed
+  the one independent conversation surface critic
+  before merging, six of six, and the voice timing
+  fix passed its own independent test adequacy
+  critic. The gaps settled, one per lane and one
+  for the fix: the conversation header carries the
+  dividing rule between the call actions and search
+  and the overflow, standing only where a call
+  action stands; a view-once caption and link stay
+  out of gallery search, the sealed item answering
+  only on the lines its tile and row paint; the
+  1.5x and 2x voice rates play through WSOLA, so
+  the note shortens and the pitch holds; a link run
+  in rich text takes the pointer cursor; a system
+  row carries no message menu, no reaction strip
+  and no delete forms; a replayed receipt folds to
+  the one line and the message info sections stand
+  in chronological receipt-time order; and the
+  voice speed test is deterministic, bound to
+  pulled frames instead of a wall-clock sleep. The
+  pins stand at 3090 checked, up 6 from the 3084
+  of the home round from the conversation lanes,
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only, the pin asserts in `i18n.rs` in the
+  gate below recounting them green. Gate once whole
+  on the integration box (folk-integrate49, https
+  clone reset to the integration head `3730faa6`):
+  fmt clean, clippy clean in the default
+  configuration and with `headless-shots`, `cargo
+  check -p gpui-app --features whatsapp` clean,
+  1080 gpui-app tests passed in the default
+  configuration (0 failed, 2 ignored doc tests)
+  and 1134 with `headless-shots` (0 failed, 1
+  ignored). The capture run painted 310 PNG shots,
+  every shot at `missing_tiles=0`, 310 of 310, and
+  passed on the same head. Still UNVERIFIED:
+  everything the lane entries above name, none of
+  it re-proven by this gate, which proves the seams
+  only; no curated native WhatsApp reference corpus
+  stands in the workspace, so no numeric visual
+  diff against the native client ran and no parity
+  map item rises to checked on this round;
+  native-reference pixel pairs, live pairing and
+  live conversation behaviour, GPU window paint and
+  frame time, Windows and macOS. The GPUI client is
+  still a wired demo, not a usable WhatsApp client.
