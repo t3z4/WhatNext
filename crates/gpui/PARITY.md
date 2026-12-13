@@ -21788,3 +21788,33 @@ window paint, Windows and macOS.
   number, Windows and macOS. The parity map
   archive, search, media and live roster items
   stand unchecked until that evidence lands.
+- Business catalog add tap stops at its control
+  (section 13 catalog lane over `e99eedbb`): the
+  browsing product row's add disc stood inside the
+  clickable row and dispatched through the shared
+  icon button, whose tap bubbles, so adding an item
+  also fired the row tap and opened the detail page
+  beside the cart the add itself opens. The egui
+  product row's click only opens the detail page and
+  the native add control only adds, the same nested
+  tap rule the gallery row menu and the search lane
+  discs already follow. The row now resolves both
+  presses through one tap decision: the add tap
+  fires `AddToCart` with propagation stopped at the
+  disc (same round disc anatomy, hover and label),
+  the row tap fires `OpenProduct` and bubbles on.
+  One new test pins it:
+  `product_row_add_tap_stops_before_the_row_tap`.
+  No i18n string or lookup site changed. Gate once
+  on the lane box (folk-upstash-137,
+  ethical-lizard-79151, https clone of the pushed
+  branch at `da8b1357`, libdbus-1-dev installed on
+  the box): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings`
+  finished clean, `cargo test -p gpui-app` 1137
+  passed and 0 failed (2 ignored doc tests), the
+  new tap test included. Still UNVERIFIED: the add
+  disc tapped in a real GPU window against native,
+  a live catalog add to cart on the second number,
+  Windows and macOS. The parity map business item
+  stands unchecked.

@@ -3885,6 +3885,40 @@ fn tools_body<T: 'static>(
 // Catalog
 // ----------------------------------------------------------------
 
+/// One tap on a product row: the action it fires and
+/// whether the tap stops there instead of bubbling to
+/// the row under it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProductRowTap {
+    /// The action the tap fires.
+    action: BusinessAction,
+    /// The tap stops at its control, never reaching
+    /// the row's own tap handler.
+    stop_propagation: bool,
+}
+
+/// Which tap one press on a product row stands as. The
+/// add control stands inside the row, so its tap must
+/// stop there: bubbling into the row also fired the
+/// row's own tap, and adding an item opened its detail
+/// page beside the cart the add itself opens, where
+/// the native catalog row's add control only adds. A
+/// tap on the row itself opens the detail page, the
+/// egui product row's click, and bubbles on.
+fn product_row_tap(product_id: &str, on_add: bool) -> ProductRowTap {
+    if on_add {
+        ProductRowTap {
+            action: BusinessAction::AddToCart(product_id.to_owned()),
+            stop_propagation: true,
+        }
+    } else {
+        ProductRowTap {
+            action: BusinessAction::OpenProduct(product_id.to_owned()),
+            stop_propagation: false,
+        }
+    }
+}
+
 /// One product row: the thumbnail, the name, and the price
 /// line. A tap opens the detail page; browsing, the add
 /// control at the right edge puts one in the cart without
@@ -3900,7 +3934,7 @@ fn product_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let name = product.name.as_deref().unwrap_or_default().trim().to_owned();
-    let id = product.id.clone();
+    let tap = product_row_tap(&product.id, false);
     let mut row = div()
         .id(("business-product", index))
         .h(px(PRODUCT_ROW_H))
@@ -3928,22 +3962,34 @@ fn product_row<T: 'static>(
                 )
                 .child(price_line(theme, locale, product, own)),
         )
-        .on_click(crate::r#virtual::dispatch(
-            weak,
-            on_action,
-            BusinessAction::OpenProduct(id.clone()),
-            false,
-        ));
+        .on_click(crate::r#virtual::dispatch(weak, on_action, tap.action, tap.stop_propagation));
     if !own && product.purchasable() {
-        row = row.child(icon_button(
-            theme,
-            ("business-product-add", index),
-            Icon::Plus,
-            text("shell.action_add_to_cart", locale, "Add to cart"),
-            BusinessAction::AddToCart(product.id.clone()),
-            weak,
-            on_action,
-        ));
+        // The add control paints as the round icon
+        // button, but its tap stops at the control:
+        // the shared icon button bubbles, and a bubbled
+        // add tap would also open the detail page.
+        let add_tap = product_row_tap(&product.id, true);
+        row = row.child(
+            div()
+                .id(("business-product-add", index))
+                .role(Role::Button)
+                .aria_label(text("shell.action_add_to_cart", locale, "Add to cart"))
+                .size(px(theme.layout.hit_target_min))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(icons::element_resting(Icon::Plus, icons::SIZE_MENU, colors.text_primary))
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    add_tap.action,
+                    add_tap.stop_propagation,
+                )),
+        );
     }
     row
 }
@@ -7473,6 +7519,19 @@ mod tests {
             catalog_revision(&sectioned, "Toko"),
             catalog_revision(&sectioned, "Toko Berkah")
         );
+    }
+
+    #[test]
+    fn product_row_add_tap_stops_before_the_row_tap() {
+        // The add control stands inside the row: its tap
+        // adds to the cart and stops, so it never also
+        // opens the detail page the row tap stands for.
+        let add = product_row_tap("7", true);
+        assert_eq!(add.action, BusinessAction::AddToCart("7".to_owned()));
+        assert!(add.stop_propagation, "the add tap never reaches the row");
+        let open = product_row_tap("7", false);
+        assert_eq!(open.action, BusinessAction::OpenProduct("7".to_owned()));
+        assert!(!open.stop_propagation);
     }
 
     #[test]
