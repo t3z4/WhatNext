@@ -31,9 +31,10 @@
 //!   table `scripts/check-icons.py` fences against those
 //!   fonts; the extraction maps font units onto the 24 grid.
 //!   78 of the 118 outlines differ between FILL 0 and FILL 1;
-//!   the rest are identical by upstream design. Ten of the
-//!   Material glyphs (the emoji category and ten-second seek
-//!   set) are not in the bundled subset fonts yet; their
+//!   the rest are identical by upstream design. Twelve of
+//!   the Material glyphs (the settings contrast, database
+//!   and history trio, the emoji category and the ten-second
+//!   seek set) are not in the bundled subset fonts yet; their
 //!   outlines were extracted by the same mechanical route
 //!   from the official variable font the subset is built
 //!   from, pinned to the same axes, so the paths carry the
@@ -762,8 +763,9 @@ impl Icon {
     /// The Material Symbols codepoint: the key the generated
     /// path table was extracted by, and, for the glyphs the
     /// bundled subset fonts carry, the egui renderer's glyph.
-    /// The emoji category and seek set is upstream-only until
-    /// the subset grows those codepoints. For the WDS ten
+    /// The settings trio, emoji category and seek set are
+    /// upstream-only until the subset grows those codepoints.
+    /// For the WDS ten
     /// this is the egui table's fallback arm (the nearest
     /// Material glyph). [`element`] paints paths, never this
     /// glyph. Private use area values: only the bundled
@@ -1037,26 +1039,36 @@ pub const MENU_ICONS: &[Icon] = &[
 
 /// Settings rows and subpages: profile, privacy, chats,
 /// notifications, appearance, help, keyboard shortcuts, plus
-/// the drill-in chevrons and back arrow.
+/// the drill-in chevrons and back arrow. Audited against the
+/// egui settings pages (`crates/app/src/settings/`) and the
+/// GPUI settings page: the advanced row's gear, the
+/// notification categories' chat bubble, the blocked list's
+/// add-contact action, the custom theme send action and the
+/// advanced page's dropdown chevron all draw here, and no
+/// settings page in either shell draws a shield.
 pub const SETTINGS_ICONS: &[Icon] = &[
     Icon::AccountCircle,
     Icon::Person,
     Icon::Lock,
-    Icon::Shield,
     Icon::ChatLines,
+    Icon::Chat,
     Icon::Bell,
     Icon::Image,
     Icon::Smile,
     Icon::Keyboard,
+    Icon::Settings,
     Icon::Help,
     Icon::Info,
     Icon::Group,
     Icon::Block,
+    Icon::PersonAdd,
     Icon::Phone,
     Icon::Status,
+    Icon::Send,
     Icon::ArrowBack,
     Icon::ChevronRight,
     Icon::ChevronLeft,
+    Icon::ChevronDown,
     Icon::Check,
 ];
 
@@ -1846,6 +1858,51 @@ mod tests {
         assert_eq!(RAIL_ICONS[0], Icon::ChatLines);
         assert!(RAIL_ICONS.contains(&Icon::MetaAi));
         assert!(!RAIL_ICONS.contains(&Icon::SwitchAccount));
+    }
+
+    #[test]
+    fn settings_inventory_matches_the_settings_pages() {
+        // The egui settings pages and the GPUI settings page
+        // draw these marks: the panel rows, the notification
+        // category bubble, the blocked list add action, the
+        // custom theme send action and the dropdown chevron.
+        // No settings page in either shell draws a shield, so
+        // the inventory must not claim one.
+        assert_eq!(
+            SETTINGS_ICONS,
+            &[
+                Icon::AccountCircle,
+                Icon::Person,
+                Icon::Lock,
+                Icon::ChatLines,
+                Icon::Chat,
+                Icon::Bell,
+                Icon::Image,
+                Icon::Smile,
+                Icon::Keyboard,
+                Icon::Settings,
+                Icon::Help,
+                Icon::Info,
+                Icon::Group,
+                Icon::Block,
+                Icon::PersonAdd,
+                Icon::Phone,
+                Icon::Status,
+                Icon::Send,
+                Icon::ArrowBack,
+                Icon::ChevronRight,
+                Icon::ChevronLeft,
+                Icon::ChevronDown,
+                Icon::Check,
+            ]
+        );
+        assert!(!SETTINGS_ICONS.contains(&Icon::Shield));
+        // Every inventoried mark paints real paths in both
+        // states, so the fixture set never names a blank.
+        for icon in SETTINGS_ICONS {
+            assert!(!icon.paths(false).is_empty(), "{icon:?} resting");
+            assert!(!icon.paths(true).is_empty(), "{icon:?} filled");
+        }
     }
 
     #[test]
