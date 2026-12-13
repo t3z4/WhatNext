@@ -5498,6 +5498,30 @@ pub fn render_overlay<T: 'static>(
     Some(stage)
 }
 
+/// The stage status seat: the alt-panel pill the egui
+/// identity paints under the title, its padding the egui
+/// galley inset. Ringing, connecting and the talk timer
+/// are the stage's live fact, so they sit in a seat of
+/// their own instead of floating as plain text under the
+/// name; the video note under the pill reads in the same
+/// secondary ink at caption size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StatusSeat {
+    bg: Color,
+    ink: Color,
+    pad_x: f32,
+    pad_y: f32,
+}
+
+fn status_seat(theme: Theme) -> StatusSeat {
+    StatusSeat {
+        bg: theme.colors.bg_panel_alt,
+        ink: theme.colors.text_secondary,
+        pad_x: 12.0,
+        pad_y: 3.0,
+    }
+}
+
 /// Identity block: stage avatar, title, status line, and
 /// the video note when the backend gave one. On a video
 /// call the grid carries the faces and this block shrinks
@@ -5530,18 +5554,23 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                 .text_color(colors.text_primary.gpui())
                 .child(call.title.clone()),
         )
-        .child(
+        .child({
+            let seat = status_seat(theme);
             div()
-                .text_size(px(theme.type_scale.body))
-                .text_color(colors.text_secondary.gpui())
-                .child(call.status_line(props.locale)),
-        );
+                .px(px(seat.pad_x))
+                .py(px(seat.pad_y))
+                .rounded(px(theme.radius.panel))
+                .bg(seat.bg.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .text_color(seat.ink.gpui())
+                .child(call.status_line(props.locale))
+        });
     if let Some(note) = &call.video_note {
         block = block.child(
             div()
                 .pt(px(theme.spacing.s1))
                 .text_size(px(theme.type_scale.caption))
-                .text_color(colors.warning.gpui())
+                .text_color(colors.text_secondary.gpui())
                 .child(note.clone()),
         );
     }
@@ -6544,6 +6573,17 @@ mod tests {
         assert_eq!(history_avatar_kind(&direct, Some(&group)), AvatarKind::Group);
         assert_eq!(history_avatar_kind(&direct, Some(&person)), AvatarKind::Person);
         assert_eq!(history_avatar_kind(&direct, None), AvatarKind::Person);
+    }
+
+    #[test]
+    fn stage_status_wears_the_alt_panel_pill_seat() {
+        for theme in [Theme::dark(), Theme::light()] {
+            let seat = status_seat(theme);
+            assert_eq!(seat.bg, theme.colors.bg_panel_alt);
+            assert_eq!(seat.ink, theme.colors.text_secondary);
+            assert_eq!((seat.pad_x, seat.pad_y), (12.0, 3.0));
+            assert_ne!(seat.bg, theme.colors.bg_app, "the pill lifts off the stage ground");
+        }
     }
 
     #[test]

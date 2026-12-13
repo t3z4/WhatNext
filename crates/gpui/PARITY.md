@@ -18192,3 +18192,30 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 calls lane (branch `feat/gpui-calls50` over
+  batch 56 integration `bd2de33`), auditing the calls
+  panel and stage against the egui panels and overlay
+  parts. One real gap settled: the stage identity
+  painted its status as plain body-size text floating
+  under the title, and the video note under it in the
+  warning ink, where the egui identity seats the
+  status in a small pill on the alt-panel tone at
+  caption size in the secondary ink, the galley inset
+  12 by 3 at the panel radius, and reads the video
+  note in that same secondary ink. The status now
+  paints that pill whole through one seat seam, so
+  ringing, connecting and the talk timer sit in a
+  seat of their own, and the note follows the egui
+  ink. One new pure test locks the seat fill, ink and
+  padding in both schemes. No i18n string changed, so
+  the pin delta is zero and the pins stand unchanged
+  at 3082 checked and 7367 dotted, 1829 central keys
+  and 574 GPUI-only, no catalog row added or removed.
+  No gate ran on this lane by the batch rule; the gate
+  runs once at batch integration. Still UNVERIFIED:
+  compilation, the new test and the pin counts
+  unexecuted, the pill and note painted live in light
+  and dark over ringing, connecting and active calls,
+  native-reference pixel pairs, GPU window paint and
+  frame time, every live call wire, Windows and
+  macOS.
