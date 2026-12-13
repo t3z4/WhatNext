@@ -19336,3 +19336,50 @@ report at `missing_tiles=0` in both. A fourth fix
   live conversation behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Composer round pill lane (branch
+  `feat/gpui-composer-pill` over conversation round
+  integration `3b105267`), auditing the composer state
+  against the egui pill. The mention query, the draft
+  parking and the enter to send rule already stand
+  whole in their own files, but the emoticon
+  conversion broke the state module's own invariant
+  that the anchor and the head stand on grapheme
+  boundaries after every public call: it mapped each
+  offset through the replaced prefix, so a caret
+  restored inside a spelling by undo, which the view
+  then converts through `after_edit`, landed inside
+  the emoji's bytes, where the next slice of the
+  draft at the caret would panic. The egui field
+  cannot land there: its caret is a character index
+  and the conversion in
+  `crates/app/src/conversation/composer.rs` only
+  swaps the draft string under it. The conversion now
+  shares one chunk scanner between the text rewrite
+  and the offset mapping, and an offset inside a
+  converted spelling lands after the emoji and before
+  its trailing sentence punctuation, the spot the
+  egui character index names. One new test,
+  `emoticon_conversion_keeps_offsets_on_grapheme_boundaries`,
+  locks the undo-restored caret, a selection anchored
+  inside the spelling, the punctuation trail and the
+  two-part heart. No i18n string changed and no
+  lookup site was added or removed, so the pin delta
+  is zero and the pins stand at 3090 checked and
+  7370 dotted, 1829 central keys and 574 GPUI-only,
+  the pin tests in the lane gate recounting them
+  green. Gate once on the lane box (folk-conv49,
+  intimate-poodle-81498, https clone reset to the
+  pushed head `c65ad947`, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean, and 1081 gpui-app tests
+  passed, 0 failed, 2 ignored doc tests, the one new
+  test over the 1080 at the base; this entry lands
+  after that gate and changes no code. Still
+  UNVERIFIED: no curated native WhatsApp reference
+  corpus stands in the workspace, so no numeric
+  visual diff of the pill at one, three and five
+  lines against the native client ran; the
+  conversion painted live in a real window, GPU
+  paint and frame time, live pairing, Windows and
+  macOS. The parity map section 4 pill item stands
+  unchecked.
