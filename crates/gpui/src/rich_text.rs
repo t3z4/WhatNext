@@ -2319,7 +2319,7 @@ fn block_element(
         body_div = body_div
             .on_mouse_move(move |event, window, _app| {
                 let over = hover_layout
-                    .index_for_position(event.position())
+                    .index_for_position(event.position)
                     .is_ok_and(|index| hover_ranges.iter().any(|range| range.contains(&index)));
                 if set_link_hover(scope, block_index, first_link, &hover_text, over) {
                     window.refresh();
