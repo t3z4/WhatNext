@@ -130,16 +130,26 @@ pub fn initial(name: &str) -> Option<char> {
 }
 
 /// A stable tint slot seed for an identity name: FNV-1a over
-/// the trimmed, lowercased name, so the same identity keeps
-/// its hue on every surface. The native assignment rule is
-/// UNVERIFIED (see the module note); this only guarantees
+/// the name normalized the way [`initial`] reads it, trimmed,
+/// the push-name marker stripped and lowercased, so the same
+/// identity keeps its hue on every surface whether a seat
+/// carries the marker or the plain name, and whatever case
+/// a non-ASCII name arrives in. The native assignment rule
+/// is UNVERIFIED (see the module note); this only guarantees
 /// stability, not the native slot.
 #[must_use]
 pub fn seed_for(name: &str) -> u8 {
+    let name = name.trim();
+    let name = name.strip_prefix('~').map_or(name, str::trim_start);
     let mut hash: u32 = 0x811c_9dc5;
-    for byte in name.trim().bytes() {
-        hash ^= u32::from(byte.to_ascii_lowercase());
-        hash = hash.wrapping_mul(0x0100_0193);
+    for ch in name.chars() {
+        for lower in ch.to_lowercase() {
+            let mut buf = [0u8; 4];
+            for byte in lower.encode_utf8(&mut buf).bytes() {
+                hash ^= u32::from(byte);
+                hash = hash.wrapping_mul(0x0100_0193);
+            }
+        }
     }
     (hash % 251) as u8
 }
@@ -644,6 +654,18 @@ mod tests {
     fn seed_is_stable_per_identity() {
         assert_eq!(seed_for("Emma Wilson"), seed_for(" emma wilson "));
         assert_ne!(seed_for("Emma"), seed_for("Ben"));
+        // The push-name marker is not part of the identity:
+        // a seat carrying it and a seat carrying the plain
+        // name paint the same initial, so they keep the
+        // same hue too, for a named sender and a bare
+        // number alike.
+        assert_eq!(seed_for("~Ben"), seed_for("Ben"));
+        assert_eq!(seed_for(" ~ ben "), seed_for("Ben"));
+        assert_eq!(seed_for("~+1 555-010-2030"), seed_for("+1 555-010-2030"));
+        // Case folding is Unicode, not ASCII only: a name
+        // whose first letter is non-ASCII keeps its hue
+        // across case variants.
+        assert_eq!(seed_for("\u{00c9}lodie"), seed_for("\u{00e9}lodie"));
     }
 
     #[test]
