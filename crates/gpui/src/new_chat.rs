@@ -5199,10 +5199,7 @@ mod tests {
     fn lookup_row_stands_down_while_checking_and_key_required() {
         let props = props_with(vec![contact("a", "Andy")]);
         let offered = |state: &NewChatState| {
-            state
-                .keyboard_rows(&props)
-                .iter()
-                .any(|row| matches!(row, NewChatAction::RunLookup(_)))
+            state.keyboard_rows(&props).iter().any(|row| matches!(row, NewChatAction::RunLookup(_)))
         };
         let mut state = NewChatState::new();
         state.set_query("@emma.wilson");
