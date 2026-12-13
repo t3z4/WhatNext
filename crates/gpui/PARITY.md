@@ -22234,3 +22234,43 @@ light frame, font weights painted in a real GPU
 window, the doodle against native light and dark, and
 Windows and macOS. The parity map theme items stand
 unchecked.
+## Primitives lane: menu keys enter only on arrows
+
+The menu, context menu, dialog, combobox, slider,
+popover, tooltip and toast states in `primitives.rs`
+were audited against the egui widgets in the same repo
+(the `menus_nav` keyboard contract, the country picker
+combobox clamp, the dialog content width rule, the
+tooltip stillness delay and the notice toast rhythm),
+and the switch, checkbox, radio and text field rows
+stand in other GPUI modules, outside this lane file.
+One gap stood in the menu keyboard contract: a pointer
+open stands with no highlight, but Home, End, Tab and
+Shift+Tab still entered the menu and moved a highlight
+nobody had placed, while Right did nothing. The egui
+`menu_nav_target` rule is the opposite on both counts:
+Home, End and Tab move only a focus already inside, so
+those keys keep their surface meaning behind a mouse
+opened menu, and Right from the anchor enters at the
+first row. `MenuState::handle_key` now carries that
+rule whole: Down and Right enter at the first pickable
+row and Up at the last while no highlight stands, Home,
+End, Tab and Shift+Tab answer `None` until a highlight
+stands and cycle or jump once inside, and Right on a
+standing highlight stays the caller submenu key. One
+test pins it:
+`menu_keys_from_outside_enter_only_on_arrows`. No i18n
+string or lookup site was added, so the pin delta is
+zero. Lane gate once on the Upstash box
+`diverse-snail-52297` (folk-gpui-primitives15, https
+clone of the pushed branch at 17d0b33c, system link
+libraries installed on the box, the assigned
+folk-upstash-60 box refusing every resume with a 500):
+`cargo fmt --all -- --check` exit 0, `cargo clippy -p
+gpui-app --all-targets -- -D warnings` exit 0, `cargo
+test -p gpui-app` 1142 passed, 0 failed. Still
+UNVERIFIED: any native menu screenshot diff in light
+or dark, the shadow and toast fill approximations the
+module already records, a real GPU window, Windows and
+macOS. The parity map primitives items stand
+unchecked; this lane claims no 1:1 surface.

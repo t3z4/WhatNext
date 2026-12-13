@@ -343,9 +343,15 @@ impl MenuState {
         }
     }
 
-    /// One keyboard step. Tab and Shift+Tab cycle inside
-    /// the menu, the egui `menus_nav` rule; Escape closes;
-    /// Activate picks the highlight.
+    /// One keyboard step, the egui `menus_nav` rule whole:
+    /// Down and Right enter at the first pickable row and
+    /// Up at the last while no highlight stands (a pointer
+    /// open), Home, End, Tab and Shift+Tab move only a
+    /// highlight already inside so those keys keep their
+    /// surface meaning behind a mouse-opened menu, Tab
+    /// and Shift+Tab cycle once inside, Escape closes and
+    /// Activate picks the highlight. Right on a standing
+    /// highlight is the caller's submenu key, not a move.
     pub fn handle_key(&mut self, items: &[MenuItem], key: NavKey) -> MenuOutcome {
         if !self.open {
             return MenuOutcome::None;
@@ -359,13 +365,21 @@ impl MenuState {
                 self.move_highlight(items, -1);
                 MenuOutcome::Highlighted
             }
-            NavKey::Home => {
+            NavKey::Home if self.highlighted.is_some() => {
                 self.highlighted = items.iter().position(MenuItem::pickable);
                 MenuOutcome::Highlighted
             }
-            NavKey::End => {
+            NavKey::End if self.highlighted.is_some() => {
                 self.highlighted = items.iter().rposition(MenuItem::pickable);
                 MenuOutcome::Highlighted
+            }
+            NavKey::Right if self.highlighted.is_none() => {
+                self.highlighted = items.iter().position(MenuItem::pickable);
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
             NavKey::Activate => match self.highlighted {
                 Some(index) => match self.pick(items, index) {
@@ -374,11 +388,11 @@ impl MenuState {
                 },
                 None => MenuOutcome::None,
             },
-            NavKey::Tab => {
+            NavKey::Tab if self.highlighted.is_some() => {
                 self.move_highlight(items, 1);
                 MenuOutcome::Highlighted
             }
-            NavKey::BackTab => {
+            NavKey::BackTab if self.highlighted.is_some() => {
                 self.move_highlight(items, -1);
                 MenuOutcome::Highlighted
             }
@@ -390,7 +404,14 @@ impl MenuState {
                 self.typeahead(items, ch);
                 MenuOutcome::Highlighted
             }
-            NavKey::Left | NavKey::Right | NavKey::PageUp | NavKey::PageDown => MenuOutcome::None,
+            NavKey::Left
+            | NavKey::Right
+            | NavKey::Home
+            | NavKey::End
+            | NavKey::Tab
+            | NavKey::BackTab
+            | NavKey::PageUp
+            | NavKey::PageDown => MenuOutcome::None,
         }
     }
 }
@@ -2244,6 +2265,43 @@ mod tests {
         menu.handle_key(&items, NavKey::Char('a'));
         assert_eq!(menu.highlighted, Some(1));
         assert_eq!(menu.handle_key(&items, NavKey::Escape), MenuOutcome::Closed);
+    }
+
+    #[test]
+    fn menu_keys_from_outside_enter_only_on_arrows() {
+        // A pointer open stands with no highlight: Home,
+        // End, Tab and Shift+Tab keep their surface
+        // meaning and move nothing, the egui menus_nav
+        // rule, so a caret key behind the menu is never
+        // stolen by a menu the keyboard has not entered.
+        let items = items();
+        let mut menu = MenuState::new();
+        menu.open_pointer();
+        for key in [NavKey::Home, NavKey::End, NavKey::Tab, NavKey::BackTab] {
+            assert_eq!(menu.handle_key(&items, key), MenuOutcome::None, "{key:?}");
+            assert_eq!(menu.highlighted, None, "{key:?} enters nothing");
+            assert!(menu.open, "{key:?} never closes the menu");
+        }
+        // Right enters at the first pickable row, the
+        // submenu anchor rule; once inside it is the
+        // caller's submenu key and moves nothing here.
+        assert_eq!(menu.handle_key(&items, NavKey::Right), MenuOutcome::Highlighted);
+        assert_eq!(menu.highlighted, Some(0));
+        assert_eq!(menu.handle_key(&items, NavKey::Right), MenuOutcome::None);
+        assert_eq!(menu.highlighted, Some(0));
+        // Inside, Home and End answer again.
+        assert_eq!(menu.handle_key(&items, NavKey::End), MenuOutcome::Highlighted);
+        assert_eq!(menu.highlighted, Some(4));
+        assert_eq!(menu.handle_key(&items, NavKey::Home), MenuOutcome::Highlighted);
+        assert_eq!(menu.highlighted, Some(0));
+        // Down and Up keep entering from outside at the
+        // first and last pickable rows.
+        menu.open_pointer();
+        menu.handle_key(&items, NavKey::Down);
+        assert_eq!(menu.highlighted, Some(0));
+        menu.open_pointer();
+        menu.handle_key(&items, NavKey::Up);
+        assert_eq!(menu.highlighted, Some(4));
     }
 
     #[test]
