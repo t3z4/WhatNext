@@ -734,6 +734,26 @@ impl Post {
             Role::Follower | Role::Guest => None,
         }
     }
+
+    /// The meta row's words beside the view counter: the
+    /// edited mark in words ahead of the time, never a
+    /// lone pencil glyph (egui `meta_display_text`, the
+    /// conversation bubble's own meta line). A placeholder
+    /// time contributes no words, so an edited post still
+    /// reads as edited alone.
+    #[must_use]
+    pub fn meta_text(&self, locale: Locale) -> String {
+        let time = if self.time_label == "\u{2026}" { "" } else { self.time_label.as_str() };
+        if !self.edited {
+            return time.to_owned();
+        }
+        let label = s("message.edited", locale);
+        if time.is_empty() {
+            label.to_owned()
+        } else {
+            format!("{label}  {time}")
+        }
+    }
 }
 
 /// One person in the admin list or the follower sample:
@@ -4148,16 +4168,12 @@ fn post_row<T: 'static>(
             );
         }
     }
-    let mut meta = div().flex().items_center().gap(px(theme.spacing.s2)).child(
-        div()
-            .flex_1()
-            .text_size(px(theme.type_scale.caption))
-            .text_color(colors.text_faint.gpui())
-            .child(post.time_label.clone()),
-    );
-    if post.edited {
-        meta = meta.child(icons::element(Icon::Edit, icons::SIZE_BADGE, colors.text_faint, false));
-    }
+    // The meta cluster rests at the bubble's trailing
+    // edge in the egui tail's order: the view counter
+    // first, then the edited mark and time as one line
+    // of words.
+    let meta_text = post.meta_text(props.locale);
+    let mut meta = div().flex().justify_end().items_center().gap(px(theme.spacing.s2));
     if let Some(views) = post.visible_views(props.open_role()) {
         meta = meta
             .child(icons::element(Icon::Eye, icons::SIZE_BADGE, colors.text_faint, false))
@@ -4167,6 +4183,14 @@ fn post_row<T: 'static>(
                     .text_color(colors.text_faint.gpui())
                     .child(format_count(views)),
             );
+    }
+    if !meta_text.is_empty() {
+        meta = meta.child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_faint.gpui())
+                .child(meta_text.clone()),
+        );
     }
     bubble = bubble.child(meta);
     let mut column = div().flex().flex_col().gap(px(theme.spacing.s1_5));
@@ -4184,8 +4208,16 @@ fn post_row<T: 'static>(
             ),
         );
     }
-    let node =
-        a11y::list_item(format!("{}, {}", post.body, post.time_label), false, position, total);
+    let node = a11y::list_item(
+        if meta_text.is_empty() {
+            post.body.clone()
+        } else {
+            format!("{}, {}", post.body, meta_text)
+        },
+        false,
+        position,
+        total,
+    );
     let bubble_row = div()
         .id(("channels-post", position))
         .px(px(theme.spacing.s4))
@@ -5609,6 +5641,22 @@ mod tests {
         assert_eq!(update.visible_views(Role::Guest), None);
         update.views = None;
         assert_eq!(update.visible_views(Role::Owner), None, "no counter, no zero");
+    }
+
+    #[test]
+    fn edited_posts_read_in_words_ahead_of_the_time() {
+        let mut update = post("1", "Morning update");
+        assert_eq!(update.meta_text(Locale::En), "12:04");
+        update.edited = true;
+        assert_eq!(update.meta_text(Locale::En), "edited  12:04");
+        assert_eq!(update.meta_text(Locale::Id), "diedit  12:04");
+        // A placeholder time paints no words of its own:
+        // the edited mark stands alone, and an unedited
+        // post with no settled time reads empty.
+        update.time_label = "\u{2026}".to_owned();
+        assert_eq!(update.meta_text(Locale::En), "edited");
+        update.edited = false;
+        assert_eq!(update.meta_text(Locale::En), "");
     }
 
     #[test]
