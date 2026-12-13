@@ -19136,3 +19136,46 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Conversation round rich lane (branch
+  `feat/gpui-conv-rich` over home round `b2f0bd9b`),
+  auditing the rich text link affordance against WA
+  Web and the standing cards. A link run painted the
+  external-link ink and opened on click and on Enter,
+  but no pointer cursor ever stood over it, the gap
+  the module doc itself recorded, while the link
+  preview and quote cards beside the bubble already
+  wear the pointer. The block now hit-tests the
+  pointer against its link runs on every move with
+  the same layout index the click uses, and wears
+  `cursor_pointer` only while the pointer stands on
+  a link run, never over the whole block; the hover
+  entry is scoped to message, block, first link and
+  text exactly as the keyboard selection is, so a
+  stale entry after a scroll or an edit paints no
+  pointer on another block, standing down clears
+  only its own block, and the repaint fires only
+  when the entry changes, not on every move. Quote
+  card links stay plain text under the card's own
+  pointer. One new test locks the entry standing,
+  its scope, and its stand-down. No i18n string
+  changed and no lookup site was added or removed,
+  so the pin delta is zero and the pins stand at
+  3084 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the lane box
+  (folk-bugbundle51, closing-bison-57027, https
+  clone reset to the pushed branch at `30f38d61`,
+  box paused after): fmt `--all --check` clean
+  after one signature format fix, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1075 gpui-app tests passed, 0 failed (1074 at
+  the base, 1 new; 2 ignored doc tests). Still
+  UNVERIFIED: the pointer cursor changing over a
+  link run in a real GPU window, the hover entry
+  standing down across a scroll with no pointer
+  move, native-reference pixel pairs, live QR
+  pairing, Windows and macOS. The formatting
+  grammar itself, bold, italic, strikethrough,
+  mono, inline code, lists, quotes, mentions and
+  linkify, stands as the batch 29 entry records;
+  the latex path is not a WA native surface and
+  no parity is claimed for it here.
