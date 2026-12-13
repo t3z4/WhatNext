@@ -19813,8 +19813,7 @@ impl Shell {
                 // only rebuilds when drained events say
                 // the backend moved, so an idle shell
                 // would seed from a stale clock.
-                self.event_draft =
-                    media::EventDraft::new_at(self.backend.snapshot().now_minutes());
+                self.event_draft = media::EventDraft::new_at(self.backend.snapshot().now_minutes());
                 self.media_overlay = Some(MediaOverlay::Event);
             }
             AttachKind::PhotoVideo => {
@@ -34913,10 +34912,7 @@ mod tests {
                 shell.event_draft,
                 media::EventDraft::new_at(shell.backend.snapshot().now_minutes())
             );
-            assert_ne!(
-                shell.event_draft,
-                media::EventDraft::new_at(shell.model().now_minutes())
-            );
+            assert_ne!(shell.event_draft, media::EventDraft::new_at(shell.model().now_minutes()));
             assert!(shell.event_draft.start_time.ends_with(":00"));
             assert_eq!(shell.event_draft.end_date, shell.event_draft.start_date);
             assert!(shell.event_draft.end_time.is_empty());
