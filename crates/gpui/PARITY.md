@@ -21630,3 +21630,31 @@ window paint, Windows and macOS.
   view-once and HD surfaces painted in a real GPU
   window against native, Windows and macOS. The
   parity map media item stands unchecked.
+- Attach pickers seam audit (parity map section 12,
+  location, contact, poll and event doors against the
+  egui seam): the live contact picker offered every
+  direct chat with a phone address, including one
+  whose roster title is still an unresolved
+  identifier, so the picker painted the masked
+  placeholder as a person and a sent card carried it
+  as the contact name. The egui picker filters those
+  titles out. The live adapter now applies the same
+  `is_unresolved_identifier` rule (raw identifier,
+  local masked form, server-masked phone, bogus
+  phone label; a formatted real number and a real
+  name stay) before a chat stands in the picker, and
+  the port contract states the rule. One test locks
+  the four placeholder shapes out and the formatted
+  number and real name in. No i18n string changed
+  and no lookup site was added or removed, so the
+  pin delta is zero. Lane gate on the Upstash box
+  folk-gpui-attach-pickers (integral-monkey-69115,
+  https fetch of the pushed branch at `3a8b7cca`):
+  fmt `--all --check`, clippy `-p gpui-app
+  --all-targets -- -D warnings`, and `cargo test -p
+  gpui-app` 1128 passed and 0 failed, all exit 0.
+  Still UNVERIFIED: the picker over a live roster
+  with a masked title in a real GPU window, sending
+  the four attach kinds to the second number,
+  Windows and macOS. The parity map section 12 item
+  stands unchecked until the live evidence lands.

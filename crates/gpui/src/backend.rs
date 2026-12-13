@@ -2298,9 +2298,11 @@ pub trait BackendPort {
 
     /// The contacts the contact picker offers, in the
     /// native alphabetical order. Only a direct chat
-    /// whose address is a phone number belongs here;
-    /// the demo roster carries no numbers and invents
-    /// none, so its list is empty, the egui demo rule.
+    /// whose address is a phone number belongs here,
+    /// and never one whose roster title is still an
+    /// unresolved identifier; the demo roster carries
+    /// no numbers and invents none, so its list is
+    /// empty, the egui demo rule.
     fn contacts(&self) -> Vec<ContactCard> {
         Vec::new()
     }
