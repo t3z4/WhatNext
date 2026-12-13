@@ -4708,7 +4708,8 @@ mod tests {
             .expect("another demo group");
         let siblings = [sibling];
         let mut props = InfoDockProps::new(Theme::dark(), chat);
-        props.community = Some(CommunitySection { name: "Computer Science 26", siblings: &siblings });
+        props.community =
+            Some(CommunitySection { name: "Computer Science 26", siblings: &siblings });
         let labels: Vec<String> = root_items(&props)
             .iter()
             .filter_map(|item| match item {

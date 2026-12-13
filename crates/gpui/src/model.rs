@@ -2087,8 +2087,7 @@ impl DemoModel {
 
         let chats = vec![emma, studio, meta_ai, liam, sofia, family, noah, ava];
 
-        let mut photo =
-            Message::incoming(4, 1, "Emma Wilson", "the new hero slice", at(3, 18, 39));
+        let mut photo = Message::incoming(4, 1, "Emma Wilson", "the new hero slice", at(3, 18, 39));
         photo.kind = MessageKind::Image;
         // Labelled demo bytes in the same field the live
         // adapter fills from the wire thumbnail, so the
@@ -2144,10 +2143,7 @@ impl DemoModel {
             multiple: false,
             my_votes: vec![0],
             correct: None,
-            voters: vec![
-                ("Liam Carter".to_owned(), vec![0]),
-                ("Sofia Reyes".to_owned(), vec![1]),
-            ],
+            voters: vec![("Liam Carter".to_owned(), vec![0]), ("Sofia Reyes".to_owned(), vec![1])],
         });
         let mut event = Message::outgoing(15, 2, "Slice review", at(3, 17, 4));
         event.kind = MessageKind::Event;

@@ -15386,7 +15386,8 @@ mod tests {
 
     fn community_seeded() -> (LiveBackend, MpscReceiver<WireCommand>, CommunityId) {
         let (mut live, cmd_rx) = manual();
-        let mut parent = live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+        let mut parent =
+            live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
         parent.is_parent = true;
         parent.parent_jid = Some(COMMUNITY.to_owned());
         parent.preview = "Lab session moved".to_owned();
@@ -21603,8 +21604,7 @@ mod tests {
             name: "+62 851-9651-9731".to_owned(),
         });
         let names = live.spell_names();
-        for expected in
-            ["Sarah Miller", "Ben Pushname", "Sofia Member", "Dana Saved", "Alex Owner"]
+        for expected in ["Sarah Miller", "Ben Pushname", "Sofia Member", "Dana Saved", "Alex Owner"]
         {
             assert!(names.iter().any(|name| name == expected), "{expected} in {names:?}");
         }

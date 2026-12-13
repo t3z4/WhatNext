@@ -4840,10 +4840,7 @@ mod tests {
     /// that earn no lookup row.
     #[test]
     fn classify_query_splits_lookups_from_search() {
-        assert_eq!(
-            classify_query("@Alex.Dev"),
-            Some(LookupQuery::Username("alex.dev".to_owned()))
-        );
+        assert_eq!(classify_query("@Alex.Dev"), Some(LookupQuery::Username("alex.dev".to_owned())));
         assert_eq!(
             classify_query("+62 851-9651-9731"),
             Some(LookupQuery::Phone("6285196519731".to_owned()))
