@@ -5125,8 +5125,11 @@ mod tests {
         // 3092 at the new chat lane: the broadcast lists
         // no-match state names its title and caption keys
         // the catalog already carried at their other page
-        // sites (+2), no catalog row added.
-        assert_eq!(checked, 3092, "statically named lookup keys scanned");
+        // sites (+2), no catalog row added. 3094 at the
+        // business round: the business tools lane names
+        // the check connection and retry keys the catalog
+        // already carried (+2), no catalog row added.
+        assert_eq!(checked, 3094, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17586,8 +17589,11 @@ mod tests {
         // 7374 at the new chat lane: the broadcast lists
         // no-match title and caption key literals (+2)
         // land over keys the catalog already carried, no
-        // catalog row added.
-        assert_eq!(checked, 7374, "key-shaped literal sites scanned");
+        // catalog row added. 7376 at the business round:
+        // the business tools lane check connection and
+        // retry key literals (+2) land over keys the
+        // catalog already carried, no catalog row added.
+        assert_eq!(checked, 7376, "key-shaped literal sites scanned");
     }
 
     #[test]
