@@ -832,43 +832,6 @@ pub struct Person {
     pub is_me: bool,
 }
 
-/// A mute duration from the native set, the conversation
-/// menu's three rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MuteDuration {
-    /// Eight hours.
-    EightHours,
-    /// One week.
-    OneWeek,
-    /// Until unmuted by hand.
-    Always,
-}
-
-impl MuteDuration {
-    /// The three rows in native order.
-    pub const ALL: [Self; 3] = [Self::EightHours, Self::OneWeek, Self::Always];
-
-    /// Locale key naming the duration.
-    #[must_use]
-    pub const fn label_key(self) -> &'static str {
-        match self {
-            Self::EightHours => "conversation.mute_8_hours",
-            Self::OneWeek => "conversation.mute_1_week",
-            Self::Always => "conversation.mute_always",
-        }
-    }
-
-    /// The duration in seconds, `None` for always.
-    #[must_use]
-    pub const fn seconds(self) -> Option<u64> {
-        match self {
-            Self::EightHours => Some(8 * 60 * 60),
-            Self::OneWeek => Some(7 * 24 * 60 * 60),
-            Self::Always => None,
-        }
-    }
-}
-
 /// Why a channel is being reported, the native reason
 /// list. UNVERIFIED against a native frame (module note).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1129,8 +1092,6 @@ pub enum Sheet {
     PostMenu(String),
     /// The reaction picker for one post, by post id.
     ReactionPicker(String),
-    /// Mute durations for one channel, by channel id.
-    MuteOptions(String),
     /// A parked confirmation.
     Confirm(Confirm),
 }
@@ -1749,17 +1710,17 @@ pub enum ChannelsAction {
         /// the unblock.
         blocked: bool,
     },
-    /// Open the mute durations for one channel.
-    MuteRequest(String),
-    /// Set one channel's mute; `duration` rides a mute,
-    /// never an unmute.
+    /// Set one channel's mute. Channel mute is the
+    /// native bell toggle, on or off with no duration
+    /// choice: the egui dock switch and panel row flip
+    /// it directly, and the backend command carries the
+    /// one boolean, so no duration is offered here that
+    /// could only be dropped on the way out.
     SetMuted {
         /// Channel id.
         id: String,
         /// The new mute state.
         muted: bool,
-        /// How long, for a mute picked from the sheet.
-        duration: Option<MuteDuration>,
     },
     /// Flip the open channel's follower-activity mute.
     SetFollowerMuted(bool),
@@ -2039,10 +2000,6 @@ impl ChannelsState {
                 } else {
                     Confirm::Block { id, name }
                 });
-                true
-            }
-            ChannelsAction::MuteRequest(id) => {
-                self.sheet = Sheet::MuteOptions(id);
                 true
             }
             ChannelsAction::RemovePictureRequest(name) => {
@@ -4812,11 +4769,7 @@ fn info_body<T: 'static>(
             s("profile.mute_notifications", locale).to_owned(),
             None,
             entry.muted,
-            if entry.muted {
-                ChannelsAction::SetMuted { id: entry.id.clone(), muted: false, duration: None }
-            } else {
-                ChannelsAction::MuteRequest(entry.id.clone())
-            },
+            ChannelsAction::SetMuted { id: entry.id.clone(), muted: !entry.muted },
             cx,
             on_action,
         ))
@@ -5424,10 +5377,8 @@ fn report_body<T: 'static>(
 fn menu_row_action(row: MenuRow, entry: &ChannelEntry) -> ChannelsAction {
     match row {
         MenuRow::Info => ChannelsAction::OpenInfo(entry.id.clone()),
-        MenuRow::Mute => ChannelsAction::MuteRequest(entry.id.clone()),
-        MenuRow::Unmute => {
-            ChannelsAction::SetMuted { id: entry.id.clone(), muted: false, duration: None }
-        }
+        MenuRow::Mute => ChannelsAction::SetMuted { id: entry.id.clone(), muted: true },
+        MenuRow::Unmute => ChannelsAction::SetMuted { id: entry.id.clone(), muted: false },
         MenuRow::Favorite => ChannelsAction::ToggleFavorite,
         MenuRow::Share => ChannelsAction::ShareChannel(entry.id.clone()),
         MenuRow::Report => ChannelsAction::OpenPage(ChannelsPage::Report),
@@ -5706,37 +5657,6 @@ pub fn render_sheet<T: 'static>(
                     .py(px(theme.spacing.s3))
                     .children(pills)
                     .into_any_element(),
-                cx,
-                on_action,
-            ))
-        }
-        Sheet::MuteOptions(id) => {
-            let entry = props.entry(id)?;
-            let rows: Vec<AnyElement> = MuteDuration::ALL
-                .iter()
-                .enumerate()
-                .map(|(index, duration)| {
-                    menu_sheet_row(
-                        theme,
-                        ("channels-mute-duration", index),
-                        Icon::BellOff,
-                        s(duration.label_key(), locale).to_owned(),
-                        ChannelsAction::SetMuted {
-                            id: entry.id.clone(),
-                            muted: true,
-                            duration: Some(*duration),
-                        },
-                        cx,
-                        on_action,
-                    )
-                    .into_any_element()
-                })
-                .collect();
-            Some(sheet(
-                theme,
-                locale,
-                s("channels.mute", locale).to_owned(),
-                div().flex().flex_col().children(rows).into_any_element(),
                 cx,
                 on_action,
             ))
@@ -6370,19 +6290,28 @@ mod tests {
     }
 
     #[test]
-    fn mute_durations_carry_the_native_set() {
-        assert_eq!(MuteDuration::EightHours.seconds(), Some(28_800));
-        assert_eq!(MuteDuration::OneWeek.seconds(), Some(604_800));
-        assert_eq!(MuteDuration::Always.seconds(), None);
+    fn channel_mute_flips_directly_with_no_duration() {
+        // The native channel bell and the egui dock switch
+        // and panel row flip the one boolean directly;
+        // the duration sheet belongs to chat mute alone,
+        // and the channel backend command carries no
+        // duration, so the menu row and the info switch
+        // raise the flip itself and no sheet parks.
+        let mut entry = entry("1@newsletter", "City News", Role::Follower);
+        assert_eq!(
+            menu_row_action(MenuRow::Mute, &entry),
+            ChannelsAction::SetMuted { id: "1@newsletter".to_owned(), muted: true }
+        );
+        entry.muted = true;
+        assert_eq!(
+            menu_row_action(MenuRow::Unmute, &entry),
+            ChannelsAction::SetMuted { id: "1@newsletter".to_owned(), muted: false }
+        );
         let mut state = ChannelsState::default();
-        assert!(state.apply(ChannelsAction::MuteRequest("1@newsletter".to_owned())));
-        assert_eq!(state.sheet, Sheet::MuteOptions("1@newsletter".to_owned()));
-        assert!(!state.apply(ChannelsAction::SetMuted {
-            id: "1@newsletter".to_owned(),
-            muted: true,
-            duration: Some(MuteDuration::OneWeek),
-        }));
-        assert_eq!(state.sheet, Sheet::None, "the pick closes the sheet");
+        assert!(
+            !state.apply(ChannelsAction::SetMuted { id: "1@newsletter".to_owned(), muted: true })
+        );
+        assert_eq!(state.sheet, Sheet::None, "the flip parks no sheet");
     }
 
     #[test]

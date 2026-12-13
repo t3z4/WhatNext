@@ -20547,3 +20547,32 @@ window paint, Windows and macOS.
   paint and frame time, live QR pairing, Windows and
   macOS. No parity map item rises to checked on this
   lane.
+
+- Channels report lane (branch `feat/gpui-channels-report`
+  over `579a56fb`), auditing the channel mute and report
+  region against the egui surfaces. Muting a channel
+  opened the chat mute duration sheet, eight hours, one
+  week or always, where the native channel bell and the
+  egui channel dock switch and panel row flip the one
+  boolean directly, and the channel backend command
+  carries that boolean alone, so a picked duration was
+  dropped on the way out and an eight hour mute stood
+  until unmuted by hand. The duration sheet, its
+  `MuteDuration` set and the `MuteRequest` door retire;
+  the menu row and the info switch now raise the flip
+  itself, exactly the egui `SetChannelMuted` shape. The
+  report flow stands as it was: no backend contract
+  exists, so the page keeps its honest unavailable
+  notice and no submit is faked. One standing test now
+  locks the direct flip in both directions and that no
+  sheet parks. No catalog row was added or removed; the
+  retired sheet title lookup and the three duration
+  label literals move the pins from 3090 checked and
+  7370 dotted to an expected 3086 and 7366, 1829 central
+  keys and 574 GPUI-only standing, recounted by the
+  lane gate. Still UNVERIFIED: the flip painted and run
+  live over a real channel in light and dark, the
+  report wording against a native frame, native
+  reference pixel pairs, GPU window paint and frame
+  time, live QR pairing, Windows and macOS. No parity
+  map item rises on this lane.
