@@ -5122,7 +5122,11 @@ mod tests {
         // 3090 at the live-gaps lane: the video note
         // label key is named at its preview, quote and
         // tile sites (+4) and one catalog row added.
-        assert_eq!(checked, 3090, "statically named lookup keys scanned");
+        // 3092 at the new chat lane: the broadcast lists
+        // no-match state names its title and caption keys
+        // the catalog already carried at their other page
+        // sites (+2), no catalog row added.
+        assert_eq!(checked, 3092, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17579,7 +17583,11 @@ mod tests {
         // row added. 7372 at the live-gaps lane: the
         // video note key literals at their lookup and
         // table sites (+6), one catalog row added.
-        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
+        // 7374 at the new chat lane: the broadcast lists
+        // no-match title and caption key literals (+2)
+        // land over keys the catalog already carried, no
+        // catalog row added.
+        assert_eq!(checked, 7374, "key-shaped literal sites scanned");
     }
 
     #[test]
