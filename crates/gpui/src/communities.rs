@@ -3546,12 +3546,60 @@ fn confirm_sheet<T: 'static>(
     sheet(props, title, true, body.into_any_element(), cx, on_action)
 }
 
+/// Whether a parked sheet's subject and the authority
+/// it needs still stand in the data painting now. Live
+/// updates can land under an open sheet: the member is
+/// removed by another admin, the group is unlinked, the
+/// community is deactivated or left on the phone, or
+/// own admin is revoked. The menus already resolve
+/// their subject or paint nothing; the confirmations
+/// painted on regardless, naming an empty community
+/// and dispatching against a subject that is gone, so
+/// every sheet but the join dialog answers here first.
+/// Unlink, member and deactivate sheets are admin
+/// doors, the egui sections that open them; leaving
+/// needs only the community itself.
+fn sheet_subject_stands(
+    sheet: &Sheet,
+    community: Option<&Community>,
+    is_self: impl Fn(&str) -> bool,
+) -> bool {
+    let group_stands = |group_id: &str| {
+        community.is_some_and(|community| {
+            community.own_admin && community.groups.iter().any(|group| group.id == group_id)
+        })
+    };
+    let member_stands = |address: &str| {
+        community.is_some_and(|community| {
+            community.own_admin
+                && !is_self(address)
+                && community.members.iter().any(|member| member.address == address)
+        })
+    };
+    match sheet {
+        Sheet::None | Sheet::JoinLink => true,
+        Sheet::GroupMenu { group_id } | Sheet::ConfirmUnlink { group_id, .. } => {
+            group_stands(group_id)
+        }
+        Sheet::MemberMenu { address } | Sheet::ConfirmRemoveMember { address, .. } => {
+            member_stands(address)
+        }
+        Sheet::ConfirmDeactivate => community.is_some_and(|community| community.own_admin),
+        Sheet::ConfirmExit => community.is_some(),
+    }
+}
+
 fn render_sheet<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Option<Div> {
     let locale = props.locale;
+    if !sheet_subject_stands(&props.state.sheet, props.open_community(), |address| {
+        props.is_self(address)
+    }) {
+        return None;
+    }
     match &props.state.sheet {
         Sheet::None => None,
         Sheet::JoinLink => Some(join_sheet(props, cx, on_action)),
@@ -3613,8 +3661,7 @@ fn render_sheet<T: 'static>(
         | Sheet::ConfirmRemoveMember { .. }
         | Sheet::ConfirmDeactivate
         | Sheet::ConfirmExit => {
-            let community_name =
-                props.open_community().map_or_else(String::new, |c| c.name.clone());
+            let community_name = props.open_community()?.name.clone();
             let (title, body, confirm_label) =
                 props.state.sheet.confirm_text(locale, &community_name)?;
             let action = match &props.state.sheet {
@@ -4315,6 +4362,60 @@ mod tests {
         assert!(body.is_some_and(|body| body.starts_with("If you deactivate")));
         assert_eq!(label, "Deactivate");
         assert_eq!(Sheet::None.confirm_text(Locale::En, "City Club"), None);
+    }
+
+    #[test]
+    fn parked_sheet_rests_when_its_subject_or_admin_rights_leave() {
+        // A live update under an open sheet: the member
+        // or group is gone, the community itself is
+        // gone, or own admin was revoked. The sheet
+        // paints nothing then, confirmations included,
+        // instead of naming an empty community or
+        // dispatching against a subject that left.
+        let mut admin = community();
+        admin.own_admin = true;
+        admin.members = vec![MemberRow {
+            address: "123@lid".to_owned(),
+            label: "Ava".to_owned(),
+            detail: None,
+            admin: false,
+            member_label: None,
+            photo: None,
+        }];
+        let never_self = |_: &str| false;
+        let sheets = [
+            Sheet::GroupMenu { group_id: "g1".to_owned() },
+            Sheet::MemberMenu { address: "123@lid".to_owned() },
+            Sheet::ConfirmUnlink { group_id: "g1".to_owned(), name: "Plans".to_owned() },
+            Sheet::ConfirmRemoveMember { address: "123@lid".to_owned(), name: "Ava".to_owned() },
+            Sheet::ConfirmDeactivate,
+            Sheet::ConfirmExit,
+        ];
+        for sheet in &sheets {
+            assert!(sheet_subject_stands(sheet, Some(&admin), never_self), "{sheet:?} stands");
+            assert!(!sheet_subject_stands(sheet, None, never_self), "{sheet:?} needs a community");
+        }
+        // Admin revoked under the sheet: every admin
+        // door rests, leaving still stands.
+        let mut demoted = admin.clone();
+        demoted.own_admin = false;
+        for sheet in &sheets[..5] {
+            assert!(!sheet_subject_stands(sheet, Some(&demoted), never_self), "{sheet:?} rests");
+        }
+        assert!(sheet_subject_stands(&Sheet::ConfirmExit, Some(&demoted), never_self));
+        // Subject gone from the standing community.
+        let mut emptied = admin.clone();
+        emptied.groups.clear();
+        emptied.members.clear();
+        for sheet in &sheets[..4] {
+            assert!(!sheet_subject_stands(sheet, Some(&emptied), never_self), "{sheet:?} rests");
+        }
+        // The self row never carries a member sheet.
+        assert!(!sheet_subject_stands(&sheets[1], Some(&admin), |_| true));
+        assert!(!sheet_subject_stands(&sheets[3], Some(&admin), |_| true));
+        // The join dialog has no community subject.
+        assert!(sheet_subject_stands(&Sheet::JoinLink, None, never_self));
+        assert!(sheet_subject_stands(&Sheet::None, None, never_self));
     }
 
     #[test]
