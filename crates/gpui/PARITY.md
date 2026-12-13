@@ -20929,7 +20929,24 @@ window paint, Windows and macOS.
   clippy `-p gpui-app --all-targets -- -D warnings`
   clean, and the gpui-app tests 1112 passed and 0
   failed (2 ignored doc tests), the one new test
-  included. Still UNVERIFIED: the calls list painted
+  included. A critic follow-up on the same lane then
+  closed the history detail header blank-name gap:
+  the header title now reads through
+  `history_detail_header_title`, which skips a blank
+  contact name and a blank peer name before the
+  no-caller-ID wording, the `display_name` rule, and
+  one new test,
+  `history_detail_header_title_never_paints_a_blank_name`,
+  pins the blank pair, the blank contact over a real
+  peer name, and the contact-first order. No catalog
+  lookup site stands new or retired, pin delta zero
+  again. Gate once thin on the same lane box at the
+  follow-up head: fmt `--all --check` clean after
+  the format spots the first run caught, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and the gpui-app tests 1113 passed and 0 failed
+  (2 ignored doc tests), the new test included.
+  Still UNVERIFIED: the calls list painted
   against a real call history in light and dark, no
   numeric visual diff against the native client ran
   for this surface, native reference pixel pairs,
