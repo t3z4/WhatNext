@@ -20577,6 +20577,50 @@ window paint, Windows and macOS.
   time, live QR pairing, Windows and macOS. No parity
   map item rises on this lane.
 
+- Status and channels rounds integration (status
+  lanes merged through small pull requests against
+  the gpui trunk: list #654, viewer #655, composer
+  #656, privacy #657 and picker #658, landing at
+  `348c2037`; channels lanes list #660, directory
+  #661, view #662, create #663 and report #664,
+  landing at `3aaa96e9`). The one independent
+  channels surface critic passed directory, view
+  and report as they stood and held list and create
+  on two narrow blocking gaps, both fixed on their
+  lane branches before merging: the production
+  channel unread badge no longer counts archived
+  channels or overflows its sum, and a channel edit
+  save outcome settles only the dispatch it answers,
+  never a form seeded for another channel. The
+  report lane retired the chat mute duration sheet
+  for the direct boolean flip the native channel
+  bell carries. The pins settle at 3086 checked and
+  7366 dotted, 1829 central keys and 574 GPUI-only,
+  down four and four from the retired sheet lookups.
+  Gate once whole on the integration box
+  (folk-integrate49, clone reset to the integration
+  head `3aaa96e9`, clean tree): fmt `--all --check`
+  exit 0, clippy `-p gpui-app --all-targets -- -D
+  warnings` exit 0 in the default configuration and
+  with `headless-shots`, 1103 gpui-app tests passed
+  in the default configuration (0 failed) and 1157
+  with `headless-shots` (0 failed, 1 ignored), the
+  capture run painted 310 PNG shots, every shot at
+  `missing_tiles=0`, 310 of 310, and `cargo check
+  -p gpui-app --features whatsapp` exit 0. The gate
+  caller timed out during capture; the box log
+  completed to its done marker on the same head and
+  was read back whole before this entry. Still
+  UNVERIFIED: everything the lane entries above
+  name; no curated native WhatsApp desktop reference
+  corpus stands in the workspace, so no numeric
+  visual diff against the native client ran for
+  these surfaces (the one mobile home diff stands
+  at 28.40 percent of pixels) and no parity map
+  item rises to checked on these rounds;
+  native-reference pixel pairs, live status and
+  channel behaviour against a real account, GPU
+  window paint and frame time, Windows and macOS.
 - Live-gaps lane (branch `fix/gpui-live-gaps` over
   `3aaa96e`, PR #665), closing the four gaps the 13 Dec
   live session left unproven. A reply restored from
