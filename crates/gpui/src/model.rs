@@ -1281,6 +1281,17 @@ pub struct StatusAudience {
 }
 
 impl StatusAudience {
+    /// How many people the list names. The standing list
+    /// can carry one person twice once adoption resolves
+    /// each recorded form to the canonical contact, and
+    /// the recipient list already drops the repeat, so a
+    /// count surface reads people, never entries.
+    #[must_use]
+    pub fn list_count(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        self.list.iter().filter(|id| seen.insert(id.as_str())).count()
+    }
+
     /// The recipient list this audience computes from the
     /// account's status contacts: contacts takes everyone,
     /// except takes everyone minus the list, share-with
@@ -1427,6 +1438,12 @@ pub struct Channel {
     /// Blocked on the account: the same `Blocklist` set the
     /// contact rows read, keyed by the newsletter JID.
     pub blocked: bool,
+    /// Archived on the account: the roster chat row's
+    /// archive flag, which the live snapshot merges in
+    /// like `favorite`. Archived channels stand in the
+    /// archive folder, off the followed list and out of
+    /// its unread badge, the egui rule.
+    pub archived: bool,
     /// The invite code (`whatsapp.com/channel/<code>`),
     /// when the server reports one; sharing copies the
     /// link built from it and invents none without it.
@@ -2328,6 +2345,7 @@ impl DemoModel {
                 follower_muted: false,
                 favorite: false,
                 blocked: false,
+                archived: false,
                 invite_code: None,
                 chat_id: None,
                 created_at: 0,
@@ -2347,6 +2365,7 @@ impl DemoModel {
                 follower_muted: false,
                 favorite: false,
                 blocked: false,
+                archived: false,
                 invite_code: None,
                 chat_id: None,
                 created_at: 0,
@@ -3846,13 +3865,18 @@ impl DemoModel {
         &self.channels
     }
 
+    /// The rail badge's channel count: muted and
+    /// archived channels silent, the core
+    /// `channels_have_unread` quiet rule. Each count is
+    /// adopted from the wire, so the total saturates
+    /// instead of overflowing, the core `total_unread`
+    /// rule.
     #[must_use]
     pub fn channel_unread_count(&self) -> u32 {
         self.channels
             .iter()
-            .filter(|channel| !channel.muted)
-            .map(|channel| channel.unread_count)
-            .sum()
+            .filter(|channel| !channel.muted && !channel.archived)
+            .fold(0u32, |total, channel| total.saturating_add(channel.unread_count))
     }
 
     pub fn mark_channel_read(&mut self, id: ChannelId) -> bool {
@@ -3958,6 +3982,7 @@ impl DemoModel {
                 follower_muted: false,
                 favorite: false,
                 blocked: false,
+                archived: false,
                 invite_code: None,
                 chat_id: None,
                 created_at: at,
@@ -4944,6 +4969,20 @@ mod tests {
     fn channels_communities_and_calls() {
         let mut model = DemoModel::demo();
         assert_eq!(model.channel_unread_count(), 2);
+        // An archived channel keeps its unread out of
+        // the badge the shell paints, the egui rule.
+        model.channels[0].archived = true;
+        assert_eq!(model.channel_unread_count(), 0);
+        model.channels[0].archived = false;
+        // Wire counts saturate the badge instead of
+        // overflowing it, the core total rule.
+        model.channels[0].unread_count = u32::MAX;
+        model.channels[1].muted = false;
+        model.channels[1].unread_count = 1;
+        assert_eq!(model.channel_unread_count(), u32::MAX);
+        model.channels[0].unread_count = 2;
+        model.channels[1].muted = true;
+        model.channels[1].unread_count = 0;
         assert!(model.toggle_channel_muted(ChannelId(1)));
         assert_eq!(model.channel_unread_count(), 0);
         assert!(model.mark_channel_read(ChannelId(1)));

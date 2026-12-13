@@ -2018,6 +2018,7 @@ mod driver {
                     follower_muted: false,
                     favorite: false,
                     blocked: false,
+                    archived: false,
                     id: channel.id.0.to_string(),
                     name: channel.name.clone(),
                     description: String::new(),
