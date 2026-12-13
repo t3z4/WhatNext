@@ -1339,6 +1339,31 @@ fn row_list<T: 'static>(
         )
 }
 
+/// The row's spoken description, following the painted
+/// snippet precedence whole: typing first, then the
+/// draft under its painted prefix with the draft text
+/// trimmed, the egui snippet label, then the label tags
+/// ahead of the preview. A draft read without its
+/// prefix announced as a received preview, so the
+/// prefix stands in speech exactly as it paints.
+fn row_description<'a>(row: &'a RowData, locale: Locale) -> std::borrow::Cow<'a, str> {
+    if row.typing {
+        std::borrow::Cow::Borrowed(i18n::t("chats.typing", locale))
+    } else if let Some(draft) = &row.draft {
+        std::borrow::Cow::Owned(format!("{} {}", i18n::t("chats.draft", locale), draft.trim()))
+    } else if !row.tags.is_empty() {
+        let names: Vec<&str> = row.tags.iter().map(|(name, _)| name.as_str()).collect();
+        std::borrow::Cow::Owned(format!(
+            "{}: {}. {}",
+            i18n::t("labels.title", locale),
+            names.join(", "),
+            row.preview
+        ))
+    } else {
+        std::borrow::Cow::Borrowed(&row.preview)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn chat_row<T: 'static>(
     theme: Theme,
@@ -1359,20 +1384,7 @@ fn chat_row<T: 'static>(
     let pickable = row.pickable();
     let channel = row.channel;
     let selected = row.selected;
-    // The spoken description follows the painted
-    // snippet precedence: typing first, then the draft,
-    // then the label tags ahead of the preview.
-    let description_owned;
-    let description = if row.typing {
-        i18n::t("chats.typing", locale)
-    } else if row.draft.is_none() && !row.tags.is_empty() {
-        let names: Vec<&str> = row.tags.iter().map(|(name, _)| name.as_str()).collect();
-        description_owned =
-            format!("{}: {}. {}", i18n::t("labels.title", locale), names.join(", "), row.preview);
-        description_owned.as_str()
-    } else {
-        row.draft.as_deref().unwrap_or(&row.preview)
-    };
+    let description = row_description(row, locale);
     // While Select chats stands the row is a checkable
     // pick, not an opener: its node carries the picked
     // state the check disc paints.
@@ -1391,7 +1403,7 @@ fn chat_row<T: 'static>(
     } else {
         a11y::chat_row(
             &row.name,
-            Some(description),
+            Some(&description),
             row.unread,
             row.mentioned,
             row.muted,
@@ -2389,10 +2401,33 @@ mod tests {
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.draft, None);
         assert_eq!(bimo.preview, preview);
-        model.set_draft(ChatId(3), "half typed");
+        model.set_draft(ChatId(3), "  half typed  ");
         let rows = snapshot(&model, Locale::En, None, None, None);
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
-        assert_eq!(bimo.draft.as_deref(), Some("half typed"));
+        assert_eq!(bimo.draft.as_deref(), Some("  half typed  "));
+        // The spoken description carries the painted
+        // draft prefix over the trimmed text, the egui
+        // snippet label, in both locales, never the
+        // bare draft read as a received preview.
+        assert_eq!(row_description(bimo, Locale::En), "Draft: half typed");
+        assert_eq!(row_description(bimo, Locale::Id), "Draf: half typed");
+        // Typing still stands ahead of the draft in
+        // speech as it does in paint, and a row with
+        // neither speaks its preview whole.
+        let mut typing = bimo.clone();
+        typing.typing = true;
+        assert_eq!(row_description(&typing, Locale::En), "typing...");
+        let mut plain = bimo.clone();
+        plain.draft = None;
+        assert_eq!(row_description(&plain, Locale::En), preview);
+        // The draft also stands ahead of the label tags,
+        // which speak ahead of the preview only once no
+        // draft stands.
+        let mut tagged = bimo.clone();
+        tagged.tags = vec![("Work".to_owned(), 2)];
+        assert_eq!(row_description(&tagged, Locale::En), "Draft: half typed");
+        tagged.draft = None;
+        assert_eq!(row_description(&tagged, Locale::En), format!("Labels: Work. {preview}"));
     }
 
     #[test]

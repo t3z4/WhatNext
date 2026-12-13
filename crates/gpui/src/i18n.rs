@@ -5103,7 +5103,11 @@ mod tests {
         // catalog already carried at their helper
         // sites over the retired heading and generic
         // prose sites (+1 net), no catalog row added.
-        assert_eq!(checked, 3081, "statically named lookup keys scanned");
+        // 3082 at batch 55 chat list lane: the row
+        // spoken description names the draft prefix key
+        // the catalog already carried at its helper
+        // site (+1), no catalog row added.
+        assert_eq!(checked, 3082, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17541,8 +17545,12 @@ mod tests {
         // lane: the dock encryption page verify prose
         // key literals (+4) land over the retired
         // heading and generic prose key literals, no
-        // catalog row added.
-        assert_eq!(checked, 7365, "key-shaped literal sites scanned");
+        // catalog row added. 7366 at batch 55 chat
+        // list lane: the row spoken description draft
+        // prefix key literal (+1) lands over the key
+        // the catalog already carried, no catalog row
+        // added.
+        assert_eq!(checked, 7366, "key-shaped literal sites scanned");
     }
 
     #[test]
