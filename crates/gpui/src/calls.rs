@@ -2865,6 +2865,36 @@ fn avatar_kind(
     crate::avatar::element(theme, name, kind, photo, size)
 }
 
+/// The default form a calls identity wears without a
+/// photo: a group peer the group glyph, a direct peer the
+/// person form, the egui `paint_chat_avatar_state`
+/// dispatch. A delivered photo still wins over either
+/// form in the avatar facade.
+fn peer_avatar_kind(group: bool) -> crate::avatar::AvatarKind {
+    if group {
+        crate::avatar::AvatarKind::Group
+    } else {
+        crate::avatar::AvatarKind::Person
+    }
+}
+
+/// A roster contact's default form, from its own group
+/// fact: the favorite, picker and pick rows' rule.
+fn contact_avatar_kind(contact: &Contact) -> crate::avatar::AvatarKind {
+    peer_avatar_kind(contact.group)
+}
+
+/// A history peer's default form. The entry's own group
+/// fact stands beside the roster contact's, so a group
+/// the roster no longer carries keeps the group glyph on
+/// its Recent row instead of painting as a person.
+fn history_avatar_kind(
+    entry: &HistoryEntry,
+    contact: Option<&Contact>,
+) -> crate::avatar::AvatarKind {
+    peer_avatar_kind(entry.group || contact.is_some_and(|contact| contact.group))
+}
+
 /// A search pill: glyph, query or placeholder, clear
 /// control while a query stands. Editing is the caller's
 /// text field; the pill asks for focus.
@@ -3697,11 +3727,7 @@ fn favorite_row<T: 'static>(
         .child(avatar_kind(
             theme,
             &contact.name,
-            if contact.group {
-                crate::avatar::AvatarKind::Group
-            } else {
-                crate::avatar::AvatarKind::Person
-            },
+            contact_avatar_kind(contact),
             contact.avatar.as_ref(),
             49.0,
         ))
@@ -3836,7 +3862,13 @@ fn history_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(avatar(theme, &name, contact.and_then(|c| c.avatar.as_ref()), 49.0))
+        .child(avatar_kind(
+            theme,
+            &name,
+            history_avatar_kind(entry, contact),
+            contact.and_then(|c| c.avatar.as_ref()),
+            49.0,
+        ))
         .child(
             div()
                 .flex_1()
@@ -4142,6 +4174,9 @@ fn history_detail<T: 'static>(
     let address = contact
         .and_then(|c| c.address.clone())
         .or_else(|| entries.first().and_then(|e| e.address.clone()));
+    let peer_kind = peer_avatar_kind(
+        contact.is_some_and(|contact| contact.group) || entries.iter().any(|entry| entry.group),
+    );
     let mut body = div()
         .flex()
         .flex_col()
@@ -4154,7 +4189,13 @@ fn history_detail<T: 'static>(
                 .flex_col()
                 .items_center()
                 .gap(px(theme.spacing.s2))
-                .child(avatar(theme, &name, contact.and_then(|c| c.avatar.as_ref()), 80.0))
+                .child(avatar_kind(
+                    theme,
+                    &name,
+                    peer_kind,
+                    contact.and_then(|c| c.avatar.as_ref()),
+                    80.0,
+                ))
                 .child(
                     div()
                         .text_size(px(theme.type_scale.heading))
@@ -4572,11 +4613,7 @@ fn picker_row<T: 'static>(
         .child(avatar_kind(
             theme,
             &contact.name,
-            if contact.group {
-                crate::avatar::AvatarKind::Group
-            } else {
-                crate::avatar::AvatarKind::Person
-            },
+            contact_avatar_kind(contact),
             contact.avatar.as_ref(),
             28.0,
         ))
@@ -5324,11 +5361,7 @@ fn contact_pick_row<T: 'static>(
         .child(avatar_kind(
             theme,
             &contact.name,
-            if contact.group {
-                crate::avatar::AvatarKind::Group
-            } else {
-                crate::avatar::AvatarKind::Person
-            },
+            contact_avatar_kind(contact),
             contact.avatar.as_ref(),
             40.0,
         ))
@@ -6489,6 +6522,28 @@ mod tests {
                 CallsAction::ClearSearch(Field::LinkInput),
             ]
         );
+    }
+
+    #[test]
+    fn group_peers_wear_the_group_avatar_form() {
+        use crate::avatar::AvatarKind;
+
+        let mut group = contact("g", "Weekend Hikers");
+        group.group = true;
+        let person = contact("p", "Emma Wilson");
+        assert_eq!(contact_avatar_kind(&group), AvatarKind::Group);
+        assert_eq!(contact_avatar_kind(&person), AvatarKind::Person);
+        // A group call whose chat left the roster keeps the
+        // group glyph off the entry's own fact.
+        let mut dropped = entry("1", "g", CallKind::Video, Direction::Incoming, false, 300, 60);
+        dropped.group = true;
+        assert_eq!(history_avatar_kind(&dropped, None), AvatarKind::Group);
+        // The roster contact's fact counts beside the
+        // entry's, and a direct peer stays a person.
+        let direct = entry("2", "g", CallKind::Voice, Direction::Outgoing, false, 200, 30);
+        assert_eq!(history_avatar_kind(&direct, Some(&group)), AvatarKind::Group);
+        assert_eq!(history_avatar_kind(&direct, Some(&person)), AvatarKind::Person);
+        assert_eq!(history_avatar_kind(&direct, None), AvatarKind::Person);
     }
 
     #[test]

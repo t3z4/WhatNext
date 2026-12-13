@@ -18013,3 +18013,35 @@ report at `missing_tiles=0` in both. A fourth fix
   only, native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows and
   macOS.
+- Batch 56 calls lane (branch `feat/gpui-calls49` over
+  batch 55 integration `3044768`), auditing the calls
+  panel and stage against the egui panels and overlay
+  parts, the first calls audit since the batch 37 shell
+  lane left the page at parity. One real gap settled: a
+  group call in Recent painted the person default form
+  forever, and so did the history detail header, because
+  both seats called the person-only avatar helper and
+  the entry's own group fact was read nowhere in the
+  render, while the favorite, picker and pick rows
+  already dispatched on the contact's group fact and the
+  egui row paints the chat's own form through
+  `paint_chat_avatar_state`. The dispatch now stands in
+  one seam: a group peer wears the group glyph and a
+  direct peer the person form, a delivered photo still
+  winning over either; the Recent row reads the group
+  fact off its entry beside the roster contact, so a
+  group the roster dropped keeps its form, and the
+  detail header reads it off the contact or any of the
+  peer's entries. The three contact rows collapse onto
+  the same seam with no paint change. One new pure test
+  locks the contact, dropped-group and direct cases. No
+  i18n string changed, so the pins stand unchanged at
+  3081 checked and 7365 dotted, 1829 central keys and
+  574 GPUI-only, no catalog row added or removed. No
+  gate ran on this lane by the batch rule; the gate
+  runs once at batch integration. Still UNVERIFIED: the
+  new test and the pin counts unexecuted, a group Recent
+  row and detail header painted live in light and dark
+  with and without a photo, native-reference pixel
+  pairs, GPU window paint and frame time, every live
+  call wire, Windows and macOS.
