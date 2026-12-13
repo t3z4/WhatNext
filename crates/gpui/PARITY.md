@@ -21451,3 +21451,28 @@ window paint, Windows and macOS.
   feature store-restart test 1 passed, all exit 0.
   Still UNVERIFIED: the flag standings across a
   real restart in a GPU window, Windows and macOS.
+
+- Sticker and GIF picker search state (14 Dec 2026,
+  branch `feat/gpui-sticker-picker`, base `23a9b67`):
+  the one shared picker state never reset, so a query
+  typed on the Stickers tab filtered the GIF and emoji
+  grids after a tab switch, greeted the next opening
+  as an empty grid, and a channel or list create-name
+  picker opened after the composer picker stood on
+  Stickers painted the sticker empty state over its
+  empty pack list. A fresh opening now lands
+  unfiltered on its tab with the emoji category back
+  at Recent, the egui picker's opening rule, and a tab
+  switch drops the query the way egui's per-tab
+  searches do; the chosen pack and skin tone stand.
+  Local GIFs stay local only, no remote provider. One
+  new test locks the opening and switch rules. Gate
+  once on a fresh Upstash box (folk-gpui-sticker-picker,
+  subtle-pug-17654, https clone of the pushed branch
+  at `30a603a`, system libraries for dbus, cmake and
+  xkbcommon-x11 installed on the box first): fmt
+  `--all --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0, `cargo test
+  -p gpui-app` 1128 passed and 0 failed. Still
+  UNVERIFIED: the picker in a real GPU window, a live
+  account sticker or GIF send, Windows and macOS.
