@@ -19809,3 +19809,58 @@ report at `missing_tiles=0` in both. A fourth fix
   live QR pairing, Windows and macOS. The parity map
   section 5 drawer items and the section 15 avatar
   facade item stand unchecked.
+- Drawer info round integration (the five lanes
+  merged in conflict map order through small pull
+  requests against the gpui trunk: contact #644,
+  group #645, subpage #646, gallery #647 and avatar
+  #648, over composer round integration `f24f4ce4`,
+  landing at `4bac0c66`). Every lane passed the one
+  independent drawer surface critic before merging,
+  five of five, the avatar lane passing for merge
+  with its info dock wiring still not one to one.
+  The gaps settled, one per lane: the identity name
+  stands in one row with the verified badge from the
+  chat record's own standing, the name truncating
+  into the width the badge leaves; the group members
+  empty state stands for a known empty list alone,
+  never before the list loads or under a fruitless
+  search; the media gallery tab strip paints the
+  native equal-width labels over a hairline with the
+  accent underline and no counts, the drill staying
+  inside the dock; the gallery grid sizes its columns
+  off the panel less both side insets, so the last
+  column no longer cuts at the panel edge; and the
+  avatar seats carry the loading state whole, the
+  plain tile disc standing until the picture lands or
+  is known absent. The avatar wiring into the info
+  dock is not one to one yet: the dock seats do not
+  pass a real fetch state until the model carries
+  one, so no painted pixel changes from that lane
+  until then. The pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only, zero
+  delta across the round, the pin asserts in
+  `i18n.rs` in the gate below recounting them green.
+  Gate once whole on the integration box
+  (folk-integrate49, https clone reset to the
+  integration head `4bac0c66`): fmt `--all --check`
+  exit 0, clippy `-p gpui-app --all-targets -- -D
+  warnings` exit 0 in the default configuration and
+  with `headless-shots`, `cargo check -p gpui-app
+  --features whatsapp` exit 0, 1092 gpui-app tests
+  passed in the default configuration (0 failed, 2
+  ignored doc tests; 1088 at the composer round
+  base, 4 new across the five lanes) and 1146 with
+  `headless-shots` (0 failed, 1 ignored). The capture
+  run painted 310 PNG shots, every shot at
+  `missing_tiles=0`, 310 of 310, and passed on the
+  same head. Still UNVERIFIED: everything the lane
+  entries above name, none of it re-proven by this
+  gate, which proves the seams only; no curated
+  native WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against the
+  native client ran and no parity map item rises to
+  checked on this round; native-reference pixel
+  pairs, live pairing and live drawer behaviour, GPU
+  window paint and frame time, Windows and macOS. The
+  GPUI client is still a wired demo, not a usable
+  WhatsApp client.
