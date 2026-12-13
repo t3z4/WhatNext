@@ -18825,3 +18825,39 @@ report at `missing_tiles=0` in both. A fourth fix
   for 10,000-row virtualization on GPU stands
   unchecked: this lane proves the window geometry
   seam only, no frame time was measured.
+- Home round rowmenu lane (branch
+  `feat/gpui-home-rowmenu` over batch 57 integration
+  `e0c7c55c`), auditing the chat-list kebab against
+  the egui `list_kebab_menu`. Log out stood mid-menu
+  between two separators, with the shell rows this
+  rewrite already carried (Business tools for a known
+  business account, Media, Shortcuts, Settings,
+  Linked devices, About) painted after it, where the
+  egui menu closes with the one separator directly
+  above Log out and Log out as its last row, the
+  native account break. The shell rows now stand
+  between Select chats and that separator, every
+  door kept, the native rows keeping their relative
+  order with Labels still in its native slot after
+  Starred, and Log out closes the menu under the one
+  separator exactly as it closes the egui one. The
+  standing kebab test now pins the whole personal
+  and business row order instead of the first five
+  rows, so Log out cannot drift back mid-menu. No
+  i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Gate once on the
+  lane box (folk-shell51, generous-hyena-99932,
+  resumed, https clone of the pushed branch head
+  `1480d174`, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean, 1069 gpui-app tests passed
+  in the default configuration (0 failed, 2 ignored
+  doc tests), the extended kebab test among them.
+  Still UNVERIFIED: the kebab painted live in light
+  and dark and at narrow widths, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS. The GPUI
+  client is still a wired demo, not a usable
+  WhatsApp client.
