@@ -2196,6 +2196,19 @@ fn header<T: 'static>(
         .children(trailing)
 }
 
+/// The chat row preview as highlight segments, windowed
+/// around its first match like a message snippet. The
+/// caller matches a chat on its name or its preview, the
+/// egui chat-list search rule, and egui paints the preview
+/// with the query highlighted beside the title, so a
+/// preview-only match must show its term instead of
+/// standing unexplained or truncated past the row edge.
+/// A blank query windows from the start and marks nothing,
+/// the recent-chats resting row.
+fn chat_preview_segments(preview: &str, query: &str) -> Vec<(String, bool)> {
+    snippet_segments(preview, query, SNIPPET_CHARS)
+}
+
 /// One chat row, the chat-list anatomy: avatar seat, name
 /// with the query highlighted, preview under it, time and
 /// badge at the right edge, pin and mute glyphs beside the
@@ -2283,10 +2296,13 @@ fn chat_row<T: 'static>(
             .child(
                 div()
                     .overflow_hidden()
-                    .truncate()
                     .text_size(px(theme.type_scale.body2))
                     .text_color(colors.text_secondary.gpui())
-                    .child(hit.preview.clone()),
+                    .child(highlighted_segments(
+                        theme,
+                        &chat_preview_segments(&hit.preview, query),
+                        None,
+                    )),
             ),
     )
     .child(meta)
@@ -4557,6 +4573,21 @@ mod tests {
         // No match windows from the start.
         let head = snippet_segments(&text, "absent", 10);
         assert_eq!(head.first().map(|(s, _)| s.as_str()), Some("aaaaaaaaaa"));
+    }
+
+    #[test]
+    fn chat_preview_segments_show_a_preview_only_match() {
+        // The term stands deep in a long preview, past where
+        // the row edge would truncate it away: the window
+        // brings it into view and marks it, so a chat matched
+        // on its preview alone shows why it stands.
+        let preview = format!("{}the studio slice{}", "word ".repeat(30), " tail".repeat(30));
+        let segments = chat_preview_segments(&preview, "studio");
+        assert!(segments.iter().any(|(s, m)| *m && s == "studio"));
+        assert_eq!(segments.first(), Some(&("…".to_owned(), false)));
+        // A blank query marks nothing, the recent row.
+        let resting = chat_preview_segments("the studio slice", "");
+        assert_eq!(resting, vec![("the studio slice".to_owned(), false)]);
     }
 
     #[test]
