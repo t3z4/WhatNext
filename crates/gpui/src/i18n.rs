@@ -5062,11 +5062,14 @@ mod tests {
         // conversation lane failed disc menu names the
         // resend key the catalog already carried at
         // its row label site, no catalog row added.
-        // 3051 at batch 50: the labels lane groups in
-        // common caption names the count key the
-        // catalog already carried at its section
-        // caption site, no catalog row added.
-        assert_eq!(checked, 3051, "statically named lookup keys scanned");
+        // 3061 at batch 50 integration: the labels
+        // lane groups in common caption names the
+        // count key (+1) and the shell lane Updates
+        // status row names the status title key at
+        // its row site and the nine phase keys (+10)
+        // the catalog already carried, no catalog
+        // row added.
+        assert_eq!(checked, 3061, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17471,12 +17474,14 @@ mod tests {
         // carried, and the shell lane About built-with
         // summary deviation names its key literal in
         // the deviation pin over the key the catalog
-        // already carried, no catalog row added. 7344
-        // at batch 50: the labels lane groups in common
-        // caption key literal lands over the key the
-        // catalog already carried, no catalog row
-        // added.
-        assert_eq!(checked, 7344, "key-shaped literal sites scanned");
+        // already carried, no catalog row added. 7354
+        // at batch 50 integration: the labels lane
+        // groups in common caption key literal (+1)
+        // and the shell lane Updates status row title
+        // and nine phase key literals (+10) land over
+        // keys the catalog already carried, no
+        // catalog row added.
+        assert_eq!(checked, 7354, "key-shaped literal sites scanned");
     }
 
     #[test]

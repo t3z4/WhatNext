@@ -16143,3 +16143,49 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, a padded preview title
   against a real account, Windows and macOS.
+- Batch 50 shell lane (branch `feat/gpui-shell50` over
+  batch 49 integration `940d1e2`), auditing the settings
+  shell and navigation against the egui panel. The root
+  account block, Privacy, Chats, Notifications, Advanced
+  and the rail stood at parity; the Help About sub-page
+  did not. Its Updates group opened straight on the
+  check row, so the standing update phase stood nowhere
+  on the page the Help row's update dot points at: not
+  checked yet, checking, up to date, the offered
+  version, the download percent, the staged finish and
+  a failure all read the same empty check subtitle,
+  where the egui Updates group opens on its status row
+  above the check. The group now opens on that row
+  whole, the Status title at the left edge and the
+  phase line wrapping beside it in the danger ink
+  while the last step failed, the text resolved from
+  the platform update state the shell already holds,
+  the offer carrying its version and the download its
+  live percent. One new shell test locks every phase
+  line, and the Help anatomy test locks the status row
+  above the check row. The i18n pins move to 3060
+  checked and 7353 dotted for the status title and
+  nine phase lookup sites over keys the catalog
+  already carried, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added. Gate on the lane box
+  (folk-shell49, still-cardinal-60209, rust large
+  aarch64, https clone reset to `1c683ae` plus the
+  batch 49 integration and lane patch with sha256
+  4b8451b41c83b0012c55a83cb6e3536a4529a4ea92963e8c24d1c65c234ec35b
+  identical local and box before this entry, system
+  link libraries already on the box, paused after; the
+  first fmt run caught three wraps, fixed in the patch
+  above and the final tree re-gated whole on the same
+  box): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1023 gpui-app tests
+  passed in the default configuration (1022 at batch
+  49 integration, 1 new) and 1075 with `headless-shots`
+  (1074 before, 1 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: no standing shot opens the
+  About sub-page the row stands on. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the status row painted live through a
+  real check, download and failure in a real window,
+  live QR pairing, Windows and macOS.

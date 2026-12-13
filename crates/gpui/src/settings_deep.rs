@@ -2714,6 +2714,14 @@ pub struct SettingsDeepProps<'a> {
     pub search_query: &'a str,
     /// A newer release waits: the update dot on the Help row.
     pub update_available: bool,
+    /// The Updates group's status line on the About
+    /// sub-page, caller-formatted from the update phase
+    /// the egui status row reads; empty paints no row
+    /// rather than a fabricated state.
+    pub update_status: &'a str,
+    /// The standing status is a failure, so the row
+    /// paints it in the danger ink, the egui rule.
+    pub update_failed: bool,
     /// The setup password entry as it paints (bullets, or
     /// plain while revealed). The caller owns the entry;
     /// empty outside the password prompt.
@@ -2764,6 +2772,8 @@ impl<'a> SettingsDeepProps<'a> {
             version: None,
             search_query: "",
             update_available: false,
+            update_status: "",
+            update_failed: false,
             pin_masked: "",
             spell_personal_text: "",
             spell_personal_focused: false,
@@ -6317,6 +6327,48 @@ fn help_fact_block(theme: Theme, title: &'static str, body: &'static str) -> Any
         .into_any_element()
 }
 
+/// The Updates group's status row, the egui row whole:
+/// the Status title at the left edge and the standing
+/// phase's line wrapping beside it, in the danger ink
+/// while the last step failed. No status stands, no
+/// row paints.
+fn update_status_row(props: &SettingsDeepProps<'_>) -> AnyElement {
+    let theme = props.theme;
+    if props.update_status.is_empty() {
+        return div().into_any_element();
+    }
+    div()
+        .min_h(px(44.0))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .child(div().flex_none().text_size(px(theme.type_scale.body)).child(label(
+            "about_page.status",
+            "Status",
+            props.locale,
+        )))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .text_right()
+                .text_color(
+                    if props.update_failed {
+                        theme.colors.danger
+                    } else {
+                        theme.colors.text_secondary
+                    }
+                    .gpui(),
+                )
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .child(props.update_status.to_owned()),
+        )
+        .into_any_element()
+}
+
 /// The About sub-page: the app facts (version,
 /// license, creator, built with, the unofficial
 /// note), then the Updates group, so the update dot
@@ -6365,6 +6417,7 @@ fn help_about_body<T: 'static>(
         ),
         section_label(theme, label("about_page.updates", "Updates", props.locale))
             .into_any_element(),
+        update_status_row(props),
         nav_row(
             props,
             "settings-help-updates",
@@ -8922,6 +8975,14 @@ mod tests {
         // The index About row drills; only the About
         // sub-page's updates row checks for updates.
         assert_eq!(body.matches("CheckForUpdates").count(), 1);
+        // The Updates group opens on its status row,
+        // the egui row above the check: the phase line
+        // stands before the action it describes, and a
+        // failure paints it in the danger ink.
+        let status_at = body.find("update_status_row(props),").expect("status row stands");
+        let check_at = body.find("settings-help-updates").expect("check row stands");
+        assert!(status_at < check_at, "status row above the check row");
+        assert!(body.contains(concat!("theme.colors.", "danger")));
         // The About built-with line names this build's
         // interface toolkit, never the egui shell's: the
         // copied summary claimed egui and eframe here
