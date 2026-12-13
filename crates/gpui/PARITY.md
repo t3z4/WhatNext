@@ -21451,3 +21451,45 @@ window paint, Windows and macOS.
   feature store-restart test 1 passed, all exit 0.
   Still UNVERIFIED: the flag standings across a
   real restart in a GPU window, Windows and macOS.
+- Staged tray paste entry lane (branch
+  `feat/gpui-staged-tray` over gpui `23a9b67`), media
+  section 12: the tray, caption field, view-once
+  toggle and HD chip stand in the media and shell
+  surfaces; the composer seam into that tray is the
+  attach and paste entry in `composer_view.rs`. The
+  clipboard conversion claimed an image the
+  staged-photo flow cannot decode (an SVG-only copy)
+  is no payload at all, never a silent drop into
+  text, but the code fell through to the text
+  rendering beside the pixels, so pasting such a
+  copy dropped its markup or alt text into the draft
+  instead of staging nothing. An empty image entry
+  fell through the same way. The precedence now
+  stands in one pure helper over the item parts:
+  files first, then the first decodable image, then
+  plain text, and an image entry with nothing
+  decodable behind it ends the paste with no payload
+  rather than reaching the text. A later decodable
+  image still stages past an earlier undecodable
+  one, and file paths from every entry stage
+  together instead of only the first entry's. One
+  new test,
+  `clipboard_undecodable_image_never_falls_through_to_text`,
+  pins the undecodable and empty image, the later
+  decodable image, the files win and the plain text
+  paste. No i18n string changed and no lookup site
+  was added or removed, so the pin delta is zero.
+  Lane gate once on a fresh Upstash box
+  (folk-gpui-staged-tray, witty-primate-87339, https
+  clone of the pushed branch, system link libraries
+  installed on the box): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0 and `cargo test -p gpui-app` 1128 passed
+  and 0 failed (2 ignored doc tests), the one new
+  test included. Still
+  UNVERIFIED: a real clipboard paste of an SVG-only
+  copy, a photo with caption and a view-once photo
+  sent live to the second number, the tray, caption,
+  view-once and HD surfaces painted in a real GPU
+  window against native, Windows and macOS. The
+  parity map media item stands unchecked.
