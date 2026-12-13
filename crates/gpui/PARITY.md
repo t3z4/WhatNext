@@ -22092,3 +22092,29 @@ Still UNVERIFIED: a bundle exported from a data dir a
 real torn crash wrote, the crash dialog and bug center
 painted live in a real GPU window, Windows and macOS.
 The parity map connect item stands unchecked.
+
+## Connect round integration: section 14 gate at 45c8ed19
+
+Four section 14 lanes merged in order on top of the
+business integration fd0999ba: connect account state
+(d54e8ac7, the temporary ban payload named as a reason
+code), desktop model (f7f88e18, entry writes carry the
+egui atomic write), update state (23d7603b, an unsized
+asset refuses in the download plan), and crash bug
+center (45c8ed19, the bundle falls back past a torn
+newest crash report). The lane entries above carry the
+detail and their own UNVERIFIED lines. Full gate once
+on folk-integrate49 at head 45c8ed19, read whole from
+the box runner log: fmt exit 0, clippy default and
+headless-shots exit 0, test 1141 default and 1197
+headless-shots, 0 failed, capture 310 PNG with
+missing_tiles=0 on 310 of 310, check --features
+whatsapp exit 0. The i18n pins were not printed by
+this gate, so no pin count is claimed here. Still
+UNVERIFIED: pairing and passkey live, a real update
+download and swap, tray and notification runtime on
+Windows and macOS, every connect surface in a real
+GPU window against native reference shots. No parity
+map section 14 item is checked; there is no numeric
+screenshot diff against a native desktop reference
+yet.
