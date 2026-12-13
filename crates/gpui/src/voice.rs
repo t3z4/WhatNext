@@ -27,6 +27,7 @@
 //! live level waveform; the take caps at five minutes
 //! and auto-sends there, the egui cap.
 
+use std::collections::VecDeque;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -945,6 +946,131 @@ struct PlayState {
     playing: bool,
     rate: f64,
     ended: bool,
+    stretch: Stretch,
+}
+
+impl PlayState {
+    fn new(pcm: Arc<[i16]>, rate: f64) -> Self {
+        let mut state =
+            Self { pcm, pos: 0.0, playing: true, rate, ended: false, stretch: Stretch::default() };
+        state.stretch.reset(0.0);
+        state
+    }
+}
+
+/// Pitch-preserving time stretch for the speed pill:
+/// the native 1.5x and 2x rates shorten the note
+/// without raising the voice, so a sped-up note is
+/// WSOLA overlap-add, never the plain resample the
+/// 1x path reads, which would lift the pitch with
+/// the rate. Each synthesis hop takes one Hann
+/// window from the input position the rate has
+/// reached, shifted by the offset whose opening
+/// best continues the previous window in phase, so
+/// the waveform's own period survives the splice.
+const STRETCH_WINDOW: usize = 1024;
+const STRETCH_HOP: usize = 256;
+const STRETCH_SEARCH: i64 = 256;
+const STRETCH_CORRELATION: i64 = 256;
+
+#[derive(Default)]
+struct Stretch {
+    window: Vec<f32>,
+    acc: Vec<f32>,
+    queue: VecDeque<f32>,
+    nominal: f64,
+    prev_start: Option<i64>,
+    consume_frac: f64,
+    drained: bool,
+}
+
+impl Stretch {
+    /// Restarts the stretch at input position `pos`:
+    /// a seek or a rate change splices from there,
+    /// and nothing queued from the old position or
+    /// rate is heard after it.
+    fn reset(&mut self, pos: f64) {
+        if self.window.is_empty() {
+            self.window = (0..STRETCH_WINDOW)
+                .map(|i| {
+                    0.5 - 0.5
+                        * (std::f32::consts::TAU * i as f32 / STRETCH_WINDOW as f32).cos()
+                })
+                .collect();
+            self.acc = vec![0.0; STRETCH_WINDOW];
+        } else {
+            self.acc.fill(0.0);
+        }
+        self.queue.clear();
+        self.nominal = pos;
+        self.prev_start = None;
+        self.consume_frac = 0.0;
+        self.drained = false;
+    }
+}
+
+fn pcm_at(pcm: &[i16], index: i64) -> f32 {
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| pcm.get(i))
+        .map_or(0.0, |sample| f32::from(*sample) / 32768.0)
+}
+
+/// Synthesizes one hop of stretched audio into the
+/// queue, or flushes the overlap tail once the
+/// input position passes the note's end. The Hann
+/// windows at a quarter-window hop sum to two, so
+/// every emitted sample halves the accumulator.
+fn stretch_frame(state: &mut PlayState) {
+    let pcm = Arc::clone(&state.pcm);
+    let len = pcm.len() as i64;
+    let rate = state.rate;
+    let stretch = &mut state.stretch;
+    if stretch.nominal >= len as f64 {
+        let tail: Vec<f32> =
+            stretch.acc[..STRETCH_WINDOW - STRETCH_HOP].iter().map(|sample| sample / 2.0).collect();
+        stretch.queue.extend(tail);
+        stretch.acc.fill(0.0);
+        stretch.drained = true;
+        return;
+    }
+    let nominal = stretch.nominal.round() as i64;
+    let start = match stretch.prev_start {
+        None => nominal,
+        Some(prev) => {
+            let natural = prev + STRETCH_HOP as i64;
+            let mut best = nominal;
+            let mut best_score = f32::NEG_INFINITY;
+            for candidate in (nominal - STRETCH_SEARCH)..=(nominal + STRETCH_SEARCH) {
+                if candidate < 0 {
+                    continue;
+                }
+                let (mut dot, mut energy) = (0.0_f32, 0.0_f32);
+                for i in 0..STRETCH_CORRELATION {
+                    let sample = pcm_at(&pcm, candidate + i);
+                    dot += sample * pcm_at(&pcm, natural + i);
+                    energy += sample * sample;
+                }
+                let score = dot / (energy.sqrt() + 1e-9);
+                if score > best_score {
+                    best_score = score;
+                    best = candidate;
+                }
+            }
+            best
+        }
+    };
+    for (i, (acc, window)) in stretch.acc.iter_mut().zip(stretch.window.iter()).enumerate() {
+        *acc += window * pcm_at(&pcm, start + i as i64);
+    }
+    let hop: Vec<f32> = stretch.acc[..STRETCH_HOP].iter().map(|sample| sample / 2.0).collect();
+    stretch.queue.extend(hop);
+    stretch.acc.copy_within(STRETCH_HOP.., 0);
+    stretch.acc[STRETCH_WINDOW - STRETCH_HOP..].fill(0.0);
+    stretch.prev_start = Some(start);
+    stretch.nominal += STRETCH_HOP as f64 * rate;
+    let pos = stretch.nominal.min(len as f64);
+    state.pos = pos;
 }
 
 fn lock(state: &Mutex<PlayState>) -> std::sync::MutexGuard<'_, PlayState> {
@@ -967,8 +1093,15 @@ fn sample_at(pcm: &[i16], pos: f64) -> f32 {
 /// Fills `out` with the next mono frames, advancing
 /// the position by what was actually consumed.
 /// Paused or ended streams emit silence and consume
-/// nothing.
+/// nothing. At 1x the output reads the note itself;
+/// above it the stretch queue is what is consumed,
+/// at the sink's own rate, the rate already folded
+/// into how fast the stretch walks the input.
 fn pull(state: &mut PlayState, out: &mut [f32], source_per_frame: f64) {
+    if state.rate > 1.0 {
+        pull_stretched(state, out, source_per_frame);
+        return;
+    }
     let len = state.pcm.len() as f64;
     for slot in out.iter_mut() {
         if state.playing && !state.ended {
@@ -981,6 +1114,34 @@ fn pull(state: &mut PlayState, out: &mut [f32], source_per_frame: f64) {
             }
         } else {
             *slot = 0.0;
+        }
+    }
+}
+
+fn pull_stretched(state: &mut PlayState, out: &mut [f32], source_per_frame: f64) {
+    let len = state.pcm.len() as f64;
+    for slot in out.iter_mut() {
+        if !state.playing || state.ended {
+            *slot = 0.0;
+            continue;
+        }
+        while state.stretch.queue.len() < 2 && !state.stretch.drained {
+            stretch_frame(state);
+        }
+        let Some(&head) = state.stretch.queue.front() else {
+            state.pos = len;
+            state.playing = false;
+            state.ended = true;
+            *slot = 0.0;
+            continue;
+        };
+        let next = state.stretch.queue.get(1).copied().unwrap_or(head);
+        let frac = state.stretch.consume_frac.clamp(0.0, 1.0) as f32;
+        *slot = head + (next - head) * frac;
+        state.stretch.consume_frac += source_per_frame;
+        while state.stretch.consume_frac >= 1.0 && !state.stretch.queue.is_empty() {
+            state.stretch.consume_frac -= 1.0;
+            state.stretch.queue.pop_front();
         }
     }
 }
@@ -1001,13 +1162,7 @@ impl VoicePlayer {
     /// machine with no output device fails here with
     /// the reason instead of playing to nowhere.
     pub fn start(pcm: Arc<[i16]>, speed: VoiceSpeed, sink: VoiceSink) -> Result<Self, String> {
-        let state = Arc::new(Mutex::new(PlayState {
-            pcm,
-            pos: 0.0,
-            playing: true,
-            rate: speed.rate(),
-            ended: false,
-        }));
+        let state = Arc::new(Mutex::new(PlayState::new(pcm, speed.rate())));
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let thread_state = Arc::clone(&state);
@@ -1085,12 +1240,20 @@ impl VoicePlayer {
     /// nothing by itself; only the speed of what
     /// follows changes.
     pub fn set_speed(&self, speed: VoiceSpeed) {
-        lock(&self.state).rate = speed.rate();
+        let mut state = lock(&self.state);
+        if state.rate != speed.rate() {
+            state.rate = speed.rate();
+            let pos = state.pos;
+            state.stretch.reset(pos);
+        }
     }
 
     /// Moves the playhead to a fraction of the note,
     /// keeping the playing or paused state.
     pub fn seek_fraction(&self, fraction: f64) {
+        if !fraction.is_finite() {
+            return;
+        }
         let mut state = lock(&self.state);
         let len = state.pcm.len() as f64;
         state.pos = (fraction.clamp(0.0, 1.0) * len).clamp(0.0, len);
@@ -1100,6 +1263,8 @@ impl VoicePlayer {
         } else {
             state.ended = false;
         }
+        let pos = state.pos;
+        state.stretch.reset(pos);
     }
 }
 
@@ -1388,6 +1553,43 @@ mod tests {
         assert!(!player.is_ended());
         assert!((player.position_secs() - 0.5).abs() < 0.01);
         assert!(!player.is_playing());
+    }
+
+    #[test]
+    fn sped_up_playback_keeps_the_pitch_and_shortens_the_note() {
+        // The native speed pill shortens the note
+        // without raising the voice: a 440 Hz tone at
+        // 1.5x and 2x ends in two thirds and half the
+        // frames and still crosses zero at 440 Hz,
+        // where the plain resample this replaces read
+        // 660 and 880 Hz.
+        for (rate, expected) in [(1.5_f64, 64_000_i64), (2.0, 48_000)] {
+            let pcm: Arc<[i16]> = (0..96_000)
+                .map(|i| {
+                    ((std::f64::consts::TAU * 440.0 * i as f64 / 48_000.0).sin() * 12_000.0)
+                        as i16
+                })
+                .collect::<Vec<_>>()
+                .into();
+            let mut state = PlayState::new(pcm, rate);
+            let mut out = Vec::new();
+            let mut buf = [0.0_f32; 4800];
+            while !state.ended {
+                pull(&mut state, &mut buf, 1.0);
+                out.extend_from_slice(&buf);
+                assert!(out.len() < 200_000, "rate {rate} never ended");
+            }
+            let audible = out.iter().rposition(|sample| sample.abs() > 0.01).unwrap() + 1;
+            assert!(
+                (audible as i64 - expected).abs() < 2048,
+                "rate {rate} audible {audible} frames, expected about {expected}"
+            );
+            let middle = &out[12_000..36_000];
+            let crossings =
+                middle.windows(2).filter(|pair| (pair[0] <= 0.0) != (pair[1] <= 0.0)).count();
+            let hz = crossings as f64 / 2.0 / (middle.len() as f64 / 48_000.0);
+            assert!((hz - 440.0).abs() < 25.0, "rate {rate} pitch {hz} Hz");
+        }
     }
 
     #[test]
