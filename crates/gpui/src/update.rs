@@ -299,9 +299,24 @@ pub struct DownloadPlan {
     pub sig_asset: ReleaseAsset,
 }
 
+/// The refusal for an asset with no declared size: without
+/// one the download cannot be checked safely, the egui
+/// `failure_size_unknown` wording.
+fn size_unknown_failure() -> UpdateFailure {
+    UpdateFailure::new(
+        UpdateErrorKind::Size,
+        "The release does not say how large this download should be, \
+         so it cannot be checked safely. Nothing was changed.",
+    )
+}
+
 /// Selects the download plan for an OS/architecture pair from
 /// a release, or the typed refusal when the release cannot
-/// serve this platform verifiably.
+/// serve this platform verifiably. An asset with no declared
+/// size is refused here too, after the checksums and their
+/// signature in the egui preflight order, so the offer fails
+/// typed instead of entering the downloading phase for a
+/// download the worker would refuse before its first byte.
 pub fn download_plan(
     release: &ReleaseInfo,
     os: &str,
@@ -324,6 +339,9 @@ pub fn download_plan(
                 "That release is not signed, so the update cannot be trusted.",
             )
         })?;
+    if asset.size == 0 {
+        return Err(size_unknown_failure());
+    }
     Ok(DownloadPlan { asset, sums_asset, sig_asset })
 }
 
@@ -383,11 +401,7 @@ fn download_asset(
     progress: &UpdateProgress,
 ) -> Result<(), UpdateFailure> {
     if asset.size == 0 {
-        return Err(UpdateFailure::new(
-            UpdateErrorKind::Size,
-            "The release does not say how large this download should be, \
-             so it cannot be checked safely. Nothing was changed.",
-        ));
+        return Err(size_unknown_failure());
     }
     let mut resp = agent.get(&asset.url).call().map_err(|e| network_failure(&e))?;
     let mut file = std::fs::File::create(part_path).map_err(|_| {
@@ -644,6 +658,24 @@ mod tests {
         let unsigned = release_with_assets(&["whatNext-linux-x86_64", "SHA256SUMS"]);
         assert_eq!(
             download_plan(&unsigned, "linux", "x86_64").unwrap_err().kind,
+            UpdateErrorKind::SignatureInvalid
+        );
+        // An asset with no declared size cannot be checked
+        // safely, so the plan refuses it typed before the
+        // downloading phase instead of letting the worker
+        // refuse it after the checksums are fetched.
+        let mut sizeless =
+            release_with_assets(&["whatNext-linux-x86_64", "SHA256SUMS", "SHA256SUMS.sig"]);
+        sizeless.assets[0].size = 0;
+        let err = download_plan(&sizeless, "linux", "x86_64").unwrap_err();
+        assert_eq!(err.kind, UpdateErrorKind::Size);
+        assert!(err.message.contains("does not say how large"), "{}", err.message);
+        // The preflight order stands: an unsigned release
+        // still refuses as unsigned, sized or not.
+        let mut unsigned_sizeless = release_with_assets(&["whatNext-linux-x86_64", "SHA256SUMS"]);
+        unsigned_sizeless.assets[0].size = 0;
+        assert_eq!(
+            download_plan(&unsigned_sizeless, "linux", "x86_64").unwrap_err().kind,
             UpdateErrorKind::SignatureInvalid
         );
     }
