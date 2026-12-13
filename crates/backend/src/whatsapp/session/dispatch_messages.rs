@@ -477,11 +477,26 @@ pub(super) async fn try_handle_messages(
                         whatsapp_rust::MessageRef::new(&jid, id, sender.as_ref(), from_me)
                     });
                     match target {
-                        Ok(target) => {
-                            if let Err(e) = ctx.client.send_reaction(&target, &emoji).await {
+                        Ok(target) => match ctx.client.send_reaction(&target, &emoji).await {
+                            // The success echo the fake backend
+                            // already sends and the app settles
+                            // its optimistic write on: without
+                            // it a landed reaction stays pending
+                            // forever, and a later failure could
+                            // roll back a reaction the server
+                            // holds. A server echo of the same
+                            // reaction arriving as a message is
+                            // idempotent against this one.
+                            Ok(()) => ctx.events.emit(BackendEvent::ReactionUpdate {
+                                chat_jid: chat_jid.clone(),
+                                message_id: message_id.clone(),
+                                actor: "Me".to_owned(),
+                                emoji: emoji.clone(),
+                            }),
+                            Err(e) => {
                                 fail(format!("Reaction failed: {}", error_words(&e)));
                             }
-                        }
+                        },
                         Err(e) => fail(format!("Reaction target invalid: {}", error_words(&e))),
                     }
                 }
@@ -493,7 +508,16 @@ pub(super) async fn try_handle_messages(
                 Ok(jid) => {
                     let sender = sender_jid.and_then(|s| s.parse::<Jid>().ok());
                     let ids: Vec<&str> = message_ids.iter().map(String::as_str).collect();
-                    let _ = ctx.client.mark_as_read(&jid, sender.as_ref(), &ids).await;
+                    // A refused receipt is spoken, never
+                    // swallowed: the app has already painted
+                    // the chat read locally, so silence here
+                    // would leave the sender's ticks and the
+                    // cross-device read state quietly wrong.
+                    if let Err(e) = ctx.client.mark_as_read(&jid, sender.as_ref(), &ids).await {
+                        ctx.events.emit(BackendEvent::Error {
+                            message: format!("Marking as read failed: {}", error_words(&e)),
+                        });
+                    }
                 }
                 Err(e) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Invalid chat address: {}", error_words(&e)),
@@ -509,7 +533,11 @@ pub(super) async fn try_handle_messages(
                     // downgrade itself for direct chats
                     // when the account's receipts are off,
                     // so this send is never gated here.
-                    let _ = ctx.client.mark_as_played(&jid, sender.as_ref(), &ids).await;
+                    if let Err(e) = ctx.client.mark_as_played(&jid, sender.as_ref(), &ids).await {
+                        ctx.events.emit(BackendEvent::Error {
+                            message: format!("Marking as played failed: {}", error_words(&e)),
+                        });
+                    }
                 }
                 Err(e) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Invalid chat address: {}", error_words(&e)),

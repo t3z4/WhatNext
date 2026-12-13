@@ -359,6 +359,7 @@ impl Store {
             photo_thumbnail: msg.photo_thumbnail.clone(),
             sticker_ref,
             gif_playback: msg.gif_playback,
+            video_note: msg.video_note,
             sticker_animated: msg.sticker_animated,
             sticker_lottie: msg.sticker_lottie,
             sticker_thumbnail: msg.sticker_thumbnail.clone(),
@@ -963,6 +964,7 @@ impl Store {
         msg.photo_thumbnail = data.photo_thumbnail;
         msg.sticker_ref = data.sticker_ref;
         msg.gif_playback = data.gif_playback;
+        msg.video_note = data.video_note;
         msg.sticker_animated = data.sticker_animated;
         msg.sticker_lottie = data.sticker_lottie;
         msg.sticker_thumbnail = data.sticker_thumbnail;

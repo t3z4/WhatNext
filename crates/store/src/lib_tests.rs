@@ -1344,6 +1344,7 @@ fn media_extras_round_trip_and_spends_drop_their_refs() {
     msg.document_page_count = Some(12);
     msg.document_thumbnail = Some(video_thumbnail());
     msg.gif_playback = true;
+    msg.video_note = true;
     msg.sticker_animated = true;
     msg.sticker_thumbnail = Some(video_thumbnail());
     msg.location_thumbnail = Some(video_thumbnail());
@@ -1370,6 +1371,7 @@ fn media_extras_round_trip_and_spends_drop_their_refs() {
     assert_eq!(row.document_page_count, Some(12));
     assert_eq!(row.document_thumbnail, Some(video_thumbnail()));
     assert!(row.gif_playback);
+    assert!(row.video_note);
     assert!(row.sticker_animated);
     assert_eq!(row.sticker_thumbnail, Some(video_thumbnail()));
     assert_eq!(row.location_thumbnail, Some(video_thumbnail()));

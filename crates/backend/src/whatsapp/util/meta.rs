@@ -33,6 +33,15 @@ pub(in crate::whatsapp) fn gif_playback_of(proto: &whatsapp_rust::prelude::wa::M
         .unwrap_or(false)
 }
 
+/// Whether a video payload arrived as a round video
+/// note: the wire carries it in its own slot
+/// (`ptvMessage`, push-to-video), separate from the
+/// ordinary `videoMessage` slot, so the slot itself is
+/// the marker. `false` for every other payload.
+pub(in crate::whatsapp) fn video_note_of(proto: &whatsapp_rust::prelude::wa::Message) -> bool {
+    unwrap_media_proto(proto).ptv_message.as_option().is_some()
+}
+
 /// A sticker payload's animation flags (StickerMessage
 /// `isAnimated`, `isLottie`), `(false, false)` for every other
 /// payload.
