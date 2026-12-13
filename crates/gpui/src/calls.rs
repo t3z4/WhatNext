@@ -3831,8 +3831,7 @@ fn history_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let entry = &row.entry;
-    let name =
-        contact.map(|c| c.name.clone()).unwrap_or_else(|| entry.display_name(locale).to_owned());
+    let name = history_name(contact, Some(entry), locale);
     let subtitle = if entry.missed {
         missed_subtitle(entry, now_unix, tz_offset_minutes, locale)
     } else {
@@ -3962,6 +3961,23 @@ fn history_row<T: 'static>(
             on_action(this, CallsAction::StartCall { peer_id: peer_id.clone(), kind }, cx);
         }));
     node.apply(element)
+}
+
+/// The name a history row and the detail identity paint:
+/// the roster contact when it carries a real name, else
+/// the entry's own name line, else the no-caller-ID
+/// wording. A blank name is no name at every step, the
+/// [`HistoryEntry::display_name`] contract, so a blank
+/// roster or peer name never paints an empty title or an
+/// empty accessibility label.
+fn history_name(contact: Option<&Contact>, entry: Option<&HistoryEntry>, locale: Locale) -> String {
+    if let Some(contact) = contact.filter(|c| !c.name.trim().is_empty()) {
+        return contact.name.clone();
+    }
+    match entry {
+        Some(entry) => entry.display_name(locale).to_owned(),
+        None => s("call.unknown_caller", locale).to_owned(),
+    }
 }
 
 /// Empty log: the call glyph disc, title, hint, and the
@@ -4191,10 +4207,7 @@ fn history_detail<T: 'static>(
     let locale = props.locale;
     let contact = props.contact(peer_id);
     let entries = peer_entries(props.history, peer_id);
-    let name = contact
-        .map(|c| c.name.clone())
-        .or_else(|| entries.first().and_then(|e| e.peer_name.clone()))
-        .unwrap_or_else(|| s("call.unknown_caller", locale).to_owned());
+    let name = history_name(contact, entries.first().copied(), locale);
     let address = contact
         .and_then(|c| c.address.clone())
         .or_else(|| entries.first().and_then(|e| e.address.clone()));
@@ -7200,5 +7213,21 @@ mod tests {
         ] {
             assert!(node.validate().is_empty(), "{node:?}");
         }
+    }
+
+    #[test]
+    fn history_name_never_paints_a_blank_contact_or_peer_name() {
+        let mut e = entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45);
+        // A real roster name wins over the entry name.
+        assert_eq!(history_name(Some(&contact("sofia", "Sofia")), Some(&e), Locale::En), "Sofia");
+        // A blank roster name falls back to the entry name.
+        assert_eq!(history_name(Some(&contact("sofia", "  ")), Some(&e), Locale::En), "Peer sofia");
+        // A blank peer name is no name: the no-caller-ID
+        // wording, with or without a blank roster contact.
+        e.peer_name = Some(" \t".to_owned());
+        assert_eq!(history_name(None, Some(&e), Locale::En), "No caller ID");
+        assert_eq!(history_name(Some(&contact("sofia", "")), Some(&e), Locale::En), "No caller ID");
+        // No contact and no entry keeps the same wording.
+        assert_eq!(history_name(None, None, Locale::En), "No caller ID");
     }
 }

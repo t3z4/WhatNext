@@ -20953,3 +20953,39 @@ window paint, Windows and macOS.
   live call behaviour against a real account, GPU
   window paint and frame time, Windows and macOS.
   No parity map item rises to checked on this lane.
+- Calls history lane (branch
+  `feat/gpui-calls-history` over `57382f9a`), auditing
+  the history and detail region against the
+  `HistoryEntry::display_name` contract. The history
+  row and the detail identity painted a roster or peer
+  name raw, so a blank name painted an empty title and
+  an empty accessibility label where the entry name
+  line already reads a blank name as no name. Both now
+  answer one `history_name` check: the roster contact
+  when it carries a real name, else the entry name
+  line, else the no-caller-ID wording. One new test,
+  `history_name_never_paints_a_blank_contact_or_peer_name`,
+  pins a real roster name winning, a blank roster name
+  falling back to the entry name, and a blank peer name
+  reading as no caller ID with or without a roster
+  contact. No catalog row stands new and the one
+  no-caller-ID lookup site moved into the helper, so
+  the i18n pins settle unchanged at 3090 checked and
+  7372 dotted, 1830 central keys and 575 GPUI-only,
+  pin delta zero. Gate once thin on the lane box
+  (folk-upstash-74, moving-turkey-86694, clone reset
+  to the lane code head `87eec234`, system deps
+  installed on the box): fmt `--all --check` clean
+  after the one format spot the first run caught in
+  the new test, clippy `-p gpui-app --all-targets --
+  -D warnings` clean, and the gpui-app tests 1112
+  passed and 0 failed (2 ignored doc tests), the one
+  new test included. Still UNVERIFIED: the detail page
+  header title in the panel header region still paints
+  a blank roster or peer name raw, outside this lane
+  region and left for its owner; the history list and
+  detail painted against a real call history in light
+  and dark, native reference pixel pairs for the
+  detail, GPU window paint and frame time, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.
