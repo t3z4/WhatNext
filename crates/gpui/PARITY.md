@@ -19336,3 +19336,48 @@ report at `missing_tiles=0` in both. A fourth fix
   live conversation behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Composer round voice lane (branch
+  `feat/gpui-composer-voice` over conversation round
+  integration `3b105267`), auditing the recording
+  waveform against the take it measures. The capture
+  folds a level tap only once a whole 50 ms chunk
+  lands, and both readers, the live bar levels and
+  the sent waveform bytes, read the folded taps
+  alone, so the standing partial chunk never
+  measured: the live bar lagged the audio by up to
+  a chunk and a take shorter than one chunk sent a
+  strip of empty bars while `finish` still encoded
+  and timed those samples into the note. The egui
+  recorder shares the omission; the gap is against
+  the native whole-take waveform this module states
+  it carries. Both readers now count the partial
+  chunk as the newest tap, its RMS measured over
+  its own length so a short tail states its own
+  loudness, through one `levels_with_partial` seam
+  in `voice.rs`; the folded chunk path is the same
+  RMS helper. One new test,
+  `the_partial_tail_chunk_counts_in_the_waveform`,
+  locks the empty capture inventing no tap, the
+  sub-chunk take sending its waveform, the silent
+  tail standing at the floor after folded chunks,
+  and the live bar reading the tail before its
+  chunk fills. No i18n string changed and no lookup
+  site was added or removed, so the pin delta is
+  zero and the pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only.
+  Lane gate once on the Upstash box folk-chatlist49
+  (direct-goshawk-46484) from the pushed branch at
+  `acabda2f`: fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -D warnings` exit 0
+  after one test-only slice fix for two
+  `useless_vec` errors on the first head, and
+  `cargo test -p gpui-app` 1081 passed and 0
+  failed (1080 at the base, 1 new; 2 ignored doc
+  tests), the new test named ok in the log; the
+  box was paused after. Still UNVERIFIED: a real
+  microphone take under one chunk and the live bar
+  tail painted in a GPU window, a live voice note
+  sent and received end to end, native-reference
+  pixel pairs, live QR pairing, Windows and macOS.
+  The parity map section 4 recording voice item
+  stands unchecked.
