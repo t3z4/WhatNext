@@ -19336,6 +19336,201 @@ report at `missing_tiles=0` in both. A fourth fix
   live conversation behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Composer round pill lane (branch
+  `feat/gpui-composer-pill` over conversation round
+  integration `3b105267`), auditing the composer state
+  against the egui pill. The mention query, the draft
+  parking and the enter to send rule already stand
+  whole in their own files, but the emoticon
+  conversion broke the state module's own invariant
+  that the anchor and the head stand on grapheme
+  boundaries after every public call: it mapped each
+  offset through the replaced prefix, so a caret
+  restored inside a spelling by undo, which the view
+  then converts through `after_edit`, landed inside
+  the emoji's bytes, where the next slice of the
+  draft at the caret would panic. The egui field
+  cannot land there: its caret is a character index
+  and the conversion in
+  `crates/app/src/conversation/composer.rs` only
+  swaps the draft string under it. The conversion now
+  shares one chunk scanner between the text rewrite
+  and the offset mapping, and an offset inside a
+  converted spelling lands after the emoji and before
+  its trailing sentence punctuation, the spot the
+  egui character index names. One new test,
+  `emoticon_conversion_keeps_offsets_on_grapheme_boundaries`,
+  locks the undo-restored caret, a selection anchored
+  inside the spelling, the punctuation trail and the
+  two-part heart. No i18n string changed and no
+  lookup site was added or removed, so the pin delta
+  is zero and the pins stand at 3090 checked and
+  7370 dotted, 1829 central keys and 574 GPUI-only,
+  the pin tests in the lane gate recounting them
+  green. Gate once on the lane box (folk-conv49,
+  intimate-poodle-81498, https clone reset to the
+  pushed head `c65ad947`, paused after): fmt `--all
+  --check` clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean, and 1081 gpui-app tests
+  passed, 0 failed, 2 ignored doc tests, the one new
+  test over the 1080 at the base; this entry lands
+  after that gate and changes no code. Still
+  UNVERIFIED: no curated native WhatsApp reference
+  corpus stands in the workspace, so no numeric
+  visual diff of the pill at one, three and five
+  lines against the native client ran; the
+  conversion painted live in a real window, GPU
+  paint and frame time, live pairing, Windows and
+  macOS. The parity map section 4 pill item stands
+  unchecked.
+- Composer round view lane (branch
+  `feat/gpui-composer-view` over the conversation
+  round integration `3b105267`), auditing the
+  fragment popups against the egui choosers. Both
+  the mention popup and the quick reply popup
+  floated at a fixed one-line offset above the
+  composer root, so over a multiline draft they
+  painted across the field's upper lines instead
+  of above the composer, where the egui choosers
+  anchor above the whole composer stack height
+  plus the one gap. The popup bottom now reads
+  the field's standing height, a leading per line
+  between the one-line seat and the five-seat cap
+  plus the same gap, so one line keeps the old
+  seat, three lines lift the popup to 104, and
+  past the cap it stops rising with the scrolling
+  field. One new composer test locks the offsets
+  at zero, one, three, five and twenty lines in
+  both schemes. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090
+  checked and 7370 dotted, 1829 central keys and
+  574 GPUI-only. Lane gate once on the lane box
+  (folk-shell51, generous-hyena-99932, https clone
+  at the pushed head `3d23c837`): fmt `--all
+  --check` exit 0, clippy `-p gpui-app
+  --all-targets -D warnings` exit 0, and 1081
+  gpui-app tests passed, 0 failed (1080 at the
+  base, 1 new; the first test run died on a full
+  box disk in an unrelated C++ build step, stale
+  targets were cleaned, and the rerun finished
+  green). Still UNVERIFIED: native-reference
+  pixel pairs for the mention and quick reply
+  popups over a multiline draft, a live group
+  roster and synced quick replies from a paired
+  session, GPU window paint and frame time,
+  Windows and macOS.
+- Composer round emoji lane (branch
+  `feat/gpui-composer-emoji`, base `3b105267`): the
+  device emoji family registration now reaches the
+  fallback list. Before this lane the fallback named
+  only the three known families, so a Linux device
+  whose fontconfig `emoji` answer is another color
+  face (Twemoji is the common one) registered that
+  font under its own family name and then never named
+  it, leaving the picker and skin tone row painting
+  tofu behind a registered, unused font; the old log
+  line said as much. The egui shell never had the hole
+  because it registers the discovered bytes under its
+  own font name, while GPUI resolves by family name.
+  Registration now remembers the family it actually
+  found, from the backend name diff across `add_fonts`
+  or the fontconfig family answer (which also takes
+  the already resolvable shortcut the known three
+  take, with no file read), and `font_fallbacks` puts
+  that device family first ahead of the known three,
+  never twice. Pure tests cover the fontconfig family
+  parse, the backend diff and the fallback order. No
+  i18n string changed and no lookup site was added or
+  removed, so the pin delta is zero. Still UNVERIFIED:
+  color emoji pixels in a real window on a device
+  whose emoji font is outside the known three, and
+  Windows and macOS.
+- Composer round voice lane (branch
+  `feat/gpui-composer-voice` over conversation round
+  integration `3b105267`), auditing the recording
+  waveform against the take it measures. The capture
+  folds a level tap only once a whole 50 ms chunk
+  lands, and both readers, the live bar levels and
+  the sent waveform bytes, read the folded taps
+  alone, so the standing partial chunk never
+  measured: the live bar lagged the audio by up to
+  a chunk and a take shorter than one chunk sent a
+  strip of empty bars while `finish` still encoded
+  and timed those samples into the note. The egui
+  recorder shares the omission; the gap is against
+  the native whole-take waveform this module states
+  it carries. Both readers now count the partial
+  chunk as the newest tap, its RMS measured over
+  its own length so a short tail states its own
+  loudness, through one `levels_with_partial` seam
+  in `voice.rs`; the folded chunk path is the same
+  RMS helper. One new test,
+  `the_partial_tail_chunk_counts_in_the_waveform`,
+  locks the empty capture inventing no tap, the
+  sub-chunk take sending its waveform, the silent
+  tail standing at the floor after folded chunks,
+  and the live bar reading the tail before its
+  chunk fills. No i18n string changed and no lookup
+  site was added or removed, so the pin delta is
+  zero and the pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only.
+  Lane gate once on the Upstash box folk-chatlist49
+  (direct-goshawk-46484) from the pushed branch at
+  `acabda2f`: fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -D warnings` exit 0
+  after one test-only slice fix for two
+  `useless_vec` errors on the first head, and
+  `cargo test -p gpui-app` 1081 passed and 0
+  failed (1080 at the base, 1 new; 2 ignored doc
+  tests), the new test named ok in the log; the
+  box was paused after. Still UNVERIFIED: a real
+  microphone take under one chunk and the live bar
+  tail painted in a GPU window, a live voice note
+  sent and received end to end, native-reference
+  pixel pairs, live QR pairing, Windows and macOS.
+  The parity map section 4 recording voice item
+  stands unchecked.
+- Composer round rich lane (branch
+  `feat/gpui-composer-rich` over conversation round
+  integration `3b105267`), auditing the block quote
+  paint against the native passage. Every `> ` line
+  parsed as its own quote block, and each block row
+  carries a 2 px vertical margin, so a three-line
+  quote painted three bar segments cut by 4 px gaps
+  and three margins, where WhatsApp quotes one
+  passage under one continuous bar, each line keeping
+  its own `> ` prefix in the typed text. Consecutive
+  quote lines now join the standing quote block with
+  a newline run, the text block rule, so the passage
+  paints one bar with its margin once; a blank line
+  or a list item ends the passage, an empty quote
+  line inside it keeps its blank line under the same
+  bar, and the plain text, the link order and the
+  single-line quote card preview read exactly as
+  before, the ellipsis now carried by the line cut
+  inside the joined block. The formatting grammar
+  itself, bold, italic, strikethrough, mono, inline
+  code, lists, quotes, mentions and linkify, stands
+  as the batch 29 entry records; the latex path is
+  not a WA native surface and no parity is claimed
+  for it here. One new test locks the joined passage,
+  its plain text and link order, and the blank line
+  and list item endings. No i18n string changed and
+  no lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only. Lane gate once on the lane box
+  (folk-bugbundle51, closing-bison-57027, https
+  fetch reset to the pushed branch at `ae54dec4`,
+  box paused after): fmt `--all --check` clean after
+  one assertion format fix, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1081 gpui-app tests passed, 0 failed (1080 at
+  the base, 1 new; 2 ignored doc tests). Still
+  UNVERIFIED: the continuous quote bar in a real GPU
+  window, native-reference pixel pairs for the quote
+  passage, live QR pairing, Windows and macOS.
 - Composer round a11y lane (branch
   `feat/gpui-composer-a11y` over conversation round
   integration `3b105267`), auditing the composer

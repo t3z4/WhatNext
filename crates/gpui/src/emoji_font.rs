@@ -65,6 +65,7 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use gpui::{App, FontFallbacks};
 
@@ -76,14 +77,48 @@ use gpui::{App, FontFallbacks};
 /// the device does not have simply never supplies a glyph.
 pub const EMOJI_FAMILIES: &[&str] = &["Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji"];
 
-/// The explicit emoji fallback list for a `Font` or
-/// `TextStyle`: [`EMOJI_FAMILIES`] in order. The shell
-/// root writes it into its text style refinement, since
-/// gpui-ce 0.2.2 has no `Styled::font_fallbacks` setter,
-/// so every descendant inherits the list.
+/// The device emoji family [`register`] actually found,
+/// remembered for [`font_fallbacks`]. A Linux device
+/// whose fontconfig `emoji` answer is Twemoji registers
+/// that font under its own family name, and a fallback
+/// list that never names it paints tofu behind a font
+/// sitting registered and unused. The egui shell has no
+/// such hole (it registers the bytes under its own font
+/// name); GPUI resolves by family name, so the name has
+/// to be carried to the list.
+static DEVICE_EMOJI_FAMILY: OnceLock<String> = OnceLock::new();
+
+/// Records the discovered family, first answer wins, so
+/// a later call cannot swap it under laid out text.
+fn remember_device_family(family: &str) {
+    let _ = DEVICE_EMOJI_FAMILY.set(family.to_owned());
+}
+
+/// Fallback order: the device's own face first (the one
+/// this machine has), then the known three, never naming
+/// the device family twice.
+fn fallback_families(device_family: Option<&str>) -> Vec<String> {
+    let mut families: Vec<String> = Vec::new();
+    if let Some(device) = device_family {
+        families.push(device.to_owned());
+    }
+    for family in EMOJI_FAMILIES {
+        if !families.iter().any(|known| known.eq_ignore_ascii_case(family)) {
+            families.push((*family).to_owned());
+        }
+    }
+    families
+}
+
+/// The explicit emoji fallback list: the device family
+/// [`register`] found, then [`EMOJI_FAMILIES`]. The
+/// shell root writes it into its text style refinement
+/// (gpui-ce 0.2.2 has no setter), and registration runs
+/// before the window opens, so the device family is
+/// remembered before the root first asks.
 #[must_use]
 pub fn font_fallbacks() -> FontFallbacks {
-    FontFallbacks::from_fonts(EMOJI_FAMILIES.iter().map(|family| (*family).to_owned()).collect())
+    FontFallbacks::from_fonts(fallback_families(DEVICE_EMOJI_FAMILY.get().map(String::as_str)))
 }
 
 /// What [`register`] found and did, for the caller's log
@@ -91,10 +126,10 @@ pub fn font_fallbacks() -> FontFallbacks {
 /// startup outcome; none of them stops the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmojiFontStatus {
-    /// The text backend already resolves this emoji
-    /// family from the system fonts, so nothing was read
-    /// or registered.
-    AlreadyAvailable(&'static str),
+    /// The backend already resolves this family, so
+    /// nothing was read or registered. Owned, because it
+    /// can be the fontconfig answer, not a known entry.
+    AlreadyAvailable(String),
     /// The device font at this path was read, validated
     /// and registered with the text system.
     Registered(PathBuf),
@@ -170,26 +205,49 @@ fn candidate_paths() -> Vec<PathBuf> {
 /// still found. `None` when fontconfig is absent or
 /// answers with something unusable.
 #[cfg(target_os = "linux")]
-fn fc_match_emoji() -> Option<PathBuf> {
-    let output =
-        std::process::Command::new("fc-match").args(["-f", "%{file}", "emoji"]).output().ok()?;
+fn fc_match_emoji() -> Option<(PathBuf, Option<String>)> {
+    let output = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}\n%{family}", "emoji"])
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
-    parse_fc_match(&String::from_utf8_lossy(&output.stdout))
+    let text = String::from_utf8_lossy(&output.stdout);
+    Some((parse_fc_match(&text)?, parse_fc_match_family(&text)))
 }
 
-/// The pure half of the fontconfig lookup: fontconfig
-/// prints the resolved file path with no decoration under
-/// `-f %{file}`; anything empty or not an absolute path is
+/// The pure half of the fontconfig lookup: the first
+/// printed line is the resolved file path with no
+/// decoration; anything empty or not an absolute path is
 /// rejected. Kept platform-independent so its tests run
 /// everywhere, even though only Linux calls it.
 fn parse_fc_match(text: &str) -> Option<PathBuf> {
-    let path = text.trim();
+    let path = text.lines().next().unwrap_or("").trim();
     if path.is_empty() || !path.starts_with('/') {
         return None;
     }
     Some(PathBuf::from(path))
+}
+
+/// The family half of the fontconfig lookup: the second
+/// line names the family (aliases comma separated) the
+/// file registers under; the first alias is primary.
+#[cfg(any(target_os = "linux", test))]
+fn parse_fc_match_family(text: &str) -> Option<String> {
+    let family = text.lines().nth(1)?.split(',').next()?.trim();
+    (!family.is_empty()).then(|| family.to_owned())
+}
+
+/// The family a registration added: first name
+/// resolvable after `add_fonts` that was not before it
+/// (case-insensitive). Names the face with no fontconfig
+/// hint; `None` when the diff cannot single one out.
+fn newly_registered_family(before: &[String], after: &[String]) -> Option<String> {
+    after
+        .iter()
+        .find(|family| !before.iter().any(|known| known.eq_ignore_ascii_case(family)))
+        .cloned()
 }
 
 /// True when the bytes carry a font container signature:
@@ -222,26 +280,41 @@ fn already_available(known_families: &[String]) -> Option<&'static str> {
 /// failure is logged and startup continues with the
 /// platform fallback.
 pub fn register(cx: &App) -> EmojiFontStatus {
-    if let Some(family) = already_available(&cx.text_system().all_font_names()) {
+    let before = cx.text_system().all_font_names();
+    if let Some(family) = already_available(&before) {
+        remember_device_family(family);
         eprintln!(
             "whatNext-gpui: color emoji family {family} already resolvable from system \
              fonts; nothing to register"
         );
-        return EmojiFontStatus::AlreadyAvailable(family);
+        return EmojiFontStatus::AlreadyAvailable(family.to_owned());
     }
 
-    // Only the Linux fontconfig lookup below pushes onto
-    // the list, so off Linux the binding is never mutated.
+    // Only the fontconfig answer knows its family name
+    // up front; known locations are named by the diff.
     #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
-    let mut candidates = candidate_paths();
+    let mut candidates: Vec<(PathBuf, Option<String>)> =
+        candidate_paths().into_iter().map(|path| (path, None)).collect();
     #[cfg(target_os = "linux")]
-    if let Some(path) = fc_match_emoji() {
-        if !candidates.contains(&path) {
-            candidates.push(path);
+    if let Some((path, family)) = fc_match_emoji() {
+        // Already resolvable: no file read, naming it in
+        // the fallback list is the whole job.
+        if let Some(family) = &family {
+            if before.iter().any(|known| known.eq_ignore_ascii_case(family)) {
+                remember_device_family(family);
+                eprintln!(
+                    "whatNext-gpui: color emoji family {family} already resolvable from \
+                     system fonts; nothing to register"
+                );
+                return EmojiFontStatus::AlreadyAvailable(family.clone());
+            }
+        }
+        if !candidates.iter().any(|(known, _)| known == &path) {
+            candidates.push((path, family));
         }
     }
 
-    for path in candidates {
+    for (path, family_hint) in candidates {
         if !path.is_file() {
             continue;
         }
@@ -261,21 +334,23 @@ pub fn register(cx: &App) -> EmojiFontStatus {
         }
         match cx.text_system().add_fonts(vec![Cow::Owned(bytes)]) {
             Ok(()) => {
-                // Name the family the backend now resolves
-                // when it is one of the known three. A
-                // fontconfig answer such as Twemoji
-                // registers under its own family name,
-                // which is not in EMOJI_FAMILIES, and the
-                // log says that plainly instead of claiming
-                // a family it did not verify.
-                match already_available(&cx.text_system().all_font_names()) {
-                    Some(family) => eprintln!(
-                        "whatNext-gpui: registered color emoji font {} as {family}",
-                        path.display()
-                    ),
+                // Carry the registered family name into
+                // the fallback list, or a face outside the
+                // known three stays unreachable.
+                let family = newly_registered_family(&before, &cx.text_system().all_font_names())
+                    .or(family_hint);
+                match &family {
+                    Some(family) => {
+                        remember_device_family(family);
+                        eprintln!(
+                            "whatNext-gpui: registered color emoji font {} as {family}",
+                            path.display()
+                        );
+                    }
                     None => eprintln!(
                         "whatNext-gpui: registered color emoji font {} under a family \
-                         outside the known list; explicit fallback wiring will not name it",
+                         the backend diff could not name; explicit fallback wiring \
+                         will not name it",
                         path.display()
                     ),
                 }
@@ -301,8 +376,9 @@ pub fn register(cx: &App) -> EmojiFontStatus {
 #[cfg(test)]
 mod tests {
     use super::{
-        already_available, font_fallbacks, linux_candidate_paths, looks_like_font,
-        macos_candidate_paths, parse_fc_match, windows_candidate_paths, EMOJI_FAMILIES,
+        already_available, fallback_families, font_fallbacks, linux_candidate_paths,
+        looks_like_font, macos_candidate_paths, newly_registered_family, parse_fc_match,
+        parse_fc_match_family, windows_candidate_paths, EMOJI_FAMILIES,
     };
     use std::path::{Path, PathBuf};
 
@@ -369,5 +445,42 @@ mod tests {
     #[test]
     fn fallback_list_names_the_emoji_families_in_order() {
         assert_eq!(font_fallbacks().fallback_list(), EMOJI_FAMILIES);
+    }
+
+    #[test]
+    fn fc_match_family_parsing() {
+        let text = "/usr/share/fonts/twemoji/Twemoji.ttf\nTwemoji,twemoji\n";
+        assert_eq!(
+            parse_fc_match(text),
+            Some(PathBuf::from("/usr/share/fonts/twemoji/Twemoji.ttf"))
+        );
+        assert_eq!(parse_fc_match_family(text), Some("Twemoji".to_owned()));
+        assert_eq!(parse_fc_match_family("/usr/share/fonts/x.ttf\n"), None);
+        assert_eq!(parse_fc_match_family("/usr/share/fonts/x.ttf"), None);
+        assert_eq!(parse_fc_match_family(""), None);
+    }
+
+    #[test]
+    fn newly_registered_family_is_the_backend_diff() {
+        let before = vec!["DejaVu Sans".to_owned()];
+        let after = vec!["DejaVu Sans".to_owned(), "Twemoji".to_owned()];
+        assert_eq!(newly_registered_family(&before, &after), Some("Twemoji".to_owned()));
+        let recased = vec!["dejavu sans".to_owned()];
+        assert_eq!(newly_registered_family(&before, &recased), None);
+        assert_eq!(newly_registered_family(&before, &before), None);
+        assert_eq!(newly_registered_family(&[], &[]), None);
+    }
+
+    #[test]
+    fn device_family_leads_the_fallback_list_once() {
+        assert_eq!(
+            fallback_families(Some("Twemoji")),
+            ["Twemoji", "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji"]
+        );
+        assert_eq!(
+            fallback_families(Some("Segoe UI Emoji")),
+            ["Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji"]
+        );
+        assert_eq!(fallback_families(None), EMOJI_FAMILIES);
     }
 }

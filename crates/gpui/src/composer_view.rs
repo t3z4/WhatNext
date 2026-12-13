@@ -494,6 +494,22 @@ pub fn mention_popup_max_width(theme: Theme) -> f32 {
     theme.layout.chat_list
 }
 
+/// How far above the composer root's bottom edge a
+/// fragment popup (mention or quick reply) floats: the
+/// field's standing height plus the one gap, the egui
+/// anchor above the whole composer stack. The field
+/// grows a leading per line between its one-line seat
+/// and its five-seat cap, so a fixed one-line offset
+/// painted the popup over the upper lines of a
+/// multiline draft instead of above the composer.
+#[must_use]
+pub fn composer_popup_bottom(theme: Theme, line_count: usize) -> f32 {
+    let lines = line_count.max(1) as f32;
+    let field = (lines * theme.type_scale.leading_body + theme.spacing.s3 * 2.0)
+        .clamp(theme.layout.composer, theme.layout.composer * 5.0);
+    field + theme.spacing.s2
+}
+
 /// Candidates matching the active mention query, best
 /// first, capped at eight, the egui `mention_matches`
 /// rule: a name starting with the fragment ranks above a
@@ -2090,7 +2106,7 @@ impl ComposerView {
                 .aria_label(i18n::t("composer.quick_reply_suggestions", self.locale))
                 .absolute()
                 .left_0()
-                .bottom(px(theme.layout.composer + theme.spacing.s2))
+                .bottom(px(composer_popup_bottom(theme, self.state.line_count())))
                 .w_full()
                 .max_w(px(mention_popup_max_width(theme)))
                 .flex()
@@ -2178,7 +2194,7 @@ impl ComposerView {
                 .aria_label(i18n::t("composer.mention_suggestions", self.locale))
                 .absolute()
                 .left_0()
-                .bottom(px(theme.layout.composer + theme.spacing.s2))
+                .bottom(px(composer_popup_bottom(theme, self.state.line_count())))
                 .w_full()
                 .max_w(px(mention_popup_max_width(theme)))
                 .max_h(px(theme.layout.composer * 6.0))
@@ -2695,6 +2711,22 @@ mod tests {
         // panes shrink the popup instead of clipping it.
         assert_eq!(mention_popup_max_width(Theme::dark()), 440.0);
         assert_eq!(mention_popup_max_width(Theme::light()), 440.0);
+    }
+
+    #[test]
+    fn fragment_popups_float_above_the_grown_field() {
+        // The egui anchor above the whole composer
+        // stack: one line keeps the standing seat plus
+        // the gap, each further line lifts the popup a
+        // leading, and past the field cap the popup
+        // stops rising with the scrolling field.
+        let theme = Theme::dark();
+        assert_eq!(composer_popup_bottom(theme, 0), 56.0);
+        assert_eq!(composer_popup_bottom(theme, 1), 56.0);
+        assert_eq!(composer_popup_bottom(theme, 3), 104.0);
+        assert_eq!(composer_popup_bottom(theme, 5), 152.0);
+        assert_eq!(composer_popup_bottom(theme, 20), 248.0);
+        assert_eq!(composer_popup_bottom(Theme::light(), 3), 104.0);
     }
 
     #[test]
