@@ -34,12 +34,15 @@
 //!
 //! The transport is the egui bar rule for rule: a 40pt
 //! black-alpha bar inside the stage's bottom edge, the
-//! play or pause toggle in its 36pt slot, the 4pt seek
-//! track filled in the accent with its 12pt knob, the
-//! `position / duration` clock, the mute toggle only
-//! while a sound track is actually playing, and the
-//! fullscreen toggle at the bar's right edge. A press or
-//! drag on the track seeks to the pointer's fraction.
+//! play or pause toggle in its 36pt seat 6pt in from
+//! the left edge, the 4pt seek track starting 48pt in
+//! and filled in the accent with its 12pt knob centered
+//! on the presented fraction, the `position / duration`
+//! clock with a 10pt gap on both sides, the mute toggle
+//! only while a sound track is actually playing, and the
+//! fullscreen toggle flush at the bar's right edge. A
+//! press or drag on the track seeks to the pointer's
+//! fraction.
 //! Fullscreen reports through [`TransportAction`] like
 //! every other gesture: the shell owns the window and
 //! calls gpui-ce's `Window::toggle_fullscreen`, and the
@@ -69,6 +72,21 @@ use crate::theme::{Color, Theme};
 pub const TRANSPORT_H: f32 = 40.0;
 /// One transport button slot, the egui measure.
 const SLOT: f32 = 36.0;
+/// The play seat's inset from the bar's left edge: the
+/// egui seat centers 24 points in, so its 36 point
+/// rect starts 6 points from the edge, never flush.
+const PLAY_INSET: f32 = 6.0;
+/// The gap between the play seat and the seek track,
+/// the egui bar's: the track starts 48 points in.
+const SEEK_GAP: f32 = 6.0;
+/// Where the seek track starts, play inset, seat and
+/// gap together.
+const SEEK_LEFT: f32 = PLAY_INSET + SLOT + SEEK_GAP;
+/// The clock's gap on both sides, the egui bar's: the
+/// clock text ends 10 points before the mute or
+/// fullscreen seat and the track gives up the same
+/// 10 points before the clock.
+const CLOCK_GAP: f32 = 10.0;
 /// Seek track height.
 const TRACK_H: f32 = 4.0;
 /// Seek knob diameter at rest.
@@ -80,6 +98,9 @@ const BAR_FILL: Color = Color::with_alpha(0x00_0000, 140);
 const TRACK_FILL: Color = Color::with_alpha(0xFF_FFFF, 60);
 /// Transport ink on the dark bar.
 const INK: Color = Color::opaque(0xFF_FFFF);
+/// The button hover wash: white at the egui stage
+/// button's wash alpha, painted as the seat's disc.
+const WASH: Color = Color::with_alpha(0xFF_FFFF, 22);
 /// The note line's ink under the transport.
 const INK_SECONDARY: Color = Color::with_alpha(0xFF_FFFF, 180);
 
@@ -399,18 +420,22 @@ pub fn video_clock(secs: f64) -> String {
 }
 
 /// The seek track's width inside a transport bar of
-/// `width`: what the play slot, the clock, the mute
-/// slot and the fullscreen slot leave. The clock's
-/// reserve grows with the clock it paints, at a
-/// generous share of the caption size a character
-/// plus its horizontal padding both sides, the egui
-/// bar's measured-clock rule: a fixed reserve fits a
-/// short clip's clock and a ten-minute or hour-plus
-/// clock then paints past it, pushing the fullscreen
-/// slot off the bar's right edge. Overcounting only
-/// shortens the track a little; undercounting clips
-/// a control. The floor keeps a seekable track on a
-/// narrow stage, the egui bar's floor whole.
+/// `width`: what the play seat and its inset and gap,
+/// the clock, the mute slot and the fullscreen slot
+/// leave, the egui bar's seat arithmetic whole. The
+/// clock's reserve grows with the clock it paints, at
+/// a generous share of the caption size a character
+/// plus its gap both sides, the egui bar's
+/// measured-clock rule: a fixed reserve fits a short
+/// clip's clock and a ten-minute or hour-plus clock
+/// then paints past it, pushing the fullscreen slot
+/// off the bar's right edge. Overcounting only
+/// shortens the track a little and lands in the gap
+/// before the clock, so the clock keeps its gap to
+/// the seat after it and fullscreen stays flush
+/// right; undercounting clips a control. The floor
+/// keeps a seekable track on a narrow stage, the
+/// egui bar's floor whole.
 #[must_use]
 pub fn transport_track_width(
     width: f32,
@@ -421,7 +446,19 @@ pub fn transport_track_width(
 ) -> f32 {
     let clock_w = clock.chars().count() as f32 * caption * 0.62 + clock_pad;
     let mute_w = if muted { SLOT } else { 0.0 };
-    (width - SLOT - clock_w - mute_w - SLOT).max(40.0)
+    (width - SEEK_LEFT - clock_w - mute_w - SLOT).max(40.0)
+}
+
+/// The seek knob's left edge for a filled track of
+/// `filled_w`: the knob centers on the presented
+/// fraction, the egui transport's thumb, so at the
+/// start its center rests on the track's first point
+/// and half of it rides the gap before the track,
+/// never clamped inside it reading a position the
+/// clock does not state.
+#[must_use]
+pub fn knob_left(filled_w: f32) -> f32 {
+    filled_w - KNOB / 2.0
 }
 
 /// The seek fraction a pointer at `pointer_x` asks for
@@ -512,7 +549,7 @@ where
         width,
         &clock,
         theme.type_scale.caption,
-        theme.spacing.s2 * 2.0,
+        CLOCK_GAP * 2.0,
         state.muted.is_some(),
     );
     let filled_w = track_w * fraction as f32;
@@ -612,27 +649,46 @@ where
         });
     // The knob rides its own overlay so its center lands
     // on the presented fraction without stretching the
-    // track's flex measure.
+    // track's flex measure, centered on the track's
+    // height and on the fraction both, the egui thumb.
     let knob = div()
         .absolute()
-        .left(px((filled_w - KNOB / 2.0).max(0.0)))
+        .left(px(knob_left(filled_w)))
+        .top(px((SLOT - KNOB) / 2.0))
         .size(px(KNOB))
         .rounded_full()
         .bg(theme.colors.accent.gpui());
-    let seek = div().relative().flex_none().flex().items_center().child(track).child(knob);
+    let seek = div()
+        .relative()
+        .ml(px(SEEK_GAP))
+        .flex_none()
+        .flex()
+        .items_center()
+        .child(track)
+        .child(knob);
 
+    // The seats stand where the egui bar puts them: the
+    // play seat inset from the left edge, the track
+    // after its gap, and the clock, mute and fullscreen
+    // seats flush right. The flexible space between the
+    // track and the clock absorbs the clock reserve's
+    // overcount, so the clock keeps its 10 point gap to
+    // the seat after it and fullscreen never leaves the
+    // bar's right edge.
     let mut bar = div()
         .w_full()
         .h(px(TRANSPORT_H))
+        .pl(px(PLAY_INSET))
         .flex()
         .items_center()
         .bg(BAR_FILL.gpui())
         .text_color(INK.gpui())
         .child(play)
         .child(seek)
+        .child(div().flex_1())
         .child(
             div()
-                .px(px(theme.spacing.s2))
+                .px(px(CLOCK_GAP))
                 .flex_none()
                 .text_size(px(theme.type_scale.caption))
                 .child(clock),
@@ -665,8 +721,9 @@ where
     ))
 }
 
-/// One 36pt transport button: white glyph, soft wash on
-/// hover, an a11y button node naming the action.
+/// One 36pt transport button: white glyph, the egui
+/// stage button's wash disc on hover at its own alpha,
+/// an a11y button node naming the action.
 fn transport_button<T: 'static, F>(
     id: &'static str,
     icon: Icon,
@@ -683,11 +740,12 @@ where
         .id(id)
         .size(px(SLOT))
         .flex_none()
+        .rounded_full()
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(|style| style.bg(Color::with_alpha(0xFF_FFFF, 36).gpui()))
+        .hover(|style| style.bg(WASH.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, INK, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             cx.stop_propagation();
@@ -728,16 +786,41 @@ mod tests {
         // fullscreen slot stays on the bar, the mute
         // slot takes its measure beside them, and a
         // narrow stage keeps the floor.
-        let short = transport_track_width(800.0, "0:42 / 0:48", 12.0, 16.0, false);
-        let ten_minute = transport_track_width(800.0, "10:42 / 12:05", 12.0, 16.0, false);
-        let hour = transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, 16.0, false);
+        let pad = CLOCK_GAP * 2.0;
+        let short = transport_track_width(800.0, "0:42 / 0:48", 12.0, pad, false);
+        let ten_minute = transport_track_width(800.0, "10:42 / 12:05", 12.0, pad, false);
+        let hour = transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, pad, false);
         assert!(ten_minute < short, "{ten_minute} !< {short}");
         assert!(hour < ten_minute, "{hour} !< {ten_minute}");
         assert_eq!(
-            transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, 16.0, true),
+            transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, pad, true),
             hour - SLOT
         );
-        assert_eq!(transport_track_width(200.0, "1:01:01 / 2:02:02", 12.0, 16.0, true), 40.0);
+        assert_eq!(transport_track_width(200.0, "1:01:01 / 2:02:02", 12.0, pad, true), 40.0);
+    }
+
+    #[test]
+    fn transport_seats_and_knob_match_the_egui_bar() {
+        // The play seat centers 24 points in and the
+        // track starts 48 points in, the egui seats: the
+        // inset, the seat and the gap sum to the track's
+        // left edge, and the seats, the track and the
+        // clock reserve sum back to the bar's width, so
+        // the fullscreen seat ends flush right.
+        assert_eq!(PLAY_INSET + SLOT / 2.0, 24.0);
+        assert_eq!(SEEK_LEFT, 48.0);
+        let clock = "0:42 / 0:48";
+        let track = transport_track_width(800.0, clock, 12.0, CLOCK_GAP * 2.0, true);
+        let reserve = clock.chars().count() as f32 * 12.0 * 0.62 + CLOCK_GAP * 2.0;
+        let seats = SEEK_LEFT + track + reserve + SLOT + SLOT;
+        assert!((seats - 800.0).abs() < 0.01, "{seats}");
+        // The knob centers on the presented fraction at
+        // the start, the middle and the end alike: its
+        // center is the filled width, never clamped
+        // inside the track at the start.
+        assert_eq!(knob_left(0.0) + KNOB / 2.0, 0.0);
+        assert_eq!(knob_left(100.0) + KNOB / 2.0, 100.0);
+        assert_eq!(knob_left(track) + KNOB / 2.0, track);
     }
 
     #[test]
