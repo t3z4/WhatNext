@@ -19531,3 +19531,45 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED: the continuous quote bar in a real GPU
   window, native-reference pixel pairs for the quote
   passage, live QR pairing, Windows and macOS.
+- Composer round a11y lane (branch
+  `feat/gpui-composer-a11y` over conversation round
+  integration `3b105267`), auditing the composer
+  field's accessible name against its placeholder.
+  The empty draft's name already ends with the
+  painted hint ("Message composer, empty. Type a
+  message", the composer state's own label), and
+  the field node stamped the same words again as
+  `aria_placeholder`, so assistive technology read
+  the hint twice over the empty field; the earlier
+  placeholder rule only refused a placeholder equal
+  to the whole name. `input_node` now drops a
+  placeholder the label already speaks whole, as
+  the whole name or as its closing clause after a
+  full stop or comma, and an empty placeholder with
+  it, while a placeholder saying more than the name
+  (the standing draft's hint, a word inside a
+  longer name) keeps its place; `A11y::validate`
+  flags the same repeated clause on a hand-built
+  node, so the audit and the constructors agree.
+  One new test,
+  `composer_empty_field_speaks_its_placeholder_once`,
+  locks the empty and standing composer, the
+  trailing full stop, the comma clause, the
+  longer-name word, the empty placeholder, and the
+  hand-built repeat. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only. Lane gate once on the Upstash box
+  folk-media49 (just-swift-23827, https clone reset
+  to the pushed branch at `4a268136`): fmt `--all
+  --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1081
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1080 at the base, 1 new). Still
+  UNVERIFIED: no curated native WhatsApp reference
+  corpus stands in the workspace, so no numeric
+  visual diff against the native client ran; the
+  placeholder announcement in a real screen reader,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS.
