@@ -3340,6 +3340,23 @@ pub fn render<T: 'static>(
     panel
 }
 
+/// The history detail header title: the contact name,
+/// else the history peer name, else the no-caller-ID
+/// wording. A blank name is no name, the same rule
+/// `HistoryEntry::display_name` reads by, so a blank
+/// contact name falls through to the peer name and a
+/// blank pair never paints an empty title.
+fn history_detail_header_title(
+    contact_name: Option<&str>,
+    peer_name: Option<&str>,
+    locale: Locale,
+) -> String {
+    match [contact_name, peer_name].into_iter().flatten().find(|name| !name.trim().is_empty()) {
+        Some(name) => name.to_owned(),
+        None => s("call.unknown_caller", locale).to_owned(),
+    }
+}
+
 /// Panel header. Wide: title, kebab, green new-call
 /// circle, search pill under. Portrait: big title, search
 /// icon and New call pill at the right, the pill unfolding
@@ -3359,18 +3376,13 @@ fn panel_header<T: 'static>(
         CallsPage::List => (s("nav.calls", locale).to_owned(), false),
         CallsPage::FavoritesAll => (s("calls.favorites", locale).to_owned(), true),
         CallsPage::HistoryDetail { peer_id } => {
-            let name = props
-                .contact(peer_id)
-                .map(|c| c.name.clone())
-                .or_else(|| {
-                    props
-                        .history
-                        .iter()
-                        .find(|e| &e.peer_id == peer_id)
-                        .and_then(|e| e.peer_name.clone())
-                })
-                .unwrap_or_else(|| s("call.unknown_caller", locale).to_owned());
-            (name, true)
+            let contact_name = props.contact(peer_id).map(|c| c.name.as_str());
+            let peer_name = props
+                .history
+                .iter()
+                .find(|e| &e.peer_id == peer_id)
+                .and_then(|e| e.peer_name.as_deref());
+            (history_detail_header_title(contact_name, peer_name, locale), true)
         }
     };
     let mut row = div()
@@ -3527,6 +3539,18 @@ fn e2ee_footer(props: &CallsProps<'_>) -> Div {
         )
 }
 
+/// Whether the Favorites section stands over the list
+/// page's states. On the wide panel the section rides
+/// inside Recent's content, so it stands only while a
+/// Recent row stands under it: an empty log, or a search
+/// with no matching row, paints its state alone. In
+/// portrait the section rides outside Recent's states
+/// and stands above them, the egui construction both
+/// ways. No favorites, no section, either way.
+fn favorites_section_visible(portrait: bool, favorites: usize, rows: usize) -> bool {
+    favorites > 0 && (portrait || rows > 0)
+}
+
 /// The list page: Favorites over Recent, with the load
 /// states in their precedence. Content on screen wins over
 /// a later failure; loading never paints the empty text;
@@ -3549,7 +3573,7 @@ fn list_body<T: 'static>(
     };
     let rows = visible_rows(props.history, props.contacts, state.filter, &state.search);
     let mut body = div().flex().flex_col();
-    if !favorites.is_empty() && (!props.history.is_empty() || props.portrait) {
+    if favorites_section_visible(props.portrait, favorites.len(), rows.len()) {
         body = body.child(favorites_section(props, &favorites, cx, on_action));
     }
     if props.history.is_empty() {
@@ -3807,8 +3831,7 @@ fn history_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let entry = &row.entry;
-    let name =
-        contact.map(|c| c.name.clone()).unwrap_or_else(|| entry.display_name(locale).to_owned());
+    let name = history_name(contact, Some(entry), locale);
     let subtitle = if entry.missed {
         missed_subtitle(entry, now_unix, tz_offset_minutes, locale)
     } else {
@@ -3938,6 +3961,23 @@ fn history_row<T: 'static>(
             on_action(this, CallsAction::StartCall { peer_id: peer_id.clone(), kind }, cx);
         }));
     node.apply(element)
+}
+
+/// The name a history row and the detail identity paint:
+/// the roster contact when it carries a real name, else
+/// the entry's own name line, else the no-caller-ID
+/// wording. A blank name is no name at every step, the
+/// [`HistoryEntry::display_name`] contract, so a blank
+/// roster or peer name never paints an empty title or an
+/// empty accessibility label.
+fn history_name(contact: Option<&Contact>, entry: Option<&HistoryEntry>, locale: Locale) -> String {
+    if let Some(contact) = contact.filter(|c| !c.name.trim().is_empty()) {
+        return contact.name.clone();
+    }
+    match entry {
+        Some(entry) => entry.display_name(locale).to_owned(),
+        None => s("call.unknown_caller", locale).to_owned(),
+    }
 }
 
 /// Empty log: the call glyph disc, title, hint, and the
@@ -4167,10 +4207,7 @@ fn history_detail<T: 'static>(
     let locale = props.locale;
     let contact = props.contact(peer_id);
     let entries = peer_entries(props.history, peer_id);
-    let name = contact
-        .map(|c| c.name.clone())
-        .or_else(|| entries.first().and_then(|e| e.peer_name.clone()))
-        .unwrap_or_else(|| s("call.unknown_caller", locale).to_owned());
+    let name = history_name(contact, entries.first().copied(), locale);
     let address = contact
         .and_then(|c| c.address.clone())
         .or_else(|| entries.first().and_then(|e| e.address.clone()));
@@ -5294,6 +5331,22 @@ fn link_send_sheet<T: 'static>(
     )
 }
 
+/// The add-people picker's targets: people only, never a
+/// group chat (the egui candidates are DM chats or group
+/// members, so a group row could only invite the group
+/// itself), narrowed by the search and minus whoever
+/// already stands in the call.
+fn invite_targets<'a>(
+    contacts: &'a [Contact],
+    query: &str,
+    in_call: &std::collections::HashSet<&str>,
+) -> Vec<&'a Contact> {
+    picker_targets(contacts, query)
+        .into_iter()
+        .filter(|c| !c.group && !in_call.contains(c.id.as_str()))
+        .collect()
+}
+
 /// The in-call add-people picker: search, then contacts
 /// not already in the call. Everyone here already paints
 /// the everyone-here line instead of an empty list.
@@ -5310,10 +5363,7 @@ fn invite_sheet<T: 'static>(
         .as_ref()
         .map(|call| call.participants.iter().map(|p| p.id.as_str()).collect())
         .unwrap_or_default();
-    let targets: Vec<&Contact> = picker_targets(props.contacts, &state.invite_search)
-        .into_iter()
-        .filter(|c| !in_call.contains(c.id.as_str()))
-        .collect();
+    let targets = invite_targets(props.contacts, &state.invite_search, &in_call);
     let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
         theme,
         locale,
@@ -6487,6 +6537,22 @@ mod tests {
         assert_eq!(FAVORITE_CALL_KINDS, [CallKind::Video, CallKind::Voice]);
     }
 
+    #[test]
+    fn favorites_section_rides_inside_recent_on_the_wide_panel() {
+        // Wide panel: the section stands only over a
+        // Recent row, never over the empty or no-match
+        // state alone.
+        assert!(favorites_section_visible(false, 2, 5));
+        assert!(!favorites_section_visible(false, 2, 0));
+        // Portrait: the section rides outside Recent's
+        // states and stands above them.
+        assert!(favorites_section_visible(true, 2, 0));
+        assert!(favorites_section_visible(true, 2, 5));
+        // No favorites, no section, either way.
+        assert!(!favorites_section_visible(false, 0, 5));
+        assert!(!favorites_section_visible(true, 0, 0));
+    }
+
     /// Records every action a nested tap fires, over the
     /// four pressable parents that carry icon controls:
     /// a history row, a favorite row, the search pill and
@@ -6642,6 +6708,22 @@ mod tests {
     }
 
     #[test]
+    fn invite_targets_are_people_not_group_chats() {
+        let person = contact("1", "Emma");
+        let mut group = contact("2", "Weekend plans");
+        group.group = true;
+        let mut channel = contact("3", "News");
+        channel.channel = true;
+        let standing = contact("4", "Sofia");
+        let contacts = vec![person, group, channel, standing];
+        let in_call: std::collections::HashSet<&str> = ["4"].into_iter().collect();
+        let targets: Vec<&str> =
+            invite_targets(&contacts, "", &in_call).iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(targets, ["1"], "no group, channel or standing participant");
+        assert!(invite_targets(&contacts, "weekend", &in_call).is_empty());
+    }
+
+    #[test]
     fn visible_rows_filter_search_and_keep_dropped_peers() {
         let mut dropped = entry("9", "gone", CallKind::Voice, Direction::Incoming, true, 50, 0);
         dropped.peer_name = Some("Dropped Peer".to_owned());
@@ -6688,6 +6770,14 @@ mod tests {
         assert_eq!(link_creator_name(Some("Emma"), Locale::En), "Emma");
         assert_eq!(link_creator_name(Some("62812@s.whatsapp.net"), Locale::En), "Unknown");
         assert_eq!(link_creator_name(None, Locale::Id), "Tidak dikenal");
+    }
+
+    #[test]
+    fn history_detail_header_title_never_paints_a_blank_name() {
+        assert_eq!(history_detail_header_title(Some(""), Some("   "), Locale::En), "No caller ID");
+        assert_eq!(history_detail_header_title(Some("  "), Some("Emma"), Locale::En), "Emma");
+        assert_eq!(history_detail_header_title(Some("Emma"), Some("Sofia"), Locale::En), "Emma");
+        assert_eq!(history_detail_header_title(None, None, Locale::En), "No caller ID");
     }
 
     #[test]
@@ -7187,5 +7277,21 @@ mod tests {
         ] {
             assert!(node.validate().is_empty(), "{node:?}");
         }
+    }
+
+    #[test]
+    fn history_name_never_paints_a_blank_contact_or_peer_name() {
+        let mut e = entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45);
+        // A real roster name wins over the entry name.
+        assert_eq!(history_name(Some(&contact("sofia", "Sofia")), Some(&e), Locale::En), "Sofia");
+        // A blank roster name falls back to the entry name.
+        assert_eq!(history_name(Some(&contact("sofia", "  ")), Some(&e), Locale::En), "Peer sofia");
+        // A blank peer name is no name: the no-caller-ID
+        // wording, with or without a blank roster contact.
+        e.peer_name = Some(" \t".to_owned());
+        assert_eq!(history_name(None, Some(&e), Locale::En), "No caller ID");
+        assert_eq!(history_name(Some(&contact("sofia", "")), Some(&e), Locale::En), "No caller ID");
+        // No contact and no entry keeps the same wording.
+        assert_eq!(history_name(None, None, Locale::En), "No caller ID");
     }
 }
