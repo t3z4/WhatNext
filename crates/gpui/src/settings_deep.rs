@@ -9359,7 +9359,7 @@ mod tests {
         // promising a page behind them. Only the About
         // updates row above them is a nav row.
         assert_eq!(body.matches("nav_row(").count(), 1, "only the updates row drills");
-        assert_eq!(body.matches("help_link_row(").count(), 5, "four link rows and the helper");
+        assert_eq!(body.matches("help_link_row(").count(), 4, "four link rows");
         assert!(body.contains(concat!("Trailing::", "Link")), "the link trailing");
         assert!(
             body.contains(concat!("Trailing::", "SecondaryButton")),
