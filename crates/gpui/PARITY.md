@@ -19531,3 +19531,50 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED: the continuous quote bar in a real GPU
   window, native-reference pixel pairs for the quote
   passage, live QR pairing, Windows and macOS.
+- Drawer round avatar lane (branch
+  `feat/gpui-drawer-avatar` over composer round
+  integration `b736cefd`), auditing the avatar facade
+  against the egui painter in
+  `crates/ui-kit/src/widgets/avatars.rs`. The tint
+  pairs, silhouette and glyph proportions, initial
+  rule and slot order already match the egui table
+  whole. The gap was the picture state at the drawer
+  seats: the identity hero reads photo bytes through
+  `seeded_bytes` and the member, request and add rows
+  read a name through `element`, and both seats read
+  no photo as known-absent, so a fetch still in flight
+  painted the initial, silhouette or glyph standing
+  in, where the egui profile header
+  (`paint_chat_avatar_state`) and member row
+  (`paint_person_avatar_state`) paint the plain tile
+  disc until the picture lands or is known absent.
+  Both seats now carry the state whole:
+  `AvatarPhotoBytes` with `seeded_bytes_state` for
+  the bytes seat and `element_state` for the name
+  seat, the older `Option` seats routing through them
+  with their reading unchanged, and bytes no format
+  claims still painting the default form. One new
+  test, `drawer_seats_carry_the_loading_state_whole`,
+  locks loading to the tile disc, absent to the
+  default form and landed bytes to the photo at the
+  bytes seat, the `Option` reading unchanged. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins stand
+  at 3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the lane box
+  (folk-bugbundle51, closing-bison-57027, https fetch
+  reset to the pushed branch at `595d6d58`, box paused
+  after): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1088 gpui-app tests passed, 0 failed, the new
+  test named ok in the log; the first gate run's
+  output was lost to the box client read timeout, so
+  the exits were captured from cached reruns at the
+  same head. Still UNVERIFIED: the drawer seats
+  passing a real fetch state once the model carries
+  one (the info dock lanes own that wiring, so no
+  painted pixel changes until then), the loading disc
+  in a real GPU window, native-reference pixel pairs,
+  live QR pairing, Windows and macOS. The parity map
+  section 5 drawer items and the section 15 avatar
+  facade item stand unchecked.
