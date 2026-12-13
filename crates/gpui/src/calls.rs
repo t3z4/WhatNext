@@ -7171,23 +7171,14 @@ mod tests {
     fn history_name_never_paints_a_blank_contact_or_peer_name() {
         let mut e = entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45);
         // A real roster name wins over the entry name.
-        assert_eq!(
-            history_name(Some(&contact("sofia", "Sofia")), Some(&e), Locale::En),
-            "Sofia"
-        );
+        assert_eq!(history_name(Some(&contact("sofia", "Sofia")), Some(&e), Locale::En), "Sofia");
         // A blank roster name falls back to the entry name.
-        assert_eq!(
-            history_name(Some(&contact("sofia", "  ")), Some(&e), Locale::En),
-            "Peer sofia"
-        );
+        assert_eq!(history_name(Some(&contact("sofia", "  ")), Some(&e), Locale::En), "Peer sofia");
         // A blank peer name is no name: the no-caller-ID
         // wording, with or without a blank roster contact.
         e.peer_name = Some(" \t".to_owned());
         assert_eq!(history_name(None, Some(&e), Locale::En), "No caller ID");
-        assert_eq!(
-            history_name(Some(&contact("sofia", "")), Some(&e), Locale::En),
-            "No caller ID"
-        );
+        assert_eq!(history_name(Some(&contact("sofia", "")), Some(&e), Locale::En), "No caller ID");
         // No contact and no entry keeps the same wording.
         assert_eq!(history_name(None, None, Locale::En), "No caller ID");
     }
