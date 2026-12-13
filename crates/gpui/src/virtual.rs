@@ -589,15 +589,21 @@ impl UniformList {
     }
 
     /// Visible range plus `overscan_px` on both sides, clamped to the list.
+    /// A scroll left past the end by a list that shrank under it
+    /// (a filter narrowing 10,000 chats, rows archived away)
+    /// clamps to the last viewportful, the egui clamped offset
+    /// rule, instead of painting an empty window past the rows.
     #[must_use]
     pub fn window(&self, scroll_top: f64, viewport_height: f64, overscan_px: f64) -> Window {
         let total = self.total_height();
-        if self.count == 0 || viewport_height <= 0.0 {
+        if self.count == 0 || !(viewport_height > 0.0) {
             return Window::empty(total);
         }
         let row = f64::from(self.row_height);
-        let top = (sane_scroll(scroll_top) - overscan_px.max(0.0)).max(0.0);
-        let bottom = (sane_scroll(scroll_top) + viewport_height + overscan_px.max(0.0)).min(total);
+        let scroll_top = self.clamp_scroll(scroll_top, viewport_height);
+        let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
+        let top = (scroll_top - overscan).max(0.0);
+        let bottom = (scroll_top + viewport_height + overscan).min(total);
         let start = ((top / row) as usize).min(self.count);
         let end = (bottom / row).ceil() as usize;
         let end = end.clamp(start, self.count);
@@ -734,11 +740,16 @@ impl VariableList {
     /// regardless of bubble height.
     pub fn window(&mut self, scroll_top: f64, viewport_height: f64, overscan_px: f64) -> Window {
         let total = self.total_height();
-        if self.heights.is_empty() || viewport_height <= 0.0 {
+        if self.heights.is_empty() || !(viewport_height > 0.0) {
             return Window::empty(total);
         }
         let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
-        let scroll_top = sane_scroll(scroll_top).min(total);
+        // Clamp to the last viewportful, not merely to the
+        // total: a scroll left past the end by a list that
+        // shrank under it paints the standing tail whole,
+        // the uniform window and egui clamped offset rule,
+        // never only the overscan slice below the fold.
+        let scroll_top = self.clamp_scroll(scroll_top, viewport_height);
         let top = (scroll_top - overscan).max(0.0);
         let bottom = (scroll_top + viewport_height + overscan).min(total);
 
@@ -1016,11 +1027,48 @@ mod tests {
     fn uniform_window_clamps_at_both_ends() {
         let list = UniformList::new(10, 50.0);
         assert_eq!(list.window(0.0, 200.0, 500.0).range, 0..10);
-        assert_eq!(list.window(1e9, 200.0, 0.0).range, 10..10);
+        // Past the end the window clamps with the scroll:
+        // the last viewportful paints, never an empty range.
+        assert_eq!(list.window(1e9, 200.0, 0.0).range, 6..10);
         assert_eq!(list.clamp_scroll(1e9, 200.0), 300.0);
         assert_eq!(list.index_at_offset(499.0), Some(9));
         assert_eq!(list.index_at_offset(500.0), None);
         assert!(UniformList::new(0, 72.0).window(0.0, 600.0, 100.0).range.is_empty());
+    }
+
+    #[test]
+    fn window_clamps_a_scroll_left_past_a_shrunk_list() {
+        // Scrolled deep into 10,000 chats, then the list
+        // shrinks under the scroll (a filter narrows, rows
+        // archive away): both windows paint the standing
+        // tail whole at the clamped offset, the egui
+        // clamped offset rule, instead of an empty uniform
+        // range or only the variable overscan slice.
+        let mut uniform = UniformList::new(10_000, 72.0);
+        let deep = uniform.clamp_scroll(1e9, 720.0);
+        uniform.set_count(10);
+        let window = uniform.window(deep, 720.0, 0.0);
+        assert_eq!(window.range, 0..10);
+        assert_eq!(window.offset_top, 0.0);
+        // A tail taller than the viewport lands on its
+        // last viewportful, overscan riding above it.
+        uniform.set_count(100);
+        let window = uniform.window(deep, 720.0, 144.0);
+        assert_eq!(window.range, 88..100);
+        assert_eq!(window.offset_top, 88.0 * 72.0);
+
+        let mut variable = VariableList::from_heights([72.0; 100], 72.0);
+        let window = variable.window(1e9, 720.0, 144.0);
+        assert_eq!(window.range, 88..100);
+        assert_eq!(window.offset_top, 88.0 * 72.0);
+        // The clamped window covers the viewport it
+        // stands for, bottom spacer accounting whole.
+        let rendered = (window.range.end - window.range.start) as f64 * 72.0;
+        assert_eq!(window.offset_top + rendered + window.offset_bottom(rendered), 7_200.0);
+        // A viewport that is not a height paints nothing,
+        // on either list, rather than the whole tail.
+        assert!(uniform.window(0.0, f64::NAN, 0.0).range.is_empty());
+        assert!(variable.window(0.0, f64::NAN, 0.0).range.is_empty());
     }
 
     #[test]
