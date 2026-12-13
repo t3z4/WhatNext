@@ -149,6 +149,15 @@ const FAILED_DISC: f32 = 20.0;
 const SCROLL_PILL: f32 = 46.0;
 /// Header presence size, one step under the name.
 const PRESENCE_SIZE: f32 = 13.0;
+/// Header title size: the egui header's medium 16 pt,
+/// fixed chrome that never follows the chat font size
+/// step, which scales message bodies alone.
+const HEADER_TITLE_SIZE: f32 = 16.0;
+/// The hairline rule seat between the header call
+/// actions and the search and overflow actions, the
+/// egui header's 9 by 24 pt rule allocation.
+const HEADER_RULE_W: f32 = 9.0;
+const HEADER_RULE_H: f32 = 24.0;
 /// Media tile geometry inside a bubble: the settled egui
 /// photo tile caps at 300 wide and, while the aspect is still
 /// unknown, stands 300 by 200. The model carries no photo
@@ -2144,6 +2153,29 @@ pub fn header_actions(chat: &Chat) -> Vec<ConversationAction> {
     }
 }
 
+/// The header action row's seats in paint order: each
+/// action, with `None` for the hairline rule native
+/// draws between the call actions and the search and
+/// overflow actions. A header with no call actions
+/// (channel, broadcast, Meta AI) carries no rule, so
+/// search and the overflow stand undivided, the egui
+/// header allocation whole.
+#[must_use]
+pub fn header_seats(chat: &Chat) -> Vec<Option<ConversationAction>> {
+    let mut seats = Vec::new();
+    for action in header_actions(chat) {
+        if action == ConversationAction::Search
+            && seats.iter().any(|seat| {
+                matches!(seat, Some(ConversationAction::VideoCall | ConversationAction::VoiceCall))
+            })
+        {
+            seats.push(None);
+        }
+        seats.push(Some(action));
+    }
+    seats
+}
+
 /// Whether the verified badge stands beside the header
 /// title: the chat record's own verified standing whole,
 /// the egui header read. The live adapter stamps it from
@@ -2241,7 +2273,8 @@ fn header<T: 'static>(
                                         .overflow_hidden()
                                         .truncate()
                                         .text_color(colors.text_primary.gpui())
-                                        .text_size(px(theme.type_scale.body))
+                                        .text_size(px(HEADER_TITLE_SIZE))
+                                        .font_weight(FontWeight::MEDIUM)
                                         .line_height(px(theme.type_scale.leading_body2))
                                         .child(title),
                                 )
@@ -2277,9 +2310,24 @@ fn header<T: 'static>(
             on_action(this, ConversationAction::OpenInfo, cx);
         }));
 
-    let actions: Vec<_> = header_actions(chat)
+    let buttons: Vec<gpui::AnyElement> = header_seats(chat)
         .into_iter()
-        .map(|action| {
+        .enumerate()
+        .map(|(index, seat)| {
+            let Some(action) = seat else {
+                // The rule seat: a 1 pt hairline centred
+                // in its 9 by 24 pt allocation, never a
+                // focus stop or a click target.
+                return div()
+                    .w(px(HEADER_RULE_W))
+                    .h(px(HEADER_RULE_H))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().w(px(1.0)).h_full().bg(colors.border.gpui()))
+                    .into_any_element();
+            };
             let (icon, label) = match action {
                 ConversationAction::VideoCall => {
                     (Icon::Videocam, i18n::t("conversation.video_call", locale))
@@ -2293,23 +2341,18 @@ fn header<T: 'static>(
                 // No core i18n key for the overflow label yet.
                 _ => (Icon::MoreVert, "More options"),
             };
-            (icon, label, action)
-        })
-        .collect();
-    let buttons: Vec<_> = actions
-        .into_iter()
-        .enumerate()
-        .map(|(index, (icon, label, action))| {
             a11y::button(label)
                 .apply(
                     div()
                         .id(("conversation-action", index))
                         .size(px(40.0))
+                        .flex_none()
                         .rounded_full()
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .hover(move |style| style.bg(colors.bg_search.gpui()))
                         .child(icons::element_resting(
                             icon,
                             icons::SIZE_MENU,
@@ -2319,6 +2362,7 @@ fn header<T: 'static>(
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
                 }))
+                .into_any_element()
         })
         .collect();
 
@@ -2330,6 +2374,8 @@ fn header<T: 'static>(
         .items_center()
         .justify_between()
         .bg(colors.bg_panel.gpui())
+        .border_b_1()
+        .border_color(colors.border.gpui())
         .child(
             div()
                 .flex_1()
@@ -6020,6 +6066,49 @@ mod tests {
                 vec![ConversationAction::Search, ConversationAction::More]
             );
         }
+    }
+
+    #[test]
+    fn header_rule_stands_only_between_calls_and_search() {
+        let model = DemoModel::demo();
+        let plain = model.chat(ChatId(1)).unwrap();
+        // A callable header divides its call actions
+        // from search and the overflow with the one
+        // rule seat, in native order.
+        assert_eq!(
+            header_seats(plain),
+            vec![
+                Some(ConversationAction::VideoCall),
+                Some(ConversationAction::VoiceCall),
+                None,
+                Some(ConversationAction::Search),
+                Some(ConversationAction::More),
+            ]
+        );
+        // A group header calls the same way and keeps
+        // the rule; a channel, a broadcast and the
+        // Meta AI bot offer no calls, so no rule stands
+        // before their search seat.
+        let mut group = plain.clone();
+        group.kind = ChatKind::Group;
+        assert_eq!(header_seats(&group), header_seats(plain));
+        for kind in [ChatKind::Channel, ChatKind::Broadcast] {
+            let mut chat = plain.clone();
+            chat.kind = kind;
+            assert_eq!(
+                header_seats(&chat),
+                vec![Some(ConversationAction::Search), Some(ConversationAction::More)],
+                "{kind:?} carries no rule"
+            );
+        }
+        let bot = model.chats().iter().find(|chat| chat.meta_ai).expect("demo bot");
+        assert!(header_seats(bot).iter().all(Option::is_some));
+        // The egui measures the paint reads: the rule
+        // allocation and the fixed medium title size,
+        // which the chat font size step never scales.
+        assert_eq!((HEADER_RULE_W, HEADER_RULE_H), (9.0, 24.0));
+        assert_eq!(HEADER_TITLE_SIZE, 16.0);
+        assert_ne!(scaled_theme(Theme::dark(), 18).type_scale.body, HEADER_TITLE_SIZE);
     }
 
     #[test]

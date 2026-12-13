@@ -18993,6 +18993,61 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+- Conversation round bubble lane (branch
+  `feat/gpui-conv-bubble` over home round
+  integration `b2f0bd9b`), auditing the
+  conversation header against the egui header.
+  The header stood without its bottom hairline,
+  its call actions ran straight into search and
+  the overflow with no dividing rule, the title
+  rode the chat font size step at body weight,
+  and the action seats carried no hover wash;
+  the egui header in
+  `crates/app/src/conversation/mod.rs` paints a
+  flat panel bar closed by a 1 px border hairline
+  along its bottom, sets the title in medium
+  16 pt, and allocates a 9 by 24 pt seat for the
+  1 px vertical border rule between the call
+  actions and the search and menu actions,
+  offering no calls and so no rule on channel
+  and Meta AI headers. `header_seats` now carries
+  that allocation whole: the rule seat stands
+  only between a call action and search, so a
+  channel, a broadcast and the Meta AI bot keep
+  search and the overflow undivided, the rule
+  paints as a centred 1 pt hairline in its 9 by
+  24 pt seat and is never a focus stop or click
+  target, the title stands at fixed medium
+  16 pt clear of the chat font size step, the
+  header closes on the border hairline, and each
+  action seat takes the search wash on hover.
+  One new test,
+  `header_rule_stands_only_between_calls_and_search`,
+  locks the seat order for a callable, group,
+  channel, broadcast and Meta AI header and the
+  rule and title measures. No i18n string changed
+  and no lookup site was added or removed, so
+  the pin delta is zero and the pins stand at
+  3084 checked and 7370 dotted, 1829 central
+  keys and 574 GPUI-only. Lane gate once on the
+  Upstash box folk-conv49
+  (intimate-poodle-81498, https clone reset to
+  the pushed branch): clippy `-p gpui-app
+  --all-targets -- -D warnings` clean and 1075
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1074 at the base, 1 new), at `59ba07bb`;
+  fmt `--all --check` first flagged the new
+  seat code's chain shape, fixed whitespace-only
+  in `ccfaf5ff` and rerun clean on that head,
+  clippy and test not rerun over a format-only
+  diff. Still UNVERIFIED: no curated native
+  WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against
+  the native client ran; native-reference pixel
+  pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS, and the header
+  rule, hairline and hover wash painted live in
+  a real window.
 - Conversation round media lane (branch
   `feat/gpui-conv-media` over gpui `b2f0bd9b`),
   auditing the gallery search against the view-once
