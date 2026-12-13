@@ -249,9 +249,12 @@ pub fn visible_text(message: &Message) -> &str {
         return "";
     }
     match message.kind {
-        MessageKind::Text | MessageKind::Image | MessageKind::Video | MessageKind::Document => {
-            &message.body
-        }
+        MessageKind::Text | MessageKind::Image | MessageKind::Video => &message.body,
+        // The file name, never the caption the body
+        // carries: the core rule names the document
+        // itself, and a document with no name standing
+        // contributes nothing.
+        MessageKind::Document => message.document_name.as_deref().unwrap_or(""),
         MessageKind::Voice
         | MessageKind::Location
         | MessageKind::Contact
@@ -491,12 +494,24 @@ mod tests {
         gone.deleted = true;
         let mut photo = message(4, "the caption");
         photo.kind = MessageKind::Image;
-        let messages = vec![&first, &sealed, &gone, &photo];
+        // A document contributes its file name, never
+        // the caption its body carries, the core
+        // visible-text rule; a document with no name
+        // standing contributes nothing.
+        let mut document = message(5, "the document caption");
+        document.kind = MessageKind::Document;
+        document.document_name = Some("weekend-plan.pdf".to_owned());
+        let mut nameless = message(6, "the orphan caption");
+        nameless.kind = MessageKind::Document;
+        let messages = vec![&first, &sealed, &gone, &photo, &document, &nameless];
         let mut selection = MessageSelection::new(ChatId(1));
-        for id in [4, 2, 1, 3] {
+        for id in [6, 4, 2, 1, 3, 5] {
             selection.toggle(MessageId(id));
         }
-        assert_eq!(selected_copy_text(&messages, &selection), "first\nthe caption");
+        assert_eq!(
+            selected_copy_text(&messages, &selection),
+            "first\nthe caption\nweekend-plan.pdf"
+        );
         let empty = MessageSelection::new(ChatId(1));
         assert_eq!(selected_copy_text(&messages, &empty), "");
     }

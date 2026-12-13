@@ -17715,3 +17715,38 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 56 conversation lane (branch
+  `feat/gpui-conv49` over batch 55 integration
+  `3044768`), auditing the multi-select bulk copy
+  against the egui selection bar. A selected
+  document contributed the caption its body
+  carries, and a document sent with no caption
+  contributed nothing at all, so the clipboard
+  silently dropped it, where the egui bulk copy
+  reads the core `visible_text` rule whole: a text
+  body, a photo or video caption, and a document's
+  file name, the rule this module's own doc comment
+  already named and the model search text already
+  reads for documents. The document arm now reads
+  that rule whole: the standing file name, and
+  nothing when no name stands, never the caption,
+  with the deleted and view-once redaction ahead
+  of it unchanged. The standing bulk copy test
+  grows a captioned document copying its file name
+  in conversation order and a nameless document
+  copying nothing beside the sealed and deleted
+  redactions. No i18n string changed, so the pins
+  stand at 3081 checked and 7365 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed, to be recounted by the pin
+  tests in the batch gate. No lane gate ran:
+  static audit only, the gate stands once at the
+  end of the batch on the coordinator box, so
+  compilation, the extended test and the pin
+  recount stand UNVERIFIED until it runs, and no
+  capture run, no standing shot bulk-copies a
+  document. Still UNVERIFIED: the file name
+  landing on a real clipboard from a real window
+  over a real account document, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
