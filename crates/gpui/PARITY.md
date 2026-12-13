@@ -19622,3 +19622,41 @@ report at `missing_tiles=0` in both. A fourth fix
   live composer behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Settings round privacy lane (branch
+  `feat/gpui-settings-privacy` over composer round
+  integration `f24f4ce4`), auditing the Privacy page
+  against the egui page. The link previews Learn
+  more painted as a full primary-ink nav row at the
+  body rung, where the egui row carries it as the
+  accent link at the description's body2 size. The
+  link now stands under the switch row in that
+  anatomy: accent ink, description rung and inset,
+  a compact 28 pt hit height, keeping its focus
+  stop, spoken label and Help Center action whole,
+  so its tap still never toggles the switch above
+  it. The egui link rides inline at the
+  description's end; the separate tap target under
+  the row is the remaining distance, recorded not
+  claimed away. The dead trailing-none row variant
+  the old nav row alone used is gone with it. One
+  new test, `learn_more_link_matches_the_egui_anatomy`,
+  locks the link's place under the switch row, its
+  accent ink, rung, hit height, stop, label and
+  action, and that it never paints as a nav row
+  again. No i18n string changed and no lookup site
+  was added or removed, the one Learn more key only
+  moving into the link, so the pin delta is zero
+  and the pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only.
+  Lane gate once on the Upstash box folk-shell51
+  (generous-hyena-99932, https fetch reset to the
+  pushed branch at `27762715`, box paused after):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1089 gpui-app tests passed, 0 failed (1088
+  at the base, 1 new; 2 ignored doc tests). Still
+  UNVERIFIED: the link painted live in light and
+  dark and at narrow widths, native-reference
+  pixel pairs for the Privacy page, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.
