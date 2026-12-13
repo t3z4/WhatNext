@@ -24426,7 +24426,7 @@ impl Shell {
         if let Some(layer) = escape_layer(self.escape_stack()) {
             match layer {
                 EscapeLayer::DebugExport => {
-                    self.debug_export_open = false;
+                    self.close_debug_export();
                 }
                 EscapeLayer::AboutDialog => {
                     // A save in flight cannot be
@@ -25986,6 +25986,24 @@ impl Shell {
             && top_layer.is_none()
             && self.text_target == TextTarget::None
             && self.activate_toast_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
+        // Enter and Space activate the standing debug
+        // stop, its click's action: the banner doors
+        // with no layer over them, the inspector choices
+        // while it is the top layer, the export pair
+        // while the dialog is. A field edit standing
+        // keeps the key, the filter's Enter included.
+        if matches!(key, "enter" | "space")
+            && matches!(
+                top_layer,
+                None | Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport)
+            )
+            && self.text_target == TextTarget::None
+            && self.activate_debug_focus_stop(cx)
         {
             cx.stop_propagation();
             return;
@@ -30527,6 +30545,34 @@ impl Shell {
                 }
             }
         }
+        // The debug surfaces' stops register beside
+        // what they paint over: the banner doors ahead
+        // of the rail, the inspector choices and filter
+        // under them, the export pair in the dialog
+        // trap. While the inspector or the export
+        // dialog is the top layer the walk scopes to
+        // the debug stops and the toast floating over
+        // them: the inspector replaces the body the
+        // egui screen replaces, and the export dialog
+        // stands over every layer, so no stop behind
+        // either may take Tab. A layer over the
+        // inspector holds Tab itself and keeps the
+        // whole registry for the ring's liveness.
+        for entry in debug_focus_entries(
+            self.debug_banner_stands(),
+            self.debug_inspector_open,
+            self.debug_export_open,
+        ) {
+            let _ = registry.register(entry);
+        }
+        if self.debug_banner_stands()
+            && matches!(top_layer, Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport))
+        {
+            registry.retain(|entry| {
+                matches!(entry.group, FocusGroup::Debug | FocusGroup::Toast)
+                    || entry.id.starts_with("debug-export-")
+            });
+        }
         // The dead-ring invariant, against the whole
         // registry this frame built (tray, connect,
         // account and crash stops included, so a ring
@@ -30591,6 +30637,102 @@ impl Shell {
         if self.text_target == TextTarget::DebugLogFilter {
             self.text_target = TextTarget::None;
         }
+        // A ring on a choice or the filter returns to
+        // the banner door that opened the screen, never
+        // strands on a stop that just unpainted.
+        if self
+            .focus_stop
+            .as_deref()
+            .is_some_and(|stop| stop.starts_with("debug-log-"))
+        {
+            self.focus_stop = Some("debug-banner-inspector".to_owned());
+        }
+    }
+
+    /// Closes the export dialog, handing a ring on its
+    /// pair back to the banner door that raised it.
+    fn close_debug_export(&mut self) {
+        self.debug_export_open = false;
+        if self
+            .focus_stop
+            .as_deref()
+            .is_some_and(|stop| stop.starts_with("debug-export-"))
+        {
+            self.focus_stop = Some("debug-banner-export".to_owned());
+        }
+    }
+
+    /// Fires the standing debug stop, the same action
+    /// its click fires: the banner doors, the inspector
+    /// severity choices and filter field, and the
+    /// export pair while the dialog stands over the
+    /// rest. Returns whether a debug stop claimed the
+    /// key; a stop behind the export dialog or off the
+    /// painted surface claims nothing.
+    fn activate_debug_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.debug_banner_stands() {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        if self.debug_export_open {
+            return match stop.as_str() {
+                "debug-export-confirm" => {
+                    self.close_debug_export();
+                    self.export_debug_bundle(cx);
+                    cx.notify();
+                    true
+                }
+                "debug-export-cancel" => {
+                    self.close_debug_export();
+                    cx.notify();
+                    true
+                }
+                _ => false,
+            };
+        }
+        match stop.as_str() {
+            "debug-banner-overlay" => {
+                self.toggle_debug_overlay();
+                cx.notify();
+                true
+            }
+            "debug-banner-inspector" => {
+                if self.debug_inspector_open {
+                    self.close_debug_inspector();
+                } else {
+                    self.debug_inspector_open = true;
+                }
+                cx.notify();
+                true
+            }
+            "debug-banner-export" => {
+                self.open_debug_export();
+                cx.notify();
+                true
+            }
+            "debug-log-filter" if self.debug_inspector_open => {
+                self.text_target = TextTarget::DebugLogFilter;
+                cx.notify();
+                true
+            }
+            _ if self.debug_inspector_open => {
+                let Some((_, rank)) = diagnostics::LOG_SEVERITIES
+                    .iter()
+                    .find(|(label, _)| debug_severity_stop_id(label) == stop)
+                else {
+                    return false;
+                };
+                self.debug_log_max_rank = *rank;
+                // The click's focus rule: picking a
+                // severity leaves the filter field.
+                if self.text_target == TextTarget::DebugLogFilter {
+                    self.text_target = TextTarget::None;
+                }
+                cx.notify();
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Exports the diagnostic bundle, from the export
@@ -30638,13 +30780,19 @@ impl Shell {
         // Through the a11y constructor, not a bare
         // label: a node with an id but no role is never
         // reported to assistive technology, so the egui
-        // banner buttons would stand mouse-only.
+        // banner buttons would stand mouse-only. The
+        // ring paints on the stop Tab stands on, the
+        // rail button rule.
+        let focus_stop = self.focus_stop.clone();
         let button = |id: &'static str, label: &'static str, primary: bool| {
             a11y::button(label)
                 .apply(div().id(id))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
                 .rounded(px(6.0))
+                .when(focus_stop.as_deref() == Some(id), |el| {
+                    el.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .cursor_pointer()
                 .text_size(px(theme.type_scale.caption))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -30720,6 +30868,13 @@ impl Shell {
             return false;
         }
         self.debug_export_open = true;
+        // The modal owns the keyboard while it stands:
+        // a filter edit under it releases, so Tab and
+        // Enter answer the dialog pair, not the field
+        // behind its backdrop.
+        if self.text_target == TextTarget::DebugLogFilter {
+            self.text_target = TextTarget::None;
+        }
         true
     }
 
@@ -30749,12 +30904,16 @@ impl Shell {
         // both through the a11y constructors so the
         // pair is reported with its roles, never a
         // bare label assistive technology skips.
+        let focus_stop = self.focus_stop.clone();
         let button = |id: &'static str, label: &'static str, primary: bool| {
             let node = if primary { a11y::default_button(label) } else { a11y::button(label) };
             node.apply(div().id(id))
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1))
                 .rounded(px(6.0))
+                .when(focus_stop.as_deref() == Some(id), |el| {
+                    el.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .cursor_pointer()
                 .text_size(px(theme.type_scale.caption))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -30802,14 +30961,14 @@ impl Shell {
                     .gap(px(theme.spacing.s2))
                     .child(button("debug-export-confirm", "Export bundle", true).on_click(
                         cx.listener(|shell, _event, _window, cx| {
-                            shell.debug_export_open = false;
+                            shell.close_debug_export();
                             shell.export_debug_bundle(cx);
                             cx.notify();
                         }),
                     ))
                     .child(button("debug-export-cancel", "Cancel", false).on_click(cx.listener(
                         |shell, _event, _window, cx| {
-                            shell.debug_export_open = false;
+                            shell.close_debug_export();
                             cx.notify();
                         },
                     ))),
@@ -30884,10 +31043,14 @@ impl Shell {
             // was never reported at all.
             severities = severities.child(
                 a11y::toggle_button(label, selected)
-                    .apply(div().id(label))
+                    .apply(div().id(debug_severity_stop_id(label)))
                     .px(px(theme.spacing.s2))
                     .py(px(theme.spacing.half))
                     .rounded(px(6.0))
+                    .when(
+                        self.focus_stop.as_deref() == Some(debug_severity_stop_id(label)),
+                        |el| el.border_2().border_color(colors.focus_ring.gpui()),
+                    )
                     .cursor_pointer()
                     .text_size(px(theme.type_scale.caption))
                     .when(selected, |el| {
@@ -30925,6 +31088,11 @@ impl Shell {
                 .bg(colors.bg_search.gpui())
                 .border_1()
                 .border_color(colors.border.gpui())
+                .when(
+                    self.focus_stop.as_deref() == Some("debug-log-filter")
+                        || self.text_target == TextTarget::DebugLogFilter,
+                    |el| el.border_2().border_color(colors.focus_ring.gpui()),
+                )
                 .cursor_text()
                 .overflow_hidden()
                 .truncate()
@@ -32604,8 +32772,72 @@ fn text_target_answers(
 /// deferred layer lands focus behind that layer; the
 /// dialog, choice, reaction, menu and attach handlers
 /// walk their own rows before Tab reaches the registry.
+/// The debug inspector and export dialog are the
+/// exception: their controls are registry stops and no
+/// handler walks them, so Tab answers there too, the
+/// registry holding only the debug stops under the
+/// inspector and the dialog trap scoping the export
+/// pair.
 fn tab_registry_answers(top_layer: Option<EscapeLayer>) -> bool {
-    top_layer.is_none()
+    matches!(top_layer, None | Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport))
+}
+
+/// The inspector severity choice's focus stop id, the
+/// element id its chip paints, stable per choice.
+fn debug_severity_stop_id(label: &str) -> &'static str {
+    match label {
+        "Error" => "debug-log-severity-error",
+        "Warn+" => "debug-log-severity-warn",
+        "Info+" => "debug-log-severity-info",
+        "Debug+" => "debug-log-severity-debug",
+        _ => "debug-log-severity-all",
+    }
+}
+
+/// The debug surfaces' focus stops in painted order,
+/// the egui widgets' own Tab stops: the banner doors,
+/// then the inspector severity choices and substring
+/// field under them, and the export dialog pair in
+/// the dialog group, where the registry trap scopes
+/// Tab to the modal the way the a11y dialog node
+/// names it. Nothing registers without the banner,
+/// so a plain launch and a release build walk exactly
+/// the stops they walked before.
+fn debug_focus_entries(banner: bool, inspector: bool, export: bool) -> Vec<FocusEntry> {
+    if !banner {
+        return Vec::new();
+    }
+    let mut entries = vec![
+        FocusEntry::new("debug-banner-overlay", "Overlay (F9)", FocusGroup::Debug, 0),
+        FocusEntry::new("debug-banner-inspector", "Inspector", FocusGroup::Debug, 1),
+        FocusEntry::new("debug-banner-export", "Export bundle\u{2026}", FocusGroup::Debug, 2),
+    ];
+    if inspector {
+        for (index, (label, _rank)) in diagnostics::LOG_SEVERITIES.iter().enumerate() {
+            entries.push(FocusEntry::new(
+                debug_severity_stop_id(label),
+                *label,
+                FocusGroup::Debug,
+                3 + index as i32,
+            ));
+        }
+        entries.push(FocusEntry::new(
+            "debug-log-filter",
+            "filter module or text",
+            FocusGroup::Debug,
+            8,
+        ));
+    }
+    if export {
+        entries.push(FocusEntry::new(
+            "debug-export-confirm",
+            "Export bundle",
+            FocusGroup::Dialog,
+            0,
+        ));
+        entries.push(FocusEntry::new("debug-export-cancel", "Cancel", FocusGroup::Dialog, 1));
+    }
+    entries
 }
 
 /// Whether a deferred layer covers the composer entity,
@@ -34873,6 +35105,71 @@ mod tests {
             shell.debug_export_open = true;
             shell.debug_mode = false;
             assert!(!shell.escape_stack().debug_export);
+        });
+    }
+
+    /// The debug stops answer the keyboard whole: the
+    /// registry scopes to them under the inspector, a
+    /// severity stop picks its ceiling, the banner door
+    /// closes the screen and takes the ring back, and
+    /// the export dialog traps the walk on its pair
+    /// until Cancel hands the ring to its door.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn debug_focus_stops_activate_and_return_the_ring() {
+        with_headless_shell(|shell, cx| {
+            shell.debug_mode = true;
+            shell.debug_inspector_open = true;
+            shell.rebuild_focus_registry();
+            assert_eq!(
+                shell.focus_registry.ordered_ids(),
+                [
+                    "debug-banner-overlay",
+                    "debug-banner-inspector",
+                    "debug-banner-export",
+                    "debug-log-severity-all",
+                    "debug-log-severity-error",
+                    "debug-log-severity-warn",
+                    "debug-log-severity-info",
+                    "debug-log-severity-debug",
+                    "debug-log-filter",
+                ],
+                "no body stop stands behind the inspector"
+            );
+            shell.focus_stop = Some("debug-log-severity-warn".to_owned());
+            assert!(shell.activate_debug_focus_stop(cx));
+            assert_eq!(shell.debug_log_max_rank, Some(1));
+            assert!(shell.activate_debug_focus_stop(cx), "the standing choice re-picks");
+            shell.focus_stop = Some("debug-banner-inspector".to_owned());
+            assert!(shell.activate_debug_focus_stop(cx));
+            assert!(!shell.debug_inspector_open);
+            // A ring left on a severity choice returns
+            // to the door when the screen closes under it.
+            shell.debug_inspector_open = true;
+            shell.focus_stop = Some("debug-log-filter".to_owned());
+            shell.text_target = TextTarget::DebugLogFilter;
+            shell.close_debug_inspector();
+            assert_eq!(shell.focus_stop.as_deref(), Some("debug-banner-inspector"));
+            assert_eq!(shell.text_target, TextTarget::None);
+            // The export dialog traps the walk and its
+            // Cancel returns the ring to the banner door;
+            // the doors behind it claim no key meanwhile.
+            shell.focus_stop = Some("debug-banner-export".to_owned());
+            assert!(shell.activate_debug_focus_stop(cx));
+            assert!(shell.debug_export_open);
+            shell.rebuild_focus_registry();
+            assert_eq!(
+                shell.focus_registry.ordered_ids(),
+                ["debug-export-confirm", "debug-export-cancel"]
+            );
+            assert!(!shell.activate_debug_focus_stop(cx), "the door behind the modal is inert");
+            shell.focus_stop = Some("debug-export-cancel".to_owned());
+            assert!(shell.activate_debug_focus_stop(cx));
+            assert!(!shell.debug_export_open);
+            assert_eq!(shell.focus_stop.as_deref(), Some("debug-banner-export"));
+            // Without the banner no debug stop answers.
+            shell.debug_mode = false;
+            assert!(!shell.activate_debug_focus_stop(cx));
         });
     }
 
@@ -43350,13 +43647,64 @@ mod tests {
     }
 
     #[test]
+    fn debug_focus_stops_walk_painted_order_and_trap_the_export_dialog() {
+        // No banner, no stops: a plain launch walks
+        // exactly what it walked before.
+        assert!(debug_focus_entries(false, true, true).is_empty());
+        let mut registry = FocusRegistry::new();
+        for entry in debug_focus_entries(true, true, false) {
+            registry.register(entry).expect("debug stop registers");
+        }
+        // A body stop behind the inspector: the retain
+        // the rebuild applies scopes it out.
+        registry
+            .register(FocusEntry::new("nav-chats", "Chats", FocusGroup::Rail, 0))
+            .expect("rail stop registers");
+        registry.retain(|entry| {
+            matches!(entry.group, FocusGroup::Debug | FocusGroup::Toast)
+                || entry.id.starts_with("debug-export-")
+        });
+        assert_eq!(
+            registry.ordered_ids(),
+            [
+                "debug-banner-overlay",
+                "debug-banner-inspector",
+                "debug-banner-export",
+                "debug-log-severity-all",
+                "debug-log-severity-error",
+                "debug-log-severity-warn",
+                "debug-log-severity-info",
+                "debug-log-severity-debug",
+                "debug-log-filter",
+            ],
+            "banner doors, severity choices, then the filter, painted order"
+        );
+        // The export pair traps Tab inside the modal,
+        // the banner doors behind it unreachable.
+        for entry in debug_focus_entries(true, true, true) {
+            registry.register(entry).expect("export stop registers");
+        }
+        assert_eq!(registry.ordered_ids(), ["debug-export-confirm", "debug-export-cancel"]);
+        assert_eq!(
+            registry.next(Some("debug-export-cancel")).map(|entry| entry.id.as_str()),
+            Some("debug-export-confirm"),
+            "Tab wraps inside the dialog"
+        );
+    }
+
+    #[test]
     fn tab_registry_and_composer_hold_under_covering_layers() {
         use EscapeLayer::*;
         // Tab walks the registry only with no deferred
         // layer standing; the dialog, choice, reaction,
         // menu and attach handlers walk their own rows
-        // before the registry is reached.
+        // before the registry is reached. The debug
+        // inspector and export dialog walk the registry
+        // themselves, their stops scoped to the debug
+        // surfaces at rebuild.
         assert!(tab_registry_answers(None));
+        assert!(tab_registry_answers(Some(DebugInspector)));
+        assert!(tab_registry_answers(Some(DebugExport)));
         for top in [
             AboutDialog,
             MessageInfo,
