@@ -17078,3 +17078,49 @@ report at `missing_tiles=0` in both. A fourth fix
   row stacks its button under the title,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 53 integration (the six lanes merged in
+  order: bug bundle, chat list, conversation,
+  labels, media, shell, plus a format pass over
+  the lane code). The parity ledger stands whole:
+  the six lane entries stand in merge order with
+  no duplicate and no interleave. The code seams
+  stand clean: the standing surface named in the
+  state dump, the preview kept under a blank
+  draft, the draft sent as typed from the send
+  button, the disappearing page help and default
+  timer links in the dock, the painted clock
+  width reserved in the video transport and the
+  notifications test row painted as an action
+  stand beside each other without touching. The
+  community glyph center the owner ordered on
+  12 Dec 2026 stands unregressed: no lane touched
+  the rail or avatar geometry. The i18n pins
+  settle at 3080 checked and 7364 dotted, the sum
+  of the lane deltas over the batch 52 pins
+  (labels +4 and shell +1 on both counts, the
+  other lanes unchanged, no catalog row added or
+  removed, 1829 central keys and 574 GPUI-only
+  unchanged). Gate once on the integration box
+  (folk-integrate49, relaxed-dragon-77222, rust
+  large aarch64, https clone at batch 52
+  integration `d10e309` plus the integration
+  patch with sha256
+  c9f3ee0c243f912a1ee07371dfeba6be32b1d6a7cac1495440ef5d477ab71899,
+  tree `9d47d7b7ffd4c8f39de1c48327309779c080c547`
+  identical local and box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 1043 gpui-app tests
+  passed in the default configuration (1040
+  before, 3 new across the lanes) and 1096 with
+  `headless-shots` (1093 before, 3 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). The capture run
+  painted 310 shots plus its report, the count
+  the docs name, every shot at `missing_tiles=0`,
+  and passed. Still UNVERIFIED: everything the
+  lane entries above name, none of it re-proven
+  by this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
