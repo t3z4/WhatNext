@@ -11523,9 +11523,10 @@ impl Shell {
                 // for the open tab, never by re-entering a
                 // differently ordered list: a media tile
                 // opens its own message in the viewer
-                // scoped to the chat, a link row opens its
-                // URL, a document row downloads, the egui
-                // gallery's three paths.
+                // scoped to the chat, a view-once tile
+                // locates its message in the stream, a
+                // link row opens its URL, a document row
+                // downloads, the egui gallery's paths.
                 let tab = match self.drawer_subpage {
                     InfoSubpage::Media(tab) => tab,
                     _ => MediaTab::Media,
@@ -11552,6 +11553,22 @@ impl Shell {
                         // and stages like one opened from its
                         // tile, never a poster waiting on a tap.
                         self.sync_conv_video(cx);
+                    }
+                    Some((_, _, info_dock::GalleryTap::Locate(message))) => {
+                        // Sealed media lands on its own
+                        // bubble, the starred locate whole:
+                        // the drawer stays beside the stream
+                        // in two-pane and yields to the
+                        // conversation in single-pane, where
+                        // its own view-once rules apply.
+                        self.locate_message(message);
+                        self.ensure_locate_timer(cx);
+                        if self.platform.mode.is_single_pane() {
+                            self.platform.drawer_open = false;
+                            self.mobile_page = MobilePage::Conversation;
+                            self.release_unpainted_standing_state();
+                        }
+                        cx.notify();
                     }
                     Some((_, _, info_dock::GalleryTap::Link(url))) => {
                         platform::open_external_target(&url);
@@ -28019,14 +28036,16 @@ impl Shell {
             _ => MediaTab::Media,
         };
         let slice = info_dock::gallery_messages(&messages, tab);
-        let gallery_owned: Vec<(String, String)> = slice
+        let gallery_owned: Vec<(String, String, bool)> = slice
             .iter()
             .map(|message| match tab {
                 // Link rows name the preview or the host
                 // over the URL, document rows the file
                 // name over the size, day and clock meta,
                 // the egui sections; media tiles keep
-                // the localized preview as their label.
+                // the localized preview as their label
+                // and carry the sealed flag their lock
+                // placeholder stands on.
                 MediaTab::Links => {
                     let url = info_dock::gallery_link_url(message).unwrap_or_default();
                     let title = message
@@ -28035,7 +28054,7 @@ impl Shell {
                         .map(|preview| preview.title.trim())
                         .filter(|title| !title.is_empty())
                         .map_or_else(|| media::link_host(&url).to_string(), str::to_owned);
-                    (title, url)
+                    (title, url, false)
                 }
                 MediaTab::Docs => (
                     message
@@ -28052,14 +28071,23 @@ impl Shell {
                         &crate::model::format_clock(message.sent_at),
                         self.locale,
                     ),
+                    false,
                 ),
-                MediaTab::Media => {
-                    (message.preview_in(self.locale), crate::model::format_clock(message.sent_at))
-                }
+                MediaTab::Media => (
+                    message.preview_in(self.locale),
+                    crate::model::format_clock(message.sent_at),
+                    message.view_once,
+                ),
             })
             .collect();
-        let gallery: Vec<GalleryItem<'_>> =
-            gallery_owned.iter().map(|(title, subtitle)| GalleryItem { title, subtitle }).collect();
+        let gallery: Vec<GalleryItem<'_>> = gallery_owned
+            .iter()
+            .map(|(title, subtitle, view_once)| GalleryItem {
+                title,
+                subtitle,
+                view_once: *view_once,
+            })
+            .collect();
         // Tile photos index-aligned with the gallery items.
         let gallery_photos = info_dock::gallery_photos(&slice);
         let starred_owned: Vec<(String, String, String)> = messages

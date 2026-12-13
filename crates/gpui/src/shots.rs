@@ -2678,14 +2678,24 @@ mod driver {
             };
             let messages = self.model.messages_for(chat.id);
             let counts = info_dock::MediaCounts::from_messages(messages.iter().copied());
-            let gallery_owned: Vec<(String, String)> = messages
+            let gallery_owned: Vec<(String, String, bool)> = messages
                 .iter()
                 .filter(|message| message.kind == MessageKind::Image)
-                .map(|message| (message.preview(), crate::model::format_clock(message.sent_at)))
+                .map(|message| {
+                    (
+                        message.preview(),
+                        crate::model::format_clock(message.sent_at),
+                        message.view_once,
+                    )
+                })
                 .collect();
             let gallery: Vec<info_dock::GalleryItem<'_>> = gallery_owned
                 .iter()
-                .map(|(title, subtitle)| info_dock::GalleryItem { title, subtitle })
+                .map(|(title, subtitle, view_once)| info_dock::GalleryItem {
+                    title,
+                    subtitle,
+                    view_once: *view_once,
+                })
                 .collect();
             let starred_owned: Vec<(String, String, String)> = self
                 .model
