@@ -16237,3 +16237,42 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 51 media lane (branch `feat/gpui-media49` over
+  batch 50 integration `4f4bb8f`), auditing the dock
+  gallery rows against the egui profile gallery. The
+  Media tiles and Links rows stood at parity; the Docs
+  rows did not. A dock Docs row painted the file name
+  over the clock alone, so a document from another day
+  read as one from today and its size stood nowhere on
+  the row, where the egui Docs row paints the size, the
+  day and the clock under the name. The one
+  `document_row_meta` rule now paints that meta whole:
+  the stated size in the document row units, no day
+  word for today or an unstated day, yesterday in the
+  reader locale and an older day label as resolved,
+  then the clock. A size of zero states nothing, so no
+  invented zero stands where the wire stated none, the
+  full gallery row rule. The standing format test grows
+  the today, yesterday in both locales, older day and
+  unstated size rows; the i18n pins move to 3062
+  checked and 7355 dotted for the one yesterday lookup
+  site over the key the catalog already carried, 1829
+  central keys and 574 GPUI-only unchanged, no catalog
+  row added. Gate on the lane box (folk-media49,
+  just-swift-23827, rust large aarch64, https clone
+  reset to `4f4bb8f` plus the lane patch with sha256
+  8f4527a3611f9be1f1d2c4e55d58e7ccd81d48baca6aab7b14e84dc9b290d82e
+  identical local and box before this entry, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1028 gpui-app tests
+  passed in the default configuration and 1081 with
+  `headless-shots` (0 failed in both, the standing
+  format test extended, none added; 1 ignored capture
+  with the feature, 2 ignored doc tests in both).
+  The capture run painted 310 shots, every report
+  line at `missing_tiles=0`, the Docs dock shots in
+  both schemes and locales among them. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, a document row against
+  a real account, Windows and macOS.

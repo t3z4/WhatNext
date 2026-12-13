@@ -654,6 +654,32 @@ pub fn link_row_title<'a>(url: &'a str, title: &'a str) -> &'a str {
     }
 }
 
+/// The meta line one dock Docs row paints under the
+/// file name: the stated size, the day and the clock,
+/// the egui Docs row's meta whole. A size of zero
+/// states nothing, so no invented zero stands where
+/// the wire stated none, the full gallery row's rule;
+/// today and an unstated day paint no day word, the
+/// egui rule, yesterday reads in the caller's locale
+/// and an older day label stands as the caller
+/// resolved it. The dock row painted the clock alone,
+/// so a document from another day read as one from
+/// today and its size stood nowhere on the row.
+#[must_use]
+pub fn document_row_meta(size_bytes: u64, day_label: &str, clock: &str, locale: Locale) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if size_bytes > 0 {
+        parts.push(format_bytes(size_bytes));
+    }
+    match day_label {
+        "" | "Today" => {}
+        "Yesterday" => parts.push(i18n::t("time.yesterday", locale).to_owned()),
+        day => parts.push(day.to_owned()),
+    }
+    parts.push(clock.to_owned());
+    parts.join(" \u{b7} ")
+}
+
 // ----------------------------------------------------------------
 // Gallery state
 // ----------------------------------------------------------------
@@ -8776,6 +8802,28 @@ mod tests {
         assert_eq!(link_row_title("https://example.com/a", "  Guide\n"), "Guide");
         assert_eq!(link_row_title("https://example.com/a", ""), concat!("example", ".com"));
         assert_eq!(link_row_title("https://example.com/a", " \n\t "), concat!("example", ".com"));
+        // The dock Docs row meta: size, day and clock,
+        // the egui meta whole. Today and an unstated
+        // day paint no day word, yesterday localizes,
+        // an older label stands as resolved, and a
+        // zero size states nothing.
+        assert_eq!(
+            document_row_meta(470 * 1024, "Today", "14:02", Locale::En),
+            "470 KB \u{b7} 14:02"
+        );
+        assert_eq!(
+            document_row_meta(470 * 1024, "Yesterday", "14:02", Locale::En),
+            "470 KB \u{b7} Yesterday \u{b7} 14:02"
+        );
+        assert_eq!(
+            document_row_meta(470 * 1024, "Yesterday", "14:02", Locale::Id),
+            "470 KB \u{b7} Kemarin \u{b7} 14:02"
+        );
+        assert_eq!(
+            document_row_meta(0, "12 November 2026", "09:15", Locale::En),
+            "12 November 2026 \u{b7} 09:15"
+        );
+        assert_eq!(document_row_meta(0, "", "09:15", Locale::En), "09:15");
         assert_eq!(grid_columns(376.0), 3, "drawer width is three columns");
         assert_eq!(grid_columns(1200.0), 6, "global gallery caps at six");
         assert_eq!(grid_columns(f32::NAN), 3);
