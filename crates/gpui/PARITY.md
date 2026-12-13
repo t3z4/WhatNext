@@ -20054,3 +20054,70 @@ window paint, Windows and macOS.
   frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+
+- Settings round integration (the five lanes merged
+  in conflict map order through small pull requests
+  against the gpui trunk: root #649, privacy #650,
+  prefs #651, lock #652 and storage #653, over
+  drawer info round integration `d406195d`, landing
+  at `bbfb13ac`). Every lane passed the one
+  independent settings surface critic before
+  merging, five of five, with no blocking findings.
+  The gaps settled, one per lane: the Edit profile
+  avatar branches the egui way, a standing photo
+  under the 28 pt camera badge and the native
+  camera-plus placeholder whole where no photo
+  stands; the link previews Learn more stands as
+  the accent link at the description rung under its
+  switch row instead of a full nav row, the inline
+  placement at the description end still owed; the
+  storage usage bar segments end on the page inset
+  with the gaps counted inside the bar width, an
+  empty store standing the empty track; the app
+  lock gate controls carry their assistive nodes
+  whole, Unlock disabled until the entry reaches
+  the minimum length and the password value counted
+  in bullets alone; and the Manage storage data
+  seam reviews single large items over 5 MiB
+  largest first with a guarded single-file clear,
+  data only, no settings page painting the list
+  yet. Recorded non-blocking critic notes, not
+  fixed in this merge: the root lane entry above
+  carries no pin delta line of its own, the delta
+  being zero from its diff and the pins recounting
+  green in the gate below; the prefs bucket legend
+  dot has no egui or native source recorded, a
+  visual gap to settle against the native page;
+  and the storage clear seam does not yet verify
+  the reviewed byte count at clear time, with
+  names carrying a colon or non-UTF8 bytes and the
+  5 MiB threshold itself still unverified before
+  any UI wiring. The pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only, zero delta across the round, the pin
+  asserts in `i18n.rs` in the gate below
+  recounting them green. Gate once whole on the
+  integration box (folk-integrate49, https clone
+  reset to the integration head `bbfb13ac`): fmt
+  `--all --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0 in the
+  default configuration and with `headless-shots`,
+  `cargo check -p gpui-app --features whatsapp`
+  exit 0, 1097 gpui-app tests passed in the
+  default configuration (0 failed, 2 ignored doc
+  tests; 1092 at the drawer round base, 5 new
+  across the five lanes) and 1151 with
+  `headless-shots` (0 failed, 1 ignored). The
+  capture run painted 310 PNG shots, every shot at
+  `missing_tiles=0`, 310 of 310, and passed on the
+  same head. Still UNVERIFIED: everything the lane
+  entries above name, none of it re-proven by this
+  gate, which proves the seams only; no curated
+  native WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against the
+  native client ran and no parity map item rises to
+  checked on this round; native-reference pixel
+  pairs, live pairing and live settings behaviour,
+  GPU window paint and frame time, Windows and
+  macOS. The GPUI client is still a wired demo, not
+  a usable WhatsApp client.
