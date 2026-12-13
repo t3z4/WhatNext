@@ -19888,8 +19888,8 @@ report at `missing_tiles=0` in both. A fourth fix
   zero delta. Gate once thin on the lane box
   (folk-shell51, generous-hyena-99932): fmt
   `--all --check`, clippy `-p gpui-app --all-targets
-  -- -D warnings` and test `-p gpui-app` on the pushed
-  head. Still UNVERIFIED: the shell adopting the wake,
+  -- -D warnings` and test `-p gpui-app` 1093 passed
+  and 0 failed on the pushed head. Still UNVERIFIED: the shell adopting the wake,
   live status photo and video pixels, the segment
   fill moving in a real GPU window, native-reference
   pixel pairs, live QR pairing, Windows and macOS.
