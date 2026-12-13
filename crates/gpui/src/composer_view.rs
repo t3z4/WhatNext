@@ -590,29 +590,51 @@ impl Clipboard for GpuiClipboard<'_> {
 /// An image in a format the staged-photo flow cannot decode
 /// (SVG) is no payload at all, never a silent drop into text.
 pub fn payload_from_item(item: &ClipboardItem) -> Option<ClipboardPayload> {
+    let mut files = Vec::new();
+    let mut images = Vec::new();
     for entry in item.entries() {
-        if let ClipboardEntry::ExternalPaths(paths) = entry {
-            let files: Vec<PathBuf> = paths.0.iter().cloned().collect();
-            if !files.is_empty() {
-                return Some(ClipboardPayload::Files(files));
+        match entry {
+            ClipboardEntry::ExternalPaths(paths) => {
+                files.extend(paths.0.iter().cloned());
             }
+            ClipboardEntry::Image(image) => {
+                let decodable = matches!(
+                    image.format,
+                    gpui::ImageFormat::Png
+                        | gpui::ImageFormat::Jpeg
+                        | gpui::ImageFormat::Gif
+                        | gpui::ImageFormat::Webp
+                );
+                images
+                    .push((decodable && !image.bytes().is_empty()).then(|| image.bytes().to_vec()));
+            }
+            _ => {}
         }
     }
-    for entry in item.entries() {
-        if let ClipboardEntry::Image(image) = entry {
-            let decodable = matches!(
-                image.format,
-                gpui::ImageFormat::Png
-                    | gpui::ImageFormat::Jpeg
-                    | gpui::ImageFormat::Gif
-                    | gpui::ImageFormat::Webp
-            );
-            if decodable && !image.bytes().is_empty() {
-                return Some(ClipboardPayload::Image(image.bytes().to_vec()));
-            }
-        }
+    payload_from_parts(files, images, item.text())
+}
+
+/// The paste precedence over one clipboard item's parts:
+/// files first, then the first image the staged-photo
+/// flow can decode, then plain text. An image entry
+/// stands for a copied picture even when no entry
+/// decodes (an SVG-only copy, an empty image), so the
+/// text rendering beside it never lands in the draft
+/// instead of the photo that could not stage; the
+/// paste is no payload at all. A later decodable image
+/// still stages past an earlier undecodable one.
+fn payload_from_parts(
+    files: Vec<PathBuf>,
+    images: Vec<Option<Vec<u8>>>,
+    text: Option<String>,
+) -> Option<ClipboardPayload> {
+    if !files.is_empty() {
+        return Some(ClipboardPayload::Files(files));
     }
-    item.text().filter(|text| !text.is_empty()).map(ClipboardPayload::Text)
+    if !images.is_empty() {
+        return images.into_iter().flatten().next().map(ClipboardPayload::Image);
+    }
+    text.filter(|text| !text.is_empty()).map(ClipboardPayload::Text)
 }
 
 // ---------------------------------------------------------------------------
@@ -2821,6 +2843,41 @@ mod tests {
     fn clipboard_text_payload_round_trips() {
         let item = ClipboardItem::new_string("hello".to_owned());
         assert_eq!(payload_from_item(&item), Some(ClipboardPayload::Text("hello".to_owned())));
+    }
+
+    #[test]
+    fn clipboard_undecodable_image_never_falls_through_to_text() {
+        // An SVG-only copy carries a text rendering beside
+        // its pixels; the staged-photo flow cannot decode
+        // it, so the paste stages nothing instead of
+        // dropping the rendering into the draft. An empty
+        // image stands the same.
+        assert_eq!(payload_from_parts(Vec::new(), vec![None], Some("<svg/>".to_owned())), None);
+        // A later decodable image still stages past an
+        // earlier undecodable one, and files still win
+        // over every image entry.
+        assert_eq!(
+            payload_from_parts(
+                Vec::new(),
+                vec![None, Some(vec![0x89, b'P', b'N', b'G'])],
+                Some("alt text".to_owned()),
+            ),
+            Some(ClipboardPayload::Image(vec![0x89, b'P', b'N', b'G']))
+        );
+        assert_eq!(
+            payload_from_parts(
+                vec![PathBuf::from("/tmp/photo.png")],
+                vec![None],
+                Some("/tmp/photo.png".to_owned()),
+            ),
+            Some(ClipboardPayload::Files(vec![PathBuf::from("/tmp/photo.png")]))
+        );
+        // With no image entry at all the plain text paste
+        // stands untouched.
+        assert_eq!(
+            payload_from_parts(Vec::new(), Vec::new(), Some("hello".to_owned())),
+            Some(ClipboardPayload::Text("hello".to_owned()))
+        );
     }
 
     #[test]
