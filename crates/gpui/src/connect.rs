@@ -145,16 +145,18 @@ pub const DEMO_ENTRY_H: f32 = 34.0;
 /// of radius 3 centred 16 pt from the pill's left edge).
 pub const DEMO_DOT: f32 = 6.0;
 /// The demo pill's left padding, putting the dot's
-/// centre at the egui 16 pt.
-pub const DEMO_PAD_LEFT: f32 = 13.0;
+/// centre at the egui 16 pt once the 1 pt border,
+/// which lays out outside the padding, is counted.
+pub const DEMO_PAD_LEFT: f32 = 12.0;
 /// The space between the demo dot and its label: with
-/// the paddings it puts the label's left edge 30 pt in
-/// and leaves 14 pt after it, the egui text centre
-/// standing 8 pt right of the pill's centre in a pill
-/// 44 pt wider than its text.
+/// the paddings and the 1 pt border on each side it
+/// puts the label's left edge 30 pt in and leaves
+/// 14 pt after it, the egui text centre standing
+/// 8 pt right of the pill's centre in a pill 44 pt
+/// wider than its text.
 pub const DEMO_GAP: f32 = 11.0;
 /// The demo pill's right padding; see [`DEMO_GAP`].
-pub const DEMO_PAD_RIGHT: f32 = 14.0;
+pub const DEMO_PAD_RIGHT: f32 = 13.0;
 
 /// The sign-up link's painted label: the words and the
 /// diagonal arrow as one underlined run, the egui
@@ -4817,11 +4819,13 @@ mod tests {
         // The demo pill stands 44 pt wider than its text
         // at 34 pt tall, its dot centred 16 pt from the
         // left edge and the label 30 pt in with 14 pt
-        // after it, the egui demo entry measures.
+        // after it, the egui demo entry measures. The
+        // 1 pt border lays out outside the padding, so
+        // it counts once on the left and twice overall.
         assert_eq!(DEMO_ENTRY_H, 34.0);
-        assert_eq!(DEMO_PAD_LEFT + DEMO_DOT / 2.0, 16.0);
-        assert_eq!(DEMO_PAD_LEFT + DEMO_DOT + DEMO_GAP, 30.0);
-        assert_eq!(DEMO_PAD_LEFT + DEMO_DOT + DEMO_GAP + DEMO_PAD_RIGHT, 44.0);
+        assert_eq!(1.0 + DEMO_PAD_LEFT + DEMO_DOT / 2.0, 16.0);
+        assert_eq!(1.0 + DEMO_PAD_LEFT + DEMO_DOT + DEMO_GAP, 30.0);
+        assert_eq!(2.0 + DEMO_PAD_LEFT + DEMO_DOT + DEMO_GAP + DEMO_PAD_RIGHT, 44.0);
     }
 
     #[test]

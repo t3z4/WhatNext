@@ -18210,10 +18210,12 @@ report at `missing_tiles=0` in both. A fourth fix
   the sign-up label carries its arrow in the
   underlined run with no separate icon, the lock
   paints at 15 pt, and the demo pill takes the egui
-  measures whole: 13 pt left padding, the 6 pt dot,
-  an 11 pt gap and 14 pt right padding, putting the
-  dot centre at 16 pt and the label 30 pt in with
-  14 pt after it. One new connect test,
+  measures whole: 12 pt left padding, the 6 pt dot,
+  an 11 pt gap and 13 pt right padding, the 1 pt
+  border laying out outside the padding and counted
+  in both, putting the dot centre at 16 pt and the
+  label 30 pt in with 14 pt after it. One new
+  connect test,
   `footer_block_keeps_the_egui_anatomy`, locks the
   three gaps, the arrow inside the label and the demo
   pill measures. No i18n string changed and no dotted
