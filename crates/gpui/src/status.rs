@@ -1135,11 +1135,7 @@ pub fn reactions_summary(reactions: &[(String, u32)]) -> String {
             None => merged.push((emoji.clone(), *count)),
         }
     }
-    merged
-        .iter()
-        .map(|(emoji, count)| format!("{emoji} {count}"))
-        .collect::<Vec<_>>()
-        .join("   ")
+    merged.iter().map(|(emoji, count)| format!("{emoji} {count}")).collect::<Vec<_>>().join("   ")
 }
 
 #[cfg(test)]
