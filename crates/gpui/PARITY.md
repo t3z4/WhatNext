@@ -16189,3 +16189,51 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, the status row painted live through a
   real check, download and failure in a real window,
   live QR pairing, Windows and macOS.
+- Batch 50 integration (the six lanes merged in
+  order: bug bundle, chat list, conversation,
+  labels, media, shell). The parity ledger stands
+  whole: the five lane entries stand in merge order
+  with no duplicate and no interleave, and the
+  labels lane, which landed without its own ledger
+  entry, is recorded here: the groups in common
+  section stands in the contact dock with its
+  backend and live wiring and a standing shot, the
+  caption naming the count key the catalog already
+  carried. The code seams stand clean: the theme
+  choice named in the state dump, the live chat
+  search cleared before its edit is surrendered,
+  in-chat search matching visible text only, the
+  groups in common section, link preview titles
+  trimmed in the gallery and the update status row
+  in Help About stand beside each other without
+  touching. The community glyph center the owner
+  ordered on 12 Dec 2026 stands unregressed: no
+  lane touched the rail or avatar geometry. The
+  i18n pins settle at 3061 checked and 7354
+  dotted, the sum of the lane deltas over the
+  batch 49 pins (labels +1 and shell +10 on both
+  counts, the other lanes unchanged, no catalog
+  row added or removed); the shell merge conflict
+  on the pins was reconciled by that delta sum,
+  not by picking a side. Gate once on the
+  integration box (folk-integrate49,
+  relaxed-dragon-77222, rust large aarch64, https
+  clone reset to `0ea5061` plus the integration
+  patch with sha256
+  2d7855c156f377e1f614049f1b13d78b4fd7ab5632640c87b4bb96a7f9c082b2
+  identical local and box before this entry,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  with and without `headless-shots`, 1028 gpui-app
+  tests passed in the default configuration (1022
+  before, 6 new across the lanes) and 1081 with
+  `headless-shots` (1074 before, 7 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). The capture run
+  painted 310 shots, every report line at
+  `missing_tiles=0`. Still UNVERIFIED: everything
+  the lane entries above name, none of it re-proven
+  by this gate, which proves the seams only;
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
