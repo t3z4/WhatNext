@@ -17423,3 +17423,49 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 55 media lane (branch `feat/gpui-media49` over
+  batch 54 integration `6bf39c0`), auditing the video
+  transport against the egui bar again, taking the
+  gaps batch 54 named UNVERIFIED that stand inside
+  this lane. Two stood real. The button hover wash
+  painted the 36 point seat where the egui stage
+  button washes a 40 point disc around it, standing
+  the bar's full height and overhanging the seat by
+  2 points a side; and the seek slider took no
+  keyboard at all, where the egui slider is a focus
+  stop whose arrow keys step the position a
+  twentieth of the duration, at least a second, with
+  Home and End reaching the ends. The buttons now
+  paint at the disc's measure with negative side
+  margins holding their layout pitch at the seat's,
+  so the wash disc, the glyph center and every seat
+  center stand where the egui bar puts them and the
+  track still starts at 48 points; the seek track
+  is a tab stop whose key handler seeks on the
+  egui keys whole, clamped inside the media and
+  consumed there so the viewer's arrows do not also
+  step, while other keys pass through, and the
+  slider's announced numeric step reads the same
+  shared step measure. The standing transport seats
+  test grows the disc arithmetic and one new test
+  locks the seek keys at the step, the ends, past
+  both ends, other keys and a stream with no
+  duration. No i18n string changed, so the pins
+  stand at 3081 checked and 7365 dotted, 1829
+  central keys and 574 GPUI-only, unrecounted here.
+  No gate ran on the lane: the batch gate runs once
+  at the end on the coordinator box, so compilation,
+  the new and extended tests and the pin recount
+  stand UNVERIFIED, and no capture ran, so the shot
+  count the docs name stands at 310. Still
+  UNVERIFIED: the wash disc and the keyboard seek
+  live over a real video in the media and status
+  viewers, including whether the shell's viewer
+  arrows yield to the focused slider as the consumed
+  press intends, the egui wash's press deepening and
+  shrink, the focus rings the egui buttons and seek
+  slider paint and the buttons' own tab stops, which
+  stand with the shell's stop registry, the seek
+  knob's hover growth, native-reference pixel pairs,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS.

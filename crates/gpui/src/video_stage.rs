@@ -42,7 +42,12 @@
 //! only while a sound track is actually playing, and the
 //! fullscreen toggle flush at the bar's right edge. A
 //! press or drag on the track seeks to the pointer's
-//! fraction.
+//! fraction, and the track is a keyboard stop: while
+//! it holds focus the arrow keys step the position a
+//! twentieth of the duration (at least a second) and
+//! Home and End reach the ends, the egui slider's
+//! keys. The buttons wash the egui stage button's
+//! 40pt disc on hover, wider than their 36pt seats.
 //! Fullscreen reports through [`TransportAction`] like
 //! every other gesture: the shell owns the window and
 //! calls gpui-ce's `Window::toggle_fullscreen`, and the
@@ -58,8 +63,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, App, Bounds, Context, Div, ImageSource, MouseButton,
-    Pixels, RenderImage, Stateful,
+    canvas, div, prelude::*, px, AnyElement, App, Bounds, Context, Div, ImageSource, KeyDownEvent,
+    MouseButton, Pixels, RenderImage, Stateful,
 };
 
 use crate::a11y;
@@ -99,8 +104,18 @@ const TRACK_FILL: Color = Color::with_alpha(0xFF_FFFF, 60);
 /// Transport ink on the dark bar.
 const INK: Color = Color::opaque(0xFF_FFFF);
 /// The button hover wash: white at the egui stage
-/// button's wash alpha, painted as the seat's disc.
+/// button's wash alpha.
 const WASH: Color = Color::with_alpha(0xFF_FFFF, 22);
+/// The hover wash disc's diameter: the egui stage
+/// button washes a 40 point disc around its 36 point
+/// seat, so the disc overhangs the seat by 2 points
+/// on each side and stands the bar's full height.
+const WASH_DISC: f32 = 40.0;
+/// How far the wash disc overhangs its seat on each
+/// side; negative side margins of this measure keep
+/// the seat pitch at [`SLOT`] while the painted disc
+/// and the glyph center stay on the seat's center.
+const WASH_OVERHANG: f32 = (WASH_DISC - SLOT) / 2.0;
 /// The note line's ink under the transport.
 const INK_SECONDARY: Color = Color::with_alpha(0xFF_FFFF, 180);
 
@@ -472,6 +487,38 @@ pub fn seek_fraction(pointer_x: f32, track_left: f32, track_width: f32) -> f64 {
     f64::from(((pointer_x - track_left) / track_width).clamp(0.0, 1.0))
 }
 
+/// One keyboard seek step: a twentieth of the
+/// duration, at least a second so short clips still
+/// move visibly, the egui slider's step. The slider's
+/// announced numeric step is the same measure.
+#[must_use]
+pub fn seek_step(duration: f64) -> f64 {
+    (duration / 20.0).max(1.0)
+}
+
+/// The seek target one key press asks for while the
+/// seek slider holds focus: the arrows step the
+/// position by [`seek_step`], Home and End reach the
+/// ends, and every target stays inside the media,
+/// the egui slider's keys whole. Any other key, and
+/// any key over a stream with no duration, asks for
+/// nothing, so the viewer's own keys keep working
+/// around the focused slider.
+#[must_use]
+pub fn seek_key_target(key: &str, position: f64, duration: f64) -> Option<f64> {
+    if duration <= 0.0 {
+        return None;
+    }
+    let target = match key {
+        "left" => position - seek_step(duration),
+        "right" => position + seek_step(duration),
+        "home" => 0.0,
+        "end" => duration,
+        _ => return None,
+    };
+    Some(target.clamp(0.0, duration))
+}
+
 /// The localized sentence for one typed video failure,
 /// key for key the egui viewer's lines.
 #[must_use]
@@ -569,6 +616,7 @@ where
     // overlay (the voice waveform's capture), so a press
     // or drag seeks to the pointer's fraction of the
     // track the user sees.
+    let key_action = on_action.clone();
     let track_bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
     let weak = cx.entity().downgrade();
     let seek_at = {
@@ -592,7 +640,7 @@ where
             value: position,
             min: 0.0,
             max: duration,
-            step: Some((duration / 20.0).max(1.0)),
+            step: Some(seek_step(duration)),
         },
         a11y::Axis::Horizontal,
     );
@@ -638,6 +686,20 @@ where
                     .size_full(),
                 ),
         )
+        .tab_index(0)
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            // While the slider holds focus the arrows
+            // seek instead of stepping the viewer, the
+            // egui rule; the press is consumed here so
+            // the viewer's own arrow handling never
+            // also fires. Other keys pass through.
+            if let Some(target) =
+                seek_key_target(event.keystroke.key.as_str(), position, duration)
+            {
+                cx.stop_propagation();
+                key_action(this, TransportAction::Seek(target), cx);
+            }
+        }))
         .on_mouse_down(MouseButton::Left, move |event, _window, app| {
             press_seek(f32::from(event.position.x), app);
             app.stop_propagation();
@@ -721,9 +783,14 @@ where
     ))
 }
 
-/// One 36pt transport button: white glyph, the egui
-/// stage button's wash disc on hover at its own alpha,
-/// an a11y button node naming the action.
+/// One transport button on its 36pt seat: white
+/// glyph, the egui stage button's 40pt wash disc on
+/// hover at its own alpha, an a11y button node naming
+/// the action. The box paints at the disc's measure
+/// and negative side margins hold its layout pitch at
+/// the seat's, so the disc overhangs the seat exactly
+/// as the egui disc overhangs its interact rect and
+/// every seat center stands where the bar puts it.
 fn transport_button<T: 'static, F>(
     id: &'static str,
     icon: Icon,
@@ -738,7 +805,8 @@ where
     let node = a11y::button(label);
     let button = div()
         .id(id)
-        .size(px(SLOT))
+        .size(px(WASH_DISC))
+        .mx(px(-WASH_OVERHANG))
         .flex_none()
         .rounded_full()
         .flex()
@@ -818,6 +886,40 @@ mod tests {
         assert_eq!(knob_left(0.0) + KNOB / 2.0, 0.0);
         assert_eq!(knob_left(100.0) + KNOB / 2.0, 100.0);
         assert_eq!(knob_left(track) + KNOB / 2.0, track);
+        // The hover wash is the egui stage button's
+        // 40 point disc, not the 36 point seat: the
+        // negative margins hold the pitch at the seat
+        // while the play disc starts 4 points in,
+        // centered on the seat's 24, and stands the
+        // bar's full height.
+        assert_eq!(WASH_DISC, 40.0);
+        assert_eq!(WASH_DISC - WASH_OVERHANG * 2.0, SLOT);
+        assert_eq!(PLAY_INSET - WASH_OVERHANG, 4.0);
+        assert_eq!(PLAY_INSET - WASH_OVERHANG + WASH_DISC / 2.0, 24.0);
+        assert_eq!(WASH_DISC, TRANSPORT_H);
+    }
+
+    #[test]
+    fn seek_keys_step_and_reach_the_ends_like_the_egui_slider() {
+        // A twentieth of the duration, at least a
+        // second: the egui step, announced and walked
+        // alike.
+        assert_eq!(seek_step(60.0), 3.0);
+        assert_eq!(seek_step(10.0), 1.0);
+        assert_eq!(seek_key_target("right", 30.0, 60.0), Some(33.0));
+        assert_eq!(seek_key_target("left", 30.0, 60.0), Some(27.0));
+        assert_eq!(seek_key_target("home", 30.0, 60.0), Some(0.0));
+        assert_eq!(seek_key_target("end", 30.0, 60.0), Some(60.0));
+        // Stepping past either end lands on the end,
+        // never outside the media.
+        assert_eq!(seek_key_target("left", 1.0, 60.0), Some(0.0));
+        assert_eq!(seek_key_target("right", 59.0, 60.0), Some(60.0));
+        // Other keys and a stream with no duration ask
+        // for nothing, so the viewer's keys pass.
+        assert_eq!(seek_key_target("space", 30.0, 60.0), None);
+        assert_eq!(seek_key_target("tab", 30.0, 60.0), None);
+        assert_eq!(seek_key_target("right", 0.0, 0.0), None);
+        assert_eq!(seek_key_target("end", 0.0, 0.0), None);
     }
 
     #[test]
