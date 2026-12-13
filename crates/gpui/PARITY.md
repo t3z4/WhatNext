@@ -19622,6 +19622,25 @@ report at `missing_tiles=0` in both. A fourth fix
   live composer behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+
+Settings root and profile lane (feat/gpui-settings-root,
+base f24f4ce4): the Edit profile avatar now branches the
+egui way. A standing decodable photo paints under the
+28 pt camera badge at the lower right; with no photo (or
+bytes that sniff as no image) the disc is the native
+camera-plus placeholder whole, dark teal #092D2F with
+the #42C7B8 glyph at 0.95 radii, no badge and no own
+silhouette, where GPUI before painted the silhouette
+under a 36 pt badge over nothing. One test pins the
+branch, the pair and the badge measure. Gate once on
+folk-conv49 (intimate-poodle-81498, patch applied clean
+over the then-current gpui head 024eab57): fmt clean,
+clippy gpui-app all-targets -D warnings clean, 1090
+gpui-app tests passed, 0 failed. Still UNVERIFIED: no
+numeric visual diff against the native client ran, no
+parity map item rises to checked, live pairing, GPU
+window paint, Windows and macOS.
+
 - Drawer round contact lane (branch
   `feat/gpui-drawer-contact` over gpui `b736cefd`),
   auditing the contact identity block against the
@@ -19864,6 +19883,361 @@ report at `missing_tiles=0` in both. A fourth fix
   window paint and frame time, Windows and macOS. The
   GPUI client is still a wired demo, not a usable
   WhatsApp client.
+
+- Settings round privacy lane (branch
+  `feat/gpui-settings-privacy` over composer round
+  integration `f24f4ce4`), auditing the Privacy page
+  against the egui page. The link previews Learn
+  more painted as a full primary-ink nav row at the
+  body rung, where the egui row carries it as the
+  accent link at the description's body2 size. The
+  link now stands under the switch row in that
+  anatomy: accent ink, description rung and inset,
+  a compact 28 pt hit height, keeping its focus
+  stop, spoken label and Help Center action whole,
+  so its tap still never toggles the switch above
+  it. The egui link rides inline at the
+  description's end; the separate tap target under
+  the row is the remaining distance, recorded not
+  claimed away. The dead trailing-none row variant
+  the old nav row alone used is gone with it. One
+  new test, `learn_more_link_matches_the_egui_anatomy`,
+  locks the link's place under the switch row, its
+  accent ink, rung, hit height, stop, label and
+  action, and that it never paints as a nav row
+  again. No i18n string changed and no lookup site
+  was added or removed, the one Learn more key only
+  moving into the link, so the pin delta is zero
+  and the pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only.
+  Lane gate once on the Upstash box folk-shell51
+  (generous-hyena-99932, https fetch reset to the
+  pushed branch at `27762715`, box paused after):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1089 gpui-app tests passed, 0 failed (1088
+  at the base, 1 new; 2 ignored doc tests). Still
+  UNVERIFIED: the link painted live in light and
+  dark and at narrow widths, native-reference
+  pixel pairs for the Privacy page, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.
+
+- Settings prefs lane (chats, notifications, appearance,
+  storage, shortcuts and help region of
+  `settings_deep.rs`, over composer round integration
+  `f24f4ce4`). The storage usage bar now ends on the
+  page inset: the segment shares split only what the
+  gaps between standing segments leave of the bar
+  width, where before each segment took its share of
+  the whole width and the gaps pushed the bar past
+  the inset, and a zero share claimed a gap for a
+  segment that never painted. An empty store stands
+  the empty track under the total instead of a blank
+  gap. The bucket rows carry a legend dot in the bar
+  segment colour each row counts, downloads and
+  cached videos sharing the media segment, so the
+  rows name the segments they measure. One new test,
+  `storage_bar_segments_end_on_the_page_inset`, locks
+  the inset arithmetic for two and three standing
+  segments, the single full segment, the empty store,
+  the legend colour count and the empty track. No
+  i18n string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829 central
+  keys and 574 GPUI-only. Lane gate once on the
+  Upstash box folk-labels49 (immense-warthog-00547,
+  https clone reset to the pushed branch at
+  `caa3cdde`): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1089 gpui-app tests passed, 0 failed, 2
+  ignored doc tests (1088 at the base, 1 new). Still
+  UNVERIFIED: no curated native WhatsApp reference
+  corpus stands in the workspace, so no numeric
+  visual diff against the native client ran; the
+  storage page in a real GPU window, live QR
+  pairing, Windows and macOS.
+
+- Settings lock lane (branch `feat/gpui-settings-lock`
+  over gpui `f24f4ce4`, app lock file only). One real
+  gap against the egui lock surfaces: they report every
+  control to assistive technology, the primary action
+  with its enabled state (`lock_primary_button`), the
+  mode toggle as a plain button (`mode_toggle`), and
+  the password field as a real text edit. The GPUI gate
+  painted Unlock, the mode toggle, Cancel on the folder
+  gate, the password field and its show/hide control as
+  bare divs, so a screen reader met the dial digits,
+  Clear and Delete, and nothing after them. The four
+  controls now carry their nodes whole: Unlock is a
+  button standing disabled until the entry reaches the
+  minimum length, the quiet actions and the reveal
+  control are plain buttons under their painted labels
+  (the reveal label flips, so no toggled state rides
+  beside it), and the password field is a text input
+  whose value counts the entry in bullets alone, never
+  the code, revealed or not, its placeholder repeating
+  the label dropped by the constructor, the setup
+  field's rule. One test pins the roles, labels, the
+  disabled flip, and the bullets-only value. No new
+  catalog lookup site stands: the field label lookup
+  hoisted to serve the node and the painted placeholder
+  both, after the first gate run caught the i18n pins
+  counting one site too many (3091 against 3090, 7371
+  against 7370); the pins settle unchanged at 3090
+  checked and 7370 dotted. Gate once whole on the lane
+  box (folk-chatlist49, direct-goshawk-46484, https
+  clone reset to `f24f4ce4` plus the lane patch with
+  sha256
+  a8097b57bca74f17be8112d6a78c439f0f153d65a5da96433c60eca25654a0ce
+  identical local and box before this entry): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1089
+  gpui-app tests passed, 0 failed, 2 ignored doc tests
+  (1088 at the base, 1 new). Still UNVERIFIED: the
+  gate controls in a real screen reader, code
+  persistence and OS authentication behind the gate,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS. No
+  parity map item rises to checked on this lane.
+
+- Settings storage large-item lane (branch
+  `feat/gpui-settings-storage`, base `f24f4ce4`):
+  the Manage storage data seam now reviews single
+  large items, the native Larger than 5 MB list,
+  as data only. `StorageReport` gains
+  `large_media`, one `LargeMediaFile` row per
+  saved or cached regular file strictly over
+  `LARGE_MEDIA_THRESHOLD_BYTES` (5 MiB), largest
+  first across both media folders, each row
+  carrying the plain file name, its measured
+  bytes, the stem chat user part when the name
+  follows the stem contract, and which folder it
+  stands in; a file at exactly 5 MiB, a small
+  file and a symlink stay off the list.
+  `clear_large_media` removes one reviewed file
+  alone and re-checks the file on disk first: a
+  name carrying a path, a symlink, a file that
+  shrank to or under the threshold, a stem that
+  no longer matches the row, or a file already
+  gone removes nothing and answers false, so a
+  stale row never deletes a smaller file that
+  took the name. One new test,
+  `large_media_reviews_single_files_over_five_mb_and_clears_one_alone`,
+  locks the largest-first order across downloads
+  and the video cache, the exact-threshold edge,
+  the loose file with no chat, the single clear
+  leaving the edge file, the chat rest and the
+  other folder standing, and the traversal,
+  symlink and shrink refusals. No settings page
+  paints the list yet and no clear control calls
+  the seam: this lane is the data contract only,
+  the UI wiring is still owed. No i18n string
+  changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate once
+  on the Upstash box folk-bugbundle51
+  (closing-bison-57027, base `f24f4ce4` plus the
+  lane diff of 169 insertions and 9 deletions in
+  `crates/gpui/src/storage.rs`): fmt `--all
+  --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1089
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1088 at the base, 1 new). Still
+  UNVERIFIED: the Larger than 5 MB list has no
+  UI surface yet, so nothing paints or clears
+  from the settings page; no curated native
+  WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against
+  the native client ran; GPU window paint and
+  frame time, live QR pairing, Windows and
+  macOS. The GPUI client is still a wired demo,
+  not a usable WhatsApp client.
+
+- Settings round integration (the five lanes merged
+  in conflict map order through small pull requests
+  against the gpui trunk: root #649, privacy #650,
+  prefs #651, lock #652 and storage #653, over
+  drawer info round integration `d406195d`, landing
+  at `bbfb13ac`). Every lane passed the one
+  independent settings surface critic before
+  merging, five of five, with no blocking findings.
+  The gaps settled, one per lane: the Edit profile
+  avatar branches the egui way, a standing photo
+  under the 28 pt camera badge and the native
+  camera-plus placeholder whole where no photo
+  stands; the link previews Learn more stands as
+  the accent link at the description rung under its
+  switch row instead of a full nav row, the inline
+  placement at the description end still owed; the
+  storage usage bar segments end on the page inset
+  with the gaps counted inside the bar width, an
+  empty store standing the empty track; the app
+  lock gate controls carry their assistive nodes
+  whole, Unlock disabled until the entry reaches
+  the minimum length and the password value counted
+  in bullets alone; and the Manage storage data
+  seam reviews single large items over 5 MiB
+  largest first with a guarded single-file clear,
+  data only, no settings page painting the list
+  yet. Recorded non-blocking critic notes, not
+  fixed in this merge: the root lane entry above
+  carries no pin delta line of its own, the delta
+  being zero from its diff and the pins recounting
+  green in the gate below; the prefs bucket legend
+  dot has no egui or native source recorded, a
+  visual gap to settle against the native page;
+  and the storage clear seam does not yet verify
+  the reviewed byte count at clear time, with
+  names carrying a colon or non-UTF8 bytes and the
+  5 MiB threshold itself still unverified before
+  any UI wiring. The pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only, zero delta across the round, the pin
+  asserts in `i18n.rs` in the gate below
+  recounting them green. Gate once whole on the
+  integration box (folk-integrate49, https clone
+  reset to the integration head `bbfb13ac`): fmt
+  `--all --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0 in the
+  default configuration and with `headless-shots`,
+  `cargo check -p gpui-app --features whatsapp`
+  exit 0, 1097 gpui-app tests passed in the
+  default configuration (0 failed, 2 ignored doc
+  tests; 1092 at the drawer round base, 5 new
+  across the five lanes) and 1151 with
+  `headless-shots` (0 failed, 1 ignored). The
+  capture run painted 310 PNG shots, every shot at
+  `missing_tiles=0`, 310 of 310, and passed on the
+  same head. Still UNVERIFIED: everything the lane
+  entries above name, none of it re-proven by this
+  gate, which proves the seams only; no curated
+  native WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against the
+  native client ran and no parity map item rises to
+  checked on this round; native-reference pixel
+  pairs, live pairing and live settings behaviour,
+  GPU window paint and frame time, Windows and
+  macOS. The GPUI client is still a wired demo, not
+  a usable WhatsApp client.
+
+- Status round list lane (branch
+  `feat/gpui-status-list` over drawer round
+  integration `d406195d`), auditing the feed
+  grouping against the egui panel in
+  `crates/app/src/panels/status.rs`. Sections,
+  ordering, open index, age labels and the My
+  Status subtitle already match. The gap was the
+  unnamed author: the live adapter files the raw
+  address as the name when the wire carries none,
+  and `feed_rows` painted that full JID as the row
+  label, where the egui feed resolves
+  `fallback_person_label`, the full number for a
+  plausible phone-number address and the masked
+  identifier for a LID or system address. The row
+  label now resolves the same way through
+  `author_label`, reusing the module's
+  `masked_identifier` for the masked arm, a device
+  suffix never reaching the label, and a real name
+  on any item in the run standing over a fallback
+  from the newest item. The portrait card and the
+  row accessibility label read the same row name,
+  so they follow; the viewer header still reads
+  the item name directly and stays with the viewer
+  lane. One new test,
+  `unnamed_authors_read_as_number_or_masked_never_a_jid`,
+  locks the phone, device, LID, system and
+  named-older arms. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only. Lane gate once on the Upstash box
+  folk-conv49 (intimate-poodle-81498, https fetch
+  reset to the pushed branch at `b357816b`, box
+  paused after): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1093 passed
+  and 0 failed (2 ignored doc tests), the new test
+  named ok in the log. Still UNVERIFIED: an unnamed
+  author arriving over a live session, the row in a
+  real GPU window, native-reference pixel pairs for
+  the status list, live QR pairing, Windows and
+  macOS. The parity map section 7 status list item
+  stands unchecked.
+
+- Status viewer lane (base `d406195d`, branch
+  `feat/gpui-status-viewer`): the viewer's progress wake
+  rule now stands in the status module, the egui
+  viewer's rule carried over whole. While an item
+  plays the next wake is the 50 ms progress cadence
+  (`PROGRESS_REPAINT_SECS`, the egui
+  `STATUS_PROGRESS_REPAINT_MS`), so the segment fill
+  moves with the timer; near the item's end the wake
+  is the remaining span, never past the end, so the
+  advance lands on time; at the end it is immediate.
+  A paused viewer (hold, menu, viewers sheet or reply
+  focus) asks for no wake at all, the pause lift
+  scheduling the next frame, and a non-finite clock
+  reading keeps the plain cadence so the wake stays a
+  usable duration. One new test locks the cadence, the
+  end clamp, the immediate wake and every pause
+  reason. The shell timer still ticks on its fixed
+  100 ms step until it adopts `ViewerState::wake_secs`,
+  so no painted pixel or advance timing changes from
+  this lane yet; that wiring is the next shell step.
+  The pins stand at 3090 checked and 7370 dotted,
+  zero delta. Gate once thin on the lane box
+  (folk-shell51, generous-hyena-99932): fmt
+  `--all --check`, clippy `-p gpui-app --all-targets
+  -- -D warnings` and test `-p gpui-app` 1093 passed
+  and 0 failed on the pushed head. Still UNVERIFIED: the shell adopting the wake,
+  live status photo and video pixels, the segment
+  fill moving in a real GPU window, native-reference
+  pixel pairs, live QR pairing, Windows and macOS.
+  The parity map section 7 viewer item stands
+  unchecked.
+
+- Status composer lane (status round, base `d406195d`):
+  the Aa font cycle now previews the face it posts. The
+  stage and the Aa glyph read weight alone before, so
+  the script and courier faces stood identical to the
+  system face while posting different protocol fonts;
+  the egui composer previews each face whole through
+  `composer_font_id` (semibold, oblique, monospace,
+  proportional) at both the 19pt Aa glyph and the 32pt
+  centred stage text. `composer_font_preview` ports
+  that table beside `composer_font_value`, the courier
+  naming the platform monospace family the rich text
+  run names because GPUI does not resolve the generic
+  name, and both composer render sites paint weight,
+  oblique and family from the one preview. One new
+  test, `composer_font_preview_stands_in_each_aa_face`,
+  locks each Aa index and the cycle wrap. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins stand
+  at 3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate on the lane box
+  (folk-labels49, immense-warthog-00547, https fetch
+  reset to the pushed branch head, box paused after):
+  the first run at `affbb34a` failed fmt
+  `--all --check` with exit 1 on four hunks of the
+  new preview code while clippy
+  `-p gpui-app --all-targets -- -D warnings` stayed
+  clean and 1093 gpui-app tests passed; a style
+  commit applied the rustfmt layout and the gate
+  reran green at that head, fmt exit 0, clippy
+  clean, and 1093 gpui-app tests passed, 0 failed,
+  the new test named ok in both logs. Still
+  UNVERIFIED: the
+  oblique and monospace previews painting in a real
+  GPU window, the platform monospace family resolving
+  on Windows and macOS, native-reference pixel pairs
+  and any numeric visual diff, posting a text status
+  in each face from a live account, and live QR
+  pairing. The parity map section 7 composer item
+  stands unchecked.
+
 - Status round privacy lane (branch
   `feat/gpui-status-privacy` over drawer round
   integration `d406195d`), auditing the audience
