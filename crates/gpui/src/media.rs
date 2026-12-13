@@ -3200,12 +3200,7 @@ impl EventDraft {
     pub fn new_at(now_wall_minutes: i64) -> Self {
         let next_hour = (now_wall_minutes.div_euclid(60) + 1) * 60;
         let (date, start_time) = crate::model::event_form_fields(next_hour);
-        Self {
-            start_date: date.clone(),
-            start_time,
-            end_date: date,
-            ..Self::default()
-        }
+        Self { start_date: date.clone(), start_time, end_date: date, ..Self::default() }
     }
 
     /// Why creating is blocked, as the egui catalog key

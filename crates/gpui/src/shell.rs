@@ -34896,10 +34896,7 @@ mod tests {
             shell.event_draft.name = "Cancelled event".to_owned();
             shell.on_attach_kind(AttachKind::Event, cx);
             assert_eq!(shell.media_overlay, Some(MediaOverlay::Event));
-            assert_eq!(
-                shell.event_draft,
-                media::EventDraft::new_at(shell.model().now_minutes())
-            );
+            assert_eq!(shell.event_draft, media::EventDraft::new_at(shell.model().now_minutes()));
             assert!(shell.event_draft.start_time.ends_with(":00"));
             assert_eq!(shell.event_draft.end_date, shell.event_draft.start_date);
             assert!(shell.event_draft.end_time.is_empty());
