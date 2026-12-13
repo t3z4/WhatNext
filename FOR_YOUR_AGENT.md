@@ -114,7 +114,13 @@ first frame, debug and test builds only and inert in
 release, over the same counts-only schema 1 minus the git
 and target stamps this crate does not mint; `theme` names
 the standing choice by the egui names (`Dark`, `Light`,
-`Auto` for follow-the-system), not the resolved scheme.
+`Auto` for follow-the-system), not the resolved scheme,
+and `link_status` names the egui link status variant
+(`Starting`, `WaitingQr`, `CodeReady`, `PasskeyRequired`,
+`PasskeyConfirm`, `Linked`, `LoggingOut`, `LoggedOut`,
+`Banned`, `Lost`, `Crashed`, `Failed`; demo reads `demo`)
+payload-free, so no ban code, lost reason or failure
+message rides the dump.
 Its bundle timeline is the in-app log ring and bodies never ride it.
 It also answers `--dev-protocol` below on the same terms,
 and `--debug` stands its banner and inspector there too.

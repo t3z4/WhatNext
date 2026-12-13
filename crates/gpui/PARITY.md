@@ -16189,3 +16189,75 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, the status row painted live through a
   real check, download and failure in a real window,
   live QR pairing, Windows and macOS.
+- Batch 51 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 50 integration
+  `9160e2c`, the diagnostics surface audited against
+  the egui debug surface and the batch 50 entry). The
+  state dump named this shell's banner words where
+  the egui dump names its `LinkStatus` variant: a
+  pairing shell answered `Offline` and a linked one
+  `Online` or `Syncing`, so an agent asserting
+  `link_status` equals `WaitingQr` or `Linked`
+  through the dev protocol read a mismatch against
+  the very phase the connect screen stood in, and
+  the debug inspector named the same banner words.
+  One `link_status_name` rule now answers the dump,
+  the dev protocol, the bundle state summary and
+  the inspector alike: the connect phase by its
+  egui variant name, payload-free, so no ban code,
+  lost reason or crash or failure message rides a
+  dump an agent attaches to a report, and demo
+  reads `demo`, the egui no-session name. This
+  shell splits what egui keeps in one status, the
+  phase staying `Linked` over a dropped, crashed
+  or banned link while the banner state names the
+  drop, so those three banner states stand over
+  the phase, and a plain offline or reconnecting
+  banner over a linked or QR-waiting phase reads
+  `Lost`, the egui connection-lost guard, while a
+  syncing banner leaves the phase name standing,
+  as the egui sync flags leave its status
+  standing. The trace sections, reveal bodies,
+  motion line and bodies opt-in stay unbuilt: this
+  shell keeps no trace ring, bodies or animation
+  counter to feed them, and the screenshot dev
+  action still refuses by name. One new shell test
+  locks every phase name payload-free, the demo
+  name, the banner states standing over a linked
+  phase, the offline guard over linked and
+  QR-waiting, and syncing leaving the name
+  standing; the headless dev protocol test grows
+  the demo name and a live pairing phase asserted
+  as `WaitingQr`. FOR_YOUR_AGENT.md names the
+  variant spellings in the GPUI schema note. The
+  i18n pins stand unchanged at 3061 checked and
+  7354 dotted, 1829 central keys and 574 GPUI-only,
+  no catalog row added or removed. Gate on the
+  lane box (folk-bugbundle51, closing-bison-57027,
+  rust large aarch64, created fresh after the
+  assigned folk-upstash-154 and other paused stock
+  boxes answered resume with a provider 500, https
+  clone reset to `9160e2c` plus the lane patch with
+  sha256
+  06c49a46368e6b0c784b76c97c33cf179cb688b5bcfc3ce58ebb3ef66b3157f2
+  identical local and box before this entry, system
+  link libraries, cmake, pkg-config, libdbus,
+  libudev, ALSA, fontconfig and xkbcommon-x11
+  installed on the fresh box, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 1029 gpui-app tests passed in
+  the default configuration (1028 before, 1 new)
+  and 1082 with `headless-shots` (1081 before, 1
+  new; 0 failed in both, 1 ignored capture with
+  the feature, 2 ignored doc tests in both). No
+  capture run: the dump paints nothing and the
+  banner and inspector stand only under `--debug`,
+  which no standing shot arms. Still UNVERIFIED: a
+  dump or bundle taken from a real account while
+  pairing, lost, crashed or banned in a live
+  window, the trace sections, reveal bodies
+  toggle, motion line and bodies opt-in, the
+  screenshot dev action, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
