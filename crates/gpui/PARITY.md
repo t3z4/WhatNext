@@ -17287,3 +17287,46 @@ report at `missing_tiles=0` in both. A fourth fix
   linked account, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 54 media lane (branch `feat/gpui-media49` over
+  batch 53 integration `79a6062`), auditing the video
+  transport against the egui bar, whose clock reserve
+  batch 53 settled and is not repeated. The seats
+  around that reserve stood off the egui anatomy: the
+  play seat painted flush to the bar's left edge and
+  the seek track started at 36 points where the egui
+  seat centers 24 points in and its track starts at
+  48, the clock kept an 8 point gap on both sides
+  where the egui clock ends 10 points before the
+  seat after it, the reserve's overcount left the
+  fullscreen seat short of the bar's right edge
+  instead of flush, the knob clamped inside the
+  track at the start so its center read 6 points
+  past the position the clock stated, and the button
+  hover wash painted the whole square seat at a
+  stronger alpha where the egui stage button washes
+  a disc. The bar now stands on the egui seats whole:
+  the play seat inset 6 points, the track after its
+  6 point gap at 48, the clock at its 10 point gaps
+  with the reserve's overcount landing in the space
+  before it so mute and fullscreen stay flush right,
+  the knob centered on the presented fraction at the
+  start, middle and end alike, and the hover wash a
+  disc at the egui wash alpha. One new transport test
+  locks the seat arithmetic summing back to the bar
+  width and the knob center at the three positions;
+  the standing clock test reads the same 10 point
+  gaps. No i18n string changed, so the pins stand at
+  3080 checked and 7364 dotted, 1829 central keys
+  and 574 GPUI-only, unrecounted here. No gate ran on
+  the lane: the batch gate runs once at the end on
+  the coordinator box, so compilation, the new and
+  extended tests and the pin recount stand
+  UNVERIFIED, and no capture ran, so the shot count
+  the docs name stands at 310. Still UNVERIFIED: the
+  seats, knob and wash painted live over a real
+  video in the media and status viewers, the egui
+  wash disc's wider 40 point measure and its press
+  deepening and focus ring, the seek slider's
+  keyboard steps and focus ring the egui bar carries,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
