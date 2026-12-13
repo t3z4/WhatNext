@@ -19922,3 +19922,38 @@ window paint, Windows and macOS.
   pixel pairs for the Privacy page, live QR
   pairing, Windows and macOS. No parity map item
   rises to checked on this lane.
+
+- Settings prefs lane (chats, notifications, appearance,
+  storage, shortcuts and help region of
+  `settings_deep.rs`, over composer round integration
+  `f24f4ce4`). The storage usage bar now ends on the
+  page inset: the segment shares split only what the
+  gaps between standing segments leave of the bar
+  width, where before each segment took its share of
+  the whole width and the gaps pushed the bar past
+  the inset, and a zero share claimed a gap for a
+  segment that never painted. An empty store stands
+  the empty track under the total instead of a blank
+  gap. The bucket rows carry a legend dot in the bar
+  segment colour each row counts, downloads and
+  cached videos sharing the media segment, so the
+  rows name the segments they measure. One new test,
+  `storage_bar_segments_end_on_the_page_inset`, locks
+  the inset arithmetic for two and three standing
+  segments, the single full segment, the empty store,
+  the legend colour count and the empty track. No
+  i18n string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829 central
+  keys and 574 GPUI-only. Lane gate once on the
+  Upstash box folk-labels49 (immense-warthog-00547,
+  https clone reset to the pushed branch at
+  `caa3cdde`): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1089 gpui-app tests passed, 0 failed, 2
+  ignored doc tests (1088 at the base, 1 new). Still
+  UNVERIFIED: no curated native WhatsApp reference
+  corpus stands in the workspace, so no numeric
+  visual diff against the native client ran; the
+  storage page in a real GPU window, live QR
+  pairing, Windows and macOS.

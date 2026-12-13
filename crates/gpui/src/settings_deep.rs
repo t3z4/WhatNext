@@ -6584,6 +6584,45 @@ fn notification_category_body<T: 'static>(
 // Storage and data
 // ----------------------------------------------------------------
 
+/// Segment widths for the storage usage bar: the shares
+/// split what the gaps between standing segments leave of
+/// `bar_width`, so segments and gaps together end exactly
+/// on the page inset. A zero share stands no segment and
+/// claims no gap; three zero shares stand nothing, and
+/// the caller paints the empty track instead.
+fn storage_bar_widths(shares: [f32; 3], bar_width: f32, gap: f32) -> [f32; 3] {
+    let standing = shares.iter().filter(|share| **share > 0.0).count();
+    if standing == 0 {
+        return [0.0; 3];
+    }
+    let gaps = gap * (standing - 1) as f32;
+    let room = (bar_width - gaps).max(0.0);
+    shares.map(|share| if share > 0.0 { room * share } else { 0.0 })
+}
+
+/// One storage bucket row: the legend dot in the bar
+/// segment's own colour, the bucket name, and its size
+/// on the right edge, so each row names the segment it
+/// counts. Downloads and cached videos share the media
+/// segment and its colour.
+fn storage_bucket_row(theme: Theme, label: &'static str, bytes: u64, color: Color) -> AnyElement {
+    div()
+        .min_h(px(44.0))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(div().size(px(8.0)).flex_none().rounded_full().bg(color.gpui()))
+        .child(div().flex_1().text_size(px(theme.type_scale.body)).child(label))
+        .child(
+            div()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(format_bytes(bytes)),
+        )
+        .into_any_element()
+}
+
 fn storage_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6596,13 +6635,22 @@ fn storage_body<T: 'static>(
         Some(usage) => {
             let (chats, media, other) = usage.shares();
             let bar_width = WIDTH - theme.spacing.s4 * 2.0;
-            let segment = |share: f32, color: Color| {
-                div()
-                    .w(px(bar_width * share))
-                    .h(px(8.0))
-                    .rounded(px(theme.radius.hairline))
-                    .bg(color.gpui())
-            };
+            let widths = storage_bar_widths([chats, media, other], bar_width, theme.spacing.half);
+            let segment_colors =
+                [theme.colors.accent, theme.colors.tick_read, theme.colors.text_faint];
+            let segments: Vec<AnyElement> = widths
+                .iter()
+                .zip(segment_colors)
+                .filter(|(width, _)| **width > 0.0)
+                .map(|(width, color)| {
+                    div()
+                        .w(px(*width))
+                        .h(px(8.0))
+                        .rounded(px(theme.radius.hairline))
+                        .bg(color.gpui())
+                        .into_any_element()
+                })
+                .collect();
             children.push(
                 section_label(theme, label("settings.storage_used", "Storage used", props.locale))
                     .into_any_element(),
@@ -6619,29 +6667,49 @@ fn storage_body<T: 'static>(
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(format_bytes(usage.total())),
                     )
-                    .child(
+                    .child(if segments.is_empty() {
+                        // An empty store still stands the
+                        // bar's track, the native empty
+                        // meter, never a blank gap under
+                        // the total.
+                        div()
+                            .w_full()
+                            .h(px(8.0))
+                            .rounded(px(theme.radius.hairline))
+                            .bg(theme.colors.bg_search.gpui())
+                            .into_any_element()
+                    } else {
                         div()
                             .flex()
                             .gap(px(theme.spacing.half))
-                            .child(segment(chats, theme.colors.accent))
-                            .child(segment(media, theme.colors.tick_read))
-                            .child(segment(other, theme.colors.text_faint)),
-                    )
+                            .children(segments)
+                            .into_any_element()
+                    })
                     .into_any_element(),
             );
-            for (label, bytes) in [
-                (label("settings.chats", "Chats", props.locale), usage.chats_bytes),
+            for (label, bytes, color) in [
+                (
+                    label("settings.chats", "Chats", props.locale),
+                    usage.chats_bytes,
+                    theme.colors.accent,
+                ),
                 (
                     label("settings.storage_downloads", "Downloads", props.locale),
                     usage.downloads_bytes,
+                    theme.colors.tick_read,
                 ),
                 (
                     label("settings.storage_cached_videos", "Cached videos", props.locale),
                     usage.video_cache_bytes,
+                    theme.colors.tick_read,
                 ),
-                (label("settings.storage_other", "Other", props.locale), usage.other_bytes),
+                (
+                    label("settings.storage_other", "Other", props.locale),
+                    usage.other_bytes,
+                    theme.colors.text_faint,
+                ),
             ] {
-                children.push(value_row(theme, label, format_bytes(bytes)));
+                children.push(storage_bucket_row(theme, label, bytes, color));
             }
             children.push(nav_row(
                 props,
@@ -9936,6 +10004,39 @@ mod tests {
         assert_eq!(format_bytes(1023), "1023 B");
         assert_eq!(format_bytes(1536), "1.5 KB");
         assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MB");
+    }
+
+    #[test]
+    fn storage_bar_segments_end_on_the_page_inset() {
+        // Segments and the gaps between them together
+        // fill the bar exactly: the shares split only
+        // what the gaps leave, never the whole width
+        // plus gaps past the inset.
+        let widths = storage_bar_widths([0.25, 0.75, 0.0], 408.0, 2.0);
+        assert_eq!(widths[2], 0.0, "a zero share stands no segment");
+        let total: f32 = widths.iter().sum::<f32>() + 2.0;
+        assert!((total - 408.0).abs() < 0.001, "one gap between two segments: {total}");
+        assert!((widths[0] - 101.5).abs() < 0.001);
+        assert!((widths[1] - 304.5).abs() < 0.001);
+        // Three standing segments claim two gaps.
+        let widths = storage_bar_widths([0.5, 0.25, 0.25], 408.0, 2.0);
+        let total: f32 = widths.iter().sum::<f32>() + 4.0;
+        assert!((total - 408.0).abs() < 0.001, "two gaps: {total}");
+        // One standing segment takes the whole bar and
+        // claims no gap; an empty store stands nothing
+        // and the page paints the empty track.
+        assert_eq!(storage_bar_widths([1.0, 0.0, 0.0], 408.0, 2.0), [408.0, 0.0, 0.0]);
+        assert_eq!(storage_bar_widths([0.0, 0.0, 0.0], 408.0, 2.0), [0.0, 0.0, 0.0]);
+        // The bucket rows carry the legend dot in the
+        // segment colour they count, downloads and
+        // cached videos sharing the media segment.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn storage_body").expect("storage body");
+        let end = start + src[start..].find("fn help_body").expect("help body");
+        let body = &src[start..end];
+        assert!(body.contains("storage_bucket_row(theme, label, bytes, color)"));
+        assert_eq!(body.matches(concat!("theme.colors.", "tick_read")).count(), 3);
+        assert!(body.contains("segments.is_empty()"), "the empty track stands");
     }
 
     #[test]
