@@ -19216,3 +19216,42 @@ report at `missing_tiles=0` in both. A fourth fix
   a real window, native-reference pixel pairs for the
   menu, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
+- Conversation round message info lane (branch
+  `feat/gpui-conv-msginfo` over the home round
+  integration `b2f0bd9b`), auditing the receipt
+  sections against replayed wire receipts. A
+  reconnect replays the same receipt again, and
+  `derive_info_sections` painted an actor-less
+  aggregate repeat as a second identical status
+  line and kept every section in arrival order, so
+  a replay interleaved out of receipt-time order
+  disordered the panel the native client keeps
+  chronological. An exact aggregate repeat, same
+  kind and minute, now collapses to the one line,
+  and the read, played, delivered and status
+  sections all stand in receipt-time order, stable
+  for equal minutes; named rows, the peer fallback
+  and the settled rule are unchanged, and no
+  receipt is invented, only repeats of one the
+  wire already carried are folded. One new test
+  locks a replayed group history: duplicated Sent
+  and Delivered aggregates paint once, and the
+  named readers and delivered members stand
+  chronological however they arrived. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate once
+  on the lane box (folk-labels49,
+  immense-warthog-00547, https clone reset to the
+  pushed branch at `430023f2`): fmt `--all
+  --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean, and 1075
+  gpui-app tests passed, 0 failed (1074 at the
+  base, 1 new; the count read from the built test
+  binary after the gate log tail cut the lib
+  result line). Still UNVERIFIED:
+  native-reference pixel pairs for the message
+  info panel, receipt rows from a live session
+  (no pairing ran), GPU window paint and frame
+  time, Windows and macOS.

@@ -32,7 +32,12 @@ pub struct InfoPersonRow {
 /// carry no per-person identity the data supports, so
 /// they stay in `status` as aggregate lines. A person
 /// who read (or played) a message is not also listed as
-/// merely delivered to.
+/// merely delivered to. Receipts replayed after a
+/// reconnect carry the same kind and minute again, so
+/// an exact aggregate repeat collapses to the one line
+/// the native panel paints, and every section stands
+/// in receipt-time order however the replay interleaved
+/// arrivals.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct MessageInfoSections {
     pub read_by: Vec<InfoPersonRow>,
@@ -90,12 +95,28 @@ pub fn derive_info_sections(
             (ReceiptKind::Delivered, Some(label)) => {
                 info_push(&mut out.delivered_to, label, entry.at_minutes);
             }
-            (kind, _) => out.status.push((kind, entry.at_minutes)),
+            (kind, _) => {
+                // A replayed receipt repeats its kind
+                // and minute exactly; the panel paints
+                // that aggregate state once, never a
+                // second identical line.
+                let row = (kind, entry.at_minutes);
+                if !out.status.contains(&row) {
+                    out.status.push(row);
+                }
+            }
         }
     }
     let settled: Vec<String> =
         out.read_by.iter().chain(out.played_by.iter()).map(|row| row.label.clone()).collect();
     out.delivered_to.retain(|row| !settled.contains(&row.label));
+    // Receipt-time order in every section, stable for
+    // equal minutes, so a replay that arrives out of
+    // order never disorders the panel.
+    for rows in [&mut out.read_by, &mut out.played_by, &mut out.delivered_to] {
+        rows.sort_by_key(|row| row.at_minutes);
+    }
+    out.status.sort_by_key(|(_, at_minutes)| *at_minutes);
     out
 }
 
@@ -411,6 +432,41 @@ mod tests {
         }
         // No receipts at all: no section, fallback owed.
         assert!(!derive_info_sections(&[], ChatKind::Direct, Some("Emma")).any());
+    }
+
+    #[test]
+    fn replayed_receipts_neither_duplicate_nor_disorder_sections() {
+        // A reconnect replays the same aggregate
+        // receipts and interleaves the named ones out
+        // of receipt-time order: each aggregate state
+        // paints once, and every section stands
+        // chronological.
+        let entries = vec![
+            receipt(ReceiptKind::Read, 14, Some("Liam")),
+            receipt(ReceiptKind::Delivered, 11, None),
+            receipt(ReceiptKind::Read, 12, Some("Emma")),
+            receipt(ReceiptKind::Delivered, 11, None),
+            receipt(ReceiptKind::Sent, 10, None),
+            receipt(ReceiptKind::Sent, 10, None),
+            receipt(ReceiptKind::Delivered, 13, Some("Noah")),
+            receipt(ReceiptKind::Delivered, 9, Some("Ava")),
+        ];
+        let sections = derive_info_sections(&entries, ChatKind::Group, Some("Studio"));
+        assert_eq!(
+            sections.read_by,
+            [
+                InfoPersonRow { label: "Emma".to_owned(), at_minutes: 12 },
+                InfoPersonRow { label: "Liam".to_owned(), at_minutes: 14 },
+            ]
+        );
+        assert_eq!(
+            sections.delivered_to,
+            [
+                InfoPersonRow { label: "Ava".to_owned(), at_minutes: 9 },
+                InfoPersonRow { label: "Noah".to_owned(), at_minutes: 13 },
+            ]
+        );
+        assert_eq!(sections.status, [(ReceiptKind::Sent, 10), (ReceiptKind::Delivered, 11)]);
     }
 
     #[test]
