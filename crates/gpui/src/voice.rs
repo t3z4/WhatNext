@@ -480,20 +480,27 @@ impl Recorder {
     }
 
     /// The take's level taps resampled to `bars` values
-    /// for the live waveform.
+    /// for the live waveform, the standing partial
+    /// chunk counting as the newest tap so the bar
+    /// shows the audio already captured instead of
+    /// waiting for the chunk to fill.
     #[must_use]
     pub fn levels(&self, bars: usize) -> Vec<f32> {
         let guard = self.capture.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        resample_bars(&guard.levels, bars)
+        resample_bars(&levels_with_partial(&guard), bars)
     }
 
     /// The whole take's waveform bytes for the sent
     /// bubble, measured before [`Recorder::finish`]
-    /// consumes the capture.
+    /// consumes the capture. The final partial chunk
+    /// counts: it is audio the note carries, so a
+    /// take shorter than one level chunk still sends
+    /// the waveform it was recorded with instead of
+    /// a strip of empty bars.
     #[must_use]
     pub fn waveform(&self) -> Vec<u8> {
         let guard = self.capture.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        waveform_bytes(&guard.levels)
+        waveform_bytes(&levels_with_partial(&guard))
     }
 
     /// Whether the capture hit the length cap (the
@@ -716,20 +723,47 @@ fn push_samples(samples: &[i16], cap: &mut Capture) {
     cap.samples.extend_from_slice(take);
     cap.chunk_acc.extend_from_slice(take);
     while cap.chunk_acc.len() >= LEVEL_CHUNK {
-        let chunk: &[i16] = &cap.chunk_acc[..LEVEL_CHUNK];
-        let sum: f32 = chunk
-            .iter()
-            .map(|s| {
-                let v = f32::from(*s) / 32768.0;
-                v * v
-            })
-            .sum();
-        cap.levels.push((sum / LEVEL_CHUNK as f32).sqrt().clamp(0.0, 1.0));
+        cap.levels.push(level_of(&cap.chunk_acc[..LEVEL_CHUNK]));
         cap.chunk_acc.drain(..LEVEL_CHUNK);
     }
     if cap.samples.len() >= MAX_RECORDING_SECS as usize * TARGET_RATE as usize {
         cap.capped = true;
     }
+}
+
+/// The RMS level of one run of samples, 0.0-1.0,
+/// measured over the run's own length: a partial
+/// chunk at the same loudness as a full one states
+/// the same level, not a fraction of it.
+fn level_of(samples: &[i16]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum: f32 = samples
+        .iter()
+        .map(|s| {
+            let v = f32::from(*s) / 32768.0;
+            v * v
+        })
+        .sum();
+    (sum / samples.len() as f32).sqrt().clamp(0.0, 1.0)
+}
+
+/// Every level tap the capture holds, the standing
+/// partial chunk included as the newest tap. The
+/// chunk accumulator only folds into `levels` once
+/// a whole 50 ms chunk lands, so reading `levels`
+/// alone drops the take's tail: the live bar lags
+/// the audio by up to a chunk and a take shorter
+/// than one chunk measures no waveform at all,
+/// while `finish` still encodes and times those
+/// samples into the note.
+fn levels_with_partial(cap: &Capture) -> Vec<f32> {
+    let mut levels = cap.levels.clone();
+    if !cap.chunk_acc.is_empty() {
+        levels.push(level_of(&cap.chunk_acc));
+    }
+    levels
 }
 
 /// The whole-second duration a take of `samples`
@@ -1644,5 +1678,41 @@ mod tests {
         cap.paused = true;
         push_samples(&vec![8000i16; LEVEL_CHUNK], &mut cap);
         assert_eq!(cap.levels.len(), 2, "paused callbacks file nothing");
+    }
+
+    #[test]
+    fn the_partial_tail_chunk_counts_in_the_waveform() {
+        // A take shorter than one 50 ms level chunk
+        // folds no tap into `levels`, yet `finish`
+        // encodes and times those samples: the
+        // waveform the note sends must measure them
+        // instead of standing as empty bars.
+        let mut cap = Capture::default();
+        assert!(levels_with_partial(&cap).is_empty(), "nothing captured, no tap invented");
+        push_samples(&vec![16384i16; 100], &mut cap);
+        assert!(cap.levels.is_empty(), "the chunk has not filled yet");
+        let levels = levels_with_partial(&cap);
+        assert_eq!(levels.len(), 1);
+        assert!(
+            (levels[0] - 0.5).abs() < 1e-6,
+            "a partial chunk states its own loudness, got {}",
+            levels[0]
+        );
+        assert_eq!(waveform_bytes(&levels)[0], 255, "the short take sends its waveform");
+        // Past full chunks the tail is the newest
+        // tap, after the folded ones, and a silent
+        // tail still stands as a tap at the floor.
+        let mut cap = Capture::default();
+        push_samples(&vec![8000i16; LEVEL_CHUNK * 2], &mut cap);
+        push_samples(&vec![0i16; 100], &mut cap);
+        let levels = levels_with_partial(&cap);
+        assert_eq!(levels.len(), 3, "two folded chunks and the partial tail");
+        assert_eq!(levels[2], 0.0);
+        let bytes = waveform_bytes(&levels);
+        assert_eq!(bytes[2], 15, "the silent tail stands at the floor, not dropped");
+        // The live bar reads the same taps: the tail
+        // bar is painted before its chunk fills.
+        assert_eq!(resample_bars(&levels, 24)[2], 0.0);
+        assert!(resample_bars(&levels, 24)[1] > 0.2);
     }
 }
