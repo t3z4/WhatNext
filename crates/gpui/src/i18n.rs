@@ -5089,8 +5089,11 @@ mod tests {
         // sync-paused warning row names its title and
         // subtitle keys the catalog already carried at
         // its two label sites (+2), no catalog row
-        // added.
-        assert_eq!(checked, 3075, "statically named lookup keys scanned");
+        // added. 3076 at batch 53 shell lane: the
+        // notifications test row Send button names its
+        // key the catalog already carried at its label
+        // site (+1), no catalog row added.
+        assert_eq!(checked, 3076, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17516,8 +17519,12 @@ mod tests {
         // shell lane settings root sync-paused warning
         // row title and subtitle key literals (+2)
         // land over keys the catalog already carried,
-        // no catalog row added.
-        assert_eq!(checked, 7359, "key-shaped literal sites scanned");
+        // no catalog row added. 7360 at batch 53 shell
+        // lane: the notifications test row Send button
+        // key literal (+1) lands over the key the
+        // catalog already carried, no catalog row
+        // added.
+        assert_eq!(checked, 7360, "key-shaped literal sites scanned");
     }
 
     #[test]

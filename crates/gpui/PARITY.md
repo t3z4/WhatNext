@@ -16859,3 +16859,35 @@ report at `missing_tiles=0` in both. A fourth fix
   only; native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 53 shell lane (branch `feat/gpui-shell49` over
+  batch 52 integration `d10e309`), auditing the settings
+  shell and navigation against the egui panel. The
+  Notifications test row painted as a drill: a bell
+  seat and a chevron promised a page behind it, where
+  the egui row carries no icon and no chevron, only
+  its title beside the quiet Send button that fires
+  the test at once. The row now paints that anatomy
+  whole through a button trailing on the shared row
+  grammar: the title at the page inset and the quiet
+  outline pill at the right edge, 40 pt tall with
+  16 pt of side padding, a hairline ring and the
+  medium body2 label, the egui quiet button; the
+  whole row stays the click target and its button
+  role, focus stop and test action stand unchanged.
+  The standing notifications anatomy test grows the
+  Send label and the button trailing with only the
+  category rows drilling, and the row a11y seams test
+  grows the button trailing reading as a button
+  under the row title. The i18n pins move to 3076
+  checked and 7360 dotted (+1 on both counts over
+  batch 52 integration 3075 and 7359) for the Send
+  button label site over the key the catalog already
+  carried, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added. No gate ran on
+  this lane by the batch rule; the gate runs once at
+  batch integration. Still UNVERIFIED: the extended
+  tests and the pin counts unexecuted, the Send pill
+  painted live and at narrow widths where the egui
+  row stacks its button under the title,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

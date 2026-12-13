@@ -6177,12 +6177,17 @@ fn notifications_body<T: 'static>(
         on_action,
     ));
     children.push(divider(theme).into_any_element());
-    children.push(nav_row(
+    // The test row is an action, not a drill: the egui
+    // row carries no icon and no chevron, only its title
+    // beside the quiet Send button that fires the test.
+    children.push(row(
         props,
-        "settings-notifications-test",
-        Icon::Bell,
-        label("notifications.test", "Send a test notification", props.locale),
+        "settings-notifications-test".into(),
+        None,
+        label("notifications.test", "Send a test notification", props.locale).to_string(),
         String::new(),
+        Trailing::Button(label("notifications.test_send", "Send", props.locale)),
+        false,
         SettingsAction::SendTestNotification,
         cx,
         on_action,
@@ -7930,7 +7935,9 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
             node.toggled = Some(a11y::TriState::from_bool(*selected));
             node
         }
-        Trailing::Chevron | Trailing::None => a11y::button(title.to_owned()),
+        Trailing::Chevron | Trailing::Button(_) | Trailing::None => {
+            a11y::button(title.to_owned())
+        }
     };
     if subtitle.is_empty() || subtitle == title {
         node
@@ -7999,6 +8006,10 @@ enum Trailing {
     Chevron,
     Switch(bool),
     Radio(bool),
+    /// The quiet outline button an action row carries
+    /// instead of a chevron, the egui button beside its
+    /// title; the whole row stays the click target.
+    Button(&'static str),
     None,
 }
 
@@ -8095,6 +8106,7 @@ fn row<T: 'static>(
         Trailing::Chevron => el.child(chevron(theme)),
         Trailing::Switch(on) => el.child(switch(theme, on)),
         Trailing::Radio(selected) => el.child(radio(theme, selected)),
+        Trailing::Button(label) => el.child(quiet_button(theme, label)),
         Trailing::None => el,
     };
     let el = match id {
@@ -8574,6 +8586,29 @@ fn chevron(theme: Theme) -> Div {
     ))
 }
 
+/// The quiet outline button on an action row's right
+/// edge: the egui `Btn::Quiet` pill whole, 40 pt tall
+/// with 16 pt of side padding, no fill of its own, a
+/// hairline ring and the label medium at the body2
+/// step, so the row reads as an action to run rather
+/// than a page to drill into.
+fn quiet_button(theme: Theme, label: &'static str) -> Div {
+    div()
+        .flex_none()
+        .h(px(40.0))
+        .px(px(16.0))
+        .rounded_full()
+        .border_1()
+        .border_color(theme.colors.hairline.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(theme.colors.text_primary.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::MEDIUM)
+        .child(label)
+}
+
 /// The native switch: a 46 by 26 capsule, accent track
 /// when on and the tone-step track when off, the 20 pt
 /// thumb inset 3 pt riding the active end (ui-kit
@@ -8899,6 +8934,10 @@ mod tests {
         assert_eq!(radio.toggled, Some(a11y::TriState::Off));
         let nav = row_a11y("Theme", "Dark", &Trailing::Chevron);
         assert_eq!(nav.role, Some(Role::Button));
+        let action = row_a11y("Send a test notification", "", &Trailing::Button("Send"));
+        assert_eq!(action.role, Some(Role::Button));
+        assert_eq!(action.label.as_deref(), Some("Send a test notification"));
+        assert!(action.validate().is_empty());
         assert!(row_key_activates("enter"));
         assert!(row_key_activates("space"));
         assert!(!row_key_activates("tab"));
@@ -9132,6 +9171,17 @@ mod tests {
             order.iter().map(|id| home.find(id).expect("row stands")).collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui row order");
         assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 1);
+        // The test row runs an action, it drills nowhere:
+        // the egui row paints its title beside the quiet
+        // Send button, with no bell seat and no chevron
+        // promising a page behind it. Only the category
+        // rows above it are nav rows.
+        assert!(
+            home.contains(concat!("notifications", ".test_send\"")),
+            "the Send button label"
+        );
+        assert!(home.contains(concat!("Trailing::", "Button")), "the button trailing");
+        assert_eq!(home.matches("nav_row(").count(), 1, "only the category rows drill");
         // Storage keeps its drill: manage stands under
         // Storage and data, never at the root.
         assert_eq!(SettingsPage::ManageStorage.parent(), Some(SettingsPage::Storage));
