@@ -5189,6 +5189,174 @@ fn privacy_body<T: 'static>(
     ])
 }
 
+/// The status audience row's height, the egui native
+/// anatomy the Status panel page paints from the same
+/// rows, so both pages read identical.
+const STATUS_AUDIENCE_ROW_H: f32 = 64.0;
+/// The status audience disc diameter, glyph at menu
+/// size centred in it.
+const STATUS_AUDIENCE_DISC: f32 = 40.0;
+/// The share-with check badge diameter on the disc's
+/// lower right.
+const STATUS_AUDIENCE_BADGE: f32 = 14.0;
+/// The close-friends heart ink, the egui status token;
+/// it stands on the disc in both schemes.
+const CLOSE_FRIENDS_PURPLE: Color = Color::opaque(0xC1_5ADD);
+
+/// One status audience's disc mark: its glyph, whether
+/// the check badge rides the disc, and whether the
+/// glyph takes the close-friends purple over the
+/// primary ink. `None` for an audience the status
+/// picker never offers.
+const fn status_audience_mark(audience: Audience) -> Option<(Icon, bool, bool)> {
+    match audience {
+        Audience::MyContacts => Some((Icon::Person, false, false)),
+        Audience::MyContactsExcept => Some((Icon::PersonRemove, false, false)),
+        Audience::OnlyShareWith => Some((Icon::Person, true, false)),
+        Audience::CloseFriends => Some((Icon::Heart, false, true)),
+        Audience::Everyone | Audience::KnownContacts | Audience::Nobody => None,
+    }
+}
+
+/// One status audience row, the egui native anatomy
+/// whole: the disc glyph at the left, the label over
+/// its subline, and the radio at the right edge. A
+/// list audience's subline reads its size with the
+/// Edit action and chevron in the accent, its own hit
+/// area and registry stop opening the picker for that
+/// audience, selected or not; the row body keeps the
+/// standing audience action and stop.
+#[allow(clippy::too_many_arguments)]
+fn status_audience_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    index: usize,
+    audience: Audience,
+    subtitle: String,
+    selected: bool,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let action = SettingsAction::SetAudience { kind: AudienceKind::Status, audience };
+    let title = label(audience.label_key(), audience.label(), props.locale).to_string();
+    let row_id = format!("settings-audience-{index}");
+    register_focus_stop(SettingsFocusStop {
+        id: row_id.clone(),
+        label: title.clone(),
+        action,
+        segment: None,
+    });
+    let focused = stop_focused(props, &row_id);
+    let (icon, badge, purple) =
+        status_audience_mark(audience).unwrap_or((Icon::Person, false, false));
+    let glyph = if purple { CLOSE_FRIENDS_PURPLE } else { colors.text_primary };
+    let mut disc = div()
+        .relative()
+        .size(px(STATUS_AUDIENCE_DISC))
+        .flex_none()
+        .rounded_full()
+        .bg(colors.bg_search.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element(icon, icons::SIZE_MENU, glyph, selected));
+    if badge {
+        disc = disc.child(
+            div()
+                .absolute()
+                .right(px(-1.0))
+                .bottom(px(-1.0))
+                .size(px(STATUS_AUDIENCE_BADGE))
+                .rounded_full()
+                .bg(colors.text_primary.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(Icon::Check, 11.0, colors.bg_search, false)),
+        );
+    }
+    let mut text = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .gap(px(theme.spacing.half))
+        .child(
+            div()
+                .overflow_hidden()
+                .truncate()
+                .text_color(colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
+                .child(title.clone()),
+        );
+    if !subtitle.is_empty() {
+        let edit_id = format!("settings-audience-edit-{index}");
+        let edit_word = label("common.edit", "Edit", props.locale);
+        let edit_label = format!("{edit_word}: {title}");
+        register_button_stop(&edit_id, edit_label.clone(), action);
+        let edit_focused = stop_focused(props, &edit_id);
+        let edit = div()
+            .id(("settings-audience-edit", index))
+            .min_h(px(24.0))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.half))
+            .cursor_pointer()
+            .text_size(px(13.0))
+            .text_color(colors.accent.gpui())
+            .when(edit_focused, |edit| {
+                edit.bg(colors.bg_search.gpui())
+                    .border_1()
+                    .border_color(colors.focus_ring.gpui())
+            })
+            .child(format!("{subtitle} · {edit_word}"))
+            .child(icons::element(Icon::ChevronRight, icons::SIZE_BADGE, colors.accent, false))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                if row_key_activates(event.keystroke.key.as_str()) {
+                    cx.stop_propagation();
+                    on_action(this, action, cx);
+                }
+            }));
+        text = text.child(a11y::button(edit_label).apply(edit));
+    }
+    let node = row_a11y(&title, &subtitle, &Trailing::Radio(selected));
+    node.apply(
+        div()
+            .id(("settings-audience", index))
+            .h(px(STATUS_AUDIENCE_ROW_H))
+            .px(px(theme.spacing.s4))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .cursor_pointer()
+            .when(focused, |row| {
+                row.bg(colors.bg_search.gpui())
+                    .border_1()
+                    .border_color(colors.focus_ring.gpui())
+            })
+            .hover(|style| style.bg(colors.bg_search.gpui()))
+            .child(disc)
+            .child(text)
+            .child(radio(theme, selected)),
+    )
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, action, cx);
+    }))
+    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+        if row_key_activates(event.keystroke.key.as_str()) {
+            cx.stop_propagation();
+            on_action(this, action, cx);
+        }
+    }))
+    .into_any_element()
+}
+
 /// One audience picker. Last seen carries its second group
 /// (who can see when I am online) and the native footnote;
 /// status carries its own footnote.
@@ -5247,16 +5415,34 @@ fn audience_body<T: 'static>(
         } else {
             String::new()
         };
-        children.push(radio_row(
-            props,
-            ("settings-audience", index),
-            label(audience.label_key(), audience.label(), props.locale),
-            subtitle,
-            state.audience(kind) == Some(audience),
-            SettingsAction::SetAudience { kind, audience },
-            cx,
-            on_action,
-        ));
+        if kind == AudienceKind::Status {
+            // The egui card breaks its status rows with
+            // space only, never a hairline, and never
+            // over the first row.
+            if index > 0 {
+                children.push(div().h(px(theme.spacing.s2)).into_any_element());
+            }
+            children.push(status_audience_row(
+                props,
+                index,
+                audience,
+                subtitle,
+                state.audience(kind) == Some(audience),
+                cx,
+                on_action,
+            ));
+        } else {
+            children.push(radio_row(
+                props,
+                ("settings-audience", index),
+                label(audience.label_key(), audience.label(), props.locale),
+                subtitle,
+                state.audience(kind) == Some(audience),
+                SettingsAction::SetAudience { kind, audience },
+                cx,
+                on_action,
+            ));
+        }
     }
     // A standing exception audience reads its list size
     // under the radios, the egui audience page line.
@@ -9482,6 +9668,49 @@ mod tests {
         assert!(!body.contains("nav_row("), "no nav row on the page");
         assert!(body.contains("blocked_empty_state(props)"), "the composed empty state");
         assert!(body.contains("if index > 0"), "dividers between rows only");
+    }
+
+    #[test]
+    fn status_audience_rows_match_the_egui_anatomy() {
+        // The egui status section whole: each audience
+        // stands in its disc (person, person-remove,
+        // person with the check badge, the purple
+        // heart) over the Edit subline, never as a plain
+        // radio row, so the settings page and the Status
+        // panel page read identical.
+        assert_eq!(STATUS_AUDIENCE_ROW_H, 64.0);
+        assert_eq!(STATUS_AUDIENCE_DISC, 40.0);
+        assert_eq!(STATUS_AUDIENCE_BADGE, 14.0);
+        assert_eq!(
+            AudienceKind::Status
+                .options()
+                .iter()
+                .map(|audience| status_audience_mark(*audience))
+                .collect::<Vec<_>>(),
+            [
+                Some((Icon::Person, false, false)),
+                Some((Icon::PersonRemove, false, false)),
+                Some((Icon::Person, true, false)),
+                Some((Icon::Heart, false, true)),
+            ]
+        );
+        assert_eq!(status_audience_mark(Audience::Everyone), None);
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let row_start = src.find("fn status_audience_row").expect("status row");
+        let body_start = src.find("fn audience_body").expect("audience body");
+        let row = &src[row_start..body_start];
+        assert!(row.contains("STATUS_AUDIENCE_DISC"), "the disc measure");
+        assert!(row.contains("icons::SIZE_MENU"), "the glyph at menu size");
+        assert!(row.contains("CLOSE_FRIENDS_PURPLE"), "the close-friends ink");
+        assert!(row.contains("Icon::Check"), "the share-with badge glyph");
+        assert!(row.contains(concat!("common", ".edit")), "the Edit subline");
+        assert!(row.contains("settings-audience-edit"), "the Edit stop stands");
+        assert!(row.contains("register_button_stop"), "the Edit registry stop");
+        let body_end =
+            body_start + src[body_start..].find("fn privacy_contacts_body").expect("contacts");
+        let body = &src[body_start..body_end];
+        assert!(body.contains("status_audience_row("), "status rows take the anatomy");
+        assert!(body.contains("if index > 0"), "space between rows only");
     }
 
     #[test]

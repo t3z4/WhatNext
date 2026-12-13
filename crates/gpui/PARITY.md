@@ -18192,3 +18192,40 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 settings lane (branch `feat/gpui-settings50`
+  over batch 56 integration `bd2de33`), auditing the
+  status audience page inside Privacy against the egui
+  page. The four audiences painted as plain radio rows
+  with a secondary subline, where the egui status
+  section paints the native anatomy the Status panel
+  page shares whole: a 64 pt row, a 40 pt disc with
+  the audience glyph at menu size (person,
+  person-remove, person with the check badge,
+  close-friends purple heart), the label over an
+  accent subline reading the list size with its Edit
+  action and chevron, space between rows and never a
+  hairline, and the radio at the right edge. The
+  settings rows now paint that anatomy whole, the
+  Edit subline its own hit area and registry stop
+  opening the picker for its audience selected or
+  not, the row body keeping its standing audience
+  action and stop, and every other audience picker
+  keeping its plain radio rows. One new test,
+  `status_audience_rows_match_the_egui_anatomy`,
+  locks the three measures, the four disc marks in
+  picker order, the badge and purple ink, the Edit
+  subline and stop, and the space-between-rows rule.
+  No catalog row added; the Edit subline names the
+  edit key the catalog already carries at one new
+  label site, so the expected pin delta is one
+  checked and one dotted, reported for the
+  integration recount, the asserted pins standing at
+  3082 checked and 7367 dotted as read on this lane.
+  No gate ran on this lane by the batch rule; the
+  gate runs once at batch integration. Still
+  UNVERIFIED: compilation, the new test and the pin
+  recount unexecuted, the disc rows and Edit subline
+  painted live in light and dark and at narrow
+  widths, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.
