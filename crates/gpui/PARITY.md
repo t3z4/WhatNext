@@ -21007,6 +21007,7 @@ window paint, Windows and macOS.
   invite sheets, live call link create, join and
   send against a real account, GPU window paint and
   frame time, Windows and macOS. No parity map item
+  rises to checked on this lane.
 - Calls list and favorites lane (branch
   `feat/gpui-calls-list` over `57382f9a`), auditing
   the list page region against the egui panel. On
@@ -21091,3 +21092,51 @@ window paint, Windows and macOS.
   detail, GPU window paint and frame time, live QR
   pairing, Windows and macOS. No parity map item
   rises to checked on this lane.
+- Calls round integration (the five lanes merged
+  serially through small pull requests against the
+  gpui trunk: history #673, list #672, link #671,
+  dialpad #675 and stage #674, over the communities
+  integration `57382f9a`, landing at `20ce6ba0`).
+  The one independent calls surface critic passed
+  five of five after the one blocking finding, the
+  history detail header title painting a blank name
+  raw, was fixed on the list lane with its own test
+  before merging. The gaps settled, one per lane:
+  the history row and detail identity read a blank
+  roster or peer name as no name through one check;
+  the wide panel Favorites section rides inside
+  Recent and stands only while a Recent row stands
+  under it, and the detail header title skips a
+  blank contact and peer name the same way; the
+  in-call add-people picker lists people only, no
+  group chats and nobody already in the call; the
+  dialpad field, subtitle and key letter groups
+  hold the shared off-ladder construction tokens;
+  and the stage control discs step their fill on
+  hover through the shared derivation while a
+  pending disc still rests. The pins stand at 3090
+  checked and 7372 dotted, 1830 central keys and
+  575 GPUI-only, delta zero across the five calls
+  lanes. Gate once whole on the integration box
+  (folk-integrate49, relaxed-dragon-77222, clone
+  reset to the integration head `20ce6ba0`, clean
+  tree): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings` exit 0
+  in the default configuration and with
+  `headless-shots`, 1117 gpui-app tests passed in
+  the default configuration (0 failed) and 1171
+  with `headless-shots` (0 failed, 1 ignored), the
+  capture run painted 310 PNG shots, every shot at
+  `missing_tiles=0`, 310 of 310, and `cargo check
+  -p gpui-app --features whatsapp` exit 0. The egui
+  read-receipt merge #676 landed on the gpui trunk
+  after the gate head and stands outside this gate.
+  Still UNVERIFIED: everything the lane entries
+  above name; no curated native WhatsApp desktop
+  reference corpus stands in the workspace, so no
+  numeric visual diff against the native client
+  ran for this surface and no parity map item rises
+  to checked on this round; native-reference pixel
+  pairs, live call behaviour against a real
+  account, GPU window paint and frame time, Windows
+  and macOS.
