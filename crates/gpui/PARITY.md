@@ -20668,3 +20668,38 @@ window paint, Windows and macOS.
   painted against a native frame, GPU window paint
   and frame time, Windows and macOS. No parity map
   item rises to checked on this lane.
+
+
+- Communities create lane (branch
+  `feat/gpui-communities-create` over `c55b3acf`),
+  auditing the create page against the egui form. The
+  pending lock covered only the Cancel and Create
+  buttons: while a creation was in flight the back
+  chevron still left the page, the name and
+  description fields still took focus and typing, and
+  the photo disc still opened the picker, where the
+  egui form closes on dispatch and cannot be edited
+  until it settles. Edits made after dispatch were
+  then cleared by the success settlement or failed
+  in place on a page the user had already left. The
+  lock now holds the whole form: Back, create field
+  focus and the photo pick are eaten while pending,
+  the disc paints disabled with no pointer, and the
+  shell drops typing into the create fields until
+  the settlement; failure reopens every door with
+  the draft standing for retry. The standing
+  `create_guard_eats_blank_and_double_presses` test
+  now pins the held doors and the reopening. No
+  catalog lookup site stands, so the i18n pins settle
+  unchanged at 3086 checked and 7366 dotted, pin
+  delta zero. Gate once thin on the lane box
+  (folk-bugbundle51, closing-bison-57027, clone reset
+  to the lane head): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1093 passed and 0
+  failed (2 ignored). Still UNVERIFIED: creating a
+  community against a live account, the held form
+  painted in light and dark, native reference pixel
+  pairs for the create page, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
+  No parity map item rises to checked on this lane.

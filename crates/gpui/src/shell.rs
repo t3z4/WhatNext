@@ -26399,10 +26399,18 @@ impl Shell {
                 channels::Field::Composer => {}
             },
             TextTarget::Communities(field) => match field {
-                communities::Field::CreateName => edit(&mut self.communities_state.create_name),
-                communities::Field::CreateDescription => {
+                // The create draft rests while its create
+                // is in flight; the settlement clears or
+                // fails the values that were dispatched.
+                communities::Field::CreateName if !self.communities_state.create_pending => {
+                    edit(&mut self.communities_state.create_name)
+                }
+                communities::Field::CreateDescription
+                    if !self.communities_state.create_pending =>
+                {
                     edit(&mut self.communities_state.create_description)
                 }
+                communities::Field::CreateName | communities::Field::CreateDescription => {}
                 communities::Field::JoinLink => {
                     edit(&mut self.communities_state.join_link);
                     // A preview answers its exact link only.
