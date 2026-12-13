@@ -21140,3 +21140,33 @@ window paint, Windows and macOS.
   pairs, live call behaviour against a real
   account, GPU window paint and frame time, Windows
   and macOS.
+- Starred labels lane (branch
+  `feat/gpui-starred-labels` over `282ed1be`),
+  auditing the starred, labels and blocked region
+  of the search surface. The starred card painted
+  the group sender trailing the date on the title
+  line, away from the body it wrote. The sender now
+  prefixes the body line in the chat list preview
+  grammar, the date keeps the title line right edge
+  to itself, and the spoken label reads the body
+  line as painted, sender prefix included, with no
+  trailing separator behind an empty body. One new
+  test, `starred_sender_prefixes_the_body_line`,
+  pins the group prefix and label, the direct card
+  with no sender, and both empty-body shapes. No
+  catalog lookup site stands new or retired, so the
+  i18n pins settle unchanged at 3090 checked and
+  7372 dotted, 1830 central keys and 575 GPUI-only,
+  pin delta zero. Gate once thin on the lane box
+  (folk-upstash-73, meet-quagga-71330, clone reset
+  to the lane code head `52ae6be5`): fmt `--all
+  --check` exit 0, clippy on gpui-app Finished
+  clean, and the gpui-app tests 1118 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. Still UNVERIFIED: the starred, labels
+  and blocked pages painted against a real account
+  in light and dark, no numeric visual diff against
+  the native client ran for this surface, native
+  reference pixel pairs, live QR pairing, GPU
+  window paint and frame time, Windows and macOS.
+  No parity map item rises to checked on this lane.
