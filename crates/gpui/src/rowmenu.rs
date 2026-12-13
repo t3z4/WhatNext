@@ -791,7 +791,7 @@ mod tests {
         let model = DemoModel::demo();
         let roster = model.chats().to_vec();
         let mut selection = ChatSelection::new();
-        // Alya (unread, unmuted, unarchived) and Dimas
+        // Emma (unread, unmuted, unarchived) and Noah
         // (archived) stand picked.
         selection.toggle(ChatId(1));
         selection.toggle(ChatId(6));

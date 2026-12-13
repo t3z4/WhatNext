@@ -6028,13 +6028,13 @@ mod tests {
         let mut state = ChannelsState {
             query: "rust".to_owned(),
             directory_query: "news".to_owned(),
-            followers_query: "alya".to_owned(),
+            followers_query: "emma".to_owned(),
             ..ChannelsState::default()
         };
         assert!(state.apply(ChannelsAction::ClearSearch(SearchTarget::Directory)));
         assert_eq!(state.query, "rust");
         assert!(state.directory_query.is_empty());
-        assert_eq!(state.followers_query, "alya");
+        assert_eq!(state.followers_query, "emma");
         assert!(state.apply(ChannelsAction::SelectCategory(Some("News".to_owned()))));
         assert_eq!(state.directory_category.as_deref(), Some("News"));
         assert!(state.apply(ChannelsAction::SelectCategory(None)));

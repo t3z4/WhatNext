@@ -2291,8 +2291,8 @@ mod tests {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
         let ids: Vec<u32> = rows.iter().map(|row| row.id.0).collect();
-        // The model's visible order: pinned Alya, Studio, then by
-        // activity; archived Dimas stays behind the entry row.
+        // The model's visible order: pinned Emma, Studio, then by
+        // activity; archived Noah stays behind the entry row.
         assert_eq!(ids, vec![1, 2, 8, 3, 4, 5, 7]);
         assert!(rows[0].pinned && rows[0].selected);
         assert_eq!(rows[0].unread, 2);
@@ -2304,10 +2304,10 @@ mod tests {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
-        assert_eq!(studio.preview, "Citra Lestari: Virtual list holds at ten thousand rows.");
-        let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
-        assert_eq!(bimo.ticks, Some((Icon::DoneAll, true)));
-        assert_eq!(bimo.preview, "That sounds good, thanks.");
+        assert_eq!(studio.preview, "Sofia Reyes: Virtual list holds at ten thousand rows.");
+        let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
+        assert_eq!(liam.ticks, Some((Icon::DoneAll, true)));
+        assert_eq!(liam.preview, "That sounds good, thanks.");
     }
 
     #[test]
@@ -2316,14 +2316,14 @@ mod tests {
         // sender as stated, tilde form included, on the
         // roster path and the cached path alike: once
         // history fills, the row must not shorten
-        // "~Dani Joest" to "~Dani" over the same line,
+        // "~Dani Jones" to "~Dani" over the same line,
         // and a search for the family name that
         // surfaced the row marks the painted preview.
         let mut model = DemoModel::demo();
-        assert!(model.receive_message(ChatId(2), "~Dani Joest", "see you at 7").is_some());
+        assert!(model.receive_message(ChatId(2), "~Dani Jones", "see you at 7").is_some());
         let rows = snapshot(&model, Locale::En, None, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
-        assert_eq!(studio.preview, "~Dani Joest: see you at 7");
+        assert_eq!(studio.preview, "~Dani Jones: see you at 7");
         assert_eq!(highlight_ranges(&studio.preview, "joest"), vec![6..11]);
     }
 
@@ -2337,10 +2337,10 @@ mod tests {
         let model = DemoModel::demo();
         let mut group = model.chat(ChatId(2)).unwrap().clone();
         group.id = ChatId(90);
-        group.preview = "Praktikum pindah lab".to_owned();
-        group.preview_sender = Some("~Dani Joest".to_owned());
+        group.preview = "Lab session moved".to_owned();
+        group.preview_sender = Some("~Dani Jones".to_owned());
         let row = RowData::from_chat(&model, &group, Locale::En, None, None, None);
-        assert_eq!(row.preview, "~Dani Joest: Praktikum pindah lab");
+        assert_eq!(row.preview, "~Dani Jones: Lab session moved");
         assert_eq!(row.ticks, None);
         let mut direct = model.chat(ChatId(3)).unwrap().clone();
         direct.id = ChatId(91);
@@ -2363,16 +2363,16 @@ mod tests {
         let mut chat = model.chat(ChatId(3)).unwrap().clone();
         chat.own = true;
         chat.name = "10000000000".to_owned();
-        model.settings.profile_name = "Rifan T".to_owned();
+        model.settings.profile_name = "Alex T".to_owned();
         let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
-        assert_eq!(row.name, "Rifan T (You)");
+        assert_eq!(row.name, "Alex T (You)");
         assert!(row.own);
         let row_id = RowData::from_chat(&model, &chat, Locale::Id, None, None, None);
-        assert_eq!(row_id.name, "Rifan T (Anda)");
+        assert_eq!(row_id.name, "Alex T (Anda)");
         model.settings.profile_name = "You".to_owned();
-        chat.name = "Rifan T".to_owned();
+        chat.name = "Alex T".to_owned();
         let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
-        assert_eq!(row.name, "Rifan T (You)", "placeholder never doubles");
+        assert_eq!(row.name, "Alex T (You)", "placeholder never doubles");
         model.settings.profile_name = String::new();
         chat.name = "10000000000".to_owned();
         let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
@@ -2398,32 +2398,32 @@ mod tests {
         // standing under the draft prefix.
         model.set_draft(ChatId(3), "  \n ");
         let rows = snapshot(&model, Locale::En, None, None, None);
-        let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
-        assert_eq!(bimo.draft, None);
-        assert_eq!(bimo.preview, preview);
+        let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
+        assert_eq!(liam.draft, None);
+        assert_eq!(liam.preview, preview);
         model.set_draft(ChatId(3), "  half typed  ");
         let rows = snapshot(&model, Locale::En, None, None, None);
-        let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
-        assert_eq!(bimo.draft.as_deref(), Some("  half typed  "));
+        let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
+        assert_eq!(liam.draft.as_deref(), Some("  half typed  "));
         // The spoken description carries the painted
         // draft prefix over the trimmed text, the egui
         // snippet label, in both locales, never the
         // bare draft read as a received preview.
-        assert_eq!(row_description(bimo, Locale::En), "Draft: half typed");
-        assert_eq!(row_description(bimo, Locale::Id), "Draf: half typed");
+        assert_eq!(row_description(liam, Locale::En), "Draft: half typed");
+        assert_eq!(row_description(liam, Locale::Id), "Draf: half typed");
         // Typing still stands ahead of the draft in
         // speech as it does in paint, and a row with
         // neither speaks its preview whole.
-        let mut typing = bimo.clone();
+        let mut typing = liam.clone();
         typing.typing = true;
         assert_eq!(row_description(&typing, Locale::En), "typing...");
-        let mut plain = bimo.clone();
+        let mut plain = liam.clone();
         plain.draft = None;
         assert_eq!(row_description(&plain, Locale::En), preview);
         // The draft also stands ahead of the label tags,
         // which speak ahead of the preview only once no
         // draft stands.
-        let mut tagged = bimo.clone();
+        let mut tagged = liam.clone();
         tagged.tags = vec![("Work".to_owned(), 2)];
         assert_eq!(row_description(&tagged, Locale::En), "Draft: half typed");
         tagged.draft = None;
@@ -2483,7 +2483,7 @@ mod tests {
         let mut model = DemoModel::demo();
         assert!(show_archived_entry(&model, false));
         assert!(!show_archived_entry(&model, true), "no nav row over Select chats");
-        model.set_search_query("alya");
+        model.set_search_query("emma");
         assert!(!show_archived_entry(&model, false));
         model.clear_search();
         model.set_filter(ChatFilter::Unread);
@@ -2617,7 +2617,7 @@ mod tests {
         model.set_filter(ChatFilter::Unread);
         assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
         model.set_filter(ChatFilter::All);
-        model.set_search_query("alya");
+        model.set_search_query("emma");
         assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
     }
 
@@ -2751,7 +2751,7 @@ mod tests {
     fn snapshot_carries_the_avatar_kind_fact() {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
-        // Studio Slicing and Keluarga are the demo groups;
+        // Studio Slicing and Family are the demo groups;
         // every other visible row is a direct chat, so the
         // facade paints the group glyph only where native
         // does.
@@ -2772,16 +2772,16 @@ mod tests {
     fn snapshot_carries_the_community_parent_line() {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
-        // Studio Slicing stands in the Informatika 26
+        // Studio Slicing stands in the Computer Science 26
         // community's joined subgroups, so its row alone
         // carries the parent line and the taller height;
-        // Keluarga is a group outside any community and
+        // Family is a group outside any community and
         // every direct row carries none.
         let parents: Vec<(u32, &str)> = rows
             .iter()
             .filter_map(|row| row.parent.as_ref().map(|parent| (row.id.0, parent.name.as_str())))
             .collect();
-        assert_eq!(parents, vec![(2, "Informatika 26")]);
+        assert_eq!(parents, vec![(2, "Computer Science 26")]);
         for row in &rows {
             let want = if row.id.0 == 2 { PARENT_ROW_H } else { ROW_H };
             assert_eq!(row.height(), want, "row {} height", row.id.0);
@@ -2795,7 +2795,7 @@ mod tests {
         // query word marked in text order on the title
         // and on the preview, nothing marked at rest.
         assert_eq!(highlight_ranges("Studio Slicing", "slicing studio"), vec![0..6, 7..14]);
-        assert_eq!(highlight_ranges("Citra Lestari: Virtual list holds.", "VIRTUAL"), vec![15..22]);
+        assert_eq!(highlight_ranges("Sofia Reyes: Virtual list holds.", "VIRTUAL"), vec![15..22]);
         assert!(highlight_ranges("Studio Slicing", "").is_empty());
         assert!(highlight_ranges("Studio Slicing", "  ").is_empty());
         assert!(highlight_ranges("Studio Slicing", "zzz").is_empty());

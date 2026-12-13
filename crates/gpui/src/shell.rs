@@ -34132,7 +34132,7 @@ mod tests {
         let blank = business::ListsCreateDraft { name: "  ".to_owned(), ..Default::default() };
         assert_eq!(submit_lists_create_to(&mut backend, &blank, Locale::En), Ok(None));
         let draft = business::ListsCreateDraft {
-            name: " Kampus ".to_owned(),
+            name: " Campus ".to_owned(),
             picked: vec![ChatId(1), ChatId(2)],
             ..Default::default()
         };
@@ -34140,7 +34140,7 @@ mod tests {
             .expect("create")
             .expect("an id");
         let created = backend.labels().into_iter().find(|label| label.id == id).expect("standing");
-        assert_eq!(created.name, "Kampus", "the name trims");
+        assert_eq!(created.name, "Campus", "the name trims");
         assert_eq!(created.color, 5);
         assert!(created.is_custom_list(), "the created list stamps its kind");
         assert_eq!(created.chat_ids, vec![ChatId(1), ChatId(2)], "the picks tag");
@@ -35458,7 +35458,7 @@ mod tests {
             shell.activate_chat(ChatId(2), cx);
             let candidates = shell.mention_candidates();
             let names: Vec<&str> = candidates.iter().map(|c| c.name.as_str()).collect();
-            assert_eq!(names, ["Alya", "Bimo", "Citra"], "self stands out of the roster");
+            assert_eq!(names, ["Emma", "Liam", "Sofia"], "self stands out of the roster");
             assert!(candidates.iter().all(|c| c.address.starts_with("demo:")));
             assert_eq!(shell.mention_candidates_fed, candidates);
             shell.editing = Some(MessageId(1));
@@ -35477,7 +35477,7 @@ mod tests {
     #[test]
     fn opening_an_unread_chat_snapshots_the_divider() {
         with_headless_shell(|shell, cx| {
-            // Citra stands with one unread voice note.
+            // Sofia stands with one unread voice note.
             shell.activate_chat(ChatId(4), cx);
             assert_eq!(shell.model().chat(ChatId(4)).unwrap().unread_count, 0);
             assert!(
@@ -35487,7 +35487,7 @@ mod tests {
             );
             shell.refresh_rows(RowsRefresh::Reset);
             assert!(shell.rows.contains(&ConversationRow::UnreadDivider(1)));
-            // Bimo stands read: no divider crosses over.
+            // Liam stands read: no divider crosses over.
             shell.activate_chat(ChatId(3), cx);
             assert!(
                 !shell.rows.iter().any(|row| matches!(row, ConversationRow::UnreadDivider(_))),
@@ -41347,13 +41347,13 @@ mod tests {
     #[test]
     fn place_results_parse_and_skip_bad_coordinates() {
         let body = r#"[
-            {"display_name":"Campus, Balikpapan","lat":"-1.2379","lon":"116.8529"},
+            {"display_name":"Campus, Springfield","lat":"-1.2379","lon":"116.8529"},
             {"display_name":"Broken","lat":"north","lon":"116.8"},
             {"display_name":"Off world","lat":"91.0","lon":"0.0"}
         ]"#;
         let places = parse_place_results(body).unwrap();
         assert_eq!(places.len(), 1);
-        assert_eq!(places[0].name, "Campus, Balikpapan");
+        assert_eq!(places[0].name, "Campus, Springfield");
         assert!((places[0].latitude - -1.2379).abs() < f64::EPSILON);
         assert!(parse_place_results("not json").is_err());
         assert!(parse_place_results("{}").is_err());
@@ -42740,7 +42740,7 @@ mod tests {
         // that transition to the latch the exit reads.
         let mut state = StatusState::new();
         state.apply(
-            &StatusAction::OpenAuthor { author_id: "Alya".to_owned(), open_index: 0 },
+            &StatusAction::OpenAuthor { author_id: "Emma".to_owned(), open_index: 0 },
             Locale::En,
         );
         let mut latch = FullscreenExitLatch::default();
@@ -45225,7 +45225,7 @@ mod tests {
             shell.on_menu_pick(0, cx);
             assert_eq!(shell.destination, Destination::NewChat);
             assert_eq!(shell.new_chat_state.page, new_chat::NewChatPage::ContactForm);
-            assert_eq!(shell.new_chat_state.contact.first_name, "Alya Prameswari");
+            assert_eq!(shell.new_chat_state.contact.first_name, "Emma Wilson");
             shell.destination = Destination::Chats;
 
             // A saved DM carries no Add row.
@@ -45250,7 +45250,7 @@ mod tests {
             shell.dialog = None;
             shell
                 .backend
-                .create_broadcast_list("Batch 47", &["Alya Prameswari".to_owned()])
+                .create_broadcast_list("Batch 47", &["Emma Wilson".to_owned()])
                 .expect("the demo broadcast list creates");
             shell.drain_backend_events();
             shell.refresh_view();

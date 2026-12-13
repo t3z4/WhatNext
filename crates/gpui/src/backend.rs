@@ -4270,18 +4270,18 @@ impl DemoBusiness {
                 description: None,
                 price_amount_1000: price,
                 sale_amount_1000: None,
-                price_currency: Some("IDR".to_owned()),
+                price_currency: Some("USD".to_owned()),
                 availability: Some(availability.to_owned()),
                 hidden: false,
                 image_url: None,
                 image: None,
             };
-        let beans = product("demo-beans", "Demo Arabica Beans 200g", Some(85_000_000), "IN_STOCK");
-        let mug = product("demo-mug", "Demo Enamel Mug", Some(45_000_000), "IN_STOCK");
-        let mut hidden = product("demo-hidden", "Demo Hidden Item", Some(10_000_000), "IN_STOCK");
+        let beans = product("demo-beans", "Demo Arabica Beans 200g", Some(18_000), "IN_STOCK");
+        let mug = product("demo-mug", "Demo Enamel Mug", Some(12_000), "IN_STOCK");
+        let mut hidden = product("demo-hidden", "Demo Hidden Item", Some(5_000), "IN_STOCK");
         hidden.hidden = true;
         let cold_brew =
-            product("demo-cold-brew", "Demo Cold Brew Bottle 250ml", Some(35_000_000), "IN_STOCK");
+            product("demo-cold-brew", "Demo Cold Brew Bottle 250ml", Some(6_000), "IN_STOCK");
         Self {
             own_profile: BusinessProfileState::Loaded(BusinessProfile {
                 description: "Demo business profile. Edits apply locally in demo mode.".to_owned(),
@@ -4291,8 +4291,8 @@ impl DemoBusiness {
                     id: "demo-cat-cafe".to_owned(),
                     name: "Cafe".to_owned(),
                 }],
-                address: Some("Jl. Demo No. 8, Balikpapan".to_owned()),
-                hours_timezone: Some("Asia/Makassar".to_owned()),
+                address: Some("8 Demo Street, Springfield".to_owned()),
+                hours_timezone: Some("Europe/London".to_owned()),
                 hours: vec![
                     day("mon", "specific_hours", Some(480), Some(1020)),
                     day("tue", "specific_hours", Some(480), Some(1020)),
@@ -4334,8 +4334,8 @@ impl DemoBusiness {
                     id: "demo-cat-bakery".to_owned(),
                     name: "Bakery".to_owned(),
                 }],
-                address: Some("Jl. Demo No. 12, Balikpapan".to_owned()),
-                hours_timezone: Some("Asia/Makassar".to_owned()),
+                address: Some("12 Demo Street, Springfield".to_owned()),
+                hours_timezone: Some("Europe/London".to_owned()),
                 hours: vec![
                     day("mon", "specific_hours", Some(540), Some(1260)),
                     day("tue", "specific_hours", Some(540), Some(1260)),
@@ -4472,8 +4472,8 @@ impl DemoBackend {
                 order_id: "demo-order-1".to_owned(),
                 peer_name: chat.name.clone(),
                 item_count: 3,
-                total_amount_1000: 205_000_000,
-                currency: "IDR".to_owned(),
+                total_amount_1000: 42_000,
+                currency: "USD".to_owned(),
                 status: "ACCEPTED".to_owned(),
                 placed_minutes: chat.last_activity,
             });
@@ -6955,7 +6955,7 @@ impl BackendPort for DemoBackend {
         let item = |name: &str, price: i64, quantity: i64| BusinessOrderItem {
             name: Some(name.to_owned()),
             price_amount_1000: Some(price),
-            price_currency: Some("IDR".to_owned()),
+            price_currency: Some("USD".to_owned()),
             quantity: Some(quantity),
             variant: Vec::new(),
         };
@@ -6963,12 +6963,12 @@ impl BackendPort for DemoBackend {
             order_id.to_owned(),
             BusinessOrderLoad::Loaded(BusinessOrder {
                 items: vec![
-                    item("Demo Arabica Beans 200g", 85_000_000, 2),
-                    item("Demo Cold Brew Bottle 250ml", 35_000_000, 1),
+                    item("Demo Arabica Beans 200g", 18_000, 2),
+                    item("Demo Cold Brew Bottle 250ml", 6_000, 1),
                 ],
-                subtotal_amount_1000: Some(205_000_000),
-                total_amount_1000: Some(205_000_000),
-                currency: Some("IDR".to_owned()),
+                subtotal_amount_1000: Some(42_000),
+                total_amount_1000: Some(42_000),
+                currency: Some("USD".to_owned()),
             }),
         );
         self.events.push(BackendEvent::BusinessChanged);
@@ -7153,26 +7153,26 @@ mod tests {
     #[test]
     fn demo_common_groups_read_the_seeded_member_records() {
         let mut backend = DemoBackend::demo();
-        // Alya stands in Studio Slicing by the seeded
+        // Emma stands in Studio Slicing by the seeded
         // first-name record, with its member line whole.
         assert_eq!(
             backend.common_groups(ChatId(1)),
             vec![CommonGroup {
                 chat_id: ChatId(2),
-                members_line: "Alya, Bimo, Citra, You".to_owned(),
+                members_line: "Emma, Liam, Sofia, You".to_owned(),
             }]
         );
-        // Dimas stands in Keluarga; Sinta in no demo
+        // Noah stands in Family; Ava in no demo
         // group, and a group chat itself carries no
         // section.
         assert_eq!(
             backend.common_groups(ChatId(6)),
             vec![CommonGroup {
                 chat_id: ChatId(5),
-                members_line: "Ibu, Ayah, Dimas, You".to_owned(),
+                members_line: "Mom, Dad, Noah, You".to_owned(),
             }]
         );
-        assert!(backend.common_groups(ChatId(7)).is_empty(), "Sinta shares no group");
+        assert!(backend.common_groups(ChatId(7)).is_empty(), "Ava shares no group");
         assert!(backend.common_groups(ChatId(2)).is_empty(), "a group carries no section");
         // A member added locally stands by chat id, and
         // removing her takes the row away again.
@@ -7181,10 +7181,10 @@ mod tests {
             backend.common_groups(ChatId(7)),
             vec![CommonGroup {
                 chat_id: ChatId(5),
-                members_line: "Ibu, Ayah, Dimas, You, Sinta Maharani".to_owned(),
+                members_line: "Mom, Dad, Noah, You, Ava Thompson".to_owned(),
             }]
         );
-        backend.remove_group_member(ChatId(5), "demo:Sinta Maharani").unwrap();
+        backend.remove_group_member(ChatId(5), "demo:Ava Thompson").unwrap();
         assert!(backend.common_groups(ChatId(7)).is_empty(), "the removal drops the row");
     }
 
@@ -7227,7 +7227,7 @@ mod tests {
         backend.delete_label(&id).unwrap();
         assert!(backend.labels().iter().all(|label| label.id != id));
         // A created list stamps its kind and color at once.
-        let list = backend.create_list("Kampus").unwrap();
+        let list = backend.create_list("Campus").unwrap();
         let created = backend.labels().into_iter().find(|label| label.id == list).unwrap();
         assert_eq!(created.color, 5);
         assert_eq!(created.list_type, Some(5));
@@ -7264,7 +7264,7 @@ mod tests {
         assert_eq!(chat_ids(&backend.chats(ChatFilter::Archived, "")), vec![6]);
         assert_eq!(chat_ids(&backend.chats(ChatFilter::Groups, "")), vec![2, 5]);
         // Name search and message-body search, case-insensitive.
-        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, " ALYA ")), vec![1]);
+        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, " EMMA ")), vec![1]);
         assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "virtual list")), vec![2]);
         assert!(backend.chats(ChatFilter::All, "no such text").is_empty());
         // A read never disturbs the model's own filter or query.
@@ -7275,7 +7275,7 @@ mod tests {
     #[test]
     fn chat_reads_and_badge_counts() {
         let backend = DemoBackend::demo();
-        assert_eq!(backend.chat(ChatId(1)).unwrap().name, "Alya Prameswari");
+        assert_eq!(backend.chat(ChatId(1)).unwrap().name, "Emma Wilson");
         assert_eq!(backend.chat(ChatId(99)), Err(BackendError::UnknownChat(ChatId(99))));
         assert_eq!(backend.unread_badge_count(), 8);
         assert_eq!(backend.archived_count(), 1);
@@ -7371,11 +7371,11 @@ mod tests {
         // occurrence, the live display rule.
         let mut backend = DemoBackend::demo();
         backend.drain_events();
-        let mentions = vec!["demo:Alya".to_owned()];
-        let id = backend.send_message(ChatId(2), "hi @Alya and @Alya", None, &mentions).unwrap();
+        let mentions = vec!["demo:Emma".to_owned()];
+        let id = backend.send_message(ChatId(2), "hi @Emma and @Emma", None, &mentions).unwrap();
         let sent = backend.messages(ChatId(2)).unwrap().into_iter().find(|m| m.id == id).unwrap();
         assert_eq!(sent.mention_spans.len(), 1);
-        assert_eq!(sent.mention_spans[0].text, "@Alya");
+        assert_eq!(sent.mention_spans[0].text, "@Emma");
         assert_eq!(sent.mention_spans[0].range, 3..8);
     }
 
@@ -7779,16 +7779,16 @@ mod tests {
 
         // The demo roster carries no phone numbers.
         assert!(backend.contacts().is_empty());
-        backend.send_contact(ChatId(1), "Alya", "628123456789").unwrap();
+        backend.send_contact(ChatId(1), "Emma", "628123456789").unwrap();
         let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
         assert_eq!(sent.kind, crate::model::MessageKind::Contact);
-        assert_eq!(sent.body, "Alya");
+        assert_eq!(sent.body, "Emma");
         assert_eq!(
             sent.contact.as_ref().map(|contact| contact.phone.as_str()),
             Some("628123456789"),
             "the card keeps the number, not just the name"
         );
-        assert!(backend.send_contact(ChatId(1), "Alya", "no digits").is_err());
+        assert!(backend.send_contact(ChatId(1), "Emma", "no digits").is_err());
 
         backend.forward_message(id, ChatId(3)).unwrap();
         let copy = backend.messages(ChatId(3)).unwrap().pop().unwrap();
@@ -7807,7 +7807,7 @@ mod tests {
         let hits = backend.search_messages("studio");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].chat_id, ChatId(6));
-        assert_eq!(hits[0].chat_name, "Dimas Saputra");
+        assert_eq!(hits[0].chat_name, "Noah Brooks");
         assert!(backend.search_messages("  ").is_empty());
     }
 
@@ -7815,7 +7815,7 @@ mod tests {
     fn simulate_incoming_grows_unread_and_emits() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
-        let id = backend.simulate_incoming(ChatId(3), "Bimo Aditama", "Ping.").unwrap();
+        let id = backend.simulate_incoming(ChatId(3), "Liam Carter", "Ping.").unwrap();
         assert_eq!(backend.chat(ChatId(3)).unwrap().unread_count, 1);
         let events = backend.drain_events();
         match &events[0] {
@@ -7832,7 +7832,7 @@ mod tests {
             Err(BackendError::UnknownChat(ChatId(99)))
         );
         assert_eq!(
-            backend.simulate_incoming(ChatId(3), "Bimo Aditama", " "),
+            backend.simulate_incoming(ChatId(3), "Liam Carter", " "),
             Err(BackendError::EmptyMessage)
         );
     }
@@ -7961,9 +7961,9 @@ mod tests {
 
         // Create lands owned at the head and settles.
         assert!(backend.create_channel("  ", "").is_err());
-        backend.create_channel("Kelas Pagi", "Info kelas").unwrap();
+        backend.create_channel("Morning Class", "Class info").unwrap();
         let created = backend.channels()[0].clone();
-        assert_eq!(created.name, "Kelas Pagi");
+        assert_eq!(created.name, "Morning Class");
         assert_eq!(created.role, ChannelRole::Owner);
         assert!(backend.drain_events().iter().any(|event| matches!(
             event,
@@ -7978,7 +7978,7 @@ mod tests {
         // Edit applies the delta; an untouched field keeps
         // its value and a blank name refuses.
         backend.update_channel_info(created.id, None, Some("Info baru")).unwrap();
-        assert_eq!(backend.channels()[0].name, "Kelas Pagi");
+        assert_eq!(backend.channels()[0].name, "Morning Class");
         assert_eq!(backend.channels()[0].description, "Info baru");
         assert!(backend.update_channel_info(created.id, Some(" "), None).is_err());
         // A follower channel refuses every admin write.
@@ -8045,11 +8045,11 @@ mod tests {
         assert!(backend.create_group("  ", &[ChatId(1)]).is_err());
         assert!(backend.create_group("Baru", &[]).is_err());
         assert!(backend.create_group("Baru", &[seeded_group_id.unwrap()]).is_err());
-        backend.create_group("Kelas Baru", &[ChatId(1)]).unwrap();
+        backend.create_group("New Class", &[ChatId(1)]).unwrap();
         let created = backend
             .chats(ChatFilter::Groups, "")
             .into_iter()
-            .find(|chat| chat.name == "Kelas Baru")
+            .find(|chat| chat.name == "New Class")
             .expect("created group");
         assert!(created.subtitle.ends_with(", You"));
         assert!(backend.drain_events().iter().any(|event| matches!(
@@ -8068,11 +8068,11 @@ mod tests {
         assert!(info.members_loaded && info.own_admin);
         assert_eq!(info.members.len(), 2);
         assert!(info.members.iter().any(|member| member.is_self && member.admin));
-        backend.update_group_info(created.id, Some("Kelas Pagi"), Some("Info kelas")).unwrap();
-        assert_eq!(backend.chat(created.id).unwrap().name, "Kelas Pagi");
+        backend.update_group_info(created.id, Some("Morning Class"), Some("Class info")).unwrap();
+        assert_eq!(backend.chat(created.id).unwrap().name, "Morning Class");
         assert_eq!(
             backend.group_info(created.id).unwrap().description.as_deref(),
-            Some("Info kelas")
+            Some("Class info")
         );
         assert!(backend.update_group_info(created.id, Some(" "), None).is_err());
         let member = info.members.iter().find(|member| !member.is_self).unwrap().clone();
@@ -8125,8 +8125,8 @@ mod tests {
             Some(0)
         );
         assert!(backend.review_join_request(seeded, &requests[1].address, false).is_err());
-        backend.set_own_member_label(seeded, " Ketua ").unwrap();
-        assert_eq!(backend.group_info(seeded).unwrap().own_label.as_deref(), Some("Ketua"));
+        backend.set_own_member_label(seeded, " Chair ").unwrap();
+        assert_eq!(backend.group_info(seeded).unwrap().own_label.as_deref(), Some("Chair"));
         backend.set_own_member_label(seeded, "").unwrap();
         assert_eq!(backend.group_info(seeded).unwrap().own_label, None);
         let incoming = backend
@@ -8163,7 +8163,7 @@ mod tests {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
 
-        backend.create_community("Kelas Pagi", Some("Info kelas")).unwrap();
+        backend.create_community("Morning Class", Some("Class info")).unwrap();
         let events = backend.drain_events();
         assert!(events.iter().any(|event| matches!(
             event,
@@ -8176,12 +8176,12 @@ mod tests {
         let created = backend.communities()[0].id;
         assert!(backend.communities()[0].announcement_chat.is_some());
 
-        backend.create_community_subgroup(created, "Tugas").unwrap();
+        backend.create_community_subgroup(created, "Homework").unwrap();
         backend.join_community_group(CommunityId(1), ChatId(201)).unwrap();
         backend.link_community_group(CommunityId(1), ChatId(5)).unwrap();
         backend.unlink_community_group(CommunityId(1), ChatId(5)).unwrap();
-        backend.set_community_member_admin(CommunityId(1), "bimo@s.whatsapp.net", true).unwrap();
-        backend.remove_community_member(CommunityId(1), "bimo@s.whatsapp.net").unwrap();
+        backend.set_community_member_admin(CommunityId(1), "liam@s.whatsapp.net", true).unwrap();
+        backend.remove_community_member(CommunityId(1), "liam@s.whatsapp.net").unwrap();
         backend.fetch_community_invite(CommunityId(1), false).unwrap();
         let invite_of = |backend: &DemoBackend| {
             backend
@@ -8254,20 +8254,20 @@ mod tests {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
         // Broadcast create, edit, send, delete.
-        assert!(backend.create_broadcast_list("Alya", &[]).is_err());
+        assert!(backend.create_broadcast_list("Emma", &[]).is_err());
         let id =
-            backend.create_broadcast_list("Alya, Bimo", &["1".to_owned(), "3".to_owned()]).unwrap();
+            backend.create_broadcast_list("Emma, Liam", &["1".to_owned(), "3".to_owned()]).unwrap();
         let lists = backend.broadcast_lists();
         assert_eq!(lists.len(), 1);
         assert_eq!(lists[0].recipient_count, Some(2));
         let chat_id = lists[0].chat_id.unwrap();
         assert!(backend.snapshot().chat(chat_id).unwrap().is_broadcast());
-        backend.update_broadcast_list(&id, "Alya", &["1".to_owned()]).unwrap();
+        backend.update_broadcast_list(&id, "Emma", &["1".to_owned()]).unwrap();
         assert_eq!(backend.broadcast_lists()[0].recipient_count, Some(1));
-        assert_eq!(backend.snapshot().chat(chat_id).unwrap().name, "Alya");
-        backend.send_broadcast_message(chat_id, "halo semua").unwrap();
+        assert_eq!(backend.snapshot().chat(chat_id).unwrap().name, "Emma");
+        backend.send_broadcast_message(chat_id, "hello everyone").unwrap();
         assert_eq!(backend.messages(chat_id).unwrap().len(), 1);
-        assert!(backend.send_broadcast_message(ChatId(1), "halo").is_err());
+        assert!(backend.send_broadcast_message(ChatId(1), "hello").is_err());
         backend.delete_broadcast_list(&id).unwrap();
         assert!(backend.broadcast_lists().is_empty());
         assert!(backend.snapshot().chat(chat_id).is_none());
@@ -8276,11 +8276,11 @@ mod tests {
         // Privacy audiences and exception lists.
         assert_eq!(backend.privacy_records().len(), 6);
         backend.set_privacy_value(PrivacyCategory::ProfilePhoto, "contacts").unwrap();
-        backend.set_privacy_exceptions(PrivacyCategory::LastSeen, &["Alya".to_owned()]).unwrap();
+        backend.set_privacy_exceptions(PrivacyCategory::LastSeen, &["Emma".to_owned()]).unwrap();
         let records = backend.privacy_records();
         let last = records.iter().find(|r| r.category == PrivacyCategory::LastSeen).unwrap();
         assert_eq!(last.value, "contact_blacklist");
-        assert_eq!(last.exceptions, vec!["Alya".to_owned()]);
+        assert_eq!(last.exceptions, vec!["Emma".to_owned()]);
         assert!(backend.set_privacy_value(PrivacyCategory::LastSeen, "contact_blacklist").is_err());
         assert!(backend.set_privacy_exceptions(PrivacyCategory::Calls, &[]).is_err());
         assert!(backend.drain_events().contains(&BackendEvent::PrivacyChanged));
@@ -8306,16 +8306,16 @@ mod tests {
         // The picker set is the direct-chat partners; the
         // record stands at the contacts default.
         let contacts = backend.status_contacts();
-        assert!(contacts.iter().any(|contact| contact.name == "Alya Prameswari"));
+        assert!(contacts.iter().any(|contact| contact.name == "Emma Wilson"));
         assert_eq!(backend.status_audience().unwrap().mode, StatusAudienceMode::Contacts);
         // A text post files in My status at once and
         // answers the posted event; the feed is untouched.
-        backend.post_text_status("  Halo status  ", 0xff21_c063, 2).unwrap();
+        backend.post_text_status("  Hello status  ", 0xff21_c063, 2).unwrap();
         let events = backend.drain_events();
         assert!(matches!(
             &events[..],
             [BackendEvent::StatusPosted(status)]
-                if status.caption == "Halo status"
+                if status.caption == "Hello status"
                     && status.kind
                         == StatusKind::Text { background_argb: Some(0xff21_c063), font: 2 }
         ));
@@ -8329,7 +8329,7 @@ mod tests {
         backend.set_status_privacy(StatusAudienceMode::ShareWith, &[], None, Some(true)).unwrap();
         assert!(backend.drain_events().contains(&BackendEvent::StatusAudienceChanged));
         assert!(matches!(
-            backend.post_text_status("Halo", 0, 0),
+            backend.post_text_status("Hello", 0, 0),
             Err(BackendError::Invalid(
                 "Nobody to post to yet. Your status goes to your saved contacts."
             ))
@@ -8339,13 +8339,13 @@ mod tests {
         backend
             .set_status_privacy(
                 StatusAudienceMode::ShareWith,
-                &["Alya Prameswari".to_owned()],
+                &["Emma Wilson".to_owned()],
                 None,
                 None,
             )
             .unwrap();
         let record = backend.status_audience().unwrap();
-        assert_eq!(record.list, vec!["Alya Prameswari".to_owned()]);
+        assert_eq!(record.list, vec!["Emma Wilson".to_owned()]);
         assert!(record.share_instagram);
         backend.drain_events();
         // A media post carries its bytes as the local copy.
@@ -8366,11 +8366,11 @@ mod tests {
         backend.drain_events();
         // Mute flips the author's feed rows; an unknown
         // author refuses.
-        backend.set_status_author_muted("Alya Prameswari", true).unwrap();
+        backend.set_status_author_muted("Emma Wilson", true).unwrap();
         assert!(backend
             .statuses()
             .iter()
-            .filter(|status| status.author_address == "Alya Prameswari")
+            .filter(|status| status.author_address == "Emma Wilson")
             .all(|status| status.author_muted));
         assert!(backend.set_status_author_muted("Nobody", true).is_err());
         backend.drain_events();
@@ -8388,25 +8388,25 @@ mod tests {
         let standing =
             backend.own_statuses().into_iter().find(|status| status.id == StatusId(5)).unwrap();
         assert_eq!(standing.viewers.len(), 2);
-        assert_eq!(standing.viewers[0].address, "Alya Prameswari");
+        assert_eq!(standing.viewers[0].address, "Emma Wilson");
         assert_eq!(standing.reactions, vec![("\u{2764}".to_owned(), 1)]);
         // A reply lands in the author's direct chat;
         // blank, own and unknown replies refuse.
         let reply_id = backend.reply_to_status(StatusId(1), "  Setuju  ").unwrap();
-        let alya = backend
+        let emma = backend
             .chats(ChatFilter::All, "")
             .into_iter()
-            .find(|chat| chat.name == "Alya Prameswari")
+            .find(|chat| chat.name == "Emma Wilson")
             .unwrap();
-        let landed = backend.messages(alya.id).unwrap();
+        let landed = backend.messages(emma.id).unwrap();
         assert_eq!(landed.last().unwrap().id, reply_id);
         assert_eq!(landed.last().unwrap().body, "Setuju");
         assert!(backend
             .drain_events()
-            .contains(&BackendEvent::MessageSent { chat_id: alya.id, message_id: reply_id }));
+            .contains(&BackendEvent::MessageSent { chat_id: emma.id, message_id: reply_id }));
         assert_eq!(backend.reply_to_status(StatusId(1), "  "), Err(BackendError::EmptyMessage));
         assert_eq!(
-            backend.reply_to_status(StatusId(5), "halo"),
+            backend.reply_to_status(StatusId(5), "hello"),
             Err(BackendError::UnknownStatus(StatusId(5)))
         );
     }
@@ -8470,13 +8470,13 @@ mod tests {
         assert!(backend.drain_events().is_empty());
 
         settings.theme = Theme::Light;
-        settings.profile_name = "Rifan".to_owned();
+        settings.profile_name = "Alex".to_owned();
         backend.update_settings(settings).unwrap();
         assert_eq!(backend.settings().theme, Theme::Light);
         match &backend.drain_events()[..] {
             [BackendEvent::SettingsChanged(changed), BackendEvent::OwnProfileSaveSettled { success: true, message: None }] =>
             {
-                assert_eq!(changed.profile_name, "Rifan");
+                assert_eq!(changed.profile_name, "Alex");
             }
             other => panic!("expected settings and settled events, got {other:?}"),
         }

@@ -1280,7 +1280,7 @@ mod tests {
         assert!(!can_edit(&own_text(100, MessageStatus::Sending), 101));
         assert!(!can_edit(&own_text(100, MessageStatus::Failed), 101));
         let mut incoming = own_text(100, MessageStatus::Read);
-        incoming.sender = Sender::Other("Alya".to_owned());
+        incoming.sender = Sender::Other("Emma".to_owned());
         assert!(!can_edit(&incoming, 101));
         let mut voice = own_text(100, MessageStatus::Read);
         voice.kind = MessageKind::Voice;

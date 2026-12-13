@@ -6085,27 +6085,27 @@ mod tests {
     fn feed_groups_recent_viewed_muted_newest_first() {
         let now = 1_000_000;
         let feed = vec![
-            item("1", "Alya", now - 300, true, false),
-            item("2", "Alya", now - 100, false, false),
-            item("3", "Bima", now - 50, true, false),
-            item("4", "Citra", now - 10, false, true),
+            item("1", "Emma", now - 300, true, false),
+            item("2", "Emma", now - 100, false, false),
+            item("3", "Ben", now - 50, true, false),
+            item("4", "Sofia", now - 10, false, true),
             item("5", "Dodi", now - LIFETIME_SECS - 1, false, false),
         ];
         let rows = feed_rows(&feed, now);
         assert_eq!(rows.len(), 3);
         // Newest author first, whatever the section.
-        assert_eq!(rows[0].author_id, "Citra");
+        assert_eq!(rows[0].author_id, "Sofia");
         assert_eq!(rows[0].section(), FeedSection::Muted);
-        let alya = rows.iter().find(|row| row.author_id == "Alya").unwrap();
-        assert_eq!(alya.section(), FeedSection::Recent);
-        assert_eq!(alya.segments, vec![true, false]);
-        assert_eq!(alya.open_index, 1);
-        assert_eq!(alya.unviewed, 1);
-        let bima = rows.iter().find(|row| row.author_id == "Bima").unwrap();
-        assert_eq!(bima.section(), FeedSection::Viewed);
-        assert_eq!(bima.open_index, 0);
+        let emma = rows.iter().find(|row| row.author_id == "Emma").unwrap();
+        assert_eq!(emma.section(), FeedSection::Recent);
+        assert_eq!(emma.segments, vec![true, false]);
+        assert_eq!(emma.open_index, 1);
+        assert_eq!(emma.unviewed, 1);
+        let ben = rows.iter().find(|row| row.author_id == "Ben").unwrap();
+        assert_eq!(ben.section(), FeedSection::Viewed);
+        assert_eq!(ben.open_index, 0);
         assert!(has_unviewed(&feed, now));
-        let quiet = vec![item("9", "Citra", now - 10, false, true)];
+        let quiet = vec![item("9", "Sofia", now - 10, false, true)];
         assert!(!has_unviewed(&quiet, now));
     }
 
@@ -6113,12 +6113,12 @@ mod tests {
     fn run_is_oldest_first_and_expired_items_leave() {
         let now = 1_000_000;
         let feed = vec![
-            item("2", "Alya", now - 100, false, false),
-            item("1", "Alya", now - 300, true, false),
-            item("3", "Bima", now - 50, false, false),
-            item("0", "Alya", now - LIFETIME_SECS, false, false),
+            item("2", "Emma", now - 100, false, false),
+            item("1", "Emma", now - 300, true, false),
+            item("3", "Ben", now - 50, false, false),
+            item("0", "Emma", now - LIFETIME_SECS, false, false),
         ];
-        let run = status_run(&feed, Some("Alya"), now);
+        let run = status_run(&feed, Some("Emma"), now);
         let ids: Vec<&str> = run.iter().map(|item| item.id.as_str()).collect();
         assert_eq!(ids, vec!["1", "2"]);
         assert!(!item("x", "A", now - LIFETIME_SECS, false, false).is_live(now));
@@ -6212,7 +6212,7 @@ mod tests {
 
     #[test]
     fn preview_reads_text_caption_or_kind_label() {
-        let mut photo = item("1", "Alya", 0, false, false);
+        let mut photo = item("1", "Emma", 0, false, false);
         photo.kind = StatusKind::Photo {
             image: None,
             caption: "  sunset ".to_owned(),
@@ -6222,11 +6222,11 @@ mod tests {
         photo.kind =
             StatusKind::Photo { image: None, caption: String::new(), fetch: MediaFetch::Loading };
         assert_eq!(photo.preview(Locale::En), "Photo");
-        let mut voice = item("2", "Alya", 0, false, false);
+        let mut voice = item("2", "Emma", 0, false, false);
         voice.kind = StatusKind::Voice { seconds: 12 };
         assert_eq!(voice.preview(Locale::En), "Voice message");
         assert_eq!(voice.view_seconds(), VIEW_SECONDS);
-        let mut video = item("3", "Alya", 0, false, false);
+        let mut video = item("3", "Emma", 0, false, false);
         video.kind = StatusKind::Video {
             poster: None,
             caption: String::new(),
@@ -6263,7 +6263,7 @@ mod tests {
         // the backend half back: forward opens the
         // caller's picker, download dispatches its save.
         assert!(!state.apply(
-            &StatusAction::OpenAuthor { author_id: "Alya".to_owned(), open_index: 0 },
+            &StatusAction::OpenAuthor { author_id: "Emma".to_owned(), open_index: 0 },
             Locale::En
         ));
         assert!(state.apply(&StatusAction::ToggleViewerMenu, Locale::En));
@@ -6332,7 +6332,7 @@ mod tests {
     fn viewer_clock_pauses_steps_and_closes_at_the_end() {
         let mut state = StatusState::new();
         assert!(!state.apply(
-            &StatusAction::OpenAuthor { author_id: "Alya".to_owned(), open_index: 0 },
+            &StatusAction::OpenAuthor { author_id: "Emma".to_owned(), open_index: 0 },
             Locale::En
         ));
         assert_eq!(state.tick_viewer(2.0, 2, VIEW_SECONDS), ViewerTick::Playing);
@@ -6362,21 +6362,21 @@ mod tests {
     fn viewer_reply_reaction_and_delete_guards() {
         let mut state = StatusState::new();
         state.apply(
-            &StatusAction::OpenAuthor { author_id: "Alya".to_owned(), open_index: 0 },
+            &StatusAction::OpenAuthor { author_id: "Emma".to_owned(), open_index: 0 },
             Locale::En,
         );
         // Empty reply is eaten; a real one hands back once.
         assert!(state.apply(
             &StatusAction::SendReply {
                 id: "1".to_owned(),
-                author_id: "Alya".to_owned(),
+                author_id: "Emma".to_owned(),
                 text: "  ".to_owned(),
             },
             Locale::En
         ));
         let send = StatusAction::SendReply {
             id: "1".to_owned(),
-            author_id: "Alya".to_owned(),
+            author_id: "Emma".to_owned(),
             text: "nice".to_owned(),
         };
         assert!(!state.apply(&send, Locale::En));
@@ -6390,7 +6390,7 @@ mod tests {
         assert!(!state.apply(
             &StatusAction::ReactHeart {
                 id: "1".to_owned(),
-                author_id: "Alya".to_owned(),
+                author_id: "Emma".to_owned(),
                 active: false,
             },
             Locale::En
@@ -6541,7 +6541,7 @@ mod tests {
         // shorter than the draft would strand a pick.
         let contacts = vec![StatusContact {
             id: "628111222333@s.whatsapp.net".to_owned(),
-            name: "Alya".to_owned(),
+            name: "Emma".to_owned(),
             photo: None,
         }];
         let draft = vec![
@@ -6552,7 +6552,7 @@ mod tests {
         assert_eq!(
             picker_chip_entries(&draft, &contacts),
             vec![
-                ("628111222333@s.whatsapp.net".to_owned(), "Alya".to_owned()),
+                ("628111222333@s.whatsapp.net".to_owned(), "Emma".to_owned()),
                 (
                     "6281234567890@s.whatsapp.net".to_owned(),
                     "+628 \u{2022}\u{2022}\u{2022} 7890".to_owned()
@@ -6594,7 +6594,7 @@ mod tests {
             Some(a11y::NumericValue { value: 50.0, min: 0.0, max: 100.0, step: None }),
         );
         assert_eq!(progress.numeric.map(|numeric| numeric.value), Some(50.0));
-        let row = a11y::list_item("Alya, Today at 14:31, 1 unviewed", true, 2, 5);
+        let row = a11y::list_item("Emma, Today at 14:31, 1 unviewed", true, 2, 5);
         assert_eq!(row.selected, Some(true));
         assert_eq!(row.position_in_set, Some(2));
     }

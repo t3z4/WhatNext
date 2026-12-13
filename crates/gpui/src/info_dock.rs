@@ -4569,23 +4569,23 @@ mod tests {
             "Verifikasi kode keamanan"
         );
         assert_eq!(
-            encryption_prose(Locale::En, false, "Sari", false),
-            "Messages with Sari are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session with this contact has been established, and then you can compare it with the code on their device."
+            encryption_prose(Locale::En, false, "Sara", false),
+            "Messages with Sara are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session with this contact has been established, and then you can compare it with the code on their device."
         );
         assert_eq!(
-            encryption_prose(Locale::En, true, "Sari", false),
+            encryption_prose(Locale::En, true, "Sara", false),
             "Messages to yourself are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session has been established, and then you can compare it with the code on your other device."
         );
         assert_eq!(
-            encryption_prose(Locale::En, false, "Sari", true),
-            "To verify that messages with Sari are end-to-end encrypted, scan or upload this code on their device. You can also compare the numbers above directly."
+            encryption_prose(Locale::En, false, "Sara", true),
+            "To verify that messages with Sara are end-to-end encrypted, scan or upload this code on their device. You can also compare the numbers above directly."
         );
         assert_eq!(
-            encryption_prose(Locale::Id, false, "Sari", false),
-            "Pesan dengan Sari terenkripsi end-to-end. Kode keamanan untuk chat ini belum tersedia di perangkat ini: kode akan muncul di sini setelah sesi end-to-end dengan kontak ini dibuat, lalu Anda dapat membandingkannya dengan kode di perangkat mereka."
+            encryption_prose(Locale::Id, false, "Sara", false),
+            "Pesan dengan Sara terenkripsi end-to-end. Kode keamanan untuk chat ini belum tersedia di perangkat ini: kode akan muncul di sini setelah sesi end-to-end dengan kontak ini dibuat, lalu Anda dapat membandingkannya dengan kode di perangkat mereka."
         );
         assert_eq!(
-            encryption_prose(Locale::Id, true, "Sari", true),
+            encryption_prose(Locale::Id, true, "Sara", true),
             "Untuk memverifikasi bahwa pesan ke diri Anda sendiri terenkripsi secara end-to-end, pindai atau unggah kode ini di perangkat lain Anda. Anda juga dapat membandingkan angka di atas secara langsung."
         );
     }
@@ -4647,7 +4647,7 @@ mod tests {
     }
 
     /// The community standing resolves from the model
-    /// the backend holds: the demo group in Informatika
+    /// the backend holds: the demo group in Computer Science 26
     /// 26 names it with no sibling beside it, a sibling
     /// and the announcement group stand in roster order
     /// with this chat never among them, and a direct
@@ -4658,7 +4658,7 @@ mod tests {
         let model = crate::model::DemoModel::demo();
         let (name, siblings) = community_standing(model.communities(), model.chats(), ChatId(2))
             .expect("demo standing");
-        assert_eq!(name, "Informatika 26");
+        assert_eq!(name, "Computer Science 26");
         assert!(siblings.is_empty(), "the only joined group has no sibling");
         // A synthetic roster: this group, the announcement
         // group and two more joined groups stand in roster
@@ -4708,7 +4708,7 @@ mod tests {
             .expect("another demo group");
         let siblings = [sibling];
         let mut props = InfoDockProps::new(Theme::dark(), chat);
-        props.community = Some(CommunitySection { name: "Informatika 26", siblings: &siblings });
+        props.community = Some(CommunitySection { name: "Computer Science 26", siblings: &siblings });
         let labels: Vec<String> = root_items(&props)
             .iter()
             .filter_map(|item| match item {
@@ -4720,7 +4720,7 @@ mod tests {
         let at = |label: &str| labels.iter().position(|standing| standing == label);
         let exit = at("Exit group").expect("exit row");
         let word = at("Community").expect("community word");
-        let line = at("Community \u{b7} Informatika 26").expect("community line");
+        let line = at("Community \u{b7} Computer Science 26").expect("community line");
         let row = at(&sibling.name).expect("sibling row");
         assert!(exit < word && word < line && line < row, "{labels:?}");
         props.community = None;
@@ -5080,7 +5080,7 @@ mod tests {
             assert_ne!(id, key, "{key} resolves to itself");
             assert_ne!(id, i18n::t(key, Locale::En), "{key} did not localize");
         }
-        assert_eq!(i18n::tf("profile.block_named", Locale::Id, &[("name", "Sari")]), "Blokir Sari");
+        assert_eq!(i18n::tf("profile.block_named", Locale::Id, &[("name", "Sara")]), "Blokir Sara");
         assert_eq!(i18n::tf("profile.members_count", Locale::Id, &[("count", "12")]), "12 peserta");
     }
 
@@ -5127,11 +5127,11 @@ mod tests {
             off,
             plain,
             a11y::button(i18n::tf("profile.see_all_more", Locale::Id, &[("count", "3")])),
-            member_a11y(Locale::Id, "Sari", "", true),
-            member_a11y(Locale::Id, "Bimo", "+62 812", false),
+            member_a11y(Locale::Id, "Sara", "", true),
+            member_a11y(Locale::Id, "Liam", "+62 812", false),
             a11y::button(i18n::t("profile.add_member_tag", Locale::Id)),
             tab,
-            starred_a11y("Sari", "12.30", "halo"),
+            starred_a11y("Sara", "12.30", "hello"),
             a11y::radio(Disappearing::Days7.label(Locale::Id), true, 3, 4),
             a11y::search_input(
                 i18n::t("profile.search_members", Locale::Id),
@@ -5145,8 +5145,8 @@ mod tests {
             ),
             a11y::button(i18n::t("common.save", Locale::Id)),
             radio_node,
-            named_a11y(i18n::t("profile.approve", Locale::Id), "Sari"),
-            named_a11y(i18n::t("profile.add_participant", Locale::Id), "Bimo"),
+            named_a11y(i18n::t("profile.approve", Locale::Id), "Sara"),
+            named_a11y(i18n::t("profile.add_participant", Locale::Id), "Liam"),
         ];
         for node in &nodes {
             assert!(node.validate().is_empty(), "{node:?} fails its own audit");
@@ -5155,9 +5155,9 @@ mod tests {
                 "{node:?} has no accessible name"
             );
         }
-        assert_eq!(nodes[4].label.as_deref(), Some("Sari, Admin"));
-        assert_eq!(nodes[14].label.as_deref(), Some("Setujui: Sari"));
-        assert_eq!(nodes[15].label.as_deref(), Some("Tambah peserta: Bimo"));
+        assert_eq!(nodes[4].label.as_deref(), Some("Sara, Admin"));
+        assert_eq!(nodes[14].label.as_deref(), Some("Setujui: Sara"));
+        assert_eq!(nodes[15].label.as_deref(), Some("Tambah peserta: Liam"));
         assert_eq!(nodes[10].value.as_deref(), Some("sar"));
         assert_eq!(nodes[11].value.as_deref(), Some("ketua"));
     }

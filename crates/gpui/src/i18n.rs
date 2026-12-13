@@ -4197,12 +4197,12 @@ mod tests {
     #[test]
     fn tf_fills_placeholders_in_one_pass() {
         assert_eq!(
-            tf("chats.typing_named", Locale::En, &[("name", "Citra")]),
-            "Citra is typing..."
+            tf("chats.typing_named", Locale::En, &[("name", "Sofia")]),
+            "Sofia is typing..."
         );
         assert_eq!(
-            tf("chats.typing_named", Locale::Id, &[("name", "Citra")]),
-            "Citra sedang mengetik..."
+            tf("chats.typing_named", Locale::Id, &[("name", "Sofia")]),
+            "Sofia sedang mengetik..."
         );
         // A value carrying another placeholder's text stays
         // verbatim; an unsupplied placeholder is left standing.

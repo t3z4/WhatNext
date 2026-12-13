@@ -6332,7 +6332,7 @@ mod tests {
         let now = (3 * 24 * 60 + 18 * 60 + 42) * 60;
         let missed = entry(
             "3",
-            "citra",
+            "sofia",
             CallKind::Voice,
             Direction::Incoming,
             true,
@@ -6345,7 +6345,7 @@ mod tests {
         // Beyond the week a real missed call keeps its
         // calendar date, the native older-row form.
         let unix = 1_792_838_820;
-        let old = entry("4", "citra", CallKind::Voice, Direction::Incoming, true, unix, 0);
+        let old = entry("4", "sofia", CallKind::Voice, Direction::Incoming, true, unix, 0);
         assert_eq!(
             missed_subtitle(&old, unix + 30 * 86_400, 480, Locale::En),
             "Missed \u{00b7} 24/10/2026"
@@ -6376,13 +6376,13 @@ mod tests {
 
     #[test]
     fn search_matches_name_username_and_phone_digits() {
-        assert!(search_matches("Alya Prameswari", None, "alya"));
-        assert!(search_matches("Alya Prameswari", None, "@alya"));
-        assert!(search_matches("Alya", Some("+62 812-3456"), "8123456"));
+        assert!(search_matches("Emma Wilson", None, "emma"));
+        assert!(search_matches("Emma Wilson", None, "@emma"));
+        assert!(search_matches("Emma", Some("+62 812-3456"), "8123456"));
         assert!(search_matches("+62 812 3456", None, "+62 812"));
-        assert!(!search_matches("Alya", Some("+62 812"), "62"), "two digits never match by number");
-        assert!(!search_matches("Alya", None, "bima"));
-        assert!(search_matches("Alya", None, "  "));
+        assert!(!search_matches("Emma", Some("+62 812"), "62"), "two digits never match by number");
+        assert!(!search_matches("Emma", None, "ben"));
+        assert!(search_matches("Emma", None, "  "));
     }
 
     #[test]
@@ -6449,7 +6449,7 @@ mod tests {
                     theme,
                     Locale::En,
                     "probe-search",
-                    "alya",
+                    "emma",
                     "Search",
                     Field::PanelSearch,
                     None,
@@ -6493,15 +6493,15 @@ mod tests {
 
     #[test]
     fn favorites_and_picker_follow_the_roster_rules() {
-        let mut fav = contact("1", "Alya");
+        let mut fav = contact("1", "Emma");
         fav.favorite = true;
-        let mut locked = contact("2", "Bima");
+        let mut locked = contact("2", "Ben");
         locked.favorite = true;
         locked.locked = true;
         let mut channel = contact("3", "News");
         channel.favorite = true;
         channel.channel = true;
-        let plain = contact("4", "Citra");
+        let plain = contact("4", "Sofia");
         let contacts = vec![fav, locked, channel, plain];
         let favorites: Vec<&str> =
             favorite_contacts(&contacts, "").iter().map(|c| c.id.as_str()).collect();
@@ -6555,7 +6555,7 @@ mod tests {
         assert!(!link_shaped("call.whatsapp.com/video/abc"));
         assert!(!link_shaped("https://call.whatsapp.com/"));
         assert!(!link_shaped("https://call.whatsapp.com/video/a b"));
-        assert_eq!(link_creator_name(Some("Alya"), Locale::En), "Alya");
+        assert_eq!(link_creator_name(Some("Emma"), Locale::En), "Emma");
         assert_eq!(link_creator_name(Some("62812@s.whatsapp.net"), Locale::En), "Unknown");
         assert_eq!(link_creator_name(None, Locale::Id), "Tidak dikenal");
     }
@@ -6677,7 +6677,7 @@ mod tests {
         assert!(state.apply(CallsAction::PreviewLink), "same text, no repeat dispatch");
         state.note_link_preview(LinkPreview {
             url: "https://call.whatsapp.com/video/abc".to_owned(),
-            creator: "Alya".to_owned(),
+            creator: "Emma".to_owned(),
             kind: CallKind::Video,
             waiting_room: true,
         });
@@ -6697,7 +6697,7 @@ mod tests {
         PendingIncoming {
             call_id: id.to_owned(),
             peer_id: "a".to_owned(),
-            title: "Alya".to_owned(),
+            title: "Emma".to_owned(),
             kind: CallKind::Voice,
             group: false,
             started_at: 100,
@@ -6745,7 +6745,7 @@ mod tests {
         let call = ActiveCall::fresh(
             "9",
             "a",
-            "Alya",
+            "Emma",
             CallKind::Video,
             CallShape { outgoing: true, group: false, link: false },
             100,
@@ -6756,7 +6756,7 @@ mod tests {
             !state.note_outgoing(ActiveCall::fresh(
                 "10",
                 "b",
-                "Bima",
+                "Ben",
                 CallKind::Voice,
                 CallShape { outgoing: true, group: false, link: false },
                 100,
@@ -6790,7 +6790,7 @@ mod tests {
         let mut call = ActiveCall::fresh(
             "1",
             "a",
-            "Alya",
+            "Emma",
             CallKind::Voice,
             CallShape { outgoing: true, group: true, link: false },
             100,
@@ -6849,12 +6849,12 @@ mod tests {
             100,
         );
         call.phase = CallPhase::Active;
-        let mut alya = Participant::new("a", "Alya");
-        alya.reaction = Some(REACTIONS[1].to_owned());
-        call.participants = vec![alya];
+        let mut emma = Participant::new("a", "Emma");
+        emma.reaction = Some(REACTIONS[1].to_owned());
+        call.participants = vec![emma];
         call.note_invite_send("b");
         call.stage_participant = Some("gone".to_owned());
-        call.apply_roster(vec![Participant::new("a", "Alya"), Participant::new("b", "Bima")]);
+        call.apply_roster(vec![Participant::new("a", "Emma"), Participant::new("b", "Ben")]);
         assert_eq!(
             call.participants[0].reaction.as_deref(),
             Some(REACTIONS[1]),
@@ -6907,7 +6907,7 @@ mod tests {
         // their tile on the next frame; the stage copy
         // retires exactly once and the tile proves the
         // camera standing.
-        let orphaned = call.apply_roster(vec![Participant::new("a", "Alya")]);
+        let orphaned = call.apply_roster(vec![Participant::new("a", "Emma")]);
         assert!(orphaned.is_empty(), "a listed participant orphans nothing");
         let replaced = call.apply_remote_frame(Some("a"), frame());
         assert_eq!(replaced.len(), 1, "the stage copy retires");
@@ -6916,7 +6916,7 @@ mod tests {
         // A roster snapshot preserves the tile frame and
         // its proven standing; dropping the participant
         // hands the frame back for retirement.
-        let orphaned = call.apply_roster(vec![Participant::new("a", "Alya")]);
+        let orphaned = call.apply_roster(vec![Participant::new("a", "Emma")]);
         assert!(orphaned.is_empty());
         assert!(call.participants[0].frame.is_some() && call.participants[0].video_on);
         let orphaned = call.apply_roster(Vec::new());
@@ -6951,22 +6951,22 @@ mod tests {
             100,
         );
         call.phase = CallPhase::Active;
-        let mut alya = Participant::new("a", "Alya");
-        alya.video_on = true;
-        call.participants = vec![alya, Participant::new("b", "Bima")];
-        // Bima's frame stands on the stage while Alya holds
-        // the holder rule: the caption names Bima, whose
-        // picture paints, never Alya.
+        let mut emma = Participant::new("a", "Emma");
+        emma.video_on = true;
+        call.participants = vec![emma, Participant::new("b", "Ben")];
+        // Ben's frame stands on the stage while Emma holds
+        // the holder rule: the caption names Ben, whose
+        // picture paints, never Emma.
         call.stage_frame = Some(frame());
         call.stage_frame_at = Some(Instant::now());
         call.stage_sender = Some("b".to_owned());
-        assert_eq!(call.stage_caption(Locale::En).as_deref(), Some("Bima"));
-        // Bima leaves the roster: the stage frame orphans
+        assert_eq!(call.stage_caption(Locale::En).as_deref(), Some("Ben"));
+        // Ben leaves the roster: the stage frame orphans
         // for retirement exactly once and the sender clears.
-        let orphaned = call.apply_roster(vec![Participant::new("a", "Alya")]);
+        let orphaned = call.apply_roster(vec![Participant::new("a", "Emma")]);
         assert_eq!(orphaned.len(), 1, "the departed sender's stage frame retires");
         assert!(call.stage_frame.is_none() && call.stage_sender.is_none());
-        assert!(call.apply_roster(vec![Participant::new("a", "Alya")]).is_empty());
+        assert!(call.apply_roster(vec![Participant::new("a", "Emma")]).is_empty());
     }
 
     #[test]
@@ -6985,12 +6985,12 @@ mod tests {
             100,
         );
         call.phase = CallPhase::Active;
-        call.participants = vec![Participant::new("a", "Alya"), Participant::new("b", "Bima")];
+        call.participants = vec![Participant::new("a", "Emma"), Participant::new("b", "Ben")];
         assert!(call.apply_remote_frame(Some("a"), frame()).is_empty());
         assert!(call.apply_remote_frame(Some("b"), frame()).is_empty());
         assert!(call.remote_video_on);
-        // Alya's camera stops inside the group: her frame
-        // ages past the bound while Bima's stays fresh, so
+        // Emma's camera stops inside the group: her frame
+        // ages past the bound while Ben's stays fresh, so
         // only her tile falls back and only her session is
         // named for dropping.
         let now = Instant::now();
@@ -7001,7 +7001,7 @@ mod tests {
         assert_eq!(senders, [Some("a".to_owned())]);
         assert!(call.participants[0].frame.is_none() && !call.participants[0].video_on);
         assert!(call.participants[1].frame.is_some() && call.participants[1].video_on);
-        assert!(call.remote_video_on, "Bima still sends");
+        assert!(call.remote_video_on, "Ben still sends");
         // The stage slot expires the same way, and with no
         // frame left the remote-on standing falls too.
         call.participants[1].frame_at = Some(now - Duration::from_secs(3));
@@ -7025,7 +7025,7 @@ mod tests {
         call.phase = CallPhase::Active;
         let mut me = Participant::new("me", "You");
         me.is_self = true;
-        let mut video = Participant::new("v", "Vina");
+        let mut video = Participant::new("v", "Vera");
         video.video_on = true;
         let plain = Participant::new("p", "Putra");
         call.participants = vec![me, plain, video];
@@ -7051,7 +7051,7 @@ mod tests {
             a11y::tab("Missed", true, 2, 2),
             a11y::radio("Video call link", true, 1, 2),
             a11y::switch("Require approval to join", false),
-            a11y::list_item("Alya (2), Yesterday, 18:47", false, 1, 5),
+            a11y::list_item("Emma (2), Yesterday, 18:47", false, 1, 5),
             a11y::dialog("New call"),
             a11y::search_input("Search", "", "Search"),
         ] {

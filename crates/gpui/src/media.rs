@@ -8043,13 +8043,13 @@ mod tests {
         assert!(state.toggle(ChatId(5)));
         assert!(state.toggle(ChatId(6)));
         let targets = vec![
-            ForwardTarget { chat_id: ChatId(1), name: "Alya".to_owned(), avatar: None },
-            ForwardTarget { chat_id: ChatId(2), name: "Bimo".to_owned(), avatar: None },
+            ForwardTarget { chat_id: ChatId(1), name: "Emma".to_owned(), avatar: None },
+            ForwardTarget { chat_id: ChatId(2), name: "Liam".to_owned(), avatar: None },
         ];
         state.query = "aly".to_owned();
         let visible = state.visible(&targets);
         assert_eq!(visible.len(), 1);
-        assert_eq!(visible[0].name, "Alya");
+        assert_eq!(visible[0].name, "Emma");
         // A status picker sends on picks alone, no
         // messages standing behind it.
         let mut status = ForwardState::new_status(StatusId(7));
@@ -8059,7 +8059,7 @@ mod tests {
     }
 
     fn item(id: u64, kind: MediaKind) -> MediaItem {
-        let mut item = MediaItem::photo(id, "Alya", "Today");
+        let mut item = MediaItem::photo(id, "Emma", "Today");
         item.kind = kind;
         item
     }
@@ -8067,7 +8067,7 @@ mod tests {
     fn sample() -> Vec<MediaItem> {
         let mut photo = item(1, MediaKind::Photo);
         photo.chat = Some(ChatId(1));
-        photo.chat_name = "Alya".to_string();
+        photo.chat_name = "Emma".to_string();
         photo.caption = "hero slice".to_string();
         let mut video = item(2, MediaKind::Video { duration_secs: 65 });
         video.chat = Some(ChatId(1));
@@ -8267,7 +8267,7 @@ mod tests {
     #[test]
     fn gallery_filters_by_scope_tab_and_query() {
         let items = sample();
-        let mut gallery = GalleryState::for_chat(ChatId(1), "Alya");
+        let mut gallery = GalleryState::for_chat(ChatId(1), "Emma");
         assert_eq!(gallery.visible(&items).len(), 1, "photos tab, one chat");
         assert_eq!(gallery.counts(&items).total(), 2);
         gallery.set_tab(GalleryTab::Videos);

@@ -15386,10 +15386,10 @@ mod tests {
 
     fn community_seeded() -> (LiveBackend, MpscReceiver<WireCommand>, CommunityId) {
         let (mut live, cmd_rx) = manual();
-        let mut parent = live_chat(COMMUNITY, "Informatika 26", LiveChatKind::Group, 1_700_000_400);
+        let mut parent = live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
         parent.is_parent = true;
         parent.parent_jid = Some(COMMUNITY.to_owned());
-        parent.preview = "Praktikum pindah lab".to_owned();
+        parent.preview = "Lab session moved".to_owned();
         live.apply_wire_event(WireEvent::ChatUpsert(parent));
         let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_200);
         subgroup.parent_jid = Some(COMMUNITY.to_owned());
@@ -15397,7 +15397,7 @@ mod tests {
         live.apply_wire_event(WireEvent::ParticipatingCommunities {
             communities: vec![CommunityOverview {
                 jid: COMMUNITY.to_owned(),
-                name: Some("Informatika 26".to_owned()),
+                name: Some("Computer Science 26".to_owned()),
                 description: Some("Komunitas angkatan".to_owned()),
                 participant_count: Some(114),
             }],
@@ -15416,7 +15416,7 @@ mod tests {
                 id,
                 DM,
                 Some("Sarah Miller".to_owned()),
-                "halo",
+                "hello",
                 1_700_000_400,
                 false,
             );
@@ -15539,7 +15539,7 @@ mod tests {
                 },
                 CommunitySubgroupInfo {
                     jid: "120207333333333333@g.us".to_owned(),
-                    subject: "Praktikum".to_owned(),
+                    subject: "Physics Lab".to_owned(),
                     participant_count: Some(38),
                     is_default_sub_group: false,
                     is_general_chat: false,
@@ -15551,18 +15551,18 @@ mod tests {
             chat_jid: COMMUNITY.to_owned(),
             members: vec![
                 (DM.to_owned(), "Sarah Miller".to_owned(), false, None),
-                ("10000000002@s.whatsapp.net".to_owned(), "Bimo".to_owned(), true, None),
+                ("10000000002@s.whatsapp.net".to_owned(), "Liam".to_owned(), true, None),
             ],
             own_admin: true,
             own_label: None,
         });
         let community = &live.communities()[0];
         assert_eq!(community.description.as_deref(), Some("Komunitas angkatan"));
-        assert_eq!(community.announcement, "Praktikum pindah lab");
+        assert_eq!(community.announcement, "Lab session moved");
         assert!(community.announcement_chat.is_some());
         assert_eq!(community.groups.len(), 1);
         assert_eq!(community.other_groups.len(), 1);
-        assert_eq!(community.other_groups[0].name, "Praktikum");
+        assert_eq!(community.other_groups[0].name, "Physics Lab");
         assert_eq!(community.members.len(), 2);
         assert!(community.own_admin);
 
@@ -15586,7 +15586,7 @@ mod tests {
                 community_jid: COMMUNITY.to_owned(),
                 subgroups: vec![CommunitySubgroupInfo {
                     jid: "120207333333333333@g.us".to_owned(),
-                    subject: "Praktikum".to_owned(),
+                    subject: "Physics Lab".to_owned(),
                     participant_count: Some(38),
                     is_default_sub_group: false,
                     is_general_chat: false,
@@ -15621,13 +15621,13 @@ mod tests {
 
         // Create subgroup settles on its answer and files
         // the group under the community.
-        live.create_community_subgroup(id, "Tugas").unwrap();
+        live.create_community_subgroup(id, "Homework").unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
-            Ok(WireCommand::CreateCommunitySubgroup { ref name, .. }) if name == "Tugas"
+            Ok(WireCommand::CreateCommunitySubgroup { ref name, .. }) if name == "Homework"
         ));
         let mut created =
-            live_chat("120207444444444444@g.us", "Tugas", LiveChatKind::Group, 1_700_000_500);
+            live_chat("120207444444444444@g.us", "Homework", LiveChatKind::Group, 1_700_000_500);
         created.parent_jid = Some(COMMUNITY.to_owned());
         live.apply_wire_event(WireEvent::CommunitySubgroupCreated {
             community_jid: COMMUNITY.to_owned(),
@@ -15706,18 +15706,18 @@ mod tests {
 
         // Create settles on CommunityCreated and files the
         // pending description.
-        live.create_community("Kelas Pagi", Some("Info kelas")).unwrap();
+        live.create_community("Morning Class", Some("Class info")).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::CreateCommunity { .. })));
         live.apply_wire_event(WireEvent::CommunityCreated {
             jid: "120207555555555555@g.us".to_owned(),
-            name: "Kelas Pagi".to_owned(),
+            name: "Morning Class".to_owned(),
         });
         let created = live
             .communities()
             .into_iter()
-            .find(|community| community.name == "Kelas Pagi")
+            .find(|community| community.name == "Morning Class")
             .unwrap();
-        assert_eq!(created.description.as_deref(), Some("Info kelas"));
+        assert_eq!(created.description.as_deref(), Some("Class info"));
         assert!(created.own_admin);
         assert!(live.drain_events().iter().any(|event| matches!(
             event,
@@ -15790,7 +15790,7 @@ mod tests {
         live.apply_wire_event(WireEvent::GroupInviteInfo {
             link: "https://chat.whatsapp.com/abc".to_owned(),
             group_jid: COMMUNITY.to_owned(),
-            title: "Informatika 26".to_owned(),
+            title: "Computer Science 26".to_owned(),
             member_count: 114,
             description: None,
             creator_jid: None,
@@ -15799,7 +15799,7 @@ mod tests {
         assert!(events.iter().any(|event| matches!(
             event,
             PortEvent::InvitePreviewReady(preview)
-                if preview.title == "Informatika 26" && preview.community
+                if preview.title == "Computer Science 26" && preview.community
         )));
 
         live.join_by_invite_link("https://chat.whatsapp.com/abc").unwrap();
@@ -16931,7 +16931,7 @@ mod tests {
             [("m1", 1_700_000_100, true), ("m2", 1_700_000_200, true), ("m3", 1_700_000_300, false)]
         {
             let mut message =
-                LiveMessage::text(id, GROUP, Some("Bimo".to_owned()), "ping", timestamp, false);
+                LiveMessage::text(id, GROUP, Some("Liam".to_owned()), "ping", timestamp, false);
             if mentions_me {
                 message.mentions = vec!["10000000000@s.whatsapp.net".to_owned()];
             }
@@ -17055,14 +17055,14 @@ mod tests {
         let (mut live, _cmd_rx) = manual();
         let mut group = live_chat(GROUP, "Weekend Plans", LiveChatKind::Group, 1_700_000_300);
         group.archived = true;
-        group.preview = "Praktikum pindah lab".to_owned();
-        group.preview_sender = Some("Dani Joest".to_owned());
+        group.preview = "Lab session moved".to_owned();
+        group.preview_sender = Some("Dani Jones".to_owned());
         live.apply_wire_event(WireEvent::ChatUpsert(group));
         assert!(live.chats(ChatFilter::All, "").is_empty(), "unsearched All hides archived");
         let found = live.chats(ChatFilter::All, "plans weekend");
         assert_eq!(found.len(), 1, "archived title, reversed words");
-        assert_eq!(found[0].preview, "Praktikum pindah lab");
-        assert_eq!(found[0].preview_sender.as_deref(), Some("Dani Joest"));
+        assert_eq!(found[0].preview, "Lab session moved");
+        assert_eq!(found[0].preview_sender.as_deref(), Some("Dani Jones"));
         assert_eq!(live.chats(ChatFilter::All, "dani praktikum").len(), 1);
         assert!(live.chats(ChatFilter::Groups, "weekend").is_empty());
         let mut stale = live_chat(GROUP, "Weekend Plans", LiveChatKind::Group, 1_700_000_100);
@@ -18387,16 +18387,16 @@ mod tests {
         assert_eq!(live.self_contact(), None);
         assert!(live.open_self_chat().is_err(), "no own number, no invented self");
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
-            name: "Rifan T".to_owned(),
+            name: "Alex T".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
             lid: String::new(),
             about: String::new(),
             username: None,
             photo: None,
         }));
-        assert_eq!(live.self_contact(), Some(("Rifan T".to_owned(), "10000000000".to_owned())));
+        assert_eq!(live.self_contact(), Some(("Alex T".to_owned(), "10000000000".to_owned())));
         let id = live.open_self_chat().unwrap();
-        assert_eq!(live.chat(id).unwrap().name, "Rifan T");
+        assert_eq!(live.chat(id).unwrap().name, "Alex T");
         assert!(live.chat(id).unwrap().own, "filed under the own address");
         // Opening again answers the same row.
         assert_eq!(live.open_self_chat().unwrap(), id);
@@ -18443,7 +18443,7 @@ mod tests {
         // becomes the self chat.
         let (mut live, _cmd_rx) = manual();
         for (jid, title) in
-            [("10000000000@s.whatsapp.net", "10000000000"), ("777@lid", "Rifan T"), (DM, "Rifan T")]
+            [("10000000000@s.whatsapp.net", "10000000000"), ("777@lid", "Alex T"), (DM, "Alex T")]
         {
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
                 jid,
@@ -18461,7 +18461,7 @@ mod tests {
         };
         assert_eq!(own_of(&live, "10000000000"), vec![false], "no read-back, no guess");
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
-            name: "Rifan T".to_owned(),
+            name: "Alex T".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
             lid: "777@lid".to_owned(),
             about: String::new(),
@@ -18469,7 +18469,7 @@ mod tests {
             photo: None,
         }));
         assert_eq!(own_of(&live, "10000000000"), vec![true], "phone form restamps");
-        let mut named = own_of(&live, "Rifan T");
+        let mut named = own_of(&live, "Alex T");
         named.sort_unstable();
         assert_eq!(named, vec![false, true], "LID form stands, same-name contact does not");
         // A roster row filed after the read-back stamps
@@ -18524,12 +18524,12 @@ mod tests {
             info: backend::LiveChannelInfo {
                 channel: listed(1_700_000_000),
                 admin_count: Some(3),
-                follower_names: vec!["Alya".to_owned(), "  ".to_owned(), "Bimo".to_owned()],
+                follower_names: vec!["Emma".to_owned(), "  ".to_owned(), "Liam".to_owned()],
             },
         });
         let info = live.channel_info(channel_id).expect("the fetch filed its record");
         assert_eq!(info.admin_count, Some(3));
-        assert_eq!(info.follower_names, vec!["Alya", "  ", "Bimo"]);
+        assert_eq!(info.follower_names, vec!["Emma", "  ", "Liam"]);
         assert_eq!(live.channels()[0].created_at, minutes(1_700_000_000));
 
         // A list refresh reports no creation day and
@@ -19243,11 +19243,11 @@ mod tests {
         // Create dispatches exactly and files nothing
         // until the created event lands the new channel.
         assert!(live.create_channel("  ", "").is_err());
-        live.create_channel("Kelas Pagi", "Info kelas").unwrap();
+        live.create_channel("Morning Class", "Class info").unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
             Ok(WireCommand::CreateChannel { ref name, ref description })
-                if name == "Kelas Pagi" && description == "Info kelas"
+                if name == "Morning Class" && description == "Class info"
         ));
         assert_eq!(live.channels().len(), 1, "no apply before confirm");
         live.apply_wire_event(WireEvent::ChannelCreateFailed { message: "name taken".to_owned() });
@@ -19260,13 +19260,13 @@ mod tests {
                 message: Some(message),
             } if message == "name taken"
         )));
-        live.create_channel("Kelas Pagi", "Info kelas").unwrap();
+        live.create_channel("Morning Class", "Class info").unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::CreateChannel { .. })));
         live.apply_wire_event(WireEvent::ChannelCreated {
             channel: LiveChannel {
                 jid: "120207222222222222@newsletter".to_owned(),
-                name: "Kelas Pagi".to_owned(),
-                description: "Info kelas".to_owned(),
+                name: "Morning Class".to_owned(),
+                description: "Class info".to_owned(),
                 followers: 0,
                 verified: false,
                 role: backend::LiveChannelRole::Owner,
@@ -19479,11 +19479,11 @@ mod tests {
         assert!(live.create_group("Baru", &[]).is_err());
         assert!(cmd_rx.try_recv().is_err());
 
-        live.create_group("Kelas Baru", &[dm_id]).unwrap();
+        live.create_group("New Class", &[dm_id]).unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
             Ok(WireCommand::CreateGroup { ref name, ref participants })
-                if name == "Kelas Baru" && participants == &[DM.to_owned()]
+                if name == "New Class" && participants == &[DM.to_owned()]
         ));
         // A direct-chat upsert never claims the create;
         // the answering group upsert settles it.
@@ -19499,7 +19499,7 @@ mod tests {
             .any(|event| matches!(event, PortEvent::GroupActionSettled { .. })));
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             GROUP,
-            "Kelas Baru",
+            "New Class",
             LiveChatKind::Group,
             1_700_000_300,
         )));
@@ -19589,7 +19589,7 @@ mod tests {
             chat_jid: GROUP.to_owned(),
             members: vec![
                 ("777000111222:3@lid".to_owned(), String::new(), false, None),
-                ("10000000002@s.whatsapp.net".to_owned(), "Bimo".to_owned(), false, None),
+                ("10000000002@s.whatsapp.net".to_owned(), "Liam".to_owned(), false, None),
             ],
             own_admin: false,
             own_label: None,
@@ -19603,7 +19603,7 @@ mod tests {
         live.chats.get_mut("120207000000000001@g.us").expect("locked group row").chat.locked = true;
         assert_eq!(
             live.common_groups(dm_id),
-            vec![CommonGroup { chat_id: group_id, members_line: "Sarah Miller, Bimo".to_owned() }],
+            vec![CommonGroup { chat_id: group_id, members_line: "Sarah Miller, Liam".to_owned() }],
             "the LID member bridges, the locked and unfetched groups stand down"
         );
         assert!(live.common_groups(group_id).is_empty(), "a group carries no section");
@@ -19651,10 +19651,10 @@ mod tests {
             chat_jid: GROUP.to_owned(),
             members: vec![
                 (DM.to_owned(), String::new(), true, None),
-                ("10000000002@s.whatsapp.net".to_owned(), "Bimo".to_owned(), false, None),
+                ("10000000002@s.whatsapp.net".to_owned(), "Liam".to_owned(), false, None),
             ],
             own_admin: true,
-            own_label: Some("Ketua".to_owned()),
+            own_label: Some("Chair".to_owned()),
         });
         live.apply_wire_event(WireEvent::GroupApprovalState {
             chat_jid: GROUP.to_owned(),
@@ -19675,7 +19675,7 @@ mod tests {
         });
         let info = live.group_info(group_id).expect("group info");
         assert!(info.members_loaded && info.own_admin);
-        assert_eq!(info.own_label.as_deref(), Some("Ketua"));
+        assert_eq!(info.own_label.as_deref(), Some("Chair"));
         assert_eq!(info.members[0].label, "Sarah Miller");
         assert_eq!(info.members[0].chat_id, Some(dm_id));
         assert_eq!(info.permissions.approval, Some(true));
@@ -19875,17 +19875,17 @@ mod tests {
 
         // Own label settles only on its answer; a change
         // from another device follows the member row.
-        live.set_own_member_label(group_id, "Ketua").unwrap();
+        live.set_own_member_label(group_id, "Chair").unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
-            Ok(WireCommand::SetOwnMemberLabel { ref label, .. }) if label == "Ketua"
+            Ok(WireCommand::SetOwnMemberLabel { ref label, .. }) if label == "Chair"
         ));
         assert_eq!(live.group_info(group_id).unwrap().own_label, None);
         live.apply_wire_event(WireEvent::MemberLabelSet {
             chat_jid: GROUP.to_owned(),
-            label: "Ketua".to_owned(),
+            label: "Chair".to_owned(),
         });
-        assert_eq!(live.group_info(group_id).unwrap().own_label.as_deref(), Some("Ketua"));
+        assert_eq!(live.group_info(group_id).unwrap().own_label.as_deref(), Some("Chair"));
 
         // Add with history carries the loaded text
         // records and settles in parts; a retryable
@@ -20053,7 +20053,7 @@ mod tests {
         live.apply_wire_event(WireEvent::ParticipatingCommunities {
             communities: vec![CommunityOverview {
                 jid: COMMUNITY.to_owned(),
-                name: Some("Informatika 26".to_owned()),
+                name: Some("Computer Science 26".to_owned()),
                 description: Some("Announcements".to_owned()),
                 participant_count: Some(114),
             }],
@@ -20722,7 +20722,7 @@ mod tests {
                 },
                 backend::SavedContact {
                     jid: BIMO.to_owned(),
-                    name: "Bimo".to_owned(),
+                    name: "Liam".to_owned(),
                     alt_jids: Vec::new(),
                 },
             ],
@@ -20766,7 +20766,7 @@ mod tests {
                 background_argb,
                 font,
             }) => {
-                assert_eq!(text, "Halo");
+                assert_eq!(text, "Hello");
                 assert_eq!(recipients, vec![BIMO.to_owned()]);
                 assert_eq!(privacy, "denylist");
                 assert_eq!(background_argb, 0xff21_c063);
@@ -20776,14 +20776,14 @@ mod tests {
         }
         assert!(live.own_statuses().is_empty(), "nothing files before the answer");
         live.apply_wire_event(WireEvent::StatusPosted {
-            text: "Halo".to_owned(),
+            text: "Hello".to_owned(),
             message_id: "post1".to_owned(),
         });
         let own = live.own_statuses();
         assert_eq!(own.len(), 1);
         assert_eq!(own[0].kind, StatusKind::Text { background_argb: Some(0xff21_c063), font: 0 });
         assert!(live.drain_events().iter().any(
-            |event| matches!(event, PortEvent::StatusPosted(status) if status.caption == "Halo")
+            |event| matches!(event, PortEvent::StatusPosted(status) if status.caption == "Hello")
         ));
 
         // Delete fans out to the post's own audience and
@@ -20917,7 +20917,7 @@ mod tests {
             status: Box::new(LiveStatus {
                 id: "st-photo".to_owned(),
                 author_jid: BIMO.to_owned(),
-                author_name: Some("Bimo".to_owned()),
+                author_name: Some("Liam".to_owned()),
                 body: String::new(),
                 timestamp: 1_700_000_600,
                 from_me: false,
@@ -21069,26 +21069,26 @@ mod tests {
         assert!(live.create_broadcast_list("A", &["1".to_owned()]).is_err());
         assert!(live.update_broadcast_list(&lists[0].id, "A", &["1".to_owned()]).is_err());
         assert!(live.delete_broadcast_list(&lists[0].id).is_err());
-        assert!(live.send_broadcast_message(chat_id, "halo").is_err());
+        assert!(live.send_broadcast_message(chat_id, "hello").is_err());
         assert!(cmd_rx.try_recv().is_err(), "broadcast writes send nothing");
 
         // Date search over the session cache.
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             "111@s.whatsapp.net",
-            "Alya",
+            "Emma",
             LiveChatKind::Dm,
             1_700_000_000,
         )));
         let day = minutes(1_700_000_000).div_euclid(24 * 60);
         assert!(live.search_messages_on("", Some(day)).is_empty());
-        assert!(live.search_messages_on("halo", Some(day)).is_empty());
+        assert!(live.search_messages_on("hello", Some(day)).is_empty());
     }
 
     #[test]
     fn settings_round_trip_through_profile_and_privacy() {
         let (mut live, cmd_rx) = manual();
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
-            name: "Rifan".to_owned(),
+            name: "Alex".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
             lid: String::new(),
             about: "Hey there".to_owned(),
@@ -21103,13 +21103,13 @@ mod tests {
         // privacy fetch asks once.
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchStatusPrivacy)));
         let settings = live.settings();
-        assert_eq!(settings.profile_name, "Rifan");
+        assert_eq!(settings.profile_name, "Alex");
         assert_eq!(settings.about, "Hey there");
         assert_eq!(settings.last_seen_privacy, Privacy::MyContacts);
         assert!(!settings.read_receipts);
 
         let mut changed = settings;
-        changed.profile_name = "Rifan T".to_owned();
+        changed.profile_name = "Alex T".to_owned();
         changed.last_seen_privacy = Privacy::Nobody;
         changed.read_receipts = true;
         changed.theme = crate::model::Theme::Light;
@@ -21129,7 +21129,7 @@ mod tests {
         ));
         assert!(matches!(
             cmd_rx.try_recv(),
-            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Rifan T"
+            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Alex T"
         ));
         // Theme is a local preference: stored, no wire command.
         assert_eq!(live.settings().theme, crate::model::Theme::Light);
@@ -21418,7 +21418,7 @@ mod tests {
         changed.link_previews = false;
         changed.last_seen_privacy = Privacy::Nobody;
         changed.read_receipts = false;
-        changed.profile_name = "Rifan T".to_owned();
+        changed.profile_name = "Alex T".to_owned();
         live.update_settings(changed).unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
@@ -21464,7 +21464,7 @@ mod tests {
         changed.link_previews = false;
         changed.last_seen_privacy = Privacy::Nobody;
         changed.read_receipts = false;
-        changed.profile_name = "Rifan T".to_owned();
+        changed.profile_name = "Alex T".to_owned();
         changed.chat_doodle = false;
         assert!(live.update_settings(changed).is_err(), "the third dispatch refuses");
         assert!(matches!(
@@ -21478,7 +21478,7 @@ mod tests {
         assert!(!standing.link_previews, "sent previews stand");
         assert_ne!(standing.last_seen_privacy, Privacy::Nobody, "unsent last seen stands");
         assert!(standing.read_receipts, "unsent receipts stand");
-        assert_ne!(standing.profile_name, "Rifan T", "unsent profile stands");
+        assert_ne!(standing.profile_name, "Alex T", "unsent profile stands");
         assert!(standing.chat_doodle, "local rows never assigned on a refused write");
     }
 
@@ -21569,13 +21569,13 @@ mod tests {
         // beside the chat titles the shell adds.
         live.apply_wire_event(WireEvent::SenderNamed {
             sender_jid: "10000000002@s.whatsapp.net".to_owned(),
-            name: "Bima Pushname".to_owned(),
+            name: "Ben Pushname".to_owned(),
         });
         live.apply_wire_event(WireEvent::GroupMembers {
             chat_jid: GROUP.to_owned(),
             members: vec![(
                 "10000000003@s.whatsapp.net".to_owned(),
-                "Citra Member".to_owned(),
+                "Sofia Member".to_owned(),
                 false,
                 None,
             )],
@@ -21585,12 +21585,12 @@ mod tests {
         live.apply_wire_event(WireEvent::SavedContacts {
             contacts: vec![backend::SavedContact {
                 jid: "10000000004@s.whatsapp.net".to_owned(),
-                name: "Dewi Saved".to_owned(),
+                name: "Dana Saved".to_owned(),
                 alt_jids: Vec::new(),
             }],
         });
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
-            name: "Rifan Owner".to_owned(),
+            name: "Alex Owner".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
             lid: String::new(),
             about: String::new(),
@@ -21604,7 +21604,7 @@ mod tests {
         });
         let names = live.spell_names();
         for expected in
-            ["Sarah Miller", "Bima Pushname", "Citra Member", "Dewi Saved", "Rifan Owner"]
+            ["Sarah Miller", "Ben Pushname", "Sofia Member", "Dana Saved", "Alex Owner"]
         {
             assert!(names.iter().any(|name| name == expected), "{expected} in {names:?}");
         }
@@ -21673,7 +21673,7 @@ mod tests {
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchParticipatingCommunities)));
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchOwnProfile)));
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
-            name: "Rifan".to_owned(),
+            name: "Alex".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
             lid: String::new(),
             about: "Building whatNext".to_owned(),
@@ -21707,7 +21707,7 @@ mod tests {
                 photo: None,
             })
         };
-        live.apply_wire_event(profile("Rifan", "Hey there"));
+        live.apply_wire_event(profile("Alex", "Hey there"));
         live.drain_events();
         assert_eq!(live.settings().username.as_deref(), Some("rifan"));
 
@@ -21715,19 +21715,19 @@ mod tests {
         // standing settings keep the confirmed values, and
         // a second save is refused while one is in flight.
         let mut changed = live.settings();
-        changed.profile_name = "Rifan T".to_owned();
+        changed.profile_name = "Alex T".to_owned();
         live.update_settings(changed.clone()).unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
-            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Rifan T"
+            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Alex T"
         ));
-        assert_eq!(live.settings().profile_name, "Rifan", "no optimistic rename");
+        assert_eq!(live.settings().profile_name, "Alex", "no optimistic rename");
         assert!(live.update_settings(changed).is_err(), "second save refused");
         assert!(cmd_rx.try_recv().is_err());
 
         // A stale fetch answer with the old values settles
         // nothing.
-        live.apply_wire_event(profile("Rifan", "Hey there"));
+        live.apply_wire_event(profile("Alex", "Hey there"));
         assert!(
             !live
                 .drain_events()
@@ -21745,7 +21745,7 @@ mod tests {
             success: false,
             message: Some("Profile change failed: connection lost.".to_owned()),
         }));
-        live.apply_wire_event(profile("Rifan", "Hey there"));
+        live.apply_wire_event(profile("Alex", "Hey there"));
         assert!(
             !live
                 .drain_events()
@@ -21753,7 +21753,7 @@ mod tests {
                 .any(|event| matches!(event, PortEvent::OwnProfileSaveSettled { .. })),
             "the reconciling read must not complete a failed save"
         );
-        assert_eq!(live.settings().profile_name, "Rifan");
+        assert_eq!(live.settings().profile_name, "Alex");
 
         // A fresh save settles success on the read-back
         // carrying its fields, and only then do the
@@ -21767,7 +21767,7 @@ mod tests {
                 if about == "Building whatNext"
         ));
         assert_eq!(live.settings().about, "Hey there");
-        live.apply_wire_event(profile("Rifan", "Building whatNext"));
+        live.apply_wire_event(profile("Alex", "Building whatNext"));
         let events = live.drain_events();
         assert!(events.contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));
         assert_eq!(live.settings().about, "Building whatNext");
@@ -21790,7 +21790,7 @@ mod tests {
         ));
         assert_eq!(live.settings().about_emoji, "", "no optimistic emoji");
         assert_eq!(live.settings().about_expiry_secs, None);
-        live.apply_wire_event(profile("Rifan", "Building whatNext"));
+        live.apply_wire_event(profile("Alex", "Building whatNext"));
         assert!(live
             .drain_events()
             .contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));
@@ -22340,11 +22340,11 @@ mod tests {
         let (mut live, _cmd_rx, chat_id) = seeded();
         let mut card = LiveMessage::text("c1", DM, None, "", 1_700_000_400, false);
         card.kind =
-            LiveMessageKind::Contact { name: "Alya".to_owned(), phone: "628123456789".to_owned() };
+            LiveMessageKind::Contact { name: "Emma".to_owned(), phone: "628123456789".to_owned() };
         live.apply_wire_event(WireEvent::MessageUpsert(card));
         let message = live.messages(chat_id).unwrap().pop().unwrap();
         assert_eq!(message.kind, MessageKind::Contact);
-        assert_eq!(message.body, "Alya");
+        assert_eq!(message.body, "Emma");
         assert_eq!(
             message.contact.as_ref().map(|contact| contact.phone.as_str()),
             Some("628123456789"),
@@ -23536,8 +23536,8 @@ mod tests {
             keyframe,
             orientation: 0,
         };
-        // Two group senders interleave; Bima's keyframe must
-        // not cut Alya's queued chain.
+        // Two group senders interleave; Ben's keyframe must
+        // not cut Emma's queued chain.
         live.apply_wire_event(au("a", true));
         live.apply_wire_event(au("a", false));
         live.apply_wire_event(au("b", true));
@@ -23597,7 +23597,7 @@ mod tests {
         let mut message = LiveMessage::text(
             id,
             GROUP,
-            Some("Bimo".to_owned()),
+            Some("Liam".to_owned()),
             "Ship it?",
             1_700_000_300,
             from_me,
@@ -23617,7 +23617,7 @@ mod tests {
 
     fn event_message(id: &str, from_me: bool) -> LiveMessage {
         let mut message =
-            LiveMessage::text(id, GROUP, Some("Bimo".to_owned()), "Review", 1_700_000_300, from_me);
+            LiveMessage::text(id, GROUP, Some("Liam".to_owned()), "Review", 1_700_000_300, from_me);
         message.kind = LiveMessageKind::Event {
             name: "Review".to_owned(),
             description: "Bring slices".to_owned(),

@@ -2629,7 +2629,7 @@ mod tests {
     #[test]
     fn mention_filter_is_case_insensitive_substring() {
         let candidates = vec![
-            MentionCandidate::new("Rifan", "", "628111@s.whatsapp.net"),
+            MentionCandidate::new("Alex", "", "628111@s.whatsapp.net"),
             MentionCandidate::new("Bella", "", "628122@s.whatsapp.net"),
         ];
         assert_eq!(filter_mentions(&candidates, "rif").len(), 1);
@@ -2643,16 +2643,16 @@ mod tests {
         // a number-only match, roster order inside a rank,
         // eight rows at most.
         let mut candidates = vec![
-            MentionCandidate::new("Bima Ana", "+62 812-2222", "628122222222@s.whatsapp.net"),
-            MentionCandidate::new("Ana Putri", "+62 811-1111", "628111111111@s.whatsapp.net"),
-            MentionCandidate::new("Citra", "+62 813-3333", "628133333333@s.whatsapp.net"),
+            MentionCandidate::new("Ben Ana", "+62 812-2222", "628122222222@s.whatsapp.net"),
+            MentionCandidate::new("Ana Silva", "+62 811-1111", "628111111111@s.whatsapp.net"),
+            MentionCandidate::new("Sofia", "+62 813-3333", "628133333333@s.whatsapp.net"),
         ];
         let names: Vec<&str> =
             filter_mentions(&candidates, "ana").iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["Ana Putri", "Bima Ana"]);
+        assert_eq!(names, ["Ana Silva", "Ben Ana"]);
         let by_number: Vec<&str> =
             filter_mentions(&candidates, "8133").iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(by_number, ["Citra"]);
+        assert_eq!(by_number, ["Sofia"]);
         for index in 0..10 {
             candidates.push(MentionCandidate::new(
                 format!("Member {index}"),
@@ -2666,10 +2666,10 @@ mod tests {
     #[test]
     fn mention_span_and_send_set_follow_the_egui_pick_rule() {
         let candidate =
-            MentionCandidate::new("Ana Putri", "+62 811", "628111111111:4@s.whatsapp.net");
+            MentionCandidate::new("Ana Silva", "+62 811", "628111111111:4@s.whatsapp.net");
         assert_eq!(candidate.span(), "@628111111111");
-        let demo = MentionCandidate::new("Ana Putri", "", "demo:Ana Putri");
-        assert_eq!(demo.span(), "@Ana Putri");
+        let demo = MentionCandidate::new("Ana Silva", "", "demo:Ana Silva");
+        assert_eq!(demo.span(), "@Ana Silva");
         let picks = vec![
             MentionPick { address: "628122@s.whatsapp.net".into(), span: "@628122".into() },
             MentionPick { address: "628111@s.whatsapp.net".into(), span: "@628111".into() },

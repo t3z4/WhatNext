@@ -363,16 +363,16 @@ mod tests {
         // a reader leaves the delivered list.
         let entries = vec![
             receipt(ReceiptKind::Sent, 10, None),
-            receipt(ReceiptKind::Delivered, 11, Some("Alya")),
-            receipt(ReceiptKind::Delivered, 11, Some("Bimo")),
-            receipt(ReceiptKind::Read, 12, Some("Alya")),
+            receipt(ReceiptKind::Delivered, 11, Some("Emma")),
+            receipt(ReceiptKind::Delivered, 11, Some("Liam")),
+            receipt(ReceiptKind::Read, 12, Some("Emma")),
             receipt(ReceiptKind::Delivered, 13, None),
         ];
         let sections = derive_info_sections(&entries, ChatKind::Group, Some("Studio"));
-        assert_eq!(sections.read_by, [InfoPersonRow { label: "Alya".to_owned(), at_minutes: 12 }]);
+        assert_eq!(sections.read_by, [InfoPersonRow { label: "Emma".to_owned(), at_minutes: 12 }]);
         assert_eq!(
             sections.delivered_to,
-            [InfoPersonRow { label: "Bimo".to_owned(), at_minutes: 11 }]
+            [InfoPersonRow { label: "Liam".to_owned(), at_minutes: 11 }]
         );
         assert_eq!(sections.status, [(ReceiptKind::Sent, 10), (ReceiptKind::Delivered, 13)]);
         assert!(sections.any());
@@ -382,17 +382,17 @@ mod tests {
     fn actorless_dm_receipts_name_the_peer_and_played_settles() {
         let entries =
             vec![receipt(ReceiptKind::Delivered, 11, None), receipt(ReceiptKind::Played, 12, None)];
-        let sections = derive_info_sections(&entries, ChatKind::Direct, Some("Alya"));
+        let sections = derive_info_sections(&entries, ChatKind::Direct, Some("Emma"));
         assert_eq!(
             sections.played_by,
-            [InfoPersonRow { label: "Alya".to_owned(), at_minutes: 12 }]
+            [InfoPersonRow { label: "Emma".to_owned(), at_minutes: 12 }]
         );
         assert!(sections.delivered_to.is_empty(), "played settles delivered");
         // A repeated receipt updates the row's time in
         // place instead of doubling the person.
         let entries =
             vec![receipt(ReceiptKind::Read, 12, None), receipt(ReceiptKind::Read, 14, None)];
-        let sections = derive_info_sections(&entries, ChatKind::Direct, Some("Alya"));
+        let sections = derive_info_sections(&entries, ChatKind::Direct, Some("Emma"));
         assert_eq!(sections.read_by.len(), 1);
         assert_eq!(sections.read_by[0].at_minutes, 14);
     }
@@ -407,7 +407,7 @@ mod tests {
             assert_eq!(sections.status.len(), 2, "actor-less stays aggregate");
         }
         // No receipts at all: no section, fallback owed.
-        assert!(!derive_info_sections(&[], ChatKind::Direct, Some("Alya")).any());
+        assert!(!derive_info_sections(&[], ChatKind::Direct, Some("Emma")).any());
     }
 
     #[test]

@@ -477,10 +477,10 @@ mod tests {
 
     #[test]
     fn initial_is_one_letter_or_the_silhouette() {
-        assert_eq!(initial("Alya Prameswari"), Some('A'));
-        assert_eq!(initial("Keluarga"), Some('K'));
-        assert_eq!(initial("~Bima"), Some('B'));
-        assert_eq!(initial("  citra"), Some('C'));
+        assert_eq!(initial("Emma Wilson"), Some('E'));
+        assert_eq!(initial("Family"), Some('F'));
+        assert_eq!(initial("~Ben"), Some('B'));
+        assert_eq!(initial("  sofia"), Some('S'));
         // A bare number and an empty name paint the
         // silhouette, never a digit or a question mark.
         assert_eq!(initial("+62 851-9651-9731"), None);
@@ -491,8 +491,8 @@ mod tests {
 
     #[test]
     fn seed_is_stable_per_identity() {
-        assert_eq!(seed_for("Alya Prameswari"), seed_for(" alya prameswari "));
-        assert_ne!(seed_for("Alya"), seed_for("Bima"));
+        assert_eq!(seed_for("Emma Wilson"), seed_for(" emma wilson "));
+        assert_ne!(seed_for("Emma"), seed_for("Ben"));
     }
 
     #[test]

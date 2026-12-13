@@ -8851,7 +8851,7 @@ mod tests {
         assert_eq!(SettingsPage::Profile.parent(), Some(SettingsPage::Root));
         assert_eq!(SettingsPage::Profile.title(), "Profile");
         let mut editor = ProfileEditorState::default();
-        editor.seed("Rifan", "Hey there");
+        editor.seed("Alex", "Hey there");
         assert_eq!(editor.validation_error(ProfileField::Name), None);
         assert_eq!(editor.validation_error(ProfileField::About), None);
         editor.name = "   ".to_owned();
@@ -8874,7 +8874,7 @@ mod tests {
     #[test]
     fn about_dialog_seeds_and_duration_line_reads_the_native_form() {
         let mut editor = ProfileEditorState::default();
-        editor.seed("Rifan", "Hey there");
+        editor.seed("Alex", "Hey there");
         editor.seed_about("\u{1f525}", Some(3_600));
         editor.open_about_dialog();
         let dialog = editor.about_dialog.as_ref().unwrap();
@@ -9052,8 +9052,8 @@ mod tests {
     #[test]
     fn spell_personal_parses_like_egui() {
         assert_eq!(
-            parse_spell_personal("whatNext, folk  whatNext\nBalikpapan,"),
-            vec!["Balikpapan", "folk", "whatNext"]
+            parse_spell_personal("whatNext, folk  whatNext\nSpringfield,"),
+            vec!["Springfield", "folk", "whatNext"]
         );
         assert!(parse_spell_personal(" , ").is_empty());
     }
@@ -9569,9 +9569,9 @@ mod tests {
         let state = SettingsDeepState::default();
         let theme = Theme::for_scheme(Scheme::Dark);
         let mut props = SettingsDeepProps::new(theme, &state);
-        props.profile_name = "Rifan";
+        props.profile_name = "Alex";
         props.about = "  Hey there  ";
-        assert_eq!(root_title(&props), "Rifan");
+        assert_eq!(root_title(&props), "Alex");
         assert_eq!(thought_bubble_text(&props), "Hey there");
         props.about = "   ";
         assert_eq!(thought_bubble_text(&props), "Share a thought");
@@ -9579,7 +9579,7 @@ mod tests {
         assert_eq!(root_title(&props), "Settings");
         let drilled = SettingsDeepState { page: SettingsPage::Chats, ..Default::default() };
         let mut props = SettingsDeepProps::new(theme, &drilled);
-        props.profile_name = "Rifan";
+        props.profile_name = "Alex";
         assert_eq!(root_title(&props), "Chat", "drilled pages keep their title");
         assert!((ROOT_AVATAR_D - WIDTH / 3.0).abs() < 0.001);
         assert_eq!(ROOT_BUBBLE_H, 34.0);
