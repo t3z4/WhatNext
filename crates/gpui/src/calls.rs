@@ -6335,6 +6335,20 @@ fn disc_row<T: 'static>(
         .children(discs.into_iter().map(|disc| control_disc(props, disc, pending, cx, on_action)))
 }
 
+/// The hover fill for one control disc: the egui
+/// `hover_step` derivation, 12 percent toward white on a
+/// dark fill and toward black on a light one, so a call
+/// action answers the pointer like every other control
+/// instead of sitting flat until it is clicked.
+fn disc_hover_fill(fill: Color) -> Color {
+    let pole = if a11y::relative_luminance(fill) < 0.35 {
+        Color::opaque(0xff_ff_ff)
+    } else {
+        Color::opaque(0x00_00_00)
+    };
+    fill.mix(pole, 0.12)
+}
+
 /// One control disc: 56pt, filled glyph while pressed,
 /// toggle state announced where the disc toggles.
 fn control_disc<T: 'static>(
@@ -6365,10 +6379,12 @@ fn control_disc<T: 'static>(
         .shadow_lg()
         .child(icons::element(disc.icon, icons::SIZE_TAB, disc.ink, disc.pressed.unwrap_or(false)));
     if !pending {
-        element =
-            element.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
+        let hover = disc_hover_fill(disc.bg);
+        element = element.cursor_pointer().hover(move |style| style.bg(hover.gpui())).on_click(
+            cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
-            }));
+            }),
+        );
     }
     node.apply(element)
 }
@@ -6684,6 +6700,27 @@ mod tests {
             assert_eq!(seat.ink, theme.colors.text_secondary);
             assert_eq!((seat.pad_x, seat.pad_y), (12.0, 3.0));
             assert_ne!(seat.bg, theme.colors.bg_app, "the pill lifts off the stage ground");
+        }
+    }
+
+    #[test]
+    fn stage_disc_hover_steps_off_every_resting_fill() {
+        // The egui hover_step rule at 12 percent: dark
+        // fills lighten toward white, light fills darken
+        // toward black, and no resting disc fill hovers
+        // at its own tone in either scheme.
+        for theme in [Theme::dark(), Theme::light()] {
+            for fill in [theme.colors.danger, theme.colors.accent, theme.colors.bg_panel_alt] {
+                let hover = disc_hover_fill(fill);
+                assert_ne!(hover, fill);
+                if a11y::relative_luminance(fill) < 0.35 {
+                    assert_eq!(hover, fill.mix(Color::opaque(0xff_ff_ff), 0.12));
+                    assert!(a11y::relative_luminance(hover) > a11y::relative_luminance(fill));
+                } else {
+                    assert_eq!(hover, fill.mix(Color::opaque(0x00_00_00), 0.12));
+                    assert!(a11y::relative_luminance(hover) < a11y::relative_luminance(fill));
+                }
+            }
         }
     }
 
