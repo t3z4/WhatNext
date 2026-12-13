@@ -993,8 +993,7 @@ impl Stretch {
         if self.window.is_empty() {
             self.window = (0..STRETCH_WINDOW)
                 .map(|i| {
-                    0.5 - 0.5
-                        * (std::f32::consts::TAU * i as f32 / STRETCH_WINDOW as f32).cos()
+                    0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / STRETCH_WINDOW as f32).cos()
                 })
                 .collect();
             self.acc = vec![0.0; STRETCH_WINDOW];
@@ -1566,8 +1565,7 @@ mod tests {
         for (rate, expected) in [(1.5_f64, 64_000_i64), (2.0, 48_000)] {
             let pcm: Arc<[i16]> = (0..96_000)
                 .map(|i| {
-                    ((std::f64::consts::TAU * 440.0 * i as f64 / 48_000.0).sin() * 12_000.0)
-                        as i16
+                    ((std::f64::consts::TAU * 440.0 * i as f64 / 48_000.0).sin() * 12_000.0) as i16
                 })
                 .collect::<Vec<_>>()
                 .into();
