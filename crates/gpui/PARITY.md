@@ -22058,3 +22058,37 @@ Still UNVERIFIED: a real download from a published
 release, the swap over a real installed binary, the
 Windows installer launch, and macOS. The parity map
 update item stands unchecked.
+## Crash and bug center lane: bundle falls back past a torn crash
+
+The diagnostic bundle picked its crash member as the
+newest `crash-*.json` file whole, but the crash writer
+writes its report in place, so a run that died mid-write
+or hit a full disk leaves a torn newest file. The bundle
+then carried that torn text, or no crash member at all
+when the file could not even be read, while the bug
+center still listed the older report: the core
+`latest_report` rule walks newest first to the first
+file that still parses. The bundle pick now walks the
+same way, so the export dialog promise of the latest
+crash report names the same report the bug center
+shows. The seen marker skip stands unchanged. One
+diagnostics test extends the pick over a torn newest
+file and an unreadable one, both falling back to the
+newest parseable report, and the bundle test fixture
+now stands as a real report JSON. No i18n string or
+lookup site was added, so the pin delta is zero; the
+two pin tests still fail on this base at 3094 and 7376
+against pins 3092 and 7374, the repin not yet merged.
+Lane gate once on a fresh Upstash box
+(folk-gpui-crash14, diverse-mallard-49627, rust large
+aarch64, https clone of the pushed branch, system link
+libraries installed on the box, paused after): fmt
+`--all --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0,
+`cargo test -p gpui-app` 1138 passed and 2 failed, the
+two i18n pin tests alone, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+Still UNVERIFIED: a bundle exported from a data dir a
+real torn crash wrote, the crash dialog and bug center
+painted live in a real GPU window, Windows and macOS.
+The parity map connect item stands unchecked.

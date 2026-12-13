@@ -526,6 +526,15 @@ fn timeline_json() -> String {
 /// taking the folder's last file whole would bundle the
 /// marker's timestamp where the dialog promises the latest
 /// crash report the moment a crash was ever dismissed.
+/// The pick walks newest first to the first file that
+/// still parses as a report, the core `latest_report`
+/// rule the bug center reads by: the crash writer writes
+/// its file in place, so a run that died mid-write (or a
+/// full disk) leaves a torn newest file, and bundling
+/// that torn text, or no crash member at all when it
+/// cannot even be read, would hide the older report the
+/// bug center still lists behind a dialog that promises
+/// the latest one.
 fn latest_crash_report(dir: &Path) -> Option<String> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
@@ -540,7 +549,11 @@ fn latest_crash_report(dir: &Path) -> Option<String> {
         })
         .collect();
     files.sort();
-    files.last().and_then(|last| std::fs::read_to_string(last).ok())
+    files.iter().rev().find_map(|path| {
+        let text = std::fs::read_to_string(path).ok()?;
+        serde_json::from_str::<core::crash::CrashReport>(&text).ok()?;
+        Some(text)
+    })
 }
 
 /// Exports the diagnostic bundle zip under
@@ -884,6 +897,19 @@ mod tests {
         );
     }
 
+    fn crash_json(message: &str, timestamp_unix: i64) -> String {
+        serde_json::json!({
+            "app_version": "test",
+            "os": "linux",
+            "arch": "x86_64",
+            "timestamp_unix": timestamp_unix,
+            "panic_message": message,
+            "location": null,
+            "backtrace": "frame one",
+        })
+        .to_string()
+    }
+
     #[test]
     fn bundle_exports_daily_logs_state_and_crash_owner_only() {
         let dir =
@@ -894,7 +920,11 @@ mod tests {
         std::fs::create_dir_all(dir.join("crashes")).unwrap();
         std::fs::write(debug.join("whatNext-debug.log.2026-12-12"), "daily log line").unwrap();
         std::fs::write(debug.join("unrelated.txt"), "not a log").unwrap();
-        std::fs::write(dir.join("crashes").join("crash-100-1-0.json"), "crash text").unwrap();
+        std::fs::write(
+            dir.join("crashes").join("crash-100-1-0.json"),
+            crash_json("bundle crash", 100),
+        )
+        .unwrap();
         // The dismissal marker sorts after every report;
         // it must never stand in for the crash itself.
         std::fs::write(dir.join("crashes").join("seen"), "100").unwrap();
@@ -933,7 +963,7 @@ mod tests {
     }
 
     #[test]
-    fn latest_crash_report_skips_the_seen_marker() {
+    fn latest_crash_report_skips_marker_and_torn_files() {
         let dir =
             std::env::temp_dir().join(format!("whatnext-gpui-crash-pick-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -944,9 +974,20 @@ mod tests {
         assert_eq!(latest_crash_report(&dir), None);
         // The newest report wins over the older one and
         // over both marker spellings, which sort after it.
-        std::fs::write(dir.join("crash-100-1-0.json"), "older crash").unwrap();
-        std::fs::write(dir.join("crash-200-1-0.json"), "newest crash").unwrap();
-        assert_eq!(latest_crash_report(&dir).as_deref(), Some("newest crash"));
+        let older = crash_json("older crash", 100);
+        let newest = crash_json("newest crash", 200);
+        std::fs::write(dir.join("crash-100-1-0.json"), &older).unwrap();
+        std::fs::write(dir.join("crash-200-1-0.json"), &newest).unwrap();
+        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        // A torn newest file, the crash writer dying
+        // mid-write, and an unreadable one after it both
+        // fall back to the newest report that still
+        // parses, the bug center rule, instead of
+        // bundling torn text or no crash at all.
+        std::fs::write(dir.join("crash-300-1-0.json"), "{\"app_version\":").unwrap();
+        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        std::fs::write(dir.join("crash-400-1-0.json"), [0xff, 0xfe]).unwrap();
+        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
         // A missing folder reads as no report, never an error.
         assert_eq!(latest_crash_report(&dir.join("missing")), None);
         let _ = std::fs::remove_dir_all(&dir);
