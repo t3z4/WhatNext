@@ -17753,4 +17753,43 @@ report at `missing_tiles=0` in both. A fourth fix
   unbuilt behind the shell, the screenshot dev
   action, native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows and
+- Batch 56 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 55 integration
+  `3044768`), the Select chats row audited against
+  the egui row and the batch 55 chat list entry,
+  whose spoken snippet precedence stands. Entering
+  Select chats stripped the row twice over: the
+  label tags left the snippet line and the
+  checkbox node dropped the snippet description,
+  where the egui selection overlay only adds the
+  check disc and the picked wash over the painted
+  row, tags leading the preview and the accessible
+  snippet label standing whole under it. The row
+  now keeps both: one snippet-tags rule paints the
+  tags whenever no transient state replaces the
+  snippet, Select chats included, typing and a
+  standing draft still replacing the whole line,
+  and the row node carries the same trimmed
+  snippet description on the checkbox as on the
+  plain row, an empty snippet standing as none on
+  either. One new chat list test locks the picked
+  row's tags, toggled state and spoken snippet,
+  the same tags and description off the mode, the
+  draft and typing replacements, and the empty
+  snippet. No i18n string changed and no keyed
+  lookup site was added or removed, so the pins
+  stand unchanged at 3081 checked and 7365 dotted,
+  1829 central keys and 574 GPUI-only, no catalog
+  row added or removed. No lane gate ran: static
+  audit only, the one gate at the end of the batch
+  on the coordinator box recounts the pins and
+  runs the new test, so compilation, the test and
+  the pin recount stand UNVERIFIED until it runs.
+  Still UNVERIFIED: the tags and the spoken
+  snippet on a picked row over a real account in
+  a real GPU window, the named group typing line
+  the egui row paints, which needs a typing name
+  on the shared model this lane may not touch,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
   macOS.
