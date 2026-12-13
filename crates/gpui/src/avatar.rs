@@ -166,7 +166,7 @@ pub fn element(
 /// it. `Absent` paints the native default form: the
 /// identity is known to have no picture, and only then
 /// is the default honest.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub enum AvatarPhoto<'a> {
     /// Encoded photo bytes landed and sniffed as an image.
     Photo(&'a ImageSource),
@@ -241,7 +241,7 @@ pub fn seeded_state(
 /// kept pure so the dispatch is testable without a window:
 /// loading never resolves to the default form, whatever
 /// the kind, and absent never resolves to the tile disc.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 enum Paint<'a> {
     Photo(&'a ImageSource),
     Loading,
