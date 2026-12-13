@@ -19622,3 +19622,45 @@ report at `missing_tiles=0` in both. A fourth fix
   live composer behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Settings lock lane (branch `feat/gpui-settings-lock`
+  over gpui `f24f4ce4`, app lock file only). One real
+  gap against the egui lock surfaces: they report every
+  control to assistive technology, the primary action
+  with its enabled state (`lock_primary_button`), the
+  mode toggle as a plain button (`mode_toggle`), and
+  the password field as a real text edit. The GPUI gate
+  painted Unlock, the mode toggle, Cancel on the folder
+  gate, the password field and its show/hide control as
+  bare divs, so a screen reader met the dial digits,
+  Clear and Delete, and nothing after them. The four
+  controls now carry their nodes whole: Unlock is a
+  button standing disabled until the entry reaches the
+  minimum length, the quiet actions and the reveal
+  control are plain buttons under their painted labels
+  (the reveal label flips, so no toggled state rides
+  beside it), and the password field is a text input
+  whose value counts the entry in bullets alone, never
+  the code, revealed or not, its placeholder repeating
+  the label dropped by the constructor, the setup
+  field's rule. One test pins the roles, labels, the
+  disabled flip, and the bullets-only value. No new
+  catalog lookup site stands: the field label lookup
+  hoisted to serve the node and the painted placeholder
+  both, after the first gate run caught the i18n pins
+  counting one site too many (3091 against 3090, 7371
+  against 7370); the pins settle unchanged at 3090
+  checked and 7370 dotted. Gate once whole on the lane
+  box (folk-chatlist49, direct-goshawk-46484, https
+  clone reset to `f24f4ce4` plus the lane patch with
+  sha256
+  a8097b57bca74f17be8112d6a78c439f0f153d65a5da96433c60eca25654a0ce
+  identical local and box before this entry): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1089
+  gpui-app tests passed, 0 failed, 2 ignored doc tests
+  (1088 at the base, 1 new). Still UNVERIFIED: the
+  gate controls in a real screen reader, code
+  persistence and OS authentication behind the gate,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS. No
+  parity map item rises to checked on this lane.

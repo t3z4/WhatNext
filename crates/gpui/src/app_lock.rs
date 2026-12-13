@@ -462,6 +462,40 @@ pub fn render_dial<T: 'static>(
     div().flex().flex_col().items_center().gap(px(10.0)).child(dial).child(edit_row)
 }
 
+/// The gate controls below the dial as assistive
+/// technology meets them, the egui lock surfaces' widget
+/// info whole: the primary action is a button standing
+/// disabled until the entry reaches the minimum length
+/// (`lock_primary_button` reports its enabled state), the
+/// quiet actions and the show/hide control are plain
+/// buttons under their painted labels (`mode_toggle`, and
+/// the reveal label flips, so no toggled state rides
+/// beside it), and the password field is a text input
+/// whose value is bullets alone, never the entry,
+/// revealed or not. The dial digits, Clear and Delete
+/// already carry their nodes; these painted as bare
+/// divs, so a screen reader met the dial and nothing
+/// after it: no Unlock, no mode toggle, no Cancel on the
+/// folder gate, and no field in password mode.
+fn primary_a11y(label: &str, ready: bool) -> a11y::A11y {
+    a11y::button(label.to_owned()).with_disabled(!ready)
+}
+
+/// One quiet gate action (mode toggle, Cancel) as a
+/// plain button under its painted label.
+fn quiet_a11y(label: &str) -> a11y::A11y {
+    a11y::button(label.to_owned())
+}
+
+/// The password field as a text input: the value counts
+/// the entry in bullets and carries nothing else, so
+/// assistive technology never receives the code the
+/// gate is guarding. The placeholder repeats the label
+/// and the constructor drops it, the setup field's rule.
+fn password_field_a11y(label: &str, entry_len: usize) -> a11y::A11y {
+    a11y::text_input(label.to_owned(), "\u{2022}".repeat(entry_len), label.to_owned())
+}
+
 /// The lock primary action (Unlock / Continue): one pill
 /// shape in both states, armed in the accent, empty on
 /// the quiet tile rung, so the empty state never reads
@@ -482,8 +516,8 @@ pub fn render_primary<T: 'static>(
     } else {
         colors.bg_tile
     };
-    div()
-        .id("app-lock-submit")
+    primary_a11y(label, ready)
+        .apply(div().id("app-lock-submit"))
         .w(px(width))
         .h(px(44.0))
         .rounded(px(theme.radius.button_medium))
@@ -519,8 +553,8 @@ pub fn render_quiet<T: 'static>(
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> AnyElement {
     let colors = theme.colors;
-    div()
-        .id(id)
+    quiet_a11y(label)
+        .apply(div().id(id))
         .h(px(30.0))
         .px(px(theme.spacing.s3))
         .rounded(px(theme.radius.small))
@@ -553,7 +587,14 @@ pub fn render_password_field<T: 'static>(
 ) -> AnyElement {
     let colors = theme.colors;
     let shown = gate.masked_entry();
-    div()
+    let reveal_label = if gate.reveal {
+        i18n::t("locked.hide_code", locale)
+    } else {
+        i18n::t("locked.show_code", locale)
+    };
+    let password_label = i18n::t("app_lock.password", locale);
+    password_field_a11y(password_label, gate.entry_len())
+        .apply(div().id("app-lock-password"))
         .w(px(width))
         .h(px(44.0))
         .rounded(px(theme.radius.button_medium))
@@ -571,15 +612,11 @@ pub fn render_password_field<T: 'static>(
                 .overflow_hidden()
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body))
-                .child(if shown.is_empty() {
-                    i18n::t("app_lock.password", locale).to_owned()
-                } else {
-                    shown
-                }),
+                .child(if shown.is_empty() { password_label.to_owned() } else { shown }),
         )
         .child(
-            div()
-                .id("app-lock-reveal")
+            quiet_a11y(reveal_label)
+                .apply(div().id("app-lock-reveal"))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.s1))
                 .rounded(px(theme.radius.small))
@@ -587,11 +624,7 @@ pub fn render_password_field<T: 'static>(
                 .text_size(px(theme.type_scale.body2))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
-                .child(if gate.reveal {
-                    i18n::t("locked.hide_code", locale)
-                } else {
-                    i18n::t("locked.show_code", locale)
-                })
+                .child(reveal_label)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, LockAction::ToggleReveal, cx);
                 })),
@@ -855,5 +888,57 @@ mod tests {
         assert_eq!(gate.masked_entry(), "k7");
         // Debug never carries the entry.
         assert!(!format!("{gate:?}").contains("k7"));
+    }
+
+    #[test]
+    fn gate_controls_below_the_dial_carry_their_a11y_nodes() {
+        // The egui lock surfaces report every control to
+        // assistive technology: the primary action with
+        // its enabled state, the mode toggle as a plain
+        // button. The GPUI gate painted Unlock, the mode
+        // toggle, Cancel, the password field and its
+        // show/hide control as bare divs, so a screen
+        // reader met the dial digits, Clear and Delete,
+        // and nothing after them.
+        let unready = primary_a11y("Unlock", false);
+        assert_eq!(unready.role, Some(gpui::Role::Button));
+        assert_eq!(unready.label.as_deref(), Some("Unlock"));
+        assert_eq!(unready.disabled, Some(true), "short entry, disabled Unlock");
+        assert!(unready.validate().is_empty());
+        let ready = primary_a11y("Unlock", true);
+        assert_eq!(ready.disabled, Some(false));
+        assert!(ready.validate().is_empty());
+
+        for label in ["Use password instead", "Use PIN instead", "Cancel"] {
+            let node = quiet_a11y(label);
+            assert_eq!(node.role, Some(gpui::Role::Button));
+            assert_eq!(node.label.as_deref(), Some(label));
+            assert_eq!(node.disabled, None);
+            assert_eq!(node.toggled, None, "the painted label flips, no toggled state");
+            assert!(node.validate().is_empty());
+        }
+        // The reveal control speaks the same plain-button
+        // rule under whichever label it paints.
+        for label in ["Show code", "Hide code"] {
+            let node = quiet_a11y(label);
+            assert_eq!(node.role, Some(gpui::Role::Button));
+            assert_eq!(node.label.as_deref(), Some(label));
+            assert!(node.validate().is_empty());
+        }
+
+        // The field is a text input whose value counts
+        // the entry in bullets alone: four entered
+        // characters announce as four bullets, never as
+        // the code, and the placeholder repeating the
+        // label is dropped instead of read twice.
+        let field = password_field_a11y("Password", 4);
+        assert_eq!(field.role, Some(gpui::Role::TextInput));
+        assert_eq!(field.label.as_deref(), Some("Password"));
+        assert_eq!(field.value.as_deref(), Some("\u{2022}\u{2022}\u{2022}\u{2022}"));
+        assert_eq!(field.placeholder, None);
+        assert!(field.validate().is_empty());
+        let empty = password_field_a11y("Password", 0);
+        assert_eq!(empty.value.as_deref(), Some(""));
+        assert!(empty.validate().is_empty());
     }
 }
