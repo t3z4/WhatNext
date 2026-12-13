@@ -5097,8 +5097,13 @@ mod tests {
         // batch 53 integration: the shell lane
         // notifications test row Send button names its
         // key the catalog already carried at its label
-        // site (+1), no catalog row added.
-        assert_eq!(checked, 3080, "statically named lookup keys scanned");
+        // site (+1), no catalog row added. 3081 at
+        // batch 54 labels lane: the dock encryption
+        // page verify prose names its four keys the
+        // catalog already carried at their helper
+        // sites over the retired heading and generic
+        // prose sites (+1 net), no catalog row added.
+        assert_eq!(checked, 3081, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17532,8 +17537,12 @@ mod tests {
         // integration: the shell lane notifications
         // test row Send button key literal (+1) lands
         // over the key the catalog already carried, no
+        // catalog row added. 7365 at batch 54 labels
+        // lane: the dock encryption page verify prose
+        // key literals (+4) land over the retired
+        // heading and generic prose key literals, no
         // catalog row added.
-        assert_eq!(checked, 7364, "key-shaped literal sites scanned");
+        assert_eq!(checked, 7365, "key-shaped literal sites scanned");
     }
 
     #[test]

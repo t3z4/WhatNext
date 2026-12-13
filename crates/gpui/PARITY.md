@@ -17124,3 +17124,45 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 54 labels lane (branch `feat/gpui-labels49`
+  over batch 53 integration `79a6062`), auditing the
+  labels and info dock surfaces against the egui
+  panel. The encryption page painted an invented
+  anatomy: a small accent key disc over a Messages
+  are end-to-end encrypted heading and one generic
+  prose line that read the same over every chat,
+  under a header that repeated the Encryption row
+  label, where the egui verify page heads itself
+  Verify security code over the chat it verifies,
+  paints the lock in its pending disc at the larger
+  measure with no heading, and closes with prose
+  naming that chat, or messages to yourself on the
+  self chat, the pending wording never pointing at
+  a code that is not there. The page now paints
+  that anatomy whole, drilling inside the dock as
+  before: the two-line verify header with the
+  display title truncating under it, the pending
+  disc at the egui measure with the secondary lock,
+  the code standing where the disc stood when the
+  session holds one, and the named or self prose
+  under either in the drawer locale at the single
+  drawer inset the other dock prose carries. One
+  new info dock test locks the verify title and the
+  prose in both locales over the named, self and
+  pending standings. The i18n pins move to 3081
+  checked and 7365 dotted (+1 net on both counts
+  over batch 53 integration 3080 and 7364) for the
+  four verify prose lookup sites over keys the
+  catalog already carried, over the retired heading
+  and generic prose sites and the header title key
+  swapped in place, 1829 central keys and 574
+  GPUI-only unchanged, no catalog row added. No
+  gate on this lane: static verification only, the
+  batch gate stands with the coordinator. Still
+  UNVERIFIED: the gate itself, the new test and the
+  pin recount unexecuted, the verify header, disc
+  and prose painted live in a real window, a
+  security code standing on the page against a
+  linked account, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
