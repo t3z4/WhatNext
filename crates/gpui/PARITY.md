@@ -21904,3 +21904,30 @@ window paint, Windows and macOS.
   native, a label saved and deleted live to the
   second number, Windows and macOS. The parity map
   business item stands unchecked.
+
+## Business hours lane: away and greeting sections rest honestly
+
+The away and greeting pages stated in their own anatomy
+note that the sections under the send switch rest while
+it is off, but every tap still answered: the message
+field, the schedule rows and the recipient rows all
+mutated local state with the switch off, and they kept
+mutating it while no contract command could save the
+page, so the page pretended to take effect behind a
+disabled Save. The sections now rest in the faint voice
+and answer no tap while the switch is off or the save
+stands unavailable, the switch itself rests while
+unavailable, and a schedule or recipients pick that
+still arrives under a resting switch settles unmoved
+instead of changing the page or asking for a picker.
+Switching off also drops the message field focus, so
+typing cannot keep editing the faint field.
+Opening hours and quick replies audited against the
+egui shell in the same pass: interval validation,
+overnight open status, the schedule template summary,
+the quick reply shortcut rules and the unavailable
+automatic message save already match, so they stand
+unchanged. Still UNVERIFIED: the resting sections in a
+real GPU window against native reference shots, and
+any live away or greeting save, which no linked-device
+command backs yet.

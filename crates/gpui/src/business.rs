@@ -1252,6 +1252,18 @@ impl AutoMessage {
     pub fn save_enabled(&self, saving: bool, availability: &BusinessActionAvailability) -> bool {
         self.can_save() && !saving && availability.is_available()
     }
+
+    /// Whether the sections under the send switch answer
+    /// taps: the switch is on and a caller answers
+    /// available for the save. While the switch is off the
+    /// native page rests its message, schedule and
+    /// recipient sections, and while no contract command
+    /// saves the page nothing on it may pretend to take
+    /// effect, the switch included.
+    #[must_use]
+    pub fn sections_enabled(&self, availability: &BusinessActionAvailability) -> bool {
+        self.enabled && availability.is_available()
+    }
 }
 
 // ----------------------------------------------------------------
@@ -2603,10 +2615,33 @@ impl BusinessState {
                 true
             }
             BusinessAction::ToggleAutoMessage(kind) => {
-                let message = self.auto_message_mut(kind);
-                message.enabled = !message.enabled;
+                let enabled = {
+                    let message = self.auto_message_mut(kind);
+                    message.enabled = !message.enabled;
+                    message.enabled
+                };
+                // The shell edits a message purely from the
+                // focused field, so switching off drops that
+                // focus: typing must not keep changing the
+                // faint field under a resting switch.
+                if !enabled {
+                    let field = match kind {
+                        AutoKind::Away => FieldId::AwayMessage,
+                        AutoKind::Greeting => FieldId::GreetingMessage,
+                    };
+                    if self.focused == Some(field) {
+                        self.focused = None;
+                    }
+                }
                 true
             }
+            // The sections under a resting switch offer no
+            // taps, so a schedule or recipients pick that
+            // still arrives settles unmoved instead of
+            // changing a page the switch says is off, and
+            // never hands back for a picker or a toast.
+            BusinessAction::SetAwaySchedule(_) if !self.away.enabled => true,
+            BusinessAction::SetRecipients { kind, .. } if !self.auto_message(kind).enabled => true,
             BusinessAction::SetAwaySchedule(schedule) => {
                 self.away.schedule = schedule;
                 true
@@ -2955,8 +2990,29 @@ fn form_field<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Div {
+    form_field_enabled(theme, id, label, value, placeholder, field, focused, true, weak, on_action)
+}
+
+/// [`form_field`] with a resting form: a disabled field
+/// paints its standing value in the faint voice and
+/// answers no tap, so a section the page rests looks
+/// rested instead of merely refusing at the tap.
+#[allow(clippy::too_many_arguments)]
+fn form_field_enabled<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    label: &'static str,
+    value: &str,
+    placeholder: &'static str,
+    field: FieldId,
+    focused: Option<FieldId>,
+    enabled: bool,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Div {
     let colors = theme.colors;
     let empty = value.is_empty();
+    let focused = enabled && focused == Some(field);
     div()
         .flex()
         .flex_col()
@@ -2978,10 +3034,8 @@ fn form_field<T: 'static>(
                 .rounded(px(theme.radius.small))
                 .bg(colors.bg_search.gpui())
                 .border_1()
-                .border_color(
-                    if focused == Some(field) { colors.accent } else { colors.border }.gpui(),
-                )
-                .cursor_pointer()
+                .border_color(if focused { colors.accent } else { colors.border }.gpui())
+                .when(enabled, |field_box| field_box.cursor_pointer())
                 .child(
                     div()
                         .flex_1()
@@ -2989,16 +3043,25 @@ fn form_field<T: 'static>(
                         .truncate()
                         .text_size(px(theme.type_scale.body2))
                         .text_color(
-                            if empty { colors.text_secondary } else { colors.text_primary }.gpui(),
+                            if !enabled {
+                                colors.text_faint
+                            } else if empty {
+                                colors.text_secondary
+                            } else {
+                                colors.text_primary
+                            }
+                            .gpui(),
                         )
                         .child(if empty { placeholder.to_string() } else { value.to_string() }),
                 )
-                .on_click(crate::r#virtual::dispatch(
-                    weak,
-                    on_action,
-                    BusinessAction::FocusField(field),
-                    false,
-                )),
+                .when(enabled, |field_box| {
+                    field_box.on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        BusinessAction::FocusField(field),
+                        false,
+                    ))
+                }),
         )
 }
 
@@ -3038,51 +3101,20 @@ fn toggle_row<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
-    let colors = theme.colors;
-    div()
-        .id(id)
-        .min_h(px(ROW_MIN_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2_5))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .cursor_pointer()
-        .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap(px(theme.spacing.half))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body))
-                        .text_color(colors.text_primary.gpui())
-                        .child(label),
-                )
-                .when_some(caption, |col, caption| {
-                    col.child(
-                        div()
-                            .text_size(px(theme.type_scale.caption))
-                            .text_color(colors.text_secondary.gpui())
-                            .child(caption),
-                    )
-                }),
-        )
-        .child(switch(theme, on))
-        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+    toggle_row_enabled(theme, id, label, caption, on, true, action, weak, on_action)
 }
 
-/// A radio row: label left, the standing choice checked at
-/// the right, the native picker anatomy.
+/// [`toggle_row`] with a resting form: a disabled switch
+/// paints in the faint voice and answers no tap, for a
+/// page whose save no caller can run.
 #[allow(clippy::too_many_arguments)]
-fn radio_row<T: 'static>(
+fn toggle_row_enabled<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
-    label: String,
-    caption: Option<String>,
-    selected: bool,
+    id: &'static str,
+    label: &'static str,
+    caption: Option<&'static str>,
+    on: bool,
+    enabled: bool,
     action: BusinessAction,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
@@ -3096,8 +3128,7 @@ fn radio_row<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .cursor_pointer()
-        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(enabled, |row| row.cursor_pointer().hover(|style| style.bg(colors.bg_search.gpui())))
         .child(
             div()
                 .flex_1()
@@ -3107,7 +3138,64 @@ fn radio_row<T: 'static>(
                 .child(
                     div()
                         .text_size(px(theme.type_scale.body))
-                        .text_color(colors.text_primary.gpui())
+                        .text_color(
+                            if enabled { colors.text_primary } else { colors.text_faint }.gpui(),
+                        )
+                        .child(label),
+                )
+                .when_some(caption, |col, caption| {
+                    col.child(
+                        div()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(caption),
+                    )
+                }),
+        )
+        .child(switch(theme, on))
+        .when(enabled, |row| {
+            row.on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+        })
+}
+
+/// A radio row: label left, the standing choice checked at
+/// the right, the native picker anatomy. A disabled row
+/// rests in the faint voice and answers no click, the
+/// nav row's rule.
+#[allow(clippy::too_many_arguments)]
+fn radio_row<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    label: String,
+    caption: Option<String>,
+    selected: bool,
+    enabled: bool,
+    action: BusinessAction,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    div()
+        .id(id)
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .when(enabled, |row| row.cursor_pointer().hover(|style| style.bg(colors.bg_search.gpui())))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body))
+                        .text_color(
+                            if enabled { colors.text_primary } else { colors.text_faint }.gpui(),
+                        )
                         .child(label),
                 )
                 .when_some(caption, |col, caption| {
@@ -3130,10 +3218,19 @@ fn radio_row<T: 'static>(
                 .items_center()
                 .justify_center()
                 .when(selected, |ring| {
-                    ring.child(div().size(px(10.0)).rounded_full().bg(colors.accent.gpui()))
+                    ring.child(
+                        div().size(px(10.0)).rounded_full().bg(if enabled {
+                            colors.accent
+                        } else {
+                            colors.text_faint
+                        }
+                        .gpui()),
+                    )
                 }),
         )
-        .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+        .when(enabled, |row| {
+            row.on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+        })
 }
 
 /// A navigation row: icon seat, title and subtitle, the
@@ -6131,6 +6228,7 @@ fn hours_body<T: 'static>(
                 label,
                 None,
                 selected,
+                true,
                 BusinessAction::SetDayMode { day_index: index, mode: choice },
                 weak,
                 on_action,
@@ -6258,20 +6356,22 @@ fn auto_message_body<T: 'static>(
             "business-greeting-message",
         ),
     };
+    let sections = settings.sections_enabled(props.automatic_messages);
     let mut body = div()
         .flex()
         .flex_col()
-        .child(toggle_row(
+        .child(toggle_row_enabled(
             theme,
             "business-auto-switch",
             switch_label,
             Some(caption),
             settings.enabled,
+            props.automatic_messages.is_available(),
             BusinessAction::ToggleAutoMessage(kind),
             weak,
             on_action,
         ))
-        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(form_field(
+        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(form_field_enabled(
             theme,
             field_id,
             text("business.message_label", props.locale, "Message"),
@@ -6279,6 +6379,7 @@ fn auto_message_body<T: 'static>(
             text("business.message_placeholder", props.locale, "Enter your message"),
             field,
             props.state.focused,
+            sections,
             weak,
             on_action,
         )));
@@ -6306,6 +6407,7 @@ fn auto_message_body<T: 'static>(
                 schedule.label_in(props.locale).to_owned(),
                 caption,
                 settings.schedule == *schedule,
+                sections,
                 BusinessAction::SetAwaySchedule(*schedule),
                 weak,
                 on_action,
@@ -6336,6 +6438,7 @@ fn auto_message_body<T: 'static>(
             recipients.label_in(props.locale).to_owned(),
             caption,
             settings.recipients == *recipients,
+            sections,
             BusinessAction::SetRecipients { kind, recipients: *recipients },
             weak,
             on_action,
@@ -8022,6 +8125,14 @@ mod tests {
         assert!(away.save_enabled(false, &BusinessActionAvailability::Available));
         assert!(Recipients::EveryoneExcept.needs_list());
         assert!(!Recipients::Everyone.needs_list());
+        // The sections under the switch rest while it is
+        // off, and the whole page rests while no caller
+        // can save it, so no tap pretends to take effect.
+        away.enabled = false;
+        assert!(!away.sections_enabled(&BusinessActionAvailability::Available));
+        away.enabled = true;
+        assert!(away.sections_enabled(&BusinessActionAvailability::Available));
+        assert!(!away.sections_enabled(&unavailable));
     }
 
     #[test]
@@ -8138,8 +8249,21 @@ mod tests {
         assert_eq!(state.page, BusinessPage::ProductDetail);
         assert!(state.apply(BusinessAction::Back));
         assert_eq!(state.page, BusinessPage::Catalog);
+        assert!(state.apply(BusinessAction::SetAwaySchedule(AwaySchedule::Custom)));
+        assert_eq!(state.away.schedule, AwaySchedule::Always);
         assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
         assert!(state.away.enabled);
+        assert!(state.apply(BusinessAction::SetAwaySchedule(AwaySchedule::Custom)));
+        assert_eq!(state.away.schedule, AwaySchedule::Custom);
+        // A resting switch settles schedule and recipients
+        // picks unmoved, list choices included, instead of
+        // changing the page or asking for a picker.
+        assert!(state.apply(BusinessAction::SetRecipients {
+            kind: AutoKind::Greeting,
+            recipients: Recipients::NotInAddressBook,
+        }));
+        assert_eq!(state.greeting.recipients, Recipients::Everyone);
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Greeting)));
         assert!(state.apply(BusinessAction::SetRecipients {
             kind: AutoKind::Greeting,
             recipients: Recipients::NotInAddressBook,
@@ -8166,6 +8290,29 @@ mod tests {
         // Back at the root hands back too.
         state.page = BusinessPage::Tools;
         assert!(!state.apply(BusinessAction::Back));
+    }
+
+    #[test]
+    fn toggling_an_auto_message_off_clears_its_message_focus() {
+        // Switching on keeps the standing focus.
+        let mut state = BusinessState { focused: Some(FieldId::AwayMessage), ..Default::default() };
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert_eq!(state.focused, Some(FieldId::AwayMessage));
+        // Switching off drops its own message focus, so
+        // typing cannot keep editing the faint field.
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert_eq!(state.focused, None);
+        // Another field's focus stands through the toggle.
+        state.focused = Some(FieldId::GreetingMessage);
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Away)));
+        assert_eq!(state.focused, Some(FieldId::GreetingMessage));
+        // The greeting switch clears its own field the
+        // same way, and only on the way off.
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Greeting)));
+        assert_eq!(state.focused, Some(FieldId::GreetingMessage));
+        assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Greeting)));
+        assert_eq!(state.focused, None);
     }
 
     #[test]
