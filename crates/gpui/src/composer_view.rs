@@ -252,6 +252,24 @@ pub fn mention_send_set(body: &str, picks: &[MentionPick]) -> Vec<String> {
     set
 }
 
+/// Take the draft for sending exactly as typed, with
+/// the mention set its standing picks still name.
+/// Completing a standing popup is Enter's alone (see
+/// `enter_action`): the send button always sends, the
+/// egui `send_clicked` rule, so a mention fragment the
+/// popup still stands over leaves as the plain text
+/// the user typed and attaches no address. A blank
+/// draft takes nothing and leaves the picks standing.
+fn take_outgoing(
+    state: &mut ComposerState,
+    picks: &mut Vec<MentionPick>,
+) -> Option<(String, Vec<String>)> {
+    let message = state.take_message()?;
+    let mentions = mention_send_set(&message, picks);
+    picks.clear();
+    Some((message, mentions))
+}
+
 /// One synced business quick reply the caller supplies
 /// for the slash chooser, the egui `LiveQuickReply`
 /// fields the chooser reads. The shell feeds an empty
@@ -1052,17 +1070,17 @@ impl ComposerView {
         self.changed_programmatic(cx);
     }
 
+    /// Send the draft as typed. Enter reaches here only
+    /// past a standing popup, which it completes first
+    /// (see `on_send`); the send button lands here
+    /// directly and always sends, the egui rule.
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.covered {
             return;
         }
-        if self.complete_highlighted_mention(window, cx) {
-            return;
-        }
-        if let Some(message) = self.state.take_message() {
+        if let Some((message, mentions)) = take_outgoing(&mut self.state, &mut self.mention_picks)
+        {
             self.reset_popups();
-            let mentions = mention_send_set(&message, &self.mention_picks);
-            self.mention_picks.clear();
             let _ = window;
             cx.emit(ComposerEvent::Send { text: message, mentions });
             self.changed(cx);
@@ -1141,11 +1159,16 @@ impl ComposerView {
             return;
         }
         match enter_action(self.enter_to_send, self.mention_open() || self.quick_reply_open()) {
-            // The slash chooser owns Enter while it
-            // stands, the egui gate: the keystroke picks
-            // a reply instead of sending the fragment.
-            EnterAction::CompletePopup if self.complete_highlighted_quick_reply(window, cx) => {}
-            EnterAction::CompletePopup | EnterAction::Send => self.send(window, cx),
+            // A standing chooser owns Enter, the egui
+            // gate: the keystroke picks the highlighted
+            // reply or mention instead of sending the
+            // fragment, and never falls through to a
+            // send the popup stood over.
+            EnterAction::CompletePopup => {
+                let _ = self.complete_highlighted_quick_reply(window, cx)
+                    || self.complete_highlighted_mention(window, cx);
+            }
+            EnterAction::Send => self.send(window, cx),
             EnterAction::NewLine => {
                 self.state.insert_newline();
                 self.after_edit(window, cx);
@@ -1699,10 +1722,10 @@ impl EntityInputHandler for ComposerView {
                 self.changed(cx);
                 return;
             }
-            if let Some(message) = self.state.take_message() {
+            if let Some((message, mentions)) =
+                take_outgoing(&mut self.state, &mut self.mention_picks)
+            {
                 self.reset_popups();
-                let mentions = mention_send_set(&message, &self.mention_picks);
-                self.mention_picks.clear();
                 cx.emit(ComposerEvent::Send { text: message, mentions });
             }
             self.changed(cx);
@@ -2482,6 +2505,46 @@ mod tests {
         assert_eq!(enter_action(false, false), EnterAction::NewLine);
         assert_eq!(enter_action(true, true), EnterAction::CompletePopup);
         assert_eq!(enter_action(false, true), EnterAction::CompletePopup);
+    }
+
+    #[test]
+    fn send_takes_the_draft_as_typed_past_a_mention_fragment() {
+        // The send button always sends: a fragment the
+        // mention popup still stands over leaves as the
+        // plain text typed, attaching no address, where
+        // Enter over the same draft completes the pick
+        // instead. Only a span a pick actually inserted
+        // and still standing attaches.
+        let mut state = ComposerState::from_text("hi @rif");
+        let mut picks = vec![MentionPick {
+            address: "628111@s.whatsapp.net".into(),
+            span: "@628111".into(),
+        }];
+        assert_eq!(
+            take_outgoing(&mut state, &mut picks),
+            Some(("hi @rif".to_owned(), Vec::new()))
+        );
+        assert!(state.is_empty());
+        assert!(picks.is_empty());
+
+        let mut state = ComposerState::from_text("hi @628111");
+        let mut picks = vec![MentionPick {
+            address: "628111@s.whatsapp.net".into(),
+            span: "@628111".into(),
+        }];
+        assert_eq!(
+            take_outgoing(&mut state, &mut picks),
+            Some(("hi @628111".to_owned(), vec!["628111@s.whatsapp.net".to_owned()]))
+        );
+
+        // A blank draft sends nothing and keeps its picks.
+        let mut state = ComposerState::from_text("   ");
+        let mut picks = vec![MentionPick {
+            address: "628111@s.whatsapp.net".into(),
+            span: "@628111".into(),
+        }];
+        assert_eq!(take_outgoing(&mut state, &mut picks), None);
+        assert_eq!(picks.len(), 1);
     }
 
     #[test]
