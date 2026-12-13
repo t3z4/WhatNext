@@ -16911,3 +16911,29 @@ report at `missing_tiles=0` in both. A fourth fix
   bodies opt-in, the screenshot dev action,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 53 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 52 integration
+  `d10e309`), the chat list rows audited against the
+  egui rows and the batch 52 chat list entry, whose
+  whole group preview sender stands. A whitespace-only
+  composer parked as a draft replaced the row snippet
+  with the draft prefix over a blank line, hiding the
+  preview, ticks and label tags, where the egui
+  `row_state_for` trim gate keeps the preview standing
+  until the draft carries real text. The row now reads
+  the model's `draft_preview` rule, the same gate, so
+  a blank draft paints no draft row and its spoken
+  description follows the preview again; a real draft
+  still replaces the snippet whole. The standing
+  draft test grows the whitespace case, the preview
+  asserted unchanged beside it. No i18n string
+  changed, so the pins stand at 3075 checked and 7359
+  dotted, 1829 central keys and 574 GPUI-only, no
+  catalog row added or removed. No lane gate ran:
+  static audit only, the one gate at the end of the
+  batch on the coordinator box recounts the pins and
+  runs the extended test. Still UNVERIFIED: the blank
+  composer row painted over a real account in a real
+  GPU window, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

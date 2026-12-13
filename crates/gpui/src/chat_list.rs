@@ -1002,7 +1002,9 @@ struct RowData {
     /// the snippet outright, ahead of a standing draft,
     /// with no ticks beside it (the egui row state rule).
     typing: bool,
-    /// A standing draft replaces the preview, native style.
+    /// A standing draft replaces the preview, native
+    /// style. A blank draft never stands here, so the
+    /// preview keeps the snippet, the egui row-state rule.
     draft: Option<String>,
     time: String,
     unread: u32,
@@ -1121,7 +1123,6 @@ impl RowData {
                 MessageStatus::Read => (Icon::DoneAll, true),
                 MessageStatus::Failed => (Icon::Cancel, false),
             });
-        let draft = model.draft(chat.id);
         Self {
             id: chat.id,
             name: display_title(chat, &model.settings.profile_name, locale),
@@ -1141,7 +1142,12 @@ impl RowData {
                 .collect(),
             ticks,
             typing: chat.typing,
-            draft: (!draft.is_empty()).then(|| draft.to_owned()),
+            // The model's draft-preview rule, the egui
+            // `row_state_for` trim gate: a whitespace-only
+            // composer is no draft row, so the preview,
+            // ticks and tags keep the snippet instead of
+            // a blank line under the draft prefix.
+            draft: model.draft_preview(chat.id).map(str::to_owned),
             time: time_label(chat.last_activity, model.now_minutes(), locale),
             unread: chat.unread_count,
             mentioned: chat.mention_count > 0,
@@ -2355,6 +2361,18 @@ mod tests {
     #[test]
     fn draft_replaces_the_preview() {
         let mut model = DemoModel::demo();
+        let plain = snapshot(&model, Locale::En, None, None, None);
+        let preview = plain.iter().find(|row| row.id == ChatId(3)).unwrap().preview.clone();
+        assert!(!preview.is_empty());
+        // A whitespace-only composer is no draft row, the
+        // egui `row_state_for` trim gate: the preview
+        // keeps the snippet instead of a blank line
+        // standing under the draft prefix.
+        model.set_draft(ChatId(3), "  \n ");
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
+        assert_eq!(bimo.draft, None);
+        assert_eq!(bimo.preview, preview);
         model.set_draft(ChatId(3), "half typed");
         let rows = snapshot(&model, Locale::En, None, None, None);
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
