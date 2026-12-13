@@ -186,7 +186,9 @@ pub struct A11y {
     pub disabled: Option<bool>,
     /// Text value: input contents, progress readout.
     pub value: Option<String>,
-    /// Placeholder read when a text input is empty.
+    /// Placeholder read when a text input is empty. Never
+    /// a repeat of the label: the constructors drop that
+    /// spelling and [`A11y::validate`] flags it.
     pub placeholder: Option<String>,
     /// Numeric value with its range and step: slider, meter,
     /// progress. All four travel together or not at all.
@@ -417,6 +419,11 @@ impl A11y {
                 issues.push(A11yIssue::DescriptionRepeatsLabel);
             }
         }
+        if let Some(placeholder) = &self.placeholder {
+            if !label.is_empty() && placeholder.trim() == label {
+                issues.push(A11yIssue::PlaceholderRepeatsLabel);
+            }
+        }
         if let Some(level) = self.level {
             if !(1..=6).contains(&level) {
                 issues.push(A11yIssue::HeadingLevelOutOfRange(level));
@@ -490,6 +497,9 @@ pub enum A11yIssue {
     MissingLabel,
     /// Description repeats the label and would be read twice.
     DescriptionRepeatsLabel,
+    /// Placeholder repeats the label and would be read twice
+    /// over an empty field, where the name already says it.
+    PlaceholderRepeatsLabel,
     /// Hidden node with a focusable role.
     HiddenFocusable,
     /// Heading level outside 1..=6.
@@ -706,6 +716,31 @@ pub fn alert_dialog(label: impl Into<String>) -> A11y {
     node
 }
 
+/// One text field node whole. A placeholder that only
+/// repeats the label is dropped, never stamped: the egui
+/// field carries its hint alone with no separate name, so
+/// a surface naming the field by that same hint (the
+/// debug log filter is one) would otherwise announce the
+/// words twice over the empty field, the double reading
+/// the description rule already refuses. The painted hint
+/// is the surface's own child and stands either way; a
+/// placeholder saying more than the name keeps its place.
+fn input_node(
+    role: Role,
+    label: impl Into<String>,
+    value: impl Into<String>,
+    placeholder: impl Into<String>,
+) -> A11y {
+    let label = label.into();
+    let placeholder = placeholder.into();
+    let mut node = A11y::new(role, label.clone());
+    node.value = Some(value.into());
+    if placeholder.trim() != label.trim() {
+        node.placeholder = Some(placeholder);
+    }
+    node
+}
+
 /// A single-line text field.
 #[must_use]
 pub fn text_input(
@@ -713,10 +748,7 @@ pub fn text_input(
     value: impl Into<String>,
     placeholder: impl Into<String>,
 ) -> A11y {
-    let mut node = A11y::new(Role::TextInput, label);
-    node.value = Some(value.into());
-    node.placeholder = Some(placeholder.into());
-    node
+    input_node(Role::TextInput, label, value, placeholder)
 }
 
 /// The composer: multi-line, value and placeholder carried so
@@ -727,10 +759,7 @@ pub fn multiline_input(
     value: impl Into<String>,
     placeholder: impl Into<String>,
 ) -> A11y {
-    let mut node = A11y::new(Role::MultilineTextInput, label);
-    node.value = Some(value.into());
-    node.placeholder = Some(placeholder.into());
-    node
+    input_node(Role::MultilineTextInput, label, value, placeholder)
 }
 
 /// The chat-list search pill.
@@ -740,10 +769,7 @@ pub fn search_input(
     value: impl Into<String>,
     placeholder: impl Into<String>,
 ) -> A11y {
-    let mut node = A11y::new(Role::SearchInput, label);
-    node.value = Some(value.into());
-    node.placeholder = Some(placeholder.into());
-    node
+    input_node(Role::SearchInput, label, value, placeholder)
 }
 
 /// A slider with its full range, so the value announces as a
@@ -1670,6 +1696,24 @@ mod tests {
 
         node = button("Save").with_description("Save");
         assert_eq!(node.validate(), vec![A11yIssue::DescriptionRepeatsLabel]);
+
+        // A placeholder repeating the name reads twice
+        // over the empty field: the constructors drop it
+        // (the debug log filter names itself by its egui
+        // hint alone), a placeholder saying more keeps
+        // its place, and a hand-built node carrying the
+        // repeat fails the audit the constructors pass.
+        let node = search_input("filter module or text", "", "filter module or text");
+        assert_eq!(node.placeholder, None);
+        assert!(node.validate().is_empty());
+        let node = text_input("Name", "", " Name ");
+        assert_eq!(node.placeholder, None);
+        let node = multiline_input("Message", "", "Type a message");
+        assert_eq!(node.placeholder.as_deref(), Some("Type a message"));
+        assert!(node.validate().is_empty());
+        let mut node = search_input("Search", "", "Search chats");
+        node.placeholder = Some("Search".to_owned());
+        assert_eq!(node.validate(), vec![A11yIssue::PlaceholderRepeatsLabel]);
 
         node = A11y::decorative();
         node.role = Some(Role::Button);
