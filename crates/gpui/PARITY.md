@@ -19727,3 +19727,38 @@ report at `missing_tiles=0` in both. A fourth fix
   gallery sub-page, live QR pairing, Windows and
   macOS. The parity map section 5 subpage item stands
   unchecked.
+- Drawer round gallery lane (branch
+  `feat/gpui-drawer-gallery` over gpui `b736cefd`),
+  auditing the gallery grid measure against the egui
+  profile gallery. The shell and the proof shots hand
+  the gallery the full panel width, 440 at the panel
+  measure, and the grid rows stand inside the s4 side
+  inset on both edges, yet the columns and cell sized
+  off the full panel width: the row painted one inset
+  pair, 32 pt, wider than the panel and the last
+  column cut at the panel edge. The egui gallery
+  sizes its three columns off the width its layout
+  leaves inside the drawer, and every picker panel
+  here already subtracts both insets from its panel
+  width. `grid_geometry` now sizes the grid off the
+  panel less both insets, the standing grid test
+  locks the row spanning the panel exactly at panel,
+  drawer and global widths, and the props default
+  reads as the 408 drawer panel width its width
+  field always carried in the shell. No i18n string
+  changed and no lookup site was added or removed,
+  so the pin delta is zero and the pins stand at
+  3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the Upstash
+  box folk-chatlist49 (direct-goshawk-46484, https
+  fetch reset to the pushed branch at `1a7efece`,
+  box paused after): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1087 passed
+  and 0 failed (2 ignored doc tests), the grid
+  geometry test named ok in the log. Still
+  UNVERIFIED: the grid row inside the panel edge in
+  a real GPU window, native-reference pixel pairs
+  for the drawer gallery, live QR pairing, Windows
+  and macOS. The parity map section 5 drawer item
+  and section 12 gallery item stand unchecked.
