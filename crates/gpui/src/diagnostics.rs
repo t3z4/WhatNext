@@ -121,7 +121,10 @@ impl LaunchDiagnostics {
 /// there is no field a name, title or body could ride.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateSnapshot {
-    /// The standing destination's stable name.
+    /// The standing surface's stable egui screen name:
+    /// the bug center overlay and the archived,
+    /// starred and labels pages name themselves, never
+    /// the destination standing under them.
     pub screen: &'static str,
     /// The standing theme choice's egui name (`Dark`,
     /// `Light` or `Auto` for follow-the-system), never

@@ -3415,6 +3415,52 @@ pub struct Shell {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The screen name the state dump, the dev protocol
+/// answers and the bundle state summary carry: the
+/// egui `Screen` name of the surface standing, not
+/// the destination under it. The debug inspector and
+/// the bug center stand over their destination here
+/// as their egui screens replace it there, and the
+/// archived, starred and labels pages name
+/// themselves over the search destination they share
+/// (a drilled label page reads `labels`, its id
+/// never riding the dump), so an agent asserting
+/// `screen` after navigating to one reads the name
+/// the navigate answer already gave it. A page left
+/// standing in the search state names nothing once
+/// another destination stands, and the global and
+/// blocked pages keep the search name, the only
+/// dev-surface name either carries.
+#[cfg(any(debug_assertions, test))]
+fn diagnostics_screen_name(
+    debug_inspector_open: bool,
+    bug_open: bool,
+    destination: Destination,
+    page: &search::SearchPage,
+) -> &'static str {
+    if debug_inspector_open {
+        return "debug";
+    }
+    if bug_open {
+        return "bug-center";
+    }
+    if destination == Destination::Surface(Surface::Search) {
+        match page {
+            search::SearchPage::Archived => return "archived",
+            search::SearchPage::Starred => return "starred",
+            search::SearchPage::Labels | search::SearchPage::LabelChats(_) => return "labels",
+            search::SearchPage::Global | search::SearchPage::Blocked => {}
+        }
+    }
+    match destination {
+        Destination::Chats => "chats",
+        Destination::Surface(surface) => surface.name(),
+        Destination::NewChat => "new-chat",
+        Destination::Business => "business",
+        Destination::Connect => "connect",
+    }
+}
+
 /// The link status name the state dump, the dev
 /// protocol answers, the bundle state summary and the
 /// debug inspector all carry: the egui `LinkStatus`
@@ -22167,17 +22213,17 @@ impl Shell {
     #[cfg(any(debug_assertions, test))]
     fn diagnostics_snapshot(&self) -> diagnostics::StateSnapshot {
         diagnostics::StateSnapshot {
-            screen: if self.debug_inspector_open {
-                "debug"
-            } else {
-                match self.destination {
-                    Destination::Chats => "chats",
-                    Destination::Surface(surface) => surface.name(),
-                    Destination::NewChat => "new-chat",
-                    Destination::Business => "business",
-                    Destination::Connect => "connect",
-                }
-            },
+            // The egui dump names the standing screen,
+            // so the bug center overlay and the
+            // archived, starred and labels pages read
+            // their egui screen names here, never the
+            // destination standing under them.
+            screen: diagnostics_screen_name(
+                self.debug_inspector_open,
+                self.bug_open,
+                self.destination,
+                &self.search_state.page,
+            ),
             // The egui dump names the theme choice, not
             // the scheme it resolved to: follow-the-system
             // reads `Auto` there, so a dump taken under
@@ -33714,6 +33760,69 @@ mod tests {
         );
     }
 
+    /// The dump screen names the standing surface by
+    /// its egui screen name: the inspector and the bug
+    /// center over their destination, the archived,
+    /// starred and labels pages over the search
+    /// destination they share, and nothing a stale
+    /// search page left behind once another
+    /// destination stands.
+    #[test]
+    fn diagnostics_screen_names_the_standing_surface() {
+        use search::SearchPage as Page;
+        let search = Destination::Surface(Surface::Search);
+        // The overlays stand over whatever destination
+        // or page sits under them, the inspector first
+        // as it already stood.
+        assert_eq!(diagnostics_screen_name(true, true, search, &Page::Archived), "debug");
+        assert_eq!(diagnostics_screen_name(false, true, search, &Page::Archived), "bug-center");
+        assert_eq!(
+            diagnostics_screen_name(false, true, Destination::Chats, &Page::Global),
+            "bug-center"
+        );
+        // The search-family pages name themselves; a
+        // drilled label page reads `labels` whole, its
+        // id never riding the name.
+        for (page, name) in [
+            (Page::Archived, "archived"),
+            (Page::Starred, "starred"),
+            (Page::Labels, "labels"),
+            (Page::LabelChats("7".to_owned()), "labels"),
+            (Page::Global, "search"),
+            (Page::Blocked, "search"),
+        ] {
+            assert_eq!(diagnostics_screen_name(false, false, search, &page), name);
+        }
+        // A page left in the search state names
+        // nothing under another destination, and the
+        // plain destinations keep their names.
+        assert_eq!(
+            diagnostics_screen_name(false, false, Destination::Chats, &Page::Archived),
+            "chats"
+        );
+        assert_eq!(
+            diagnostics_screen_name(
+                false,
+                false,
+                Destination::Surface(Surface::Settings),
+                &Page::Starred
+            ),
+            "settings"
+        );
+        assert_eq!(
+            diagnostics_screen_name(false, false, Destination::NewChat, &Page::Global),
+            "new-chat"
+        );
+        assert_eq!(
+            diagnostics_screen_name(false, false, Destination::Business, &Page::Global),
+            "business"
+        );
+        assert_eq!(
+            diagnostics_screen_name(false, false, Destination::Connect, &Page::Global),
+            "connect"
+        );
+    }
+
     /// The lists door, roster and submit core the shell
     /// runs, exercised without a window: the intro
     /// stands until a custom list exists, the picker
@@ -34562,6 +34671,18 @@ mod tests {
                 .expect("the archived page lands");
             assert_eq!(archived_page["screen"], "archived");
             assert_eq!(shell.search_state.page, search::SearchPage::Archived);
+            // The dump names the standing page by its
+            // egui screen name, not the search
+            // destination under it, so asserting the
+            // name navigate just answered holds.
+            let assertion = shell
+                .dev_action(
+                    "assert_state",
+                    &serde_json::json!({"field": "screen", "equals": "archived"}),
+                    cx,
+                )
+                .expect("assert_state answers the archived screen");
+            assert_eq!(assertion["ok"], true);
             shell
                 .dev_action("navigate", &serde_json::json!({"screen": "search"}), cx)
                 .expect("search lands on the global page");
@@ -34570,6 +34691,17 @@ mod tests {
                 .dev_action("navigate", &serde_json::json!({"screen": "bug-center"}), cx)
                 .expect("the bug center opens");
             assert!(shell.bug_open);
+            // The overlay names itself in the dump, the
+            // egui bug-center screen, not the search
+            // destination standing under it.
+            let assertion = shell
+                .dev_action(
+                    "assert_state",
+                    &serde_json::json!({"field": "screen", "equals": "bug-center"}),
+                    cx,
+                )
+                .expect("assert_state answers the bug center screen");
+            assert_eq!(assertion["ok"], true);
             shell
                 .dev_action("navigate", &serde_json::json!({"screen": "chats"}), cx)
                 .expect("navigate leaves the bug center");
