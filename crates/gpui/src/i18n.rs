@@ -5075,8 +5075,13 @@ mod tests {
         // 3063 at batch 51 media lane: the dock Docs
         // row meta names the yesterday key the catalog
         // already carried at its one lookup site (+1),
-        // no catalog row added.
-        assert_eq!(checked, 3063, "statically named lookup keys scanned");
+        // no catalog row added. 3072 at batch 51
+        // integration: the shell lane privacy row value
+        // helper names the audience and online label
+        // tables whole (+9) over the row sites that
+        // named them through the state fields, no
+        // catalog row added.
+        assert_eq!(checked, 3072, "statically named lookup keys scanned");
     }
 
     #[test]

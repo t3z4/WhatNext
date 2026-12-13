@@ -187,9 +187,9 @@ use crate::live::LiveBackend;
 use crate::media::{self, AttachKind, GalleryState, MediaAction, PickerState, PickerTab};
 use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
-    MessageId, MessageKind, PhotoBytes, PinDuration, Privacy, ReceiptKind, Sender,
-    StatusAudienceMode, StatusId, StatusKind as ModelStatusKind,
-    StatusMediaFetch as ModelStatusFetch, StatusUpdate, StatusVideoSource, QUICK_REACTIONS,
+    MessageId, MessageKind, PhotoBytes, PinDuration, ReceiptKind, Sender, StatusAudienceMode,
+    StatusId, StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
+    StatusVideoSource, QUICK_REACTIONS,
 };
 use crate::msginfo::{self, MessageSelection};
 use crate::msgmenu::{self, MessageMenuContext, MessageMenuRow};
@@ -12115,9 +12115,12 @@ impl Shell {
         // its write already went through the privacy
         // port; folding it to contacts here would send a
         // bare SetPrivacy that discards the exception
-        // list, so the standing value stays.
-        if !state.last_seen.needs_list() {
-            settings.last_seen_privacy = state.last_seen.to_model();
+        // list, so the standing value stays. An unfetched
+        // audience writes nothing either: the standing
+        // document value is the last word until the
+        // account record lands.
+        if let Some(last_seen) = state.last_seen.filter(|audience| !audience.needs_list()) {
+            settings.last_seen_privacy = last_seen.to_model();
         }
         match state.theme_choice {
             ThemeChoice::Dark => {
@@ -12230,7 +12233,7 @@ impl Shell {
             // drop match_last_seen whole.
             if record.category == PrivacyCategory::Online {
                 if let Some(online) = settings_deep::OnlineAudience::from_wire(&record.value) {
-                    self.settings_state.online = online;
+                    self.settings_state.online = Some(online);
                 }
                 continue;
             }
@@ -12238,14 +12241,14 @@ impl Shell {
                 continue;
             };
             match record.category {
-                PrivacyCategory::LastSeen => self.settings_state.last_seen = audience,
+                PrivacyCategory::LastSeen => self.settings_state.last_seen = Some(audience),
                 PrivacyCategory::Online => {}
                 PrivacyCategory::ProfilePhoto => {
-                    self.settings_state.profile_photo = audience;
+                    self.settings_state.profile_photo = Some(audience);
                 }
-                PrivacyCategory::About => self.settings_state.about_audience = audience,
-                PrivacyCategory::Groups => self.settings_state.groups_audience = audience,
-                PrivacyCategory::Calls => self.settings_state.calls_audience = audience,
+                PrivacyCategory::About => self.settings_state.about_audience = Some(audience),
+                PrivacyCategory::Groups => self.settings_state.groups_audience = Some(audience),
+                PrivacyCategory::Calls => self.settings_state.calls_audience = Some(audience),
             }
         }
         if let Some(record) = self.backend.status_audience() {
@@ -31825,9 +31828,10 @@ fn spell_sync_settlement(assigned: bool, failed: bool, error_shown: bool) -> (bo
 fn reseeded_settings_state(current: SettingsDeepState, standing: &DemoModel) -> SettingsDeepState {
     let mut seeded = settings_seed(standing);
     seeded.page = current.page;
-    if current.last_seen.needs_list() {
-        seeded.last_seen = current.last_seen;
-    }
+    // The audiences have no model counterpart: the
+    // fetched records and picks stand as they are,
+    // unknown included, like the rows below.
+    seeded.last_seen = current.last_seen;
     seeded.online = current.online;
     seeded.profile_photo = current.profile_photo;
     seeded.about_audience = current.about_audience;
@@ -31913,11 +31917,11 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
             settings.custom_theme.radius_scale(),
         ),
         app_lock_enabled: settings.app_lock_enabled && settings.lock_code.is_some(),
-        last_seen: match settings.last_seen_privacy {
-            Privacy::Everyone => settings_deep::Audience::Everyone,
-            Privacy::MyContacts => settings_deep::Audience::MyContacts,
-            Privacy::Nobody => settings_deep::Audience::Nobody,
-        },
+        // No audience seeds from the local document: the
+        // privacy rows paint the unknown mark until the
+        // account records fold in, the egui panel whole,
+        // so a fresh or logged-out shell claims no
+        // audience for an account it has not read.
         ..SettingsDeepState::default()
     }
 }
