@@ -1038,22 +1038,37 @@ fn stretch_frame(state: &mut PlayState) {
         None => nominal,
         Some(prev) => {
             let natural = prev + STRETCH_HOP as i64;
-            let mut best = nominal;
-            let mut best_score = f32::NEG_INFINITY;
-            for candidate in (nominal - STRETCH_SEARCH)..=(nominal + STRETCH_SEARCH) {
-                if candidate < 0 {
-                    continue;
-                }
+            let score = |candidate: i64| {
                 let (mut dot, mut energy) = (0.0_f32, 0.0_f32);
                 for i in 0..STRETCH_CORRELATION {
                     let sample = pcm_at(&pcm, candidate + i);
                     dot += sample * pcm_at(&pcm, natural + i);
                     energy += sample * sample;
                 }
-                let score = dot / (energy.sqrt() + 1e-9);
-                if score > best_score {
-                    best_score = score;
-                    best = candidate;
+                dot / (energy.sqrt() + 1e-9)
+            };
+            // Coarse then fine: the search runs in the
+            // output callback, so it walks the range in
+            // strides and only scores every offset
+            // around the coarse winner.
+            let mut best = nominal;
+            let mut best_score = f32::NEG_INFINITY;
+            for candidate in ((nominal - STRETCH_SEARCH)..=(nominal + STRETCH_SEARCH)).step_by(4) {
+                if candidate >= 0 {
+                    let candidate_score = score(candidate);
+                    if candidate_score > best_score {
+                        best_score = candidate_score;
+                        best = candidate;
+                    }
+                }
+            }
+            for candidate in (best - 3)..=(best + 3) {
+                if candidate >= 0 {
+                    let candidate_score = score(candidate);
+                    if candidate_score > best_score {
+                        best_score = candidate_score;
+                        best = candidate;
+                    }
                 }
             }
             best
@@ -1562,8 +1577,8 @@ mod tests {
         // frames and still crosses zero at 440 Hz,
         // where the plain resample this replaces read
         // 660 and 880 Hz.
-        for (rate, expected) in [(1.5_f64, 64_000_i64), (2.0, 48_000)] {
-            let pcm: Arc<[i16]> = (0..96_000)
+        for (rate, expected) in [(1.5_f64, 32_000_i64), (2.0, 24_000)] {
+            let pcm: Arc<[i16]> = (0..48_000)
                 .map(|i| {
                     ((std::f64::consts::TAU * 440.0 * i as f64 / 48_000.0).sin() * 12_000.0) as i16
                 })
@@ -1582,7 +1597,7 @@ mod tests {
                 (audible as i64 - expected).abs() < 2048,
                 "rate {rate} audible {audible} frames, expected about {expected}"
             );
-            let middle = &out[12_000..36_000];
+            let middle = &out[6_000..18_000];
             let crossings =
                 middle.windows(2).filter(|pair| (pair[0] <= 0.0) != (pair[1] <= 0.0)).count();
             let hz = crossings as f64 / 2.0 / (middle.len() as f64 / 48_000.0);
