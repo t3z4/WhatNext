@@ -19531,3 +19531,38 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED: the continuous quote bar in a real GPU
   window, native-reference pixel pairs for the quote
   passage, live QR pairing, Windows and macOS.
+- Drawer round subpage lane (branch
+  `feat/gpui-drawer-subpage` over drawer round base
+  `b736cefd`), auditing the drilled sub-pages against
+  the egui dock. The media gallery tabs painted as
+  invented chip pills carrying their counts, active in
+  accent ink on the chip fill, where the native strip
+  the egui gallery paints is three equal-width labels
+  over a hairline, the active one in primary ink under
+  a 2 pt accent underline and the rest secondary, with
+  no counts on the strip; the counts stand on the root
+  entry row. The strip now paints that anatomy at the
+  egui 34 pt height, the accessible tab name is the
+  painted label alone as in egui, and the drill stays
+  inside the dock. One new test locks the strip
+  height, underline, ink pair in both schemes, the
+  English Media Docs Links order and the label-only
+  tab nodes. No i18n string changed and no lookup site
+  was added or removed, so the pin delta is zero and
+  the pins stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate once on
+  the lane box (folk-labels49, immense-warthog-00547,
+  https fetch reset to the pushed branch at
+  `e183abb6`, box paused after; the first gate run
+  finished in the box but its output was lost to the
+  client timeout, so the gate was rerun once to a log
+  file on the warm cache, the PARITY hunk excluded,
+  docs only): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1088 gpui-app tests passed, 0 failed, the new
+  test named ok in the log (2 ignored doc tests).
+  Still UNVERIFIED: the tab strip in a real GPU
+  window, native-reference pixel pairs for the
+  gallery sub-page, live QR pairing, Windows and
+  macOS. The parity map section 5 subpage item stands
+  unchecked.
