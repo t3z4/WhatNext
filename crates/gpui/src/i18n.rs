@@ -5093,8 +5093,12 @@ mod tests {
         // dock disappearing page Learn more link and
         // footer sentence name their four keys the
         // catalog already carried at their helper
-        // sites (+4), no catalog row added.
-        assert_eq!(checked, 3079, "statically named lookup keys scanned");
+        // sites (+4), no catalog row added. 3080 at
+        // batch 53 integration: the shell lane
+        // notifications test row Send button names its
+        // key the catalog already carried at its label
+        // site (+1), no catalog row added.
+        assert_eq!(checked, 3080, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17524,8 +17528,12 @@ mod tests {
         // labels lane: the dock disappearing page
         // Learn more and footer key literals (+4) land
         // over keys the catalog already carried, no
+        // catalog row added. 7364 at batch 53
+        // integration: the shell lane notifications
+        // test row Send button key literal (+1) lands
+        // over the key the catalog already carried, no
         // catalog row added.
-        assert_eq!(checked, 7363, "key-shaped literal sites scanned");
+        assert_eq!(checked, 7364, "key-shaped literal sites scanned");
     }
 
     #[test]
