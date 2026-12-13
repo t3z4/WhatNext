@@ -3527,6 +3527,18 @@ fn e2ee_footer(props: &CallsProps<'_>) -> Div {
         )
 }
 
+/// Whether the Favorites section stands over the list
+/// page's states. On the wide panel the section rides
+/// inside Recent's content, so it stands only while a
+/// Recent row stands under it: an empty log, or a search
+/// with no matching row, paints its state alone. In
+/// portrait the section rides outside Recent's states
+/// and stands above them, the egui construction both
+/// ways. No favorites, no section, either way.
+fn favorites_section_visible(portrait: bool, favorites: usize, rows: usize) -> bool {
+    favorites > 0 && (portrait || rows > 0)
+}
+
 /// The list page: Favorites over Recent, with the load
 /// states in their precedence. Content on screen wins over
 /// a later failure; loading never paints the empty text;
@@ -3549,7 +3561,7 @@ fn list_body<T: 'static>(
     };
     let rows = visible_rows(props.history, props.contacts, state.filter, &state.search);
     let mut body = div().flex().flex_col();
-    if !favorites.is_empty() && (!props.history.is_empty() || props.portrait) {
+    if favorites_section_visible(props.portrait, favorites.len(), rows.len()) {
         body = body.child(favorites_section(props, &favorites, cx, on_action));
     }
     if props.history.is_empty() {
@@ -6450,6 +6462,22 @@ mod tests {
     #[test]
     fn favorite_rows_carry_video_beside_voice() {
         assert_eq!(FAVORITE_CALL_KINDS, [CallKind::Video, CallKind::Voice]);
+    }
+
+    #[test]
+    fn favorites_section_rides_inside_recent_on_the_wide_panel() {
+        // Wide panel: the section stands only over a
+        // Recent row, never over the empty or no-match
+        // state alone.
+        assert!(favorites_section_visible(false, 2, 5));
+        assert!(!favorites_section_visible(false, 2, 0));
+        // Portrait: the section rides outside Recent's
+        // states and stands above them.
+        assert!(favorites_section_visible(true, 2, 0));
+        assert!(favorites_section_visible(true, 2, 5));
+        // No favorites, no section, either way.
+        assert!(!favorites_section_visible(false, 0, 5));
+        assert!(!favorites_section_visible(true, 0, 0));
     }
 
     /// Records every action a nested tap fires, over the
