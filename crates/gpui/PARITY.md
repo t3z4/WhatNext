@@ -19864,3 +19864,40 @@ report at `missing_tiles=0` in both. A fourth fix
   window paint and frame time, Windows and macOS. The
   GPUI client is still a wired demo, not a usable
   WhatsApp client.
+- Status round privacy lane (branch
+  `feat/gpui-status-privacy` over drawer round
+  integration `d406195d`), auditing the audience
+  record in `crates/gpui/src/status.rs` against the
+  egui audience arithmetic in
+  `crates/app/src/panels/status.rs`. The four modes,
+  wire spellings, recipient computation, pill and
+  summary wording already match the egui rule whole.
+  The gap was the count the labels read: the pill and
+  the summary counted raw list entries, while the
+  recipient list drops a repeated person for the
+  share and close-friends audiences and excludes them
+  once for the except audience. A standing list can
+  name one person twice, because adoption resolves
+  each recorded form to the canonical contact, so an
+  old form and a new form land on the same entry, the
+  case the egui heal names each person once for. The
+  labels claimed two excluded, shared or included
+  for the one person a post would reach once.
+  `AudienceRecord::list_count` now counts the people
+  the list names, and the pill and summary labels
+  read it. The extended
+  `audience_arithmetic_and_labels` test locks a
+  doubled list to one person in the except,
+  share-with and close-friends labels beside the
+  recipient list each mode computes, the plain
+  contacts labels unchanged. No i18n string changed
+  and no lookup site was added or removed, so the
+  pin delta is zero and the pins stand at 3090
+  checked and 7370 dotted, 1829 central keys and
+  574 GPUI-only. Still UNVERIFIED: a doubled list
+  arriving from a real account record, the labels
+  painted in a real GPU window, native-reference
+  pixel pairs for the status privacy page and sheet,
+  live QR pairing, Windows and macOS. The parity
+  map section 7 status privacy item stands
+  unchecked.
