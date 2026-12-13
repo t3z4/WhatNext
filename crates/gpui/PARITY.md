@@ -16596,3 +16596,33 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 52 media lane (branch `feat/gpui-media49` over
+  batch 51 integration `2487d7e`), auditing the dock
+  gallery against the egui profile gallery. The Media
+  tiles, Links rows and Docs rows stood at parity for
+  plain media; the view-once tile did not. It painted
+  the generic image mark, reading as a photo still
+  loading, and its tap resolved as a viewer open the
+  viewer then refused, so the drawer closed onto the
+  full gallery with no viewer and the message never
+  located, where the egui placeholder cell paints the
+  lock glyph and locates its message in the stream,
+  its own rules applying there, the full gallery open
+  route here alike. The dock tile now carries the
+  sealed flag and paints the lock mark with no bytes
+  whatever resolved, and the tap resolves to a locate
+  the shell lands like the starred locate whole, the
+  drawer staying beside the stream in two-pane and
+  yielding to the conversation in single-pane. The
+  standing gallery tap test grows the sealed video
+  beside a plain photo, each resolving by its own
+  identity. The i18n pins stand unchanged at 3072
+  checked and 7356 dotted, no lookup site and no
+  catalog row added. No gate ran on the lane: the
+  batch gate runs once at the end on the coordinator
+  box, so nothing here claims green. Still
+  UNVERIFIED: the lock tile and the locate landing
+  painted live, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing, a
+  view-once tile against a real account, Windows and
+  macOS.

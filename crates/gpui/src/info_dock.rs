@@ -279,16 +279,20 @@ pub fn gallery_messages<'a>(messages: &[&'a Message], tab: MediaTab) -> Vec<&'a 
 
 /// What tapping one gallery item asks for, resolved by
 /// identity from the painted slice: a media tile opens
-/// its own message in the viewer, a link row opens its
-/// URL through the system opener, a document row
-/// downloads, the egui gallery's three paths. The index
-/// never re-enters a differently ordered or differently
-/// filtered list, so a deleted message or another tab's
-/// rows cannot shift the tap onto a neighbour.
+/// its own message in the viewer, a view-once tile
+/// locates its message in the stream where its own
+/// rules apply, a link row opens its URL through the
+/// system opener, a document row downloads, the egui
+/// gallery's paths. The index never re-enters a
+/// differently ordered or differently filtered list, so
+/// a deleted message or another tab's rows cannot shift
+/// the tap onto a neighbour.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GalleryTap {
     /// Open this message in the gallery viewer.
     Media(MessageId),
+    /// Locate this view-once message in the stream.
+    Locate(MessageId),
     /// Open this URL through the system opener.
     Link(String),
     /// Download this document message.
@@ -301,6 +305,12 @@ pub enum GalleryTap {
 pub fn gallery_tap(messages: &[&Message], tab: MediaTab, index: usize) -> Option<GalleryTap> {
     let message = gallery_messages(messages, tab).get(index).copied()?;
     match tab {
+        // View-once content never opens in the viewer
+        // from its placeholder tile, the egui cell rule
+        // and the full gallery's open route alike: the
+        // tap locates the message instead of dumping
+        // the reader into the gallery with no viewer.
+        MediaTab::Media if message.view_once => Some(GalleryTap::Locate(message.id)),
         MediaTab::Media => Some(GalleryTap::Media(message.id)),
         MediaTab::Links => gallery_link_url(message).map(GalleryTap::Link),
         MediaTab::Docs => Some(GalleryTap::Document(message.id)),
@@ -626,6 +636,9 @@ pub struct GalleryItem<'a> {
     pub title: &'a str,
     /// Subtitle; empty hides it.
     pub subtitle: &'a str,
+    /// Sealed media: its tile paints the lock
+    /// placeholder, never content, the egui cell rule.
+    pub view_once: bool,
 }
 
 /// Everything the dock can ask the caller to do. Confirmations
@@ -2861,9 +2874,16 @@ fn gallery_photo_bytes<'a>(photos: &[Option<&'a [u8]>], index: usize) -> Option<
 /// and failed decode stand on the tile rung, so the grid
 /// never shifts), else the vector image mark centred on
 /// the tile rung. Bytes no known format claims paint the
-/// mark, never a broken image.
-fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>) -> AnyElement {
+/// mark, never a broken image. A view-once tile paints
+/// the lock mark and no bytes whatever resolved, the
+/// egui placeholder cell: sealed content is never
+/// painted here, and the generic image mark read as a
+/// photo still loading.
+fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>, view_once: bool) -> AnyElement {
     let size = gallery_tile_size(theme);
+    if view_once {
+        return gallery_tile_placeholder(theme, Icon::Lock).into_any_element();
+    }
     match photo.and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
@@ -2875,23 +2895,25 @@ fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>) -> AnyElement {
                 .with_loading(move || {
                     div().size(px(size)).bg(loading.colors.bg_tile.gpui()).into_any_element()
                 })
-                .with_fallback(move || gallery_tile_placeholder(fallback).into_any_element())
+                .with_fallback(move || {
+                    gallery_tile_placeholder(fallback, Icon::Image).into_any_element()
+                })
                 .into_any_element()
         }
-        None => gallery_tile_placeholder(theme).into_any_element(),
+        None => gallery_tile_placeholder(theme, Icon::Image).into_any_element(),
     }
 }
 
 /// The labelled placeholder a drawer tile stands on until
-/// pixels resolve.
-fn gallery_tile_placeholder(theme: Theme) -> Div {
+/// pixels resolve, or for good when the media is sealed.
+fn gallery_tile_placeholder(theme: Theme, icon: Icon) -> Div {
     div()
         .size(px(gallery_tile_size(theme)))
         .bg(theme.colors.bg_tile.gpui())
         .flex()
         .items_center()
         .justify_center()
-        .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, theme.colors.text_faint))
+        .child(icons::element_resting(icon, icons::SIZE_LARGE, theme.colors.text_faint))
 }
 
 /// Gallery: tab chips over a media grid or a links/docs
@@ -2972,7 +2994,9 @@ fn media_body<T: 'static>(
                         // cover-cropped into the cell; until
                         // they resolve the cell is the honest
                         // tile rung with the vector image
-                        // mark. The caption rides only in the
+                        // mark, and a view-once cell stands
+                        // on the lock mark instead. The
+                        // caption rides only in the
                         // accessible label either way.
                         div()
                             .id(("info-gallery-tile", index))
@@ -2991,6 +3015,7 @@ fn media_body<T: 'static>(
                             .child(gallery_tile_content(
                                 theme,
                                 gallery_photo_bytes(props.gallery_photos, index),
+                                item.view_once,
                             ))
                             .on_click(cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, InfoAction::OpenGalleryItem(index), cx);
@@ -4634,6 +4659,22 @@ mod tests {
         assert_eq!(
             gallery_tap(&messages, MediaTab::Docs, 0),
             Some(GalleryTap::Document(MessageId(4)))
+        );
+        // A view-once tile locates its message in the
+        // stream, never the viewer, the egui placeholder
+        // cell rule; the plain photo beside it still
+        // opens the viewer, each by its own identity.
+        let mut once = case(7, MessageKind::Video, "");
+        once.view_once = true;
+        let sealed = [once, case(8, MessageKind::Image, "")];
+        let sealed: Vec<&Message> = sealed.iter().collect();
+        assert_eq!(
+            gallery_tap(&sealed, MediaTab::Media, 0),
+            Some(GalleryTap::Media(MessageId(8)))
+        );
+        assert_eq!(
+            gallery_tap(&sealed, MediaTab::Media, 1),
+            Some(GalleryTap::Locate(MessageId(7)))
         );
     }
 
