@@ -20121,3 +20121,37 @@ window paint, Windows and macOS.
   GPU window paint and frame time, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+
+- Channels create and admin lane (branch
+  `feat/gpui-channels-create`, base gpui `579a56fb`,
+  channels create and admin region only). One real
+  gap against the egui channel admin form: seeding
+  the edit form for a different channel kept the
+  in-flight saving mark from the channel left
+  behind, so the freshly seeded form rested its
+  Save disabled until that other channel outcome
+  landed, and the outcome then baselined edits on
+  this channel that were never sent. The egui form
+  carries no such lock across channels; its Save
+  stands live on the freshly seeded form. Seeding a
+  different channel now drops the saving mark with
+  the error it already dropped, while a refresh for
+  the same channel keeps the mark so a second
+  submit cannot ride over the first. One new test,
+  `edit_seed_for_another_channel_drops_the_saving_mark`,
+  pins the same-channel lock, the cross-channel
+  release, and this channel save sending after it.
+  No new catalog lookup site stands, so the i18n
+  pins settle unchanged at 3090 checked and 7370
+  dotted. Gate once thin on the lane box
+  (folk-chatlist49, direct-goshawk-46484) at this
+  head: fmt `--all --check`, clippy `-p gpui-app
+  --all-targets -- -D warnings`, and the gpui-app
+  tests, results in the lane report. Still
+  UNVERIFIED: creating a channel and saving admin
+  edits against a live account, the cross-channel
+  save outcome landing in the shell, native
+  reference pixel pairs for the create and admin
+  pages, GPU window paint and frame time, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.

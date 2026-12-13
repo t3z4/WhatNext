@@ -1420,7 +1420,17 @@ pub struct EditDraft {
 impl EditDraft {
     /// Seeds the form from one entry the first time it
     /// opens for that channel; a later open for the same
-    /// channel keeps the draft.
+    /// channel keeps the draft. Seeding a different
+    /// channel also drops the in-flight mark: the save
+    /// still outstanding belongs to the channel left
+    /// behind, and carrying it over would rest this
+    /// channel's Save disabled until that outcome lands
+    /// and let the outcome baseline edits here that were
+    /// never sent (the egui form carries no such lock
+    /// across channels; its Save stands live on the
+    /// freshly seeded form). A refresh for the same
+    /// channel keeps the mark, so a second submit cannot
+    /// ride over the first.
     pub fn seed(&mut self, entry: &ChannelEntry) {
         if self.seeded_for.as_deref() != Some(entry.id.as_str()) {
             self.name.clone_from(&entry.name);
@@ -1428,6 +1438,7 @@ impl EditDraft {
             self.seed_name.clone_from(&entry.name);
             self.seed_description.clone_from(&entry.description);
             self.seeded_for = Some(entry.id.clone());
+            self.saving = false;
             self.error = None;
         }
     }
@@ -5935,6 +5946,37 @@ mod tests {
         state.edit.name = "   ".to_owned();
         assert!(state.apply(ChannelsAction::EditSave));
         assert!(state.edit.error.is_some(), "an emptied name refuses locally");
+    }
+
+    #[test]
+    fn edit_seed_for_another_channel_drops_the_saving_mark() {
+        let mut first = entry("1@newsletter", "City News", Role::Owner);
+        first.description = "Headlines".to_owned();
+        let mut second = entry("2@newsletter", "Rust Weekly", Role::Owner);
+        second.description = "Releases".to_owned();
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(state.edit.saving, "the first channel save is in flight");
+        // A refresh for the same channel keeps the mark.
+        state.seed_edit(&first);
+        assert!(state.edit.saving, "a same-channel refresh keeps the lock");
+        assert_eq!(state.edit.description, "Headlines and weather");
+        // Opening another channel seeds its form live: the
+        // outstanding save belongs to the channel left
+        // behind and must not rest this Save disabled.
+        state.seed_edit(&second);
+        assert!(!state.edit.saving, "the other channel save does not lock this form");
+        assert_eq!(state.edit.name, "Rust Weekly");
+        assert!(!state.edit.dirty());
+        state.edit.description = "Releases and RFCs".to_owned();
+        assert!(state.edit.dirty());
+        assert!(
+            !state.apply(ChannelsAction::EditSave),
+            "this channel save sends instead of resting on the old mark"
+        );
+        assert!(state.edit.saving);
     }
 
     #[test]
