@@ -17166,3 +17166,38 @@ report at `missing_tiles=0` in both. A fourth fix
   names yet, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 54 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 53 integration
+  `79a6062`), the chat row timestamp audited against
+  the egui row and the batch 53 chat list entry,
+  whose blank-draft preview stands. A chat idle past
+  yesterday painted the model's epoch day count at
+  the title line's right edge, "Day 1" on the demo
+  roster's day-one chat under its day-three clock
+  and a five-digit count on a live account, where
+  the native row names the weekday inside the past
+  week and the calendar date beyond it, the rule
+  the call-history rows already paint. The row
+  stamp now decides on the wall-clock day grid
+  whole: today the clock, yesterday the localized
+  word, two to six days back the localized weekday
+  name, and anything older or ahead of the clock
+  its dd/mm/yyyy date, so no epoch count stands on
+  a row again. The standing badge and time test
+  grows the weekday in both locales, the week's
+  last weekday, the date beyond it and a stamp
+  ahead of the clock. No i18n string changed and
+  no keyed lookup site was added or removed, the
+  weekday names resolving through the standing
+  helper, so the pins stand unchanged at 3080
+  checked and 7364 dotted, 1829 central keys and
+  574 GPUI-only, no catalog row added or removed.
+  No lane gate ran: static audit only, the one gate
+  at the end of the batch on the coordinator box
+  recounts the pins and runs the extended test, so
+  compilation, the test and the pin recount stand
+  UNVERIFIED until it runs. Still UNVERIFIED: the
+  weekday and date stamps painted over a real
+  account in a real GPU window, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
