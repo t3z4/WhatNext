@@ -226,6 +226,49 @@ pub fn composer_font_value(index: usize) -> u8 {
     COMPOSER_FONTS[index % COMPOSER_FONTS.len()]
 }
 
+/// The platform monospace family the courier preview names.
+/// GPUI does not resolve the generic `monospace` name, so
+/// the preview names the family each platform ships, the
+/// same rule the rich text monospace run follows; a
+/// missing family falls back to the inherited face.
+#[cfg(target_os = "macos")]
+const COMPOSER_MONO_FAMILY: &str = "Menlo";
+#[cfg(target_os = "windows")]
+const COMPOSER_MONO_FAMILY: &str = "Consolas";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const COMPOSER_MONO_FAMILY: &str = "DejaVu Sans Mono";
+
+/// How one Aa index previews on the stage, ported from the
+/// egui composer's `composer_font_id`: system bold stands
+/// semibold, the script stands oblique, the courier stands
+/// monospace, and the system face stands plain. The Aa
+/// glyph and the centred stage text preview alike, so the
+/// face the user cycles is the face that posts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComposerFontPreview {
+    /// The preview weight.
+    pub weight: FontWeight,
+    /// The script preview stands oblique.
+    pub italic: bool,
+    /// The courier preview stands monospace.
+    pub monospace: bool,
+}
+
+/// The stage preview one Aa index stands in; the cycle
+/// wraps with [`composer_font_value`].
+#[must_use]
+pub fn composer_font_preview(index: usize) -> ComposerFontPreview {
+    let mut preview =
+        ComposerFontPreview { weight: FontWeight::NORMAL, italic: false, monospace: false };
+    match composer_font_value(index) {
+        3 => preview.weight = FontWeight::SEMIBOLD,
+        2 => preview.italic = true,
+        7 => preview.monospace = true,
+        _ => {}
+    }
+    preview
+}
+
 /// A wire ARGB word as a paint color. Alpha is dropped:
 /// stage backgrounds post opaque.
 #[must_use]
@@ -776,11 +819,25 @@ impl AudienceRecord {
         recipients_for(self.mode, &self.list, contacts)
     }
 
+    /// How many people the list names. The standing list
+    /// can carry one person twice: adoption resolves each
+    /// recorded form to the canonical contact, so the old
+    /// form and the new one land on the same entry, the
+    /// case the egui heal names each person once for. The
+    /// recipient list already drops the repeat for the
+    /// share and close-friends audiences, so every count
+    /// the surfaces read counts people, never entries.
+    #[must_use]
+    pub fn list_count(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        self.list.iter().filter(|id| seen.insert(id.as_str())).count()
+    }
+
     /// The audience pill and privacy row summary: the mode's
     /// own name, with the list size for a list audience.
     #[must_use]
     pub fn pill_label(&self, locale: Locale) -> String {
-        let count = self.list.len();
+        let count = self.list_count();
         match self.mode {
             AudienceMode::Except | AudienceMode::ShareWith => {
                 format!("{} ({count})", s(self.mode.label_key(), locale))
@@ -794,7 +851,7 @@ impl AudienceRecord {
     /// shared counts, the contacts name otherwise.
     #[must_use]
     pub fn summary_label(&self, locale: Locale) -> String {
-        let count = self.list.len().to_string();
+        let count = self.list_count().to_string();
         match self.mode {
             AudienceMode::Except => sf("privacy.status_excluded_count", locale, "count", &count),
             AudienceMode::ShareWith => sf("privacy.status_shared_count", locale, "count", &count),
@@ -803,6 +860,14 @@ impl AudienceRecord {
             }
             AudienceMode::Contacts => s("privacy.status_contacts", locale).to_owned(),
         }
+    }
+
+    /// The except row subline on the privacy page: the
+    /// excluded count in its short form, counting people
+    /// the way [`Self::list_count`] does.
+    #[must_use]
+    pub fn excluded_short_label(&self, locale: Locale) -> String {
+        sf("privacy.status_excluded_short", locale, "count", &self.list_count().to_string())
     }
 }
 
@@ -920,6 +985,38 @@ impl FeedRow {
     }
 }
 
+/// One item's author label for the feed row, and whether
+/// it is a real name. An unnamed author arrives with the
+/// raw address standing as the name (the live adapter's
+/// fallback) or no name at all; the row never paints a
+/// full JID. Like the egui feed's `fallback_person_label`,
+/// a plausible phone-number address reads as the full
+/// number, the label the reference client gives an
+/// unsaved contact, and a LID or system address reads
+/// masked, since no number for it is known anywhere.
+fn author_label(item: &StatusItem) -> (String, bool) {
+    let name = item.author_name.trim();
+    if !name.is_empty() && !(name == item.author_id && name.contains('@')) {
+        return (item.author_name.clone(), true);
+    }
+    let user = item
+        .author_id
+        .split('@')
+        .next()
+        .unwrap_or(&item.author_id)
+        .split(':')
+        .next()
+        .unwrap_or(&item.author_id);
+    if item.author_id.ends_with("@s.whatsapp.net")
+        && (7..=15).contains(&user.len())
+        && user.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        (format!("+{user}"), false)
+    } else {
+        (masked_identifier(&item.author_id), false)
+    }
+}
+
 /// The feed grouped for display: one row per author,
 /// authors ordered by their newest status, newest first.
 /// Expired items never group, so a status past its lifetime
@@ -928,13 +1025,17 @@ impl FeedRow {
 pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
     let mut authors: Vec<FeedRow> = Vec::new();
     let mut runs: Vec<Vec<(i64, bool)>> = Vec::new();
+    // Whether each row's label is a real name yet: a
+    // fallback label never overwrites one, whatever the
+    // newest item carried.
+    let mut named: Vec<bool> = Vec::new();
     for item in feed.iter().filter(|item| item.is_live(now_unix)) {
         let idx = match authors.iter().position(|row| row.author_id == item.author_id) {
             Some(idx) => idx,
             None => {
                 authors.push(FeedRow {
                     author_id: item.author_id.clone(),
-                    name: item.author_name.clone(),
+                    name: author_label(item).0,
                     segments: Vec::new(),
                     latest: i64::MIN,
                     count: 0,
@@ -943,10 +1044,12 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
                     muted: item.muted,
                 });
                 runs.push(Vec::new());
+                named.push(false);
                 authors.len() - 1
             }
         };
         runs[idx].push((item.posted_at, item.viewed));
+        let (label, real) = author_label(item);
         let row = &mut authors[idx];
         row.count += 1;
         if !item.viewed {
@@ -954,8 +1057,16 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
         }
         if item.posted_at >= row.latest {
             row.latest = item.posted_at;
-            row.name = item.author_name.clone();
             row.muted = item.muted;
+            if real || !named[idx] {
+                row.name = label;
+                named[idx] = real;
+            }
+        } else if real && !named[idx] {
+            // An older item still names the author the
+            // newest item left unnamed.
+            row.name = label;
+            named[idx] = true;
         }
     }
     for (row, run) in authors.iter_mut().zip(&mut runs) {
@@ -1065,6 +1176,26 @@ pub fn item_progress(elapsed_secs: f64, seconds: f64) -> f32 {
         return if seconds <= 0.0 { 1.0 } else { 0.0 };
     }
     (elapsed_secs / seconds).clamp(0.0, 1.0) as f32
+}
+
+/// The progress repaint cadence while an item plays, in
+/// seconds: the egui viewer's 50 ms wake, so the segment
+/// fill moves with the timer instead of stepping in
+/// coarse jumps.
+pub const PROGRESS_REPAINT_SECS: f64 = 0.05;
+
+/// Seconds until the viewer's next wake: the progress
+/// cadence while the item plays, and never past the
+/// item's end, so the advance itself lands on time. An
+/// item already at its end wakes at once. A reading that
+/// is not finite keeps the plain cadence, so the wake
+/// stays a usable duration whatever the clock handed in.
+#[must_use]
+pub fn viewer_wake_secs(elapsed_secs: f64, seconds: f64) -> f64 {
+    if !elapsed_secs.is_finite() || !seconds.is_finite() {
+        return PROGRESS_REPAINT_SECS;
+    }
+    (seconds - elapsed_secs).clamp(0.0, PROGRESS_REPAINT_SECS)
 }
 
 /// One progress segment's fill: played segments read full,
@@ -1526,6 +1657,19 @@ impl ViewerState {
     #[must_use]
     pub const fn paused(&self) -> bool {
         self.held || self.menu_open || self.show_viewers || self.reply_focused
+    }
+
+    /// Seconds until the next progress wake for an item of
+    /// `item_seconds`, or `None` while paused: a pause asks
+    /// for no wake, the pause lift itself schedules the
+    /// next frame, the egui viewer's rule.
+    #[must_use]
+    pub fn wake_secs(&self, item_seconds: f64) -> Option<f64> {
+        if self.paused() {
+            None
+        } else {
+            Some(viewer_wake_secs(self.elapsed_secs, item_seconds))
+        }
     }
 
     fn step_to(&mut self, index: usize) {
@@ -3522,12 +3666,7 @@ fn audience_row<T: 'static>(
     }
     let subline: Option<String> = match mode {
         AudienceMode::Contacts => None,
-        AudienceMode::Except => Some(sf(
-            "privacy.status_excluded_short",
-            props.locale,
-            "count",
-            &props.audience.list.len().to_string(),
-        )),
+        AudienceMode::Except => Some(props.audience.excluded_short_label(props.locale)),
         AudienceMode::ShareWith => Some(props.audience.summary_label(props.locale)),
         AudienceMode::CloseFriends => {
             Some(s("privacy.status_close_friends_include", props.locale).to_owned())
@@ -5476,6 +5615,7 @@ fn composer_top_bar<T: 'static>(
         ));
     if !media {
         let font_node = a11y::button(s("updates.font_style", props.locale).to_owned());
+        let preview = composer_font_preview(composer.font);
         let font_button = div()
             .id("status-composer-font")
             .size(px(44.0))
@@ -5487,10 +5627,9 @@ fn composer_top_bar<T: 'static>(
             .cursor_pointer()
             .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
             .text_size(px(19.0))
-            .font_weight(match composer_font_value(composer.font) {
-                3 => FontWeight::SEMIBOLD,
-                _ => FontWeight::NORMAL,
-            })
+            .font_weight(preview.weight)
+            .when(preview.italic, |button| button.italic())
+            .when(preview.monospace, |button| button.font_family(COMPOSER_MONO_FAMILY))
             .child("Aa")
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, StatusAction::CycleFont, cx);
@@ -5539,6 +5678,7 @@ fn composer_text_field<T: 'static>(
     let hint = s("updates.composer_hint", props.locale).to_owned();
     let node = a11y::multiline_input(hint.clone(), composer.draft.clone(), hint.clone());
     let empty = composer.draft.is_empty();
+    let preview = composer_font_preview(composer.font);
     let field = div()
         .id("status-composer-text")
         .flex_1()
@@ -5553,10 +5693,9 @@ fn composer_text_field<T: 'static>(
                 .justify_center()
                 .text_size(px(32.0))
                 .line_height(px(40.0))
-                .font_weight(match composer_font_value(composer.font) {
-                    3 => FontWeight::SEMIBOLD,
-                    _ => FontWeight::NORMAL,
-                })
+                .font_weight(preview.weight)
+                .when(preview.italic, |text| text.italic())
+                .when(preview.monospace, |text| text.font_family(COMPOSER_MONO_FAMILY))
                 .text_color(if empty { COMPOSER_HINT.gpui() } else { STAGE_INK.gpui() })
                 .child(if empty { hint } else { composer.draft.clone() }),
         )
@@ -6182,6 +6321,33 @@ mod tests {
     }
 
     #[test]
+    fn composer_font_preview_stands_in_each_aa_face() {
+        let plain =
+            ComposerFontPreview { weight: FontWeight::NORMAL, italic: false, monospace: false };
+        assert_eq!(composer_font_preview(0), plain, "system stands plain");
+        assert_eq!(
+            composer_font_preview(1),
+            ComposerFontPreview { weight: FontWeight::SEMIBOLD, ..plain },
+            "system bold stands semibold"
+        );
+        assert_eq!(
+            composer_font_preview(2),
+            ComposerFontPreview { italic: true, ..plain },
+            "the script stands oblique"
+        );
+        assert_eq!(
+            composer_font_preview(3),
+            ComposerFontPreview { monospace: true, ..plain },
+            "the courier stands monospace"
+        );
+        assert_eq!(
+            composer_font_preview(COMPOSER_FONTS.len()),
+            plain,
+            "the preview wraps with the cycle"
+        );
+    }
+
+    #[test]
     fn string_tables_are_sorted_paired_and_not_in_the_central_catalog() {
         for table in [EN, ID] {
             assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0));
@@ -6223,6 +6389,36 @@ mod tests {
         assert!(has_unviewed(&feed, now));
         let quiet = vec![item("9", "Sofia", now - 10, false, true)];
         assert!(!has_unviewed(&quiet, now));
+    }
+
+    #[test]
+    fn unnamed_authors_read_as_number_or_masked_never_a_jid() {
+        let now = 1_000_000;
+        let mut phone = item("1", "6281234567890@s.whatsapp.net", now - 300, false, false);
+        phone.author_name = phone.author_id.clone();
+        let mut device = item("2", "6281234567891:3@s.whatsapp.net", now - 200, false, false);
+        device.author_name = device.author_id.clone();
+        let mut lid = item("3", "123456789012345@lid", now - 100, false, false);
+        lid.author_name = String::new();
+        let mut system = item("4", "0@s.whatsapp.net", now - 50, false, false);
+        system.author_name = system.author_id.clone();
+        // The newest item unnamed, an older one named: the
+        // real name stands.
+        let mut older_named = item("5", "Emma Wilson", now - 400, true, false);
+        older_named.author_id = "6281234567892@s.whatsapp.net".to_owned();
+        let mut newest_unnamed = item("6", "6281234567892@s.whatsapp.net", now - 10, false, false);
+        newest_unnamed.author_name = newest_unnamed.author_id.clone();
+        let feed = vec![phone, device, lid, system, older_named, newest_unnamed];
+        let rows = feed_rows(&feed, now);
+        let name_of = |author_id: &str| {
+            rows.iter().find(|row| row.author_id == author_id).unwrap().name.clone()
+        };
+        assert_eq!(name_of("6281234567890@s.whatsapp.net"), "+6281234567890");
+        assert_eq!(name_of("6281234567891:3@s.whatsapp.net"), "+6281234567891");
+        assert_eq!(name_of("123456789012345@lid"), "123 \u{2022}\u{2022}\u{2022} 2345");
+        assert_eq!(name_of("0@s.whatsapp.net"), "0");
+        assert_eq!(name_of("6281234567892@s.whatsapp.net"), "Emma Wilson");
+        assert!(rows.iter().all(|row| !row.name.contains('@')));
     }
 
     #[test]
@@ -6324,6 +6520,60 @@ mod tests {
         assert_eq!(record.pill_label(Locale::En), "My contacts except (1)");
         assert_eq!(record.summary_label(Locale::En), "1 contacts excluded");
         assert_eq!(AudienceRecord::default().pill_label(Locale::En), "My contacts");
+        // A list naming one person twice, the shape form
+        // resolution at adoption leaves behind, counts that
+        // person once in every label, the way the recipient
+        // list already sends to them once.
+        let doubled = |mode: AudienceMode, list: &[&str]| AudienceRecord {
+            mode,
+            list: list.iter().map(|id| (*id).to_owned()).collect(),
+            ..AudienceRecord::default()
+        };
+        let except = doubled(AudienceMode::Except, &["b", "b"]);
+        assert_eq!(except.list_count(), 1);
+        assert_eq!(except.pill_label(Locale::En), "My contacts except (1)");
+        assert_eq!(except.summary_label(Locale::En), "1 contacts excluded");
+        // The except row subline and the Settings privacy
+        // value the shell feeds from `list_count` read the
+        // same people count, never the raw entry count.
+        assert_eq!(except.excluded_short_label(Locale::En), "1 excluded");
+        // The shell feeds that Settings count from the
+        // model record, whose own count drops the repeat.
+        let model_record = crate::model::StatusAudience {
+            list: vec!["b".to_owned(), "b".to_owned()],
+            ..crate::model::StatusAudience::default()
+        };
+        assert_eq!(model_record.list_count(), 1);
+        assert_eq!(
+            crate::settings_deep::status_audience_value(
+                crate::settings_deep::Audience::MyContactsExcept,
+                except.list_count(),
+                Locale::En,
+            ),
+            "1 contacts excluded"
+        );
+        assert_eq!(except.recipients(&contacts), vec!["a".to_owned(), "c".to_owned()]);
+        let share = doubled(AudienceMode::ShareWith, &["c", "a", "c"]);
+        assert_eq!(share.list_count(), 2);
+        assert_eq!(share.pill_label(Locale::En), "Only share with (2)");
+        assert_eq!(share.summary_label(Locale::En), "Only share with 2 contacts");
+        assert_eq!(
+            crate::settings_deep::status_audience_value(
+                crate::settings_deep::Audience::OnlyShareWith,
+                share.list_count(),
+                Locale::En,
+            ),
+            "Only share with 2 contacts"
+        );
+        assert_eq!(share.recipients(&contacts), vec!["c".to_owned(), "a".to_owned()]);
+        let close = doubled(AudienceMode::CloseFriends, &["b", "b"]);
+        assert_eq!(close.list_count(), 1);
+        assert_eq!(close.pill_label(Locale::En), "Close friends");
+        assert_eq!(close.summary_label(Locale::En), "1 included");
+        assert_eq!(close.recipients(&contacts), vec!["b".to_owned()]);
+        let plain = doubled(AudienceMode::Contacts, &["b", "b"]);
+        assert_eq!(plain.pill_label(Locale::En), "My contacts");
+        assert_eq!(plain.summary_label(Locale::En), "My contacts");
     }
 
     #[test]
@@ -6472,6 +6722,36 @@ mod tests {
         assert_eq!(state.tick_viewer(5.0, 2, VIEW_SECONDS), ViewerTick::Closed);
         assert!(state.viewer.is_none());
         assert_eq!(state.tick_viewer(1.0, 0, VIEW_SECONDS), ViewerTick::Closed);
+    }
+
+    #[test]
+    fn viewer_wakes_on_the_progress_cadence() {
+        // Mid-item the wake is the cadence, so the segment
+        // fill moves with the timer; near the end it is
+        // the remaining span, so the advance lands on
+        // time; at the end it is immediate, the egui
+        // viewer's wake rule.
+        assert_eq!(viewer_wake_secs(0.0, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        assert_eq!(viewer_wake_secs(2.5, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        assert!((viewer_wake_secs(4.98, VIEW_SECONDS) - 0.02).abs() < 1e-9);
+        assert_eq!(viewer_wake_secs(5.0, VIEW_SECONDS), 0.0);
+        assert_eq!(viewer_wake_secs(6.0, VIEW_SECONDS), 0.0);
+        assert_eq!(viewer_wake_secs(f64::NAN, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        // A paused viewer asks for no wake at all; the
+        // pause lift schedules the next frame.
+        let mut viewer = ViewerState { elapsed_secs: 2.5, ..ViewerState::default() };
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), Some(PROGRESS_REPAINT_SECS));
+        viewer.held = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.held = false;
+        viewer.menu_open = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.menu_open = false;
+        viewer.show_viewers = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.show_viewers = false;
+        viewer.reply_focused = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
     }
 
     #[test]
