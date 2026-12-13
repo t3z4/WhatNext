@@ -15929,5 +15929,57 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED: everything the lane entries above
   name, none of it re-proven by this gate, which
   proves the seams only; native-reference pixel
+- Batch 50 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 49 integration
+  `940d1e2`, the diagnostics surface audited against
+  the egui debug surface and the batch 49 entry). The
+  state dump named the resolved color scheme where
+  the egui dump names the theme choice: the egui
+  `theme` field reads `Dark`, `Light` or `Auto` for
+  follow-the-system, but this shell answered the
+  scheme the choice resolved to, so a dump taken
+  under the default follow-the-system choice claimed
+  an explicit Dark or Light the user never made, and
+  an agent asserting `theme` equals `Auto` through
+  the dev protocol read a mismatch against the very
+  choice it had set. The snapshot now carries the
+  standing choice by its egui name, System reading
+  `Auto`, so the state dump, the dev protocol
+  answers and the bundle state summary all name the
+  choice instead of its resolution. The trace
+  sections, reveal bodies, motion line and bodies
+  opt-in stay unbuilt: this shell keeps no trace
+  ring, bodies or animation counter to feed them,
+  and the screenshot dev action still refuses by
+  name. The headless dev protocol test grows the
+  default choice reading `Auto` and an explicit
+  Light choice asserted by name; no test added.
+  FOR_YOUR_AGENT.md names the choice spellings in
+  the GPUI schema note. The i18n pins stand
+  unchanged at 3050 checked and 7343 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed. Gate on the lane box (the batch
+  48 lane box resumed, folk-bugbundle48,
+  choice-platypus-91550, rust large aarch64, https
+  clone reset to `1c683ae` plus the lane patch with
+  sha256
+  d1982427eff78416c4270018c25239c2da457d825d90b7219c9aee2680234ee1
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1022
+  gpui-app tests passed in the default
+  configuration (1022 before, none added) and 1074
+  with `headless-shots` (1074 before, none added;
+  0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: the dump paints nothing and the banner stands
+  only under `--debug`, which no standing shot arms.
+  Still UNVERIFIED: a dump or bundle taken from a
+  real account under a follow-the-system choice in
+  a live window, the trace sections, reveal bodies
+  toggle, motion line and bodies opt-in, the
+  screenshot dev action, native-reference pixel
   pairs, GPU window paint and frame time, live QR
   pairing, Windows and macOS.
