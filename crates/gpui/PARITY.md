@@ -16596,3 +16596,33 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 52 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 51 integration
+  `2487d7e`), the chat list and search rows audited
+  against the egui rows and the batch 51 chat list
+  entry, whose floored counts stand. A group row
+  named its preview sender two ways: the roster
+  path painted the stated sender whole, tilde form
+  included, the egui `chat_preview_line` prefix,
+  while the cached-message path cut the same name
+  to its first word, so the row shortened
+  "~Dani Joest" to "~Dani" the moment history
+  filled the cache, and a search for the family
+  name, a standing search field, surfaced a row
+  whose painted preview marked no match. The
+  cached path now paints the sender whole, the
+  one prefix both paths share; own messages still
+  wear ticks instead of a name. One new test locks
+  the whole tilde sender over a cached group
+  message and the family-name highlight on the
+  painted preview. No i18n string changed, so the
+  pins stand at 3072 checked and 7356 dotted,
+  1829 central keys and 574 GPUI-only, no catalog
+  row added or removed. No lane gate ran: static
+  audit only, the one gate at the end of the batch
+  on the coordinator box recounts the pins and
+  runs the new test. Still UNVERIFIED: the whole
+  sender painted over a real account group in a
+  real GPU window, native-reference pixel pairs,
+  GPU window paint and frame time, live QR
+  pairing, Windows and macOS.

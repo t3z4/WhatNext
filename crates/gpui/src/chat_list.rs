@@ -1087,13 +1087,15 @@ impl RowData {
     ) -> Self {
         let last = model.last_message(chat.id);
         let preview = match last {
-            // Group rows name the sender, first name only, the
-            // native snippet prefix. Our own messages wear ticks
+            // Group rows name the sender whole, the egui
+            // `chat_preview_line` prefix the roster path
+            // below already paints: a cached message must
+            // not shorten the name the roster stated, tilde
+            // form included. Our own messages wear ticks
             // instead of a name.
             Some(message) if chat.is_group() => match &message.sender {
                 Sender::Other(sender) => {
-                    let first = sender.split_whitespace().next().unwrap_or(sender);
-                    format!("{first}: {}", message.preview_in(locale))
+                    format!("{sender}: {}", message.preview_in(locale))
                 }
                 Sender::Me => message.preview_in(locale),
             },
@@ -2272,6 +2274,23 @@ mod tests {
         let bimo = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(bimo.ticks, Some((Icon::DoneAll, true)));
         assert_eq!(bimo.preview, "That sounds good, thanks.");
+    }
+
+    #[test]
+    fn group_preview_names_the_cached_sender_whole() {
+        // The egui `chat_preview_line` prefix is the
+        // sender as stated, tilde form included, on the
+        // roster path and the cached path alike: once
+        // history fills, the row must not shorten
+        // "~Dani Joest" to "~Dani" over the same line,
+        // and a search for the family name that
+        // surfaced the row marks the painted preview.
+        let mut model = DemoModel::demo();
+        assert!(model.receive_message(ChatId(2), "~Dani Joest", "see you at 7").is_some());
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
+        assert_eq!(studio.preview, "~Dani Joest: see you at 7");
+        assert_eq!(highlight_ranges(&studio.preview, "joest"), vec![6..11]);
     }
 
     #[test]
