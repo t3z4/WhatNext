@@ -413,6 +413,10 @@ pub struct ConnectStrings {
     pub status_logging_out: &'static str,
     /// Status line: logged out.
     pub status_logged_out: &'static str,
+    /// Status line: temporarily banned, `{code}` filled
+    /// with the server reason code (the catalog
+    /// `connect.status_banned`), never a duration.
+    pub status_banned: &'static str,
     /// Status line prefix: the connection stopped.
     pub status_crashed: &'static str,
     /// Loading screen title. UNVERIFIED wording, see module.
@@ -662,6 +666,11 @@ impl ConnectStrings {
             status_linked: i18n::t("connect.status_linked", locale),
             status_logging_out: i18n::t("connect.status_logging_out", locale),
             status_logged_out: i18n::t("connect.status_logged_out", locale),
+            status_banned: pick(
+                locale,
+                "This account is temporarily banned (reason {code}).",
+                "Akun ini diblokir sementara (alasan {code}).",
+            ),
             status_crashed: pick(locale, "The connection stopped", "Koneksi berhenti"),
             loading_title: pick(locale, "Loading your chats", "Memuat chat Anda\u{2026}"),
             syncing: pick(locale, "Syncing\u{2026}", "Menyinkronkan\u{2026}"),
@@ -1436,9 +1445,9 @@ pub fn phase_label(phase: &ConnectPhase, strings: &ConnectStrings) -> String {
         ConnectPhase::Linked => strings.status_linked.to_owned(),
         ConnectPhase::LoggingOut => strings.status_logging_out.to_owned(),
         ConnectPhase::LoggedOut => strings.status_logged_out.to_owned(),
-        ConnectPhase::Banned(seconds) => {
-            format!("{} ({seconds}s)", strings.account_banned.trim_end_matches('.'))
-        }
+        // The payload is the server reason code the egui
+        // status line names, not seconds remaining.
+        ConnectPhase::Banned(code) => strings.status_banned.replace("{code}", &code.to_string()),
         ConnectPhase::Lost(message) | ConnectPhase::Failed(message) => message.clone(),
         ConnectPhase::Crashed(summary) => format!("{}: {summary}", strings.status_crashed),
     }
@@ -5128,7 +5137,16 @@ mod tests {
             phase_label(&ConnectPhase::Linked, &strings),
             "Linked, this computer is connected."
         );
-        assert!(phase_label(&ConnectPhase::Banned(60), &strings).contains("60s"));
+        // The ban payload is a server reason code, the
+        // egui status line, never seconds remaining.
+        assert_eq!(
+            phase_label(&ConnectPhase::Banned(401), &strings),
+            "This account is temporarily banned (reason 401)."
+        );
+        assert_eq!(
+            phase_label(&ConnectPhase::Banned(401), &ConnectStrings::for_locale(Locale::Id)),
+            "Akun ini diblokir sementara (alasan 401)."
+        );
         assert!(phase_is_failure(&ConnectPhase::Lost("x".into())));
         assert!(!phase_is_failure(&ConnectPhase::WaitingQr));
     }
