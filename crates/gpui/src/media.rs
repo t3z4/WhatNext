@@ -112,6 +112,20 @@ pub fn grid_cell(content_width: f32, columns: usize) -> f32 {
     ((content_width - GRID_GAP * (columns - 1.0)) / columns).max(48.0)
 }
 
+/// Columns and cell edge for a gallery panel: the grid
+/// stands inside the panel's side inset on both edges,
+/// so the row measure is the panel width less both
+/// insets, the egui gallery sizing off the width its
+/// layout leaves it. Sizing off the full panel width
+/// painted the row one inset pair wider than the panel
+/// and cut the last column at the panel edge.
+#[must_use]
+pub fn grid_geometry(panel_width: f32, inset: f32) -> (usize, f32) {
+    let content_width = (panel_width - inset.max(0.0) * 2.0).max(0.0);
+    let columns = grid_columns(content_width);
+    (columns, grid_cell(content_width, columns))
+}
+
 // ----------------------------------------------------------------
 // Media items
 // ----------------------------------------------------------------
@@ -3476,7 +3490,9 @@ pub struct GalleryProps<'a> {
     pub state: &'a GalleryState,
     /// Caller-resolved items, newest first.
     pub items: &'a [MediaItem],
-    /// Content width the grid sizes off, padding excluded.
+    /// Panel width the gallery stands in, side padding
+    /// included; the grid sizes off what the padding
+    /// leaves, like every picker panel here.
     pub width: f32,
     /// Playback facts while the caller's player stands
     /// on the viewer's video item.
@@ -3487,10 +3503,10 @@ pub struct GalleryProps<'a> {
 }
 
 impl<'a> GalleryProps<'a> {
-    /// A gallery at drawer content width, not a channel.
+    /// A gallery at drawer panel width, not a channel.
     #[must_use]
     pub fn new(theme: Theme, state: &'a GalleryState, items: &'a [MediaItem]) -> Self {
-        Self { theme, state, items, width: 376.0, playback: None, locale: Locale::default() }
+        Self { theme, state, items, width: 408.0, playback: None, locale: Locale::default() }
     }
 }
 
@@ -4450,8 +4466,7 @@ fn gallery_grid<T: 'static>(
     on_action: MediaHandler<T>,
 ) -> (AnyElement, bool) {
     let theme = props.theme;
-    let columns = grid_columns(props.width);
-    let cell = grid_cell(props.width, columns);
+    let (columns, cell) = grid_geometry(props.width, theme.spacing.s4);
     if crate::r#virtual::virtualizes(visible.len()) {
         // Another scope, tab or query opens the grid at
         // the top, the rows' keyed contract.
@@ -8856,6 +8871,21 @@ mod tests {
         assert_eq!(grid_columns(1200.0), 6, "global gallery caps at six");
         assert_eq!(grid_columns(f32::NAN), 3);
         assert!(grid_cell(376.0, 3) > 120.0);
+        // The grid sizes off the panel less both side
+        // insets: at the shell panel width and at drawer
+        // width the row of cells, gaps and insets spans
+        // the panel exactly, never past its edge.
+        for (panel, inset) in [(440.0, 16.0), (408.0, 16.0), (1200.0, 16.0)] {
+            let (columns, cell) = grid_geometry(panel, inset);
+            let row = inset * 2.0 + cell * columns as f32 + GRID_GAP * (columns - 1) as f32;
+            assert!((row - panel).abs() < 0.01, "row {row} spans panel {panel}");
+        }
+        let (columns, cell) = grid_geometry(440.0, 16.0);
+        assert_eq!(columns, 3, "panel width is three columns");
+        assert!((cell - 133.33).abs() < 0.01, "cell {cell} leaves both insets");
+        assert_eq!(grid_geometry(1200.0, 16.0).0, 6, "global gallery caps at six");
+        assert_eq!(grid_geometry(f32::NAN, 16.0), (3, 48.0));
+        assert_eq!(grid_geometry(20.0, 16.0), (3, 48.0), "narrow panels keep the floor");
     }
 
     #[test]
