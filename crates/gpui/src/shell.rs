@@ -26405,9 +26405,7 @@ impl Shell {
                 communities::Field::CreateName if !self.communities_state.create_pending => {
                     edit(&mut self.communities_state.create_name)
                 }
-                communities::Field::CreateDescription
-                    if !self.communities_state.create_pending =>
-                {
+                communities::Field::CreateDescription if !self.communities_state.create_pending => {
                     edit(&mut self.communities_state.create_description)
                 }
                 communities::Field::CreateName | communities::Field::CreateDescription => {}
