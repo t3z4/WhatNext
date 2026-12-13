@@ -19622,6 +19622,25 @@ report at `missing_tiles=0` in both. A fourth fix
   live composer behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+
+Settings root and profile lane (feat/gpui-settings-root,
+base f24f4ce4): the Edit profile avatar now branches the
+egui way. A standing decodable photo paints under the
+28 pt camera badge at the lower right; with no photo (or
+bytes that sniff as no image) the disc is the native
+camera-plus placeholder whole, dark teal #092D2F with
+the #42C7B8 glyph at 0.95 radii, no badge and no own
+silhouette, where GPUI before painted the silhouette
+under a 36 pt badge over nothing. One test pins the
+branch, the pair and the badge measure. Gate once on
+folk-conv49 (intimate-poodle-81498, patch applied clean
+over the then-current gpui head 024eab57): fmt clean,
+clippy gpui-app all-targets -D warnings clean, 1090
+gpui-app tests passed, 0 failed. Still UNVERIFIED: no
+numeric visual diff against the native client ran, no
+parity map item rises to checked, live pairing, GPU
+window paint, Windows and macOS.
+
 - Drawer round contact lane (branch
   `feat/gpui-drawer-contact` over gpui `b736cefd`),
   auditing the contact identity block against the
