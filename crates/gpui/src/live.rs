@@ -9534,18 +9534,14 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
                 MediaKind::Voice | MediaKind::Audio => MessageKind::Voice,
                 MediaKind::Document => MessageKind::Document,
             };
-            // A document's caption is its body and its file
-            // name rides `document_name`, so the caption
-            // paints rich under the tile; other media keep
-            // the caption-or-body rule.
-            let body = if *media == MediaKind::Document {
-                caption.clone()
-            } else if caption.is_empty() {
-                live.body.clone()
-            } else {
-                caption.clone()
-            };
-            (kind, body)
+            // The caption alone is the body, the egui
+            // conversion whole: a captionless photo or
+            // sticker stands bodyless under its tile, its
+            // kind label painted by the preview and tile
+            // rules, never filed as a caption the search
+            // could match. A document's file name rides
+            // `document_name` beside its caption.
+            (kind, caption.clone())
         }
         LiveMessageKind::Location { name, .. } => (MessageKind::Location, name.clone()),
         LiveMessageKind::Poll { question, .. } => (MessageKind::Poll, question.clone()),
@@ -12052,7 +12048,7 @@ impl BackendPort for LiveBackend {
         let mut hits: Vec<SearchHit> = self
             .messages
             .iter()
-            .filter(|(_, message)| message.body.to_lowercase().contains(&needle))
+            .filter(|(_, message)| message.matches_search(&needle))
             .map(|((chat_jid, _), message)| SearchHit {
                 chat_id: message.chat_id,
                 chat_name: self
@@ -22224,6 +22220,29 @@ mod tests {
             message.preview(),
             "This message could not be decrypted. It may arrive again when your phone reconnects.",
             "the placeholder sentence is the whole preview"
+        );
+    }
+
+    #[test]
+    fn a_captionless_photo_files_no_label_body_to_search() {
+        // The wire body names a captionless photo for
+        // previews; filing that label as the body painted
+        // it as a caption and let an in-chat search for
+        // the label match every uncaptioned photo, where
+        // the archive index holds no such text. The
+        // caption alone is the body, and the preview
+        // states the kind label from the kind.
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut photo = media_message("p9", MediaKind::Photo, 1_700_000_400);
+        photo.body = "Photo".to_owned();
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.body, "", "no caption, no body");
+        assert_eq!(message.preview(), "Photo");
+        assert!(!message.matches_search("photo"));
+        assert!(
+            live.search_messages("photo").is_empty(),
+            "the session cache answers as the archive does"
         );
     }
 
