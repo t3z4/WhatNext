@@ -19336,3 +19336,43 @@ report at `missing_tiles=0` in both. A fourth fix
   live conversation behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Composer round rich lane (branch
+  `feat/gpui-composer-rich` over conversation round
+  integration `3b105267`), auditing the block quote
+  paint against the native passage. Every `> ` line
+  parsed as its own quote block, and each block row
+  carries a 2 px vertical margin, so a three-line
+  quote painted three bar segments cut by 4 px gaps
+  and three margins, where WhatsApp quotes one
+  passage under one continuous bar, each line keeping
+  its own `> ` prefix in the typed text. Consecutive
+  quote lines now join the standing quote block with
+  a newline run, the text block rule, so the passage
+  paints one bar with its margin once; a blank line
+  or a list item ends the passage, an empty quote
+  line inside it keeps its blank line under the same
+  bar, and the plain text, the link order and the
+  single-line quote card preview read exactly as
+  before, the ellipsis now carried by the line cut
+  inside the joined block. The formatting grammar
+  itself, bold, italic, strikethrough, mono, inline
+  code, lists, quotes, mentions and linkify, stands
+  as the batch 29 entry records; the latex path is
+  not a WA native surface and no parity is claimed
+  for it here. One new test locks the joined passage,
+  its plain text and link order, and the blank line
+  and list item endings. No i18n string changed and
+  no lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only. Lane gate once on the lane box
+  (folk-bugbundle51, closing-bison-57027, https
+  fetch reset to the pushed branch at `ae54dec4`,
+  box paused after): fmt `--all --check` clean after
+  one assertion format fix, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1081 gpui-app tests passed, 0 failed (1080 at
+  the base, 1 new; 2 ignored doc tests). Still
+  UNVERIFIED: the continuous quote bar in a real GPU
+  window, native-reference pixel pairs for the quote
+  passage, live QR pairing, Windows and macOS.
