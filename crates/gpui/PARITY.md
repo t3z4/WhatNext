@@ -20121,3 +20121,41 @@ window paint, Windows and macOS.
   GPU window paint and frame time, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+
+- Channels view lane (branch `feat/gpui-channels-view`
+  over gpui trunk `579a56fb`, the view and post region
+  of `channels.rs` only). The gap settled: a channel
+  poll share now rounds the way the core poll math
+  rounds it (`poll_percents`, the egui poll's own
+  numbers: three of eight reads 38 and five reads 63,
+  never the truncated 37 and 62 the lane base
+  painted), and the share math runs in u64 so wire
+  maximum vote counts stand without overflow where
+  the u32 total and hundredfold wrapped or panicked.
+  The standing poll test grew the rounding split and
+  the wire maximum pair; no new test function, no
+  catalog row, the pins stand at 3090 checked and
+  7370 dotted, zero delta, the pin asserts in
+  `i18n.rs` recounting them green in the gate below.
+  Lane gate once on the Upstash box folk-labels49
+  (immense-warthog-00547, https clone reset to
+  `579a56fb` plus the lane diff of 36 insertions and
+  5 deletions in `crates/gpui/src/channels.rs`): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1097
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests. The gate client's read timed out twice on
+  the long test stage, so the test stage alone
+  reran detached on the box to capture its result
+  line; fmt and clippy stand proven by the first
+  chained run reaching the test stage. Still
+  UNVERIFIED: channel view and posting against a
+  live channel, follow and save where the contract
+  is partial, admin posting live, no curated native
+  WhatsApp reference corpus stands in the workspace
+  so no numeric visual diff against the native
+  client ran and no parity map item rises to checked
+  on this lane; GPU window paint and frame time,
+  live QR pairing, Windows and macOS. The GPUI
+  client is still a wired demo, not a usable
+  WhatsApp client.
