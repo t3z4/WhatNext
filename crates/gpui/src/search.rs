@@ -1038,11 +1038,24 @@ impl InChatState {
     }
 
     /// Hand over the archive's matches for the standing
-    /// query. The standing match becomes the newest, where
+    /// query. A fresh query lands on the newest, where
     /// native lands first (the conversation already rests at
-    /// its end), and stepping up walks into history.
+    /// its end), and stepping up walks into history. A
+    /// recompute under the same query keeps the standing
+    /// match by id, the egui strip's rule, so a recompute
+    /// mid-search never yanks the strip to the newest; a
+    /// standing match that left the list clamps to the
+    /// nearest surviving position.
     pub fn set_matches(&mut self, matches: Vec<MessageId>) {
-        self.current = matches.len().checked_sub(1);
+        let prev_id = self.current_match();
+        let prev_index = self.current;
+        self.current = if matches.is_empty() {
+            None
+        } else if let Some(index) = prev_id.and_then(|id| matches.iter().position(|m| *m == id)) {
+            Some(index)
+        } else {
+            Some(prev_index.map_or(matches.len() - 1, |i| i.min(matches.len() - 1)))
+        };
         self.matches = matches;
     }
 
@@ -4729,6 +4742,45 @@ mod tests {
         search.close();
         assert!(!search.open);
         assert!(search.query.is_empty());
+    }
+
+    #[test]
+    fn in_chat_recompute_keeps_the_standing_match() {
+        let mut search = InChatState::default();
+        search.open(ChatId(1));
+        search.set_query("slice");
+        search.set_matches(vec![MessageId(1), MessageId(2), MessageId(3)]);
+        assert_eq!(search.step_previous(), Some(MessageId(2)));
+        // A newer match arriving under the same query keeps
+        // the strip on its message; the counter follows the
+        // new total without moving the standing position.
+        search.set_matches(vec![MessageId(1), MessageId(2), MessageId(3), MessageId(4)]);
+        assert_eq!(search.current_match(), Some(MessageId(2)));
+        assert_eq!(search.counter_label(Locale::En), "2/4");
+        // An older match arriving shifts the index, not the
+        // message stood on.
+        search.set_matches(vec![
+            MessageId(0),
+            MessageId(1),
+            MessageId(2),
+            MessageId(3),
+            MessageId(4),
+        ]);
+        assert_eq!(search.current_match(), Some(MessageId(2)));
+        assert_eq!(search.counter_label(Locale::En), "3/5");
+        // The stood-on match revoked: clamp to the nearest
+        // surviving position instead of the newest.
+        search.set_matches(vec![MessageId(0), MessageId(1)]);
+        assert_eq!(search.current_match(), Some(MessageId(1)));
+        // Matches returning after none land on the newest,
+        // and a fresh query still lands on the newest.
+        search.set_matches(Vec::new());
+        assert_eq!(search.current_match(), None);
+        search.set_matches(vec![MessageId(7), MessageId(8)]);
+        assert_eq!(search.current_match(), Some(MessageId(8)));
+        search.set_query("other");
+        search.set_matches(vec![MessageId(9), MessageId(10)]);
+        assert_eq!(search.current_match(), Some(MessageId(10)));
     }
 
     #[test]
