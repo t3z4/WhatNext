@@ -15,8 +15,10 @@
 //! field under it, and the thought bubble over the own
 //! avatar large and centred, the whole block opening
 //! the account menu while the Profile row opens the
-//! editor. The Keyboard shortcuts root row opens
-//! the shortcuts dialog directly, the native entry's
+//! editor, and the sync-paused warning row under it
+//! while the catch-up drain stands interrupted. The
+//! Keyboard shortcuts root row opens the shortcuts
+//! dialog directly, the native entry's
 //! destination; no shortcuts page stands behind it, and
 //! the Chats theme row opens the theme chooser dialog the
 //! same way, its pick staged until OK. The
@@ -65,8 +67,8 @@
 //! scheme's own native accent untouched.
 
 use gpui::{
-    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, KeyDownEvent, ObjectFit, Role,
-    Stateful, StyledImage,
+    canvas, div, img, point, prelude::*, px, AnyElement, Context, Div, FontWeight, KeyDownEvent,
+    ObjectFit, PathBuilder, Role, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -2733,6 +2735,10 @@ pub struct SettingsDeepProps<'a> {
     /// Root panel search query, caller-owned input. Filters
     /// the panel rows only, the native behaviour.
     pub search_query: &'a str,
+    /// The catch-up drain stands interrupted, so the root
+    /// panel paints its sync-paused warning row under the
+    /// account block, the egui conditional row whole.
+    pub sync_paused: bool,
     /// A newer release waits: the update dot on the Help row.
     pub update_available: bool,
     /// The Updates group's status line on the About
@@ -2792,6 +2798,7 @@ impl<'a> SettingsDeepProps<'a> {
             last_backup: None,
             version: None,
             search_query: "",
+            sync_paused: false,
             update_available: false,
             update_status: "",
             update_failed: false,
@@ -3489,6 +3496,9 @@ fn root_body<T: 'static>(
     let mut children: Vec<AnyElement> = vec![search_field(props, cx, on_action).into_any_element()];
     if !root_search_active(query) {
         children.push(account_block(props, cx, on_action).into_any_element());
+        if sync_paused_row_stands(props.sync_paused, query) {
+            children.push(sync_paused_row(props).into_any_element());
+        }
     }
     let rows: Vec<&RootEntry> =
         ROOT_ROWS.iter().filter(|entry| root_entry_matches(entry, query, props.locale)).collect();
@@ -3506,6 +3516,134 @@ fn root_body<T: 'static>(
         );
     }
     div().flex().flex_col().children(children)
+}
+
+/// Whether the sync-paused warning row stands on the
+/// root panel: only while the drain stands interrupted
+/// and no search query filters the panel, the egui
+/// conditional row whole (the account block it follows
+/// stands under the same query rule).
+fn sync_paused_row_stands(sync_paused: bool, query: &str) -> bool {
+    sync_paused && !root_search_active(query)
+}
+
+/// The warning row's two lines in `locale`, over the
+/// keys the catalog already carries.
+fn sync_paused_lines(locale: Locale) -> (&'static str, &'static str) {
+    (
+        label("settings.sync_paused", "Sync paused", locale),
+        label(
+            "settings.sync_paused_sub",
+            "Some chats have not finished syncing. Sync continues when the connection returns.",
+            locale,
+        ),
+    )
+}
+
+/// The conditional sync-paused warning row under the
+/// account block: the yellow triangle with its mark and
+/// the two lines beside it on the root rows' axis, the
+/// egui row whole. A status row, not a destination: no
+/// click target and no focus stop.
+fn sync_paused_row(props: &SettingsDeepProps<'_>) -> Div {
+    let theme = props.theme;
+    let (title, subtitle) = sync_paused_lines(props.locale);
+    div()
+        .h(px(PANEL_ROW_H))
+        .mb(px(theme.spacing.s2))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s4))
+        .child(
+            div()
+                .w(px(24.0))
+                .flex_none()
+                .flex()
+                .justify_center()
+                .child(warning_triangle(theme)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body))
+                        .line_height(px(theme.type_scale.leading_body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .overflow_hidden()
+                        .truncate()
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .overflow_hidden()
+                        .truncate()
+                        .child(subtitle),
+                ),
+        )
+}
+
+/// The warning triangle with its mark, the egui
+/// hand-painted polygon whole: an 11 pt half-width, the
+/// apex 11 pt over the centre and the base 8.8 pt under
+/// it, the mark semibold in the panel ink. The icon
+/// registry carries no warning glyph, and inventing one
+/// is out of bounds.
+fn warning_triangle(theme: Theme) -> Div {
+    let fill = theme.colors.warning;
+    div()
+        .relative()
+        .w(px(22.0))
+        .h(px(19.8))
+        .flex_none()
+        .child(
+            canvas(
+                |_bounds, _window, _cx| {},
+                move |bounds, _state, window, _cx| {
+                    let mut builder = PathBuilder::fill();
+                    for (index, (x, y)) in [(11.0, 0.0), (22.0, 19.8), (0.0, 19.8)]
+                        .iter()
+                        .enumerate()
+                    {
+                        let at = point(bounds.origin.x + px(*x), bounds.origin.y + px(*y));
+                        if index == 0 {
+                            builder.move_to(at);
+                        } else {
+                            builder.line_to(at);
+                        }
+                    }
+                    builder.close();
+                    if let Ok(path) = builder.build() {
+                        window.paint_path(path, fill.gpui());
+                    }
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(5.0))
+                .left_0()
+                .w_full()
+                .text_center()
+                .text_color(theme.colors.bg_panel.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("!"),
+        )
 }
 
 /// The panel search field. The text is caller-owned input;
@@ -8703,6 +8841,28 @@ mod tests {
         assert_eq!(state.audience(AudienceKind::ProfilePhoto), Some(Audience::MyContacts));
         assert!(state.apply(SettingsAction::SetOnlineAudience(OnlineAudience::SameAsLastSeen)));
         assert_eq!(state.online, Some(OnlineAudience::SameAsLastSeen));
+    }
+
+    #[test]
+    fn sync_paused_row_stands_only_unsearched_and_interrupted() {
+        // The egui root panel paints the warning row under
+        // the account block only while the drain stands
+        // interrupted and the search query is empty; this
+        // panel painted no row at all, so an interrupted
+        // sync read as caught up here.
+        assert!(sync_paused_row_stands(true, ""));
+        assert!(sync_paused_row_stands(true, "   "), "spaces filter nothing");
+        assert!(!sync_paused_row_stands(true, "privacy"));
+        assert!(!sync_paused_row_stands(false, ""));
+        let (title, subtitle) = sync_paused_lines(Locale::En);
+        assert_eq!(title, "Sync paused");
+        assert_eq!(
+            subtitle,
+            "Some chats have not finished syncing. Sync continues when the connection returns."
+        );
+        let (title_id, subtitle_id) = sync_paused_lines(Locale::Id);
+        assert_eq!(title_id, "Sinkronisasi dijeda");
+        assert!(!subtitle_id.is_empty() && subtitle_id != subtitle);
     }
 
     #[test]
