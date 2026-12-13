@@ -18718,7 +18718,16 @@ report at `missing_tiles=0` in both. A fourth fix
   i18n string changed and no dotted literal was
   added, so the pin delta is zero and the pins stand
   at 3084 checked and 7370 dotted, 1829 central keys
-  and 574 GPUI-only. Still UNVERIFIED:
+  and 574 GPUI-only. Lane gate on the pushed head
+  `8e2115b7` (box folk-bugbundle51,
+  closing-bison-57027, https clone reset to the
+  branch): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  after one fix naming the non-finite viewport guard
+  for the negated comparison lint, and 1070 gpui-app
+  tests passed, 0 failed, 2 ignored doc tests, the
+  one new test over the batch 57 count of 1069.
+  Still UNVERIFIED:
   native-reference pixel pairs, GPU window paint and
   frame time over a real 10,000-row scroll, live QR
   pairing, Windows and macOS. The parity map item
