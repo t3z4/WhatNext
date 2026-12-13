@@ -297,7 +297,7 @@ mod tests {
         Message {
             id: MessageId(1),
             chat_id: ChatId(1),
-            sender: if mine { Sender::Me } else { Sender::Other("Alya".to_owned()) },
+            sender: if mine { Sender::Me } else { Sender::Other("Emma".to_owned()) },
             kind,
             body: "hello".to_owned(),
             sent_at: 0,
@@ -568,7 +568,7 @@ mod tests {
         assert!(!rows.contains(&MessageMenuRow::EditEvent));
         assert!(!rows.contains(&MessageMenuRow::CancelEvent));
         let mut received = event_message.clone();
-        received.sender = Sender::Other("Alya".to_owned());
+        received.sender = Sender::Other("Emma".to_owned());
         let rows = message_menu_rows(&received, Default::default());
         assert!(!rows.contains(&MessageMenuRow::EditEvent));
         let context = MessageMenuContext { in_channel: true, ..Default::default() };

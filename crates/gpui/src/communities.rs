@@ -4257,7 +4257,7 @@ mod tests {
     fn member_detail_only_under_a_resolved_name() {
         // Named, number-addressed: the number line.
         assert_eq!(
-            member_detail("628123456789@s.whatsapp.net", "Alya").as_deref(),
+            member_detail("628123456789@s.whatsapp.net", "Emma").as_deref(),
             Some("+628123456789")
         );
         // A phone-shaped or masked label is not a name:
@@ -4267,7 +4267,7 @@ mod tests {
         assert_eq!(member_detail("628123456789@s.whatsapp.net", ""), None);
         // LID rows and implausible system addresses show
         // no number.
-        assert_eq!(member_detail("123456789@lid", "Alya"), None);
+        assert_eq!(member_detail("123456789@lid", "Emma"), None);
         assert_eq!(member_detail("0@s.whatsapp.net", "WhatsApp"), None);
     }
 
@@ -4275,21 +4275,21 @@ mod tests {
     fn member_label_and_detail_both_paint() {
         let member = MemberRow {
             address: "628123456789@s.whatsapp.net".to_owned(),
-            label: "Alya".to_owned(),
+            label: "Emma".to_owned(),
             detail: Some("+628123456789".to_owned()),
             admin: true,
-            member_label: Some("Ketua".to_owned()),
+            member_label: Some("Chair".to_owned()),
             photo: None,
         };
         // The label rides beside the name and the detail
         // under it; neither replaces the other.
         assert_eq!(
             member_lines(&member, false, Locale::En),
-            ("Alya".to_owned(), Some("Ketua".to_owned()), Some("+628123456789".to_owned()))
+            ("Emma".to_owned(), Some("Chair".to_owned()), Some("+628123456789".to_owned()))
         );
         assert_eq!(
             member_a11y_label(&member, false, Locale::En),
-            "Alya, Ketua, +628123456789, Group admin"
+            "Emma, Chair, +628123456789, Group admin"
         );
         assert_eq!(member_lines(&member, true, Locale::En).0, "You");
     }
@@ -4301,7 +4301,7 @@ mod tests {
         admin.invite_link = Some("https://chat.whatsapp.com/x".to_owned());
         admin.members = vec![MemberRow {
             address: "628123456789@s.whatsapp.net".to_owned(),
-            label: "Alya".to_owned(),
+            label: "Emma".to_owned(),
             detail: None,
             admin: false,
             member_label: None,

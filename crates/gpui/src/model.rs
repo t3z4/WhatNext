@@ -2005,24 +2005,24 @@ impl DemoModel {
         let day = MINUTES_PER_DAY;
         let at = |days: i64, hour: i64, minute: i64| days * day + hour * 60 + minute;
 
-        let mut alya = Chat::new(1, "Alya Prameswari", ChatKind::Direct, "online", at(3, 18, 40));
+        let mut emma = Chat::new(1, "Emma Wilson", ChatKind::Direct, "online", at(3, 18, 40));
         // Demo About lines and one demo photo, labelled as
         // demo data: they stand in the same fields the live
         // adapter fills from ContactAbout and AvatarBytes,
         // so surfaces paint demo and live through one path.
-        alya.about = Some("Slicing interfaces, one panel at a time.".to_owned());
+        emma.about = Some("Slicing interfaces, one panel at a time.".to_owned());
         // One labelled demo username, in the same field the
         // live adapter fills from the public identity, so
         // the contact dock's `@username` line paints
         // through the one path.
-        alya.username = Some("alya_prameswari".to_owned());
-        alya.photo = Some(Arc::from(DEMO_PHOTO_PNG));
-        alya.pinned = true;
-        alya.favorite = true;
-        alya.unread_count = 2;
+        emma.username = Some("emma_wilson".to_owned());
+        emma.photo = Some(Arc::from(DEMO_PHOTO_PNG));
+        emma.pinned = true;
+        emma.favorite = true;
+        emma.unread_count = 2;
 
         let mut studio =
-            Chat::new(2, "Studio Slicing", ChatKind::Group, "Alya, Bimo, Citra, You", at(3, 17, 5));
+            Chat::new(2, "Studio Slicing", ChatKind::Group, "Emma, Liam, Sofia, You", at(3, 17, 5));
         studio.pinned = true;
         studio.unread_count = 5;
         // One of the unread tail mentions the account,
@@ -2031,46 +2031,46 @@ impl DemoModel {
         // through the one row path.
         studio.mention_count = 1;
 
-        let mut bimo = Chat::new(
+        let mut liam = Chat::new(
             3,
-            "Bimo Aditama",
+            "Liam Carter",
             ChatKind::Direct,
             "last seen today at 16:12",
             at(3, 16, 12),
         );
-        bimo.about = Some("Trail run on Sunday, siapa ikut?".to_owned());
-        bimo.favorite = true;
+        liam.about = Some("Trail run on Sunday, who is in?".to_owned());
+        liam.favorite = true;
         // The named demo partners are saved contacts,
-        // except Alya: the demo business profile stands
+        // except Emma: the demo business profile stands
         // behind her chat, and a business the holder has
         // not saved is the safety card's whole case, the
         // fake backend's saved-set rule.
-        bimo.saved = true;
+        liam.saved = true;
 
-        let mut citra = Chat::new(4, "Citra Lestari", ChatKind::Direct, "online", at(3, 9, 31));
-        citra.about = Some("New sketchbook, same studio.".to_owned());
-        citra.unread_count = 1;
-        citra.saved = true;
+        let mut sofia = Chat::new(4, "Sofia Reyes", ChatKind::Direct, "online", at(3, 9, 31));
+        sofia.about = Some("New sketchbook, same studio.".to_owned());
+        sofia.unread_count = 1;
+        sofia.saved = true;
 
         let mut family =
-            Chat::new(5, "Keluarga", ChatKind::Group, "Ibu, Ayah, Dimas, You", at(2, 20, 14));
+            Chat::new(5, "Family", ChatKind::Group, "Mom, Dad, Noah, You", at(2, 20, 14));
         family.muted = true;
         family.unread_count = 12;
 
-        let mut dimas = Chat::new(
+        let mut noah = Chat::new(
             6,
-            "Dimas Saputra",
+            "Noah Brooks",
             ChatKind::Direct,
             "last seen yesterday at 21:03",
             at(2, 21, 3),
         );
-        dimas.archived = true;
-        dimas.saved = true;
+        noah.archived = true;
+        noah.saved = true;
 
-        let mut sinta = Chat::new(7, "Sinta Maharani", ChatKind::Direct, "online", at(1, 13, 48));
-        sinta.muted = true;
-        sinta.unread_count = 3;
-        sinta.saved = true;
+        let mut ava = Chat::new(7, "Ava Thompson", ChatKind::Direct, "online", at(1, 13, 48));
+        ava.muted = true;
+        ava.unread_count = 3;
+        ava.saved = true;
 
         // Labelled demo fixture for the Meta AI row and
         // header: the same `meta_ai` flag the live adapter
@@ -2085,10 +2085,10 @@ impl DemoModel {
         // reference client, the egui convert rule.
         meta_ai.verified = true;
 
-        let chats = vec![alya, studio, meta_ai, bimo, citra, family, dimas, sinta];
+        let chats = vec![emma, studio, meta_ai, liam, sofia, family, noah, ava];
 
         let mut photo =
-            Message::incoming(4, 1, "Alya Prameswari", "the new hero slice", at(3, 18, 39));
+            Message::incoming(4, 1, "Emma Wilson", "the new hero slice", at(3, 18, 39));
         photo.kind = MessageKind::Image;
         // Labelled demo bytes in the same field the live
         // adapter fills from the wire thumbnail, so the
@@ -2101,11 +2101,11 @@ impl DemoModel {
         // fetch refuses in test mode instead of faking
         // playback.
         let mut video =
-            Message::incoming(13, 1, "Alya Prameswari", "the walkthrough clip", at(3, 18, 41));
+            Message::incoming(13, 1, "Emma Wilson", "the walkthrough clip", at(3, 18, 41));
         video.kind = MessageKind::Video;
         video.video_secs = 65;
         video.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
-        let mut voice = Message::incoming(9, 4, "Citra Lestari", "", at(3, 9, 31));
+        let mut voice = Message::incoming(9, 4, "Sofia Reyes", "", at(3, 9, 31));
         voice.kind = MessageKind::Voice;
         voice.voice_secs = 42;
         let mut starred =
@@ -2115,7 +2115,7 @@ impl DemoModel {
         let mut reacted = Message::incoming(
             3,
             1,
-            "Alya Prameswari",
+            "Emma Wilson",
             "And the pixel values stay exact.",
             at(3, 18, 37),
         );
@@ -2124,7 +2124,7 @@ impl DemoModel {
         let mut reply = Message::incoming(
             5,
             1,
-            "Alya Prameswari",
+            "Emma Wilson",
             "Ship it behind the spike flag first.",
             at(3, 18, 40),
         );
@@ -2136,7 +2136,7 @@ impl DemoModel {
         // their ballots, so the cards, View votes and the
         // RSVP row paint demo and live through one path.
         let mut poll =
-            Message::incoming(14, 2, "Bimo Aditama", "Ship the poll card this week?", at(3, 17, 3));
+            Message::incoming(14, 2, "Liam Carter", "Ship the poll card this week?", at(3, 17, 3));
         poll.kind = MessageKind::Poll;
         poll.poll = Some(PollMessage {
             question: "Ship the poll card this week?".to_owned(),
@@ -2145,8 +2145,8 @@ impl DemoModel {
             my_votes: vec![0],
             correct: None,
             voters: vec![
-                ("Bimo Aditama".to_owned(), vec![0]),
-                ("Citra Lestari".to_owned(), vec![1]),
+                ("Liam Carter".to_owned(), vec![0]),
+                ("Sofia Reyes".to_owned(), vec![1]),
             ],
         });
         let mut event = Message::outgoing(15, 2, "Slice review", at(3, 17, 4));
@@ -2174,7 +2174,7 @@ impl DemoModel {
             Message::incoming(
                 1,
                 1,
-                "Alya Prameswari",
+                "Emma Wilson",
                 "Slicing this in GPUI feels like Tailwind.",
                 at(3, 18, 33),
             ),
@@ -2186,7 +2186,7 @@ impl DemoModel {
             Message::incoming(
                 6,
                 2,
-                "Bimo Aditama",
+                "Liam Carter",
                 "Menu primitive is next on the list.",
                 at(3, 16, 58),
             ),
@@ -2195,18 +2195,18 @@ impl DemoModel {
             Message::incoming(
                 7,
                 2,
-                "Citra Lestari",
+                "Sofia Reyes",
                 "Virtual list holds at ten thousand rows.",
                 at(3, 17, 5),
             ),
             Message::outgoing(8, 3, "That sounds good, thanks.", at(3, 16, 12)),
             voice,
-            Message::incoming(10, 5, "Ibu", "Jangan lupa makan malam.", at(2, 20, 14)),
+            Message::incoming(10, 5, "Mom", "Do not forget dinner.", at(2, 20, 14)),
             Message::outgoing(11, 6, "See you at the studio tonight.", at(2, 21, 3)),
             Message::incoming(
                 12,
                 7,
-                "Sinta Maharani",
+                "Ava Thompson",
                 "The mock is in the shared drive.",
                 at(1, 13, 48),
             ),
@@ -2216,8 +2216,8 @@ impl DemoModel {
         let statuses = vec![
             StatusUpdate {
                 id: StatusId(1),
-                author: "Alya Prameswari".to_owned(),
-                author_address: "Alya Prameswari".to_owned(),
+                author: "Emma Wilson".to_owned(),
+                author_address: "Emma Wilson".to_owned(),
                 kind: StatusKind::default(),
                 media_bytes: None,
                 thumbnail: None,
@@ -2234,8 +2234,8 @@ impl DemoModel {
             },
             StatusUpdate {
                 id: StatusId(2),
-                author: "Bimo Aditama".to_owned(),
-                author_address: "Bimo Aditama".to_owned(),
+                author: "Liam Carter".to_owned(),
+                author_address: "Liam Carter".to_owned(),
                 kind: StatusKind::default(),
                 media_bytes: None,
                 thumbnail: None,
@@ -2252,8 +2252,8 @@ impl DemoModel {
             },
             StatusUpdate {
                 id: StatusId(3),
-                author: "Citra Lestari".to_owned(),
-                author_address: "Citra Lestari".to_owned(),
+                author: "Sofia Reyes".to_owned(),
+                author_address: "Sofia Reyes".to_owned(),
                 kind: StatusKind::default(),
                 media_bytes: None,
                 thumbnail: None,
@@ -2270,8 +2270,8 @@ impl DemoModel {
             },
             StatusUpdate {
                 id: StatusId(4),
-                author: "Sinta Maharani".to_owned(),
-                author_address: "Sinta Maharani".to_owned(),
+                author: "Ava Thompson".to_owned(),
+                author_address: "Ava Thompson".to_owned(),
                 kind: StatusKind::default(),
                 media_bytes: None,
                 thumbnail: None,
@@ -2307,8 +2307,8 @@ impl DemoModel {
             // paints demo and live through one path.
             reactions: vec![("\u{2764}".to_owned(), 1)],
             viewers: vec![
-                StatusViewer { address: "Alya Prameswari".to_owned(), viewed_at: at(3, 16, 20) },
-                StatusViewer { address: "Bimo Aditama".to_owned(), viewed_at: at(3, 16, 45) },
+                StatusViewer { address: "Emma Wilson".to_owned(), viewed_at: at(3, 16, 20) },
+                StatusViewer { address: "Liam Carter".to_owned(), viewed_at: at(3, 16, 45) },
             ],
             caption: "GPUI vocabulary, one rung at a time".to_owned(),
             posted_at: at(3, 16, 0),
@@ -2360,22 +2360,22 @@ impl DemoModel {
         ];
 
         // Labelled demo fixtures in the same shape the live
-        // adapter derives: Informatika 26 is admined by this
+        // adapter derives: Computer Science 26 is admined by this
         // account with Studio Slicing linked in, a joinable
         // subgroup and a member list, so the management
-        // surface paints in demo; Rust Indonesia is a plain
+        // surface paints in demo; Rust Community is a plain
         // membership. The invite link starts unfetched, the
         // native order.
         let communities = vec![
             Community {
-                description: Some("Komunitas mahasiswa Informatika angkatan 26.".to_owned()),
+                description: Some("Computer science class of 26 community.".to_owned()),
                 member_count: 114,
                 unread_count: 4,
-                announcement: "Praktikum minggu ini pindah ke lab 3.".to_owned(),
+                announcement: "This week lab session moves to lab 3.".to_owned(),
                 groups: vec![ChatId(2)],
                 other_groups: vec![CommunityOtherGroup {
                     id: ChatId(201),
-                    name: "Praktikum Fisika".to_owned(),
+                    name: "Physics Lab".to_owned(),
                     member_count: Some(38),
                 }],
                 members: vec![
@@ -2386,20 +2386,20 @@ impl DemoModel {
                         member_label: None,
                     },
                     CommunityMember {
-                        address: "alya@s.whatsapp.net".to_owned(),
-                        label: "Alya Prameswari".to_owned(),
+                        address: "emma@s.whatsapp.net".to_owned(),
+                        label: "Emma Wilson".to_owned(),
                         admin: true,
                         member_label: None,
                     },
                     CommunityMember {
-                        address: "bimo@s.whatsapp.net".to_owned(),
-                        label: "Bimo Aditama".to_owned(),
+                        address: "liam@s.whatsapp.net".to_owned(),
+                        label: "Liam Carter".to_owned(),
                         admin: false,
                         member_label: None,
                     },
                     CommunityMember {
-                        address: "citra@s.whatsapp.net".to_owned(),
-                        label: "Citra Lestari".to_owned(),
+                        address: "sofia@s.whatsapp.net".to_owned(),
+                        label: "Sofia Reyes".to_owned(),
                         admin: false,
                         member_label: None,
                     },
@@ -2407,21 +2407,21 @@ impl DemoModel {
                 own_admin: true,
                 link_candidates: vec![ChatId(5)],
                 last_activity: at(3, 10, 15),
-                ..Community::bare(CommunityId(1), "Informatika 26".to_owned())
+                ..Community::bare(CommunityId(1), "Computer Science 26".to_owned())
             },
             Community {
-                description: Some("Komunitas Rust Indonesia.".to_owned()),
+                description: Some("A community for Rust developers.".to_owned()),
                 member_count: 2_340,
-                announcement: "Meetup bulan depan di Jakarta.".to_owned(),
+                announcement: "Meetup next month downtown.".to_owned(),
                 last_activity: at(1, 19, 45),
-                ..Community::bare(CommunityId(2), "Rust Indonesia".to_owned())
+                ..Community::bare(CommunityId(2), "Rust Community".to_owned())
             },
         ];
 
         let calls = vec![
             Call {
                 id: CallId(1),
-                peer: "Alya Prameswari".to_owned(),
+                peer: "Emma Wilson".to_owned(),
                 kind: CallKind::Video,
                 direction: CallDirection::Incoming,
                 started_at: at(3, 14, 2),
@@ -2429,7 +2429,7 @@ impl DemoModel {
             },
             Call {
                 id: CallId(2),
-                peer: "Bimo Aditama".to_owned(),
+                peer: "Liam Carter".to_owned(),
                 kind: CallKind::Audio,
                 direction: CallDirection::Outgoing,
                 started_at: at(3, 11, 26),
@@ -2437,7 +2437,7 @@ impl DemoModel {
             },
             Call {
                 id: CallId(3),
-                peer: "Citra Lestari".to_owned(),
+                peer: "Sofia Reyes".to_owned(),
                 kind: CallKind::Audio,
                 direction: CallDirection::Missed,
                 started_at: at(2, 22, 41),
@@ -4447,9 +4447,9 @@ mod tests {
     #[test]
     fn visible_chats_pin_first_then_recent_and_hide_archived() {
         let model = DemoModel::demo();
-        // Pinned: Alya (18:40), Studio (17:05). Then the demo
-        // Meta AI fixture (18:41), Bimo, Citra, Keluarga,
-        // Sinta by activity. Dimas is archived and hidden.
+        // Pinned: Emma (18:40), Studio (17:05). Then the demo
+        // Meta AI fixture (18:41), Liam, Sofia, Family,
+        // Ava by activity. Noah is archived and hidden.
         assert_eq!(visible_ids(&model), vec![1, 2, 8, 3, 4, 5, 7]);
         assert_eq!(model.archived_count(), 1);
     }
@@ -4511,7 +4511,7 @@ mod tests {
     #[test]
     fn search_matches_name_and_message_body_case_insensitively() {
         let mut model = DemoModel::demo();
-        model.set_search_query("  ALYA ");
+        model.set_search_query("  EMMA ");
         assert_eq!(visible_ids(&model), vec![1]);
         model.set_search_query("virtual list");
         assert_eq!(visible_ids(&model), vec![2]);
@@ -4532,12 +4532,12 @@ mod tests {
         // search still hide it, and a locked or channel
         // row never surfaces here.
         let mut model = DemoModel::demo();
-        model.set_search_query("saputra dimas");
+        model.set_search_query("saputra noah");
         assert_eq!(visible_ids(&model), vec![6], "archived title, reversed words");
-        model.set_search_query("dimas studio");
+        model.set_search_query("noah studio");
         assert_eq!(visible_ids(&model), vec![6], "title plus preview word");
         model.set_filter(ChatFilter::Unread);
-        model.set_search_query("dimas");
+        model.set_search_query("noah");
         assert!(model.visible_chats().is_empty(), "a kind-filtered search hides archived");
         model.set_filter(ChatFilter::All);
         assert!(model.set_locked(ChatId(6), true));
@@ -4547,11 +4547,11 @@ mod tests {
         model.clear_search();
         assert!(!visible_ids(&model).contains(&6), "unsearched All hides archived");
         // The preview sender is a search field: the
-        // group preview names Citra, and a name plus a
+        // group preview names Sofia, and a name plus a
         // preview word narrows to the one row.
-        model.set_search_query("citra virtual");
+        model.set_search_query("sofia virtual");
         assert_eq!(visible_ids(&model), vec![2]);
-        model.set_search_query("citra slicing");
+        model.set_search_query("sofia slicing");
         assert_eq!(visible_ids(&model), vec![2], "sender plus title word");
         // Sealed content never matches: a deleted or
         // view-once body is not a search field.
@@ -4622,7 +4622,7 @@ mod tests {
         assert!(model.set_locked(ChatId(40), true));
         assert!(!model.chat(ChatId(40)).unwrap().is_phantom());
         // The demo rows stand over cached messages, so
-        // reading one never hides it: Citra's preview
+        // reading one never hides it: Sofia's preview
         // field is empty and her voice note is the fact.
         let mut model = DemoModel::demo();
         assert!(model.mark_read(ChatId(4)));
@@ -4645,7 +4645,7 @@ mod tests {
         // file name and never by caption, and the kinds
         // whose body only names them for previews, plus
         // deleted and view-once messages, match nothing.
-        let mut photo = Message::incoming(1, 1, "Alya", "the harbour at dawn", 10);
+        let mut photo = Message::incoming(1, 1, "Emma", "the harbour at dawn", 10);
         photo.kind = MessageKind::Image;
         assert!(photo.matches_search("harbour"));
         photo.view_once = true;
@@ -4654,7 +4654,7 @@ mod tests {
         photo.deleted = true;
         assert!(!photo.matches_search("harbour"), "a tombstone never matches");
 
-        let mut document = Message::incoming(2, 1, "Alya", "the numbers inside", 11);
+        let mut document = Message::incoming(2, 1, "Emma", "the numbers inside", 11);
         document.kind = MessageKind::Document;
         document.document_name = Some("QuarterlyReport".to_owned());
         assert!(document.matches_search("quarterlyreport"));
@@ -4672,11 +4672,11 @@ mod tests {
             MessageKind::Unavailable,
             MessageKind::Notice,
         ] {
-            let mut named = Message::incoming(3, 1, "Alya", "harbour", 12);
+            let mut named = Message::incoming(3, 1, "Emma", "harbour", 12);
             named.kind = kind;
             assert!(!named.matches_search("harbour"), "{kind:?} carries no search text");
         }
-        let mut unsupported = Message::incoming(4, 1, "Alya", "Live location", 13);
+        let mut unsupported = Message::incoming(4, 1, "Emma", "Live location", 13);
         unsupported.kind = MessageKind::Unsupported;
         assert!(unsupported.matches_search("live location"));
         assert!(!unsupported.matches_search(""), "an empty needle matches nothing");
@@ -4705,7 +4705,7 @@ mod tests {
     #[test]
     fn badge_excludes_archived_muted_and_locked() {
         let mut model = DemoModel::demo();
-        // Alya 2 + Studio 5 + Citra 1; Keluarga and Sinta are muted.
+        // Emma 2 + Studio 5 + Sofia 1; Family and Ava are muted.
         assert_eq!(model.unread_badge_count(), 8);
         assert!(model.set_muted(ChatId(1), true));
         assert_eq!(model.unread_badge_count(), 6);
@@ -4749,7 +4749,7 @@ mod tests {
         assert_eq!(message.body, "On my way.");
         assert_eq!(message.status, MessageStatus::Sent);
         assert_eq!(model.chat_preview(ChatId(7)).as_deref(), Some("On my way."));
-        // Sinta is muted but not pinned, so she leads the unpinned rows.
+        // Ava is muted but not pinned, so she leads the unpinned rows.
         assert_eq!(visible_ids(&model), vec![1, 2, 7, 8, 3, 4, 5]);
         assert_eq!(model.chat(ChatId(7)).unwrap().unread_count, 0);
     }
@@ -4780,26 +4780,26 @@ mod tests {
     #[test]
     fn receive_message_unread_only_when_not_open() {
         let mut model = DemoModel::demo();
-        assert!(model.receive_message(ChatId(3), "Bimo Aditama", "Ping.").is_some());
+        assert!(model.receive_message(ChatId(3), "Liam Carter", "Ping.").is_some());
         assert_eq!(model.chat(ChatId(3)).unwrap().unread_count, 1);
-        // Alya is the open chat: no unread growth, message lands read.
-        assert!(model.receive_message(ChatId(1), "Alya Prameswari", "Here.").is_some());
+        // Emma is the open chat: no unread growth, message lands read.
+        assert!(model.receive_message(ChatId(1), "Emma Wilson", "Here.").is_some());
         assert_eq!(model.chat(ChatId(1)).unwrap().unread_count, 2);
         assert_eq!(model.last_message(ChatId(1)).unwrap().status, MessageStatus::Read);
         assert_eq!(model.receive_message(ChatId(99), "Ghost", "Boo."), None);
-        assert_eq!(model.receive_message(ChatId(3), "Bimo Aditama", " "), None);
+        assert_eq!(model.receive_message(ChatId(3), "Liam Carter", " "), None);
     }
 
     #[test]
     fn receive_respects_keep_archived_setting() {
         let mut model = DemoModel::demo();
         model.settings.keep_chats_archived = false;
-        assert!(model.receive_message(ChatId(6), "Dimas Saputra", "Hi.").is_some());
+        assert!(model.receive_message(ChatId(6), "Noah Brooks", "Hi.").is_some());
         assert!(!model.chat(ChatId(6)).unwrap().archived);
 
         let mut model = DemoModel::demo();
         model.settings.keep_chats_archived = true;
-        assert!(model.receive_message(ChatId(6), "Dimas Saputra", "Hi.").is_some());
+        assert!(model.receive_message(ChatId(6), "Noah Brooks", "Hi.").is_some());
         assert!(model.chat(ChatId(6)).unwrap().archived);
     }
 
@@ -4857,7 +4857,7 @@ mod tests {
         let id = model.send_reply_to(ChatId(1), "on it", Some(MessageId(3))).unwrap();
         let sent = model.message(id).unwrap();
         assert_eq!(sent.reply_to, Some(MessageId(3)));
-        assert_eq!(sent.quoted_sender.as_deref(), Some("Alya Prameswari"));
+        assert_eq!(sent.quoted_sender.as_deref(), Some("Emma Wilson"));
         assert_eq!(sent.quoted_body.as_deref(), Some("And the pixel values stay exact."));
         // A target in another chat never rides, and the
         // refusal files nothing.
@@ -4968,7 +4968,7 @@ mod tests {
     fn community_actions_mutate_the_demo_structure() {
         let mut model = DemoModel::demo();
         // Create: announcement chat stands, creator admins.
-        let id = model.create_community("Kelas Pagi", Some("Info kelas")).unwrap();
+        let id = model.create_community("Morning Class", Some("Class info")).unwrap();
         let created = &model.communities()[0];
         assert_eq!(created.id, id);
         assert!(created.own_admin);
@@ -4977,7 +4977,7 @@ mod tests {
         assert!(model.create_community("  ", None).is_none());
 
         // Subgroup, link, unlink.
-        let subgroup = model.create_community_subgroup(id, "Tugas").unwrap();
+        let subgroup = model.create_community_subgroup(id, "Homework").unwrap();
         assert!(model.communities()[0].groups.contains(&subgroup));
         assert!(model.link_community_group(CommunityId(1), ChatId(5)));
         assert!(!model.link_community_group(CommunityId(1), ChatId(5)));
@@ -4996,7 +4996,7 @@ mod tests {
         assert!(!model.join_community_group(CommunityId(1), ChatId(201)));
 
         // Member admin change and removal.
-        assert!(model.set_community_member_admin(CommunityId(1), "bimo@s.whatsapp.net", true));
+        assert!(model.set_community_member_admin(CommunityId(1), "liam@s.whatsapp.net", true));
         assert!(
             model
                 .communities()
@@ -5005,12 +5005,12 @@ mod tests {
                 .unwrap()
                 .members
                 .iter()
-                .find(|member| member.address == "bimo@s.whatsapp.net")
+                .find(|member| member.address == "liam@s.whatsapp.net")
                 .unwrap()
                 .admin
         );
-        assert!(model.remove_community_member(CommunityId(1), "bimo@s.whatsapp.net"));
-        assert!(!model.remove_community_member(CommunityId(1), "bimo@s.whatsapp.net"));
+        assert!(model.remove_community_member(CommunityId(1), "liam@s.whatsapp.net"));
+        assert!(!model.remove_community_member(CommunityId(1), "liam@s.whatsapp.net"));
 
         // Invite fetch stands, reset mints a new generation.
         let first = model.fetch_community_invite(CommunityId(1), false).unwrap();

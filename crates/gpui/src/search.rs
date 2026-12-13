@@ -4372,7 +4372,7 @@ mod tests {
     }
 
     fn message_hit(id: u64, snippet: &str) -> MessageHit {
-        MessageHit::new(ChatId(1), MessageId(id), "Alya", snippet)
+        MessageHit::new(ChatId(1), MessageId(id), "Emma", snippet)
     }
 
     #[test]
@@ -4458,9 +4458,9 @@ mod tests {
         assert!(match_ranges("", "x").is_empty());
         // Non-overlapping: the second match starts past the first.
         assert_eq!(match_ranges("aaaa", "aa"), vec![0..2, 2..4]);
-        assert!(contains_folded("Keluarga", "KELU"));
-        assert!(!contains_folded("Keluarga", "studio"));
-        assert!(contains_folded("Keluarga", ""));
+        assert!(contains_folded("Family", "KELU"));
+        assert!(!contains_folded("Family", "studio"));
+        assert!(contains_folded("Family", ""));
     }
 
     #[test]
@@ -4576,12 +4576,12 @@ mod tests {
 
     #[test]
     fn filters_narrow_chats_and_messages_by_chat_flags() {
-        let mut unread = chat_hit(1, "Alya");
+        let mut unread = chat_hit(1, "Emma");
         unread.unread_count = 2;
         let mut group = chat_hit(2, "Studio");
         group.group = true;
         group.archived = true;
-        let mut favorite = chat_hit(3, "Bimo");
+        let mut favorite = chat_hit(3, "Liam");
         favorite.favorite = true;
         let mut photo = message_hit(1, "the slice");
         photo.kind = HitKind::Photo;
@@ -4773,11 +4773,11 @@ mod tests {
     fn confirmations_name_their_step_and_hand_it_back() {
         let mut state = SearchState::new();
         assert!(
-            state.apply(&SearchAction::AskUnblock { id: "c1".to_owned(), name: "Bimo".to_owned() })
+            state.apply(&SearchAction::AskUnblock { id: "c1".to_owned(), name: "Liam".to_owned() })
         );
         assert_eq!(
             state.confirm,
-            Some(Confirm::Unblock { id: "c1".to_owned(), name: "Bimo".to_owned() })
+            Some(Confirm::Unblock { id: "c1".to_owned(), name: "Liam".to_owned() })
         );
         assert!(!state.apply(&SearchAction::Confirm), "unblock is the caller's");
         assert!(state
@@ -4851,7 +4851,7 @@ mod tests {
                 StarredItem {
                     chat_id: ChatId(1),
                     message_id: MessageId(1),
-                    chat_name: "Alya".to_owned(),
+                    chat_name: "Emma".to_owned(),
                     sender_label: None,
                     body: "Rail 64, list 440".to_owned(),
                     date_label: "Today".to_owned(),
@@ -4862,7 +4862,7 @@ mod tests {
                     chat_id: ChatId(2),
                     message_id: MessageId(2),
                     chat_name: "Studio".to_owned(),
-                    sender_label: Some("Bimo".to_owned()),
+                    sender_label: Some("Liam".to_owned()),
                     body: "menu primitive".to_owned(),
                     date_label: "Today".to_owned(),
                     kind: HitKind::Text,
@@ -4875,12 +4875,12 @@ mod tests {
             ],
             blocked: vec![BlockedItem {
                 id: "c1".into(),
-                name: "Bimo".into(),
+                name: "Liam".into(),
                 detail: Some("+62 812".into()),
             }],
             archived: vec![ArchivedItem {
                 chat_id: ChatId(6),
-                name: "Dimas".into(),
+                name: "Noah".into(),
                 preview: "studio".into(),
                 time_label: "Yesterday".into(),
                 unread_count: 0,
@@ -4937,7 +4937,7 @@ mod tests {
         for node in [
             a11y::search_input("Search or start new chat", "studio", "Search or start new chat"),
             a11y::toggle_button("Unread 2", true),
-            a11y::list_item("Alya, 2 unread", false, 1, 3),
+            a11y::list_item("Emma, 2 unread", false, 1, 3),
             a11y::button("Previous match"),
             a11y::status("3/12"),
             a11y::alert_dialog("Delete label?"),

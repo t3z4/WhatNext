@@ -6217,8 +6217,8 @@ mod tests {
         let model = DemoModel::demo();
         let chat = model.chat(ChatId(2)).unwrap().clone();
         let messages = model.messages_for(ChatId(2));
-        let rows = build_rows(&chat, &messages, model.now_minutes(), Some("Citra"));
-        assert_eq!(rows.last(), Some(&ConversationRow::Typing("Citra".to_owned())));
+        let rows = build_rows(&chat, &messages, model.now_minutes(), Some("Sofia"));
+        assert_eq!(rows.last(), Some(&ConversationRow::Typing("Sofia".to_owned())));
         let names: Vec<Option<&str>> = rows
             .iter()
             .filter_map(|row| match row {
@@ -6226,12 +6226,12 @@ mod tests {
                 _ => None,
             })
             .collect();
-        // Bimo's text and poll share one run, my event
-        // carries no name, Citra closes.
-        assert_eq!(names, vec![Some("Bimo Aditama"), None, None, Some("Citra Lestari")]);
+        // Liam's text and poll share one run, my event
+        // carries no name, Sofia closes.
+        assert_eq!(names, vec![Some("Liam Carter"), None, None, Some("Sofia Reyes")]);
         // Incoming group bubbles reserve the avatar
         // column; the disc paints on each run's last
-        // bubble, the poll for Bimo's run.
+        // bubble, the poll for Liam's run.
         let seats: Vec<(bool, bool)> = rows
             .iter()
             .filter_map(|row| match row {

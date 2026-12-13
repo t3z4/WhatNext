@@ -4766,14 +4766,14 @@ mod tests {
     #[test]
     fn from_chat_carries_the_backend_about_line() {
         let model = crate::model::DemoModel::demo();
-        let alya = model.chat(crate::model::ChatId(1)).unwrap();
-        let contact = Contact::from_chat(alya);
-        assert_eq!(contact.name, "Alya Prameswari");
+        let emma = model.chat(crate::model::ChatId(1)).unwrap();
+        let contact = Contact::from_chat(emma);
+        assert_eq!(contact.name, "Emma Wilson");
         assert_eq!(contact.about, "Slicing interfaces, one panel at a time.");
         assert_eq!(contact.chat_id, Some(crate::model::ChatId(1)));
         // A chat with no About answer stands name-only.
-        let dimas = model.chat(crate::model::ChatId(6)).unwrap();
-        assert_eq!(Contact::from_chat(dimas).about, "");
+        let noah = model.chat(crate::model::ChatId(6)).unwrap();
+        assert_eq!(Contact::from_chat(noah).about, "");
     }
 
     #[test]
@@ -4784,14 +4784,14 @@ mod tests {
             contact("1", "zaki"),
             contact("2", "9mobile"),
             blocked,
-            contact("4", "Andi"),
-            contact("5", "andi"),
+            contact("4", "Andy"),
+            contact("5", "andy"),
         ];
         let sections = sectioned_contacts(&contacts, "");
         let keys: Vec<char> = sections.iter().map(|(key, _)| *key).collect();
         assert_eq!(keys, vec!['A', 'Z', '#']);
         let names: Vec<&str> = sections[0].1.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, vec!["Andi", "andi"]);
+        assert_eq!(names, vec!["Andy", "andy"]);
         assert!(visible_contacts(&contacts, "bella").is_empty());
     }
 
@@ -4823,7 +4823,7 @@ mod tests {
     /// digits through formatting.
     #[test]
     fn contact_search_matches_every_field() {
-        let mut c = contact("1", "Rifan");
+        let mut c = contact("1", "Alex");
         c.about = "Halo dunia".to_owned();
         c.username = "rifan.dev".to_owned();
         c.phone = "6285196519731".to_owned();
@@ -4841,7 +4841,7 @@ mod tests {
     #[test]
     fn classify_query_splits_lookups_from_search() {
         assert_eq!(
-            classify_query("@Rifan.Dev"),
+            classify_query("@Alex.Dev"),
             Some(LookupQuery::Username("rifan.dev".to_owned()))
         );
         assert_eq!(
@@ -4866,7 +4866,7 @@ mod tests {
         state.set_group_subject("é".repeat(GROUP_SUBJECT_MAX + 5));
         assert_eq!(state.group.subject.chars().count(), GROUP_SUBJECT_MAX);
         assert_eq!(subject_remaining(&state.group.subject), 0);
-        assert_eq!(subject_remaining("Halo"), GROUP_SUBJECT_MAX - 4);
+        assert_eq!(subject_remaining("Hello"), GROUP_SUBJECT_MAX - 4);
     }
 
     /// Composed numbers drop the trunk zero outside the
@@ -4886,13 +4886,13 @@ mod tests {
     fn contact_draft_validation() {
         let mut draft = ContactDraft::default();
         assert_eq!(draft.validation_error(Some("62")), Some(ContactError::NameRequired));
-        draft.first_name = "Rifan".to_owned();
+        draft.first_name = "Alex".to_owned();
         assert_eq!(draft.validation_error(Some("62")), Some(ContactError::PhoneInvalid));
         draft.phone_national = "85196519731".to_owned();
         assert_eq!(draft.validation_error(Some("62")), None);
         assert_eq!(draft.validation_error(None), Some(ContactError::PhoneInvalid));
         draft.last_name = "R".to_owned();
-        assert_eq!(draft.display_name(), "Rifan R");
+        assert_eq!(draft.display_name(), "Alex R");
     }
 
     /// Page parents form the native back chain, and only
@@ -4921,12 +4921,12 @@ mod tests {
         assert!(state.group.can_advance());
         assert!(state.apply(&NewChatAction::GroupNext, &strings));
         assert_eq!(state.page, NewChatPage::GroupInfo);
-        state.set_group_subject("Keluarga");
+        state.set_group_subject("Family");
         assert!(state.group.can_create());
         assert!(state.apply(&NewChatAction::Back, &strings));
         assert_eq!(state.page, NewChatPage::GroupParticipants);
         assert_eq!(state.group.participants, vec!["a".to_owned()]);
-        assert_eq!(state.group.subject, "Keluarga");
+        assert_eq!(state.group.subject, "Family");
         // Back over a dirty draft asks first.
         assert!(state.apply(&NewChatAction::Back, &strings));
         assert!(matches!(state.confirm, Some(Confirm::DiscardDraft { .. })));
@@ -5034,7 +5034,7 @@ mod tests {
         let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         assert!(state.apply(
-            &NewChatAction::AskBlock { id: "a".to_owned(), name: "Andi".to_owned() },
+            &NewChatAction::AskBlock { id: "a".to_owned(), name: "Andy".to_owned() },
             &strings
         ));
         assert!(state.apply(&NewChatAction::ToggleReport, &strings));
@@ -5042,7 +5042,7 @@ mod tests {
         assert!(!state.apply(&NewChatAction::Confirm, &strings));
         assert!(state.confirm.is_none());
         assert!(state.apply(
-            &NewChatAction::AskUnblock { id: "a".to_owned(), name: "Andi".to_owned() },
+            &NewChatAction::AskUnblock { id: "a".to_owned(), name: "Andy".to_owned() },
             &strings
         ));
         assert!(state.apply(&NewChatAction::Back, &strings));
@@ -5078,12 +5078,12 @@ mod tests {
         let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
         state.begin_contact_form("85196519731");
-        state.set_first_name("Rifan");
+        state.set_first_name("Alex");
         assert!(state.apply(&NewChatAction::OpenPage(NewChatPage::CountryPicker), &strings));
         assert!(state.apply(&NewChatAction::PickCountry("ID".to_owned()), &strings));
         assert_eq!(state.page, NewChatPage::ContactForm);
         assert_eq!(state.contact.country_iso, "ID");
-        assert_eq!(state.contact.first_name, "Rifan");
+        assert_eq!(state.contact.first_name, "Alex");
         assert_eq!(state.contact.phone_national, "85196519731");
     }
 
@@ -5094,9 +5094,9 @@ mod tests {
     #[test]
     fn contact_card_seeds_the_form_split() {
         let mut state = NewChatState::new();
-        state.begin_contact_card("Alya", "+62 812-3456-789");
+        state.begin_contact_card("Emma", "+62 812-3456-789");
         assert_eq!(state.page, NewChatPage::ContactForm);
-        assert_eq!(state.contact.first_name, "Alya");
+        assert_eq!(state.contact.first_name, "Emma");
         assert_eq!(state.contact.country_iso, "ID");
         assert_eq!(state.contact.phone_national, "8123456789");
         assert_eq!(split_international("15550101010").0.iso, "US");
@@ -5109,7 +5109,7 @@ mod tests {
     /// and the community door is the caller's to route.
     #[test]
     fn picker_action_rows_match_egui_order() {
-        let props = props_with(vec![contact("a", "Andi")]);
+        let props = props_with(vec![contact("a", "Andy")]);
         let state = NewChatState::new();
         let rows = state.keyboard_rows(&props);
         assert_eq!(
@@ -5131,7 +5131,7 @@ mod tests {
     /// Activate returns the standing row's action.
     #[test]
     fn keyboard_walks_picker_rows() {
-        let mut with_chat = contact("a", "Andi");
+        let mut with_chat = contact("a", "Andy");
         with_chat.chat_id = Some(ChatId(7));
         let props = props_with(vec![with_chat, contact("b", "Bella")]);
         let mut state = NewChatState::new();
@@ -5158,7 +5158,7 @@ mod tests {
     /// keyboard order, after the action rows.
     #[test]
     fn keyboard_includes_lookup_row() {
-        let props = props_with(vec![contact("a", "Andi")]);
+        let props = props_with(vec![contact("a", "Andy")]);
         let mut state = NewChatState::new();
         state.set_query("@rifan");
         let rows = state.keyboard_rows(&props);
@@ -5171,11 +5171,11 @@ mod tests {
     fn label_editor_round_trip() {
         let strings = Strings::for_locale(Locale::En);
         let label =
-            Label { id: "l1".to_owned(), name: "Keluarga".to_owned(), color: 3, chat_count: 2 };
+            Label { id: "l1".to_owned(), name: "Family".to_owned(), color: 3, chat_count: 2 };
         let mut state = NewChatState::new();
         state.begin_edit_label(&label);
         assert_eq!(state.page, NewChatPage::LabelEditor(Some("l1".to_owned())));
-        assert_eq!(state.label_draft.name, "Keluarga");
+        assert_eq!(state.label_draft.name, "Family");
         assert!(state.apply(&NewChatAction::PickLabelColor(25), &strings));
         assert_eq!(state.label_draft.color, 5);
         assert!(state.apply(&NewChatAction::PickLabelColor(-1), &strings));
@@ -5190,8 +5190,8 @@ mod tests {
         let item = StarredItem {
             chat_id: ChatId(1),
             message_id: MessageId(2),
-            chat_name: "Keluarga".to_owned(),
-            sender_label: Some("Ibu".to_owned()),
+            chat_name: "Family".to_owned(),
+            sender_label: Some("Mom".to_owned()),
             body: "Jangan lupa pulang".to_owned(),
             date_label: "Yesterday".to_owned(),
             kind: HitKind::Text,
@@ -5208,13 +5208,13 @@ mod tests {
     /// identity, then the name.
     #[test]
     fn participant_address_order() {
-        let mut c = contact("123@lid", "Andi");
+        let mut c = contact("123@lid", "Andy");
         assert_eq!(c.address(), "123@lid");
         c.phone = "62851".to_owned();
         assert_eq!(c.address(), "62851");
         c.phone.clear();
         c.id.clear();
-        assert_eq!(c.address(), "Andi");
+        assert_eq!(c.address(), "Andy");
     }
 
     /// The placeholder fill is one-pass, and the two

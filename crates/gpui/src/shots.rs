@@ -1529,7 +1529,7 @@ mod driver {
         let mut call = calls::ActiveCall::fresh(
             "shot-call",
             "shot-peer",
-            if group { "Weekend plans" } else { "Alya" },
+            if group { "Weekend plans" } else { "Emma" },
             calls::CallKind::Video,
             calls::CallShape { outgoing: true, group, link: false },
             0,
@@ -1539,9 +1539,9 @@ mod driver {
         call.connected = true;
         if group {
             call.participants = vec![
-                calls::Participant::new("a", "Alya"),
-                calls::Participant::new("b", "Bima"),
-                calls::Participant::new("c", "Citra"),
+                calls::Participant::new("a", "Emma"),
+                calls::Participant::new("b", "Ben"),
+                calls::Participant::new("c", "Sofia"),
             ];
             call.apply_remote_frame(Some("a"), decoded_call_frame());
             call.apply_remote_frame(Some("b"), decoded_call_frame());
@@ -1564,9 +1564,9 @@ mod driver {
             id: "shot-product-1".to_owned(),
             name: Some("Shot fixture item".to_owned()),
             description: Some("A labelled fixture product for capture evidence.".to_owned()),
-            price_amount_1000: Some(25_000_000),
+            price_amount_1000: Some(25_000),
             sale_amount_1000: None,
-            price_currency: Some("IDR".to_owned()),
+            price_currency: Some("USD".to_owned()),
             availability: Some("IN_STOCK".to_owned()),
             hidden: false,
             image: None,
@@ -2735,7 +2735,7 @@ mod driver {
             // Labelled group-management fixtures so the
             // settings, invite, add, requests and reported
             // sub-pages paint their rows, not empty states.
-            let candidate_names = ["Citra", "Dimas"];
+            let candidate_names = ["Sofia", "Noah"];
             let candidates: Vec<info_dock::Member<'_>> = candidate_names
                 .iter()
                 .enumerate()
@@ -2749,8 +2749,8 @@ mod driver {
                 .collect();
             let requests = [info_dock::JoinRequest { name: "Eka" }];
             let reported = [info_dock::ReportedEntry {
-                snippet: Some(("Bima", "Shot fixture reported message.")),
-                reporters: "Alya",
+                snippet: Some(("Ben", "Shot fixture reported message.")),
+                reporters: "Emma",
             }];
             // The groups in common paint from the demo
             // rule the backend reads: a demo group's
@@ -2796,7 +2796,7 @@ mod driver {
                 .collect();
             // The community section paints from the demo
             // standings, the shell rule whole: the first
-            // demo group stands in Informatika 26.
+            // demo group stands in Computer Science 26.
             let community_owned = info_dock::community_standing(
                 self.model.communities(),
                 self.model.chats(),
@@ -3366,10 +3366,10 @@ mod driver {
                     // sub-pages, shot evidence only.
                     let orders = vec![business::OrderSummary {
                         id: "shot-order-1".to_owned(),
-                        peer_name: "Alya".to_owned(),
+                        peer_name: "Emma".to_owned(),
                         item_count: 2,
-                        total_amount_1000: 50_000_000,
-                        currency: "IDR".to_owned(),
+                        total_amount_1000: 50_000,
+                        currency: "USD".to_owned(),
                         status: business::OrderStatus::Accepted,
                         placed_label: "Today".to_owned(),
                     }];

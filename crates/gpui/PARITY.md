@@ -850,7 +850,7 @@ the evidence; this table only summarises it honestly.
     surfaces plus shell and connect in light and dark
     are in `~/workspace/gpui-evidence/batch11-adopt/`
     with the shot report. Tint consistency measured in
-    the captures: the Alya disc paints (43, 33, 53) in
+    the captures: the Emma disc paints (43, 33, 53) in
     dark and (232, 224, 255) in light on both the chat
     list row and the conversation header. Still
     UNVERIFIED: GPU-window compositing and frame time,

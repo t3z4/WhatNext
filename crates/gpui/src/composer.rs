@@ -1888,8 +1888,8 @@ mod tests {
     #[test]
     fn mention_completion_replaces_query() {
         let mut composer = state("hey @rif");
-        assert!(composer.complete_mention("Rifan"));
-        assert_eq!(composer.text(), "hey @Rifan ");
+        assert!(composer.complete_mention("Alex"));
+        assert_eq!(composer.text(), "hey @Alex ");
         assert_eq!(composer.cursor(), composer.text().len());
         assert!(composer.mention_query().is_none());
         assert!(composer.undo());
@@ -2092,7 +2092,7 @@ mod tests {
             indonesian.accessibility_label_localized(Locale::Id),
             "Kolom pesan, kosong. Ketik pesan"
         );
-        indonesian.set_text("halo");
+        indonesian.set_text("hello");
         assert_eq!(indonesian.accessibility_label_localized(Locale::Id), "Kolom pesan, 4 karakter");
         let info = composer.accessibility();
         assert_eq!(info.value, "hello");
