@@ -18993,3 +18993,51 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+- Conversation round voice lane (branch
+  `feat/gpui-conv-voice` over home round integration
+  `b2f0bd9b`), auditing the voice playback engine
+  against the native speed pill. The 1.5x and 2x
+  rates read the note through the same linear
+  resample as 1x, only faster, so a sped-up note
+  rose in pitch with the rate where the native
+  pill shortens the note and keeps the voice. A
+  rate above 1x now plays through a WSOLA
+  overlap-add stretch in `voice.rs`: each
+  synthesis hop takes one Hann window from the
+  input position the rate has reached, shifted by
+  the coarse then fine offset whose opening best
+  continues the previous window in phase, and the
+  sink consumes that queue at its own rate, so
+  the waveform period survives the splice and the
+  duration still divides by the rate. The 1x path
+  reads the note itself unchanged. A seek or a
+  rate change restarts the stretch at the standing
+  position so nothing queued from the old place
+  or rate is heard after it, and a non-finite seek
+  fraction is refused instead of parking the
+  playhead where it never ends. One new test,
+  `sped_up_playback_keeps_the_pitch_and_shortens_the_note`,
+  pulls a 440 Hz tone through the engine at both
+  rates and locks the shortened audible length
+  and the unraised zero-crossing pitch. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on
+  the Upstash box folk-chatlist49
+  (direct-goshawk-46484) from the pushed branch:
+  fmt `--all --check` clean after one format fix,
+  clippy `-p gpui-app --all-targets
+  -D warnings` clean, and `cargo test
+  -p gpui-app` at 1075 passed and 0 failed (1074
+  at the base, 1 new; 2 ignored doc tests) on
+  `4267bbc7`; the first full run on the earlier
+  head failed the standing player timing test
+  under suite load, the stretch search was
+  lightened to coarse then fine, and the rerun
+  passed whole. Still UNVERIFIED: real speech
+  heard at 1.5x and 2x on a device for splice
+  artifacts, a live voice note played end to end,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
