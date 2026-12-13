@@ -648,7 +648,8 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
         }),
         save_message_body: Arc::new(move |chat_jid, message_id, body, edited| {
             let store = body_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Err(error) = store.set_message_body_and_edited(chat_jid, message_id, body, edited)
+            if let Err(error) =
+                store.set_message_body_and_edited(chat_jid, message_id, body, edited)
             {
                 eprintln!("whatNext-gpui: archive message body write failed: {error}");
             }
@@ -4449,7 +4450,12 @@ impl LiveBackend {
                     let standing =
                         self.messages.get(&key).map(|cached| (cached.body.clone(), cached.edited));
                     if standing.as_ref() == Some(&optimistic) {
-                        self.archive_message_body(&chat_jid, &message_id, &confirmed.0, confirmed.1);
+                        self.archive_message_body(
+                            &chat_jid,
+                            &message_id,
+                            &confirmed.0,
+                            confirmed.1,
+                        );
                     }
                     if standing.as_ref() == Some(&optimistic) {
                         if let Some(cached) = self.messages.get_mut(&key) {
@@ -23611,10 +23617,7 @@ mod tests {
                 flag_sink.lock().unwrap().push((message_id.to_owned(), bit, on));
             }),
             save_message_body: Arc::new(move |_chat_jid, message_id, body, edited| {
-                body_sink
-                    .lock()
-                    .unwrap()
-                    .push((message_id.to_owned(), body.to_owned(), edited));
+                body_sink.lock().unwrap().push((message_id.to_owned(), body.to_owned(), edited));
             }),
             save_message_reactions: Arc::new(move |_chat_jid, message_id, tally, mine| {
                 reaction_sink.lock().unwrap().push((
