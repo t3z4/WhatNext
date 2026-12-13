@@ -703,14 +703,22 @@ impl Poll {
         self.options.iter().map(|option| option.votes).sum()
     }
 
-    /// One option's share of the vote, whole percent; a
-    /// poll with no votes reads zero everywhere, never a
-    /// division by nothing.
+    /// One option's share of the vote, whole percent
+    /// rounded the way the core poll math rounds it
+    /// (`poll_percents`: three of eight reads 38, five
+    /// reads 63, never the truncated 37 and 62); a poll
+    /// with no votes reads zero everywhere, never a
+    /// division by nothing. The math runs in u64: each
+    /// count may itself stand at the wire maximum, so a
+    /// u32 total or a u32 hundredfold overflows on a
+    /// large channel's poll.
     #[must_use]
     pub fn percent(&self, index: usize) -> u32 {
-        let total = self.total_votes();
+        let total: u64 = self.options.iter().map(|option| u64::from(option.votes)).sum();
         match self.options.get(index) {
-            Some(option) if total > 0 => option.votes * 100 / total,
+            Some(option) if total > 0 => {
+                ((u64::from(option.votes) * 100 + total / 2) / total) as u32
+            }
             _ => 0,
         }
     }
@@ -5927,6 +5935,29 @@ mod tests {
         };
         assert_eq!(empty.percent(0), 0, "no votes, no division by nothing");
         assert!(!empty.voted());
+        // Shares round like the core poll math, never
+        // truncate: three of eight is 38, five is 63.
+        let split = Poll {
+            question: "Ship it?".to_owned(),
+            options: vec![
+                PollOption { label: "Yes".to_owned(), votes: 3, selected: true },
+                PollOption { label: "No".to_owned(), votes: 5, selected: false },
+            ],
+            multiple: false,
+        };
+        assert_eq!(split.percent(0), 38);
+        assert_eq!(split.percent(1), 63);
+        // Wire maximum counts stand without overflow.
+        let maxed = Poll {
+            question: "Ship it?".to_owned(),
+            options: vec![
+                PollOption { label: "Yes".to_owned(), votes: u32::MAX, selected: true },
+                PollOption { label: "No".to_owned(), votes: u32::MAX, selected: false },
+            ],
+            multiple: false,
+        };
+        assert_eq!(maxed.percent(0), 50);
+        assert_eq!(maxed.percent(1), 50);
     }
 
     #[test]
