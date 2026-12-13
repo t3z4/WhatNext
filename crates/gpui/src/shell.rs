@@ -3408,6 +3408,60 @@ pub struct Shell {
     _subscriptions: Vec<Subscription>,
 }
 
+/// The link status name the state dump, the dev
+/// protocol answers, the bundle state summary and the
+/// debug inspector all carry: the egui `LinkStatus`
+/// variant name over the connect phase this shell
+/// holds, payload-free, so a ban code, a lost reason
+/// and a crash or failure message never ride a dump
+/// an agent attaches to a report. Demo reads `demo`,
+/// the egui no-session name. This shell splits what
+/// egui keeps in one status: the phase stays `Linked`
+/// over a dropped, crashed or banned link while the
+/// banner state names the drop, so those three banner
+/// states stand over the phase, and a plain offline
+/// over a linked or QR-waiting phase reads `Lost`,
+/// the egui connection-lost guard. A syncing or
+/// sync-paused banner leaves the phase name standing,
+/// as the egui sync flags leave its status standing.
+fn link_status_name(
+    live: bool,
+    phase: &platform::ConnectPhase,
+    connection: &ConnectionState,
+) -> &'static str {
+    if !live {
+        return "demo";
+    }
+    match connection {
+        ConnectionState::Lost(_) => return "Lost",
+        ConnectionState::Crashed(_) => return "Crashed",
+        ConnectionState::Banned => return "Banned",
+        ConnectionState::Offline | ConnectionState::Reconnecting
+            if matches!(
+                phase,
+                platform::ConnectPhase::Linked | platform::ConnectPhase::WaitingQr
+            ) =>
+        {
+            return "Lost";
+        }
+        _ => {}
+    }
+    match phase {
+        platform::ConnectPhase::Starting => "Starting",
+        platform::ConnectPhase::WaitingQr => "WaitingQr",
+        platform::ConnectPhase::CodeReady => "CodeReady",
+        platform::ConnectPhase::PasskeyRequired => "PasskeyRequired",
+        platform::ConnectPhase::PasskeyConfirm => "PasskeyConfirm",
+        platform::ConnectPhase::Linked => "Linked",
+        platform::ConnectPhase::LoggingOut => "LoggingOut",
+        platform::ConnectPhase::LoggedOut => "LoggedOut",
+        platform::ConnectPhase::Banned(_) => "Banned",
+        platform::ConnectPhase::Lost(_) => "Lost",
+        platform::ConnectPhase::Crashed(_) => "Crashed",
+        platform::ConnectPhase::Failed(_) => "Failed",
+    }
+}
+
 impl Shell {
     /// The demo shell: deterministic data for tests, headless
     /// shots and the explicit `--demo` launch. The binary's
@@ -22103,17 +22157,16 @@ impl Shell {
             conversation_open: self.open_chat.is_some(),
             live_mode: self.mode == ShellMode::Live,
             fake_backend: self.mode == ShellMode::Live && !cfg!(feature = "whatsapp"),
-            link_status: match (self.mode, &self.connection) {
-                (ShellMode::Demo, _) => "demo",
-                (_, ConnectionState::Online) => "Online",
-                (_, ConnectionState::Syncing { .. }) => "Syncing",
-                (_, ConnectionState::SyncPaused) => "SyncPaused",
-                (_, ConnectionState::Offline) => "Offline",
-                (_, ConnectionState::Reconnecting) => "Reconnecting",
-                (_, ConnectionState::Lost(_)) => "Lost",
-                (_, ConnectionState::Crashed(_)) => "Crashed",
-                (_, ConnectionState::Banned) => "Banned",
-            },
+            // The egui dump names its `LinkStatus`
+            // variant, so a pairing shell reads
+            // `WaitingQr` and a linked one `Linked`
+            // here, never this shell's banner words
+            // for the same standing.
+            link_status: link_status_name(
+                self.mode == ShellMode::Live,
+                &self.platform.connect.phase,
+                &self.connection,
+            ),
             // The egui `logged_out` latch over the phase
             // this shell holds: the session ended logged
             // out and no fresh session has restarted the
@@ -30635,21 +30688,16 @@ impl Shell {
             return None;
         }
         let colors = theme.colors;
+        // The egui inspector names the same link
+        // status the dump carries, its `LinkStatus`
+        // variant payload-free, never the banner
+        // words for the standing.
         let connection = match self.mode {
             ShellMode::Demo => "Connection: demo mode".to_owned(),
-            ShellMode::Live => {
-                let status = match &self.connection {
-                    ConnectionState::Online => "Online",
-                    ConnectionState::Syncing { .. } => "Syncing",
-                    ConnectionState::SyncPaused => "SyncPaused",
-                    ConnectionState::Offline => "Offline",
-                    ConnectionState::Reconnecting => "Reconnecting",
-                    ConnectionState::Lost(_) => "Lost",
-                    ConnectionState::Crashed(_) => "Crashed",
-                    ConnectionState::Banned => "Banned",
-                };
-                format!("Connection: live \u{b7} {status}")
-            }
+            ShellMode::Live => format!(
+                "Connection: live \u{b7} {}",
+                link_status_name(true, &self.platform.connect.phase, &self.connection)
+            ),
         };
         let entries = core::debug::log_ring()
             .lock()
@@ -33506,6 +33554,70 @@ mod tests {
         assert_eq!(wash.alpha, 36);
     }
 
+    /// The dump link status names the egui
+    /// `LinkStatus` variant payload-free over every
+    /// connect phase, demo reads its no-session name,
+    /// and the banner states egui folds into that one
+    /// status stand over a phase that stays linked:
+    /// lost, crashed and banned whole, a plain
+    /// offline over linked or QR-waiting as lost,
+    /// while syncing leaves the phase name standing.
+    #[test]
+    fn link_status_names_the_egui_variant_payload_free() {
+        use platform::ConnectPhase as Phase;
+        let online = ConnectionState::Online;
+        assert_eq!(link_status_name(false, &Phase::Linked, &online), "demo");
+        for (phase, name) in [
+            (Phase::Starting, "Starting"),
+            (Phase::WaitingQr, "WaitingQr"),
+            (Phase::CodeReady, "CodeReady"),
+            (Phase::PasskeyRequired, "PasskeyRequired"),
+            (Phase::PasskeyConfirm, "PasskeyConfirm"),
+            (Phase::Linked, "Linked"),
+            (Phase::LoggingOut, "LoggingOut"),
+            (Phase::LoggedOut, "LoggedOut"),
+            (Phase::Banned(401), "Banned"),
+            (Phase::Lost("reason".to_owned()), "Lost"),
+            (Phase::Crashed("summary".to_owned()), "Crashed"),
+            (Phase::Failed("message".to_owned()), "Failed"),
+        ] {
+            assert_eq!(link_status_name(true, &phase, &online), name, "{phase:?}");
+        }
+        // The banner terminal states stand over the
+        // linked phase egui would have overwritten.
+        assert_eq!(
+            link_status_name(true, &Phase::Linked, &ConnectionState::Lost("r".to_owned())),
+            "Lost"
+        );
+        assert_eq!(
+            link_status_name(true, &Phase::Linked, &ConnectionState::Crashed("s".to_owned())),
+            "Crashed"
+        );
+        assert_eq!(link_status_name(true, &Phase::Linked, &ConnectionState::Banned), "Banned");
+        // A plain offline drop over linked or
+        // QR-waiting reads lost, the egui guard; over
+        // a starting or logged-out phase it leaves the
+        // phase name, and syncing never renames it.
+        assert_eq!(link_status_name(true, &Phase::Linked, &ConnectionState::Offline), "Lost");
+        assert_eq!(
+            link_status_name(true, &Phase::WaitingQr, &ConnectionState::Reconnecting),
+            "Lost"
+        );
+        assert_eq!(link_status_name(true, &Phase::Starting, &ConnectionState::Offline), "Starting");
+        assert_eq!(
+            link_status_name(true, &Phase::LoggedOut, &ConnectionState::Offline),
+            "LoggedOut"
+        );
+        assert_eq!(
+            link_status_name(
+                true,
+                &Phase::Linked,
+                &ConnectionState::Syncing { progress: Some(0.5) }
+            ),
+            "Linked"
+        );
+    }
+
     /// The lists door, roster and submit core the shell
     /// runs, exercised without a window: the intro
     /// stands until a custom list exists, the picker
@@ -34302,6 +34414,26 @@ mod tests {
                 )
                 .expect("assert_state answers the logged_out latch");
             assert_eq!(assertion["ok"], true);
+            shell.platform.connect = platform::ConnectState::default();
+            // The egui dump names its link status
+            // variant: demo reads its no-session name,
+            // and a live pairing phase reads
+            // `WaitingQr`, never the banner word for
+            // the same standing, so an agent asserting
+            // it by the egui name reads the phase it
+            // stands in.
+            assert_eq!(state["link_status"], "demo");
+            shell.mode = ShellMode::Live;
+            shell.platform.connect.phase = platform::ConnectPhase::WaitingQr;
+            let assertion = shell
+                .dev_action(
+                    "assert_state",
+                    &serde_json::json!({"field": "link_status", "equals": "WaitingQr"}),
+                    cx,
+                )
+                .expect("assert_state answers the link status");
+            assert_eq!(assertion["ok"], true);
+            shell.mode = ShellMode::Demo;
             shell.platform.connect = platform::ConnectState::default();
             let surfaces =
                 shell.dev_action("surfaces", &serde_json::json!({}), cx).expect("surfaces answers");

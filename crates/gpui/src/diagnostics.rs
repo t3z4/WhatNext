@@ -138,8 +138,13 @@ pub struct StateSnapshot {
     /// The live shell runs the deterministic fake backend
     /// (no `whatsapp` feature in this build).
     pub fake_backend: bool,
-    /// The connection state's stable name, reason text never
-    /// included: a lost reason can carry a server string.
+    /// The egui `LinkStatus` variant name for the
+    /// standing link (`Starting`, `WaitingQr`,
+    /// `Linked`, `Lost` and the rest), payload-free:
+    /// a ban code, a lost reason and a crash or
+    /// failure message never ride the dump, because
+    /// a reason can carry a server string. Demo
+    /// reads `demo`, the egui no-session name.
     pub link_status: &'static str,
     /// A live session ended by logging out and no new
     /// session has started since, the egui `logged_out`
