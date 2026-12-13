@@ -40,7 +40,7 @@ screenshot pair and a real GPU window per surface):
 6. Platform: coded (tray, notifications, camera, video, drag
    and drop, file picker, update flow); per-platform proof on
    Windows and macOS is still owed.
-7. Proof: 314 headless shots stand in the ledger with no
+7. Proof: 310 headless shots stand in the ledger with no
    native pair yet; frame time, memory, startup, idle CPU, and
    scroll benchmarks on a real GPU window against the egui
    build are still owed, as is live QR pairing.

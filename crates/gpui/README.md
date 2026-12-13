@@ -112,7 +112,7 @@ WHATNEXT_SHOTS_DIR=evidence/gpui \
   -- --ignored --nocapture
 ```
 
-That writes 314 PNGs: the shell in light and dark on desktop
+That writes 310 PNGs: the shell in light and dark on desktop
 and mobile, the shell menu, reply, poll, event, message info,
 select, chat row menu and select chats states in both schemes,
 98 module surfaces in light and dark (including the Meta AI math
