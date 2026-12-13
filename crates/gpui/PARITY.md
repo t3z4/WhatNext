@@ -16596,3 +16596,36 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 52 labels lane (branch `feat/gpui-labels49` over
+  batch 51 integration `2487d7e`), auditing the labels
+  and info dock surfaces against the egui panel. The
+  mute standing painted untrue in the dock: the
+  contact root mute toggle and the group notifications
+  page toggle carried the crossed bell whatever the
+  standing was, so an unmuted chat read as muted
+  beside its off switch, the group notification
+  settings row carried the plain bell whatever the
+  standing was, and the notifications page painted
+  the toggle alone where the egui page paints what
+  muting does above it. One `mute_bell_icon` rule now
+  paints the crossed bell only while the chat stands
+  muted and the plain bell while it does not, on all
+  four rows whole: the contact toggle, the group
+  notification settings row in the painted body and
+  past the virtualization line alike, and the
+  notifications page toggle, the egui bell rule. The
+  notifications page now paints the explanation prose
+  above the toggle in the drawer locale, the egui
+  page whole, drilling inside the dock as before. One
+  new info dock test locks the bell in both standings,
+  the explanation in both locales and the virtual
+  root row flipping with the standing. The i18n pins
+  move to 3073 checked and 7357 dotted for the
+  explanation lookup site over the key the catalog
+  already carried, no catalog row added. No gate on
+  this lane: static verification only, the batch gate
+  stands with the coordinator. Still UNVERIFIED: the
+  gate itself, native-reference pixel pairs, GPU
+  window paint and frame time, the bell and the
+  explanation painted live against a linked account,
+  live QR pairing, Windows and macOS.
