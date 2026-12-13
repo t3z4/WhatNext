@@ -15805,6 +15805,10 @@ impl Shell {
                     follower_muted: channel.follower_muted,
                     favorite: channel.favorite,
                     blocked: channel.blocked,
+                    // The record carries the roster
+                    // archive standing, merged by the
+                    // backend snapshot, the favorite rule.
+                    archived: channel.archived,
                     id,
                     name: channel.name.clone(),
                     description: channel.description.clone(),

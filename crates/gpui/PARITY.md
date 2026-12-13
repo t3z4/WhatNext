@@ -20331,3 +20331,61 @@ window paint, Windows and macOS.
   reaction tally from the server, live QR pairing,
   Windows and macOS. The parity map section 7
   status items stand unchecked.
+
+- Channels list lane (branch
+  `feat/gpui-channels-list`, base `579a56fb`):
+  an archived channel no longer stands on the
+  followed list or in its unread total. The egui
+  channels panel and the portrait Channels section
+  both filter their rows to channels that are not
+  archived, and the core `channels_have_unread`
+  rule keeps archived channels quiet, but the GPUI
+  `ChannelEntry` carried no archive standing, so
+  an archived channel painted as a followed row
+  and its unread posts counted. The channel record
+  now carries `archived`, merged by the live
+  snapshot from the roster chat row like `favorite`
+  and standing unarchived in the demo model and
+  the bench and shots fixtures, as their other
+  standing fields already stand; the shell entry
+  copies the record standing. `filter_followed`
+  leaves archived rows off the list under a blank
+  query and a title match alike. The badge the
+  shell paints reads the backend
+  `channel_unread_count`, so that production count
+  itself, in the demo model and the live adapter
+  alike, keeps muted and archived channels silent
+  and saturates instead of overflowing on wire
+  counts, the core `total_unread` rule;
+  `unread_total` states the same rule over list
+  entries. Existing tests grow to lock it:
+  `followed_filter_matches_titles_only` holds an
+  archived title match off the list,
+  `unread_total_keeps_muted_channels_silent` holds
+  archived unread silent and a maximum wire count
+  saturating the entry total, the model
+  `channels_communities_and_calls` holds archived
+  unread out of the badge and a maximum wire count
+  saturating it, and the live channel merge test
+  archives the roster row and holds the channel
+  record archived with its unread out of the badge
+  until the row is restored. Gate on the lane box
+  folk-conv49: fmt check clean, clippy gpui-app
+  all-targets with warnings denied clean, test
+  gpui-app 1097 passed and 0 failed. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Still
+  UNVERIFIED: no live account has archived a
+  channel against this list, so the roster merge
+  reading the archive standing is proven by the
+  seam and its tests only; a channel whose roster
+  row has not landed keeps its previous standing
+  and claims no new archive standing; no curated
+  native WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against
+  the native client ran; GPU window paint and frame time, live QR
+  pairing, Windows and macOS. The GPUI client is
+  still a wired demo, not a usable WhatsApp
+  client.
