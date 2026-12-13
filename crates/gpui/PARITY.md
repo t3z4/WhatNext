@@ -17930,3 +17930,39 @@ report at `missing_tiles=0` in both. A fourth fix
   the peel, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 56 channels lane (branch `feat/gpui-channels49`
+  over batch 55 integration `3044768`), auditing the
+  channel post stream against the egui bubble tail. The
+  post meta row painted the view counter whenever the
+  caller carried one, for every role, and the module
+  note still claimed the egui shell draws no view counts
+  at all. The egui stream strips archived counters for a
+  known follower or guest (`views_hidden` in
+  `crates/app/src/conversation/bubble/tail.rs`, applied
+  in the stream): the server reports counters to admins
+  and the owner alone, so a counter still on hand after
+  an admin downgrade is stale and must stop painting.
+  `Post::visible_views` now carries that gate in one
+  pure seam and the post row paints the eye and count
+  only through it, so owner and admin keep the counter,
+  follower and guest paint none, and a post with no
+  counter still paints no fabricated zero. The stale
+  module and field notes now say the same. One new
+  headless test locks the counter across all four roles
+  and the missing counter. No i18n string changed, so
+  the pins stand at 3081 checked and 7365 dotted, 1829
+  central keys and 574 GPUI-only, unrecounted here. No
+  gate ran on the lane: the batch gate runs once at the
+  end on the coordinator box, so compilation, the new
+  test and the pin recount stand UNVERIFIED, and no
+  capture ran, so the shot count the docs name stands
+  at 310. Still UNVERIFIED: the counter live over a real
+  channel after an actual admin downgrade, the egui
+  unknown-role case (metadata not landed hides nothing
+  there, while this surface has no unknown-role spelling
+  and reads a missing entry as guest, a shared-file
+  change left deferred), native-reference pixel pairs,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS. The directory and report pages
+  still stand on their honest unavailable states from
+  batch 31, no backend contract having landed since.
