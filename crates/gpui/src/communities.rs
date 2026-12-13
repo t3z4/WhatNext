@@ -1100,23 +1100,41 @@ impl CommunitiesState {
         }
     }
 
-    /// The caller fetched an invite preview. A stale
-    /// answer for a link no longer typed is dropped, so
-    /// it can never paint or join under a new link.
+    /// Whether the join dialog's primary button answers:
+    /// it paints only against a live session, and rests
+    /// while the typed link's preview check or the join
+    /// send is in flight, the egui dialog's rule.
+    #[must_use]
+    pub fn join_primary_enabled(&self, live_mode: bool) -> bool {
+        live_mode && !self.join_pending && !self.join_preview_pending()
+    }
+
+    /// The caller fetched an invite preview. Only the
+    /// outstanding fetch moves the dialog, the egui
+    /// claim rule: an answer for a link whose check was
+    /// closed, replaced or never sent is dropped whole,
+    /// so a late preview can never paint or join on a
+    /// reopened dialog. A claimed answer for a link no
+    /// longer typed clears the claim and stores nothing.
     pub fn note_join_preview(&mut self, preview: InvitePreview) {
-        if self.join_preview_pending.as_deref() == Some(preview.link.as_str()) {
-            self.join_preview_pending = None;
+        if self.join_preview_pending.as_deref() != Some(preview.link.as_str()) {
+            return;
         }
+        self.join_preview_pending = None;
         if preview.link == self.join_link.trim() {
             self.join_preview = Some(preview);
             self.join_error = None;
         }
     }
 
-    /// The preview fetch failed, in user words.
+    /// The preview fetch failed, in user words. Only the
+    /// outstanding fetch moves the dialog; its failure
+    /// drops any standing preview, the egui rule, and
+    /// the error paints only under the link it answers.
     pub fn note_join_preview_failed(&mut self, link: &str, message: String) {
         if self.join_preview_pending.as_deref() == Some(link) {
             self.join_preview_pending = None;
+            self.join_preview = None;
             if link == self.join_link.trim() {
                 self.join_error = Some(message);
             }
@@ -1226,6 +1244,17 @@ impl CommunitiesState {
                 true
             }
             A::CloseSheet => {
+                if self.sheet == Sheet::JoinLink {
+                    // Closing the join dialog drops its
+                    // error, preview and outstanding check,
+                    // the egui finish rule; the typed link
+                    // stands for the next opening. A late
+                    // preview answer then finds no claim
+                    // and is dropped by `note_join_preview`.
+                    self.join_error = None;
+                    self.join_preview = None;
+                    self.join_preview_pending = None;
+                }
                 self.sheet = Sheet::None;
                 true
             }
@@ -1613,15 +1642,18 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
     }))
 }
 
-/// A labeled text field row: caption label, the caller's
-/// value or placeholder in the search rung. Editing is
-/// the caller's text field; the row asks for focus.
+/// A labeled text field row: caption label over the
+/// field, the caller's value or the field's own
+/// placeholder in the search rung, never the label
+/// repeated inside. Editing is the caller's text field;
+/// the row asks for focus.
 #[allow(clippy::too_many_arguments)]
 fn text_field<T: 'static>(
     theme: Theme,
     locale: Locale,
     id: &'static str,
     label: String,
+    placeholder: &str,
     value: &str,
     multiline: bool,
     field: Field,
@@ -1632,9 +1664,9 @@ fn text_field<T: 'static>(
     let colors = theme.colors;
     let empty = value.is_empty();
     let node = if multiline {
-        a11y::multiline_input(label.clone(), value.to_owned(), label.clone())
+        a11y::multiline_input(label.clone(), value.to_owned(), placeholder.to_owned())
     } else {
-        a11y::text_input(label.clone(), value.to_owned(), label.clone())
+        a11y::text_input(label.clone(), value.to_owned(), placeholder.to_owned())
     };
     let mut row = div()
         .id(id)
@@ -1656,7 +1688,7 @@ fn text_field<T: 'static>(
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
-                .child(if empty { label.clone() } else { value.to_owned() }),
+                .child(if empty { placeholder.to_owned() } else { value.to_owned() }),
         )
         .on_click(crate::r#virtual::dispatch(
             weak,
@@ -2882,6 +2914,7 @@ fn home_item<T: 'static>(
                 locale,
                 "communities-subgroup-name",
                 s("community.new_subgroup", locale).to_owned(),
+                "",
                 name,
                 false,
                 Field::SubgroupName,
@@ -3054,6 +3087,7 @@ fn create_body<T: 'static>(
             locale,
             "communities-create-name",
             s("community.name_label", locale).to_owned(),
+            "",
             &state.create_name,
             false,
             Field::CreateName,
@@ -3066,6 +3100,7 @@ fn create_body<T: 'static>(
             locale,
             "communities-create-description",
             s("community.description_label", locale).to_owned(),
+            "",
             &state.create_description,
             true,
             Field::CreateDescription,
@@ -3321,8 +3356,10 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
 }
 
 /// The Join group dialog: one invite link field, the
+/// live-only note under it without a session, the
 /// checking line, the preview card and the inline error
-/// in that order, then Cancel and the two-step primary.
+/// in that order, then Cancel and, live only, the
+/// two-step primary resting while its check runs.
 fn join_sheet<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
@@ -3333,20 +3370,12 @@ fn join_sheet<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let mut body = div().flex().flex_col().gap(px(theme.spacing.s3));
-    if !props.live_mode {
-        body = body.child(
-            div()
-                .text_size(px(theme.type_scale.body2))
-                .line_height(px(theme.type_scale.leading_body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(s("groups.join_live_only", locale).to_owned()),
-        );
-    }
     body = body.child(text_field(
         theme,
         locale,
         "communities-join-link",
         s("groups.join_label", locale).to_owned(),
+        "https://chat.whatsapp.com/...",
         &state.join_link,
         false,
         Field::JoinLink,
@@ -3354,6 +3383,19 @@ fn join_sheet<T: 'static>(
         &cx.entity().downgrade(),
         on_action,
     ));
+    if !props.live_mode {
+        // The live-only note under the field in the faint
+        // rung, the egui dialog; the primary button does
+        // not paint at all without a live session, it
+        // never stands disabled.
+        body = body.child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .text_color(colors.text_faint.gpui())
+                .child(s("groups.join_live_only", locale).to_owned()),
+        );
+    }
     if state.join_preview_pending() {
         let node = a11y::status(s("groups.join_preview_checking", locale).to_owned());
         body = body.child(
@@ -3386,35 +3428,36 @@ fn join_sheet<T: 'static>(
     if let Some(error) = &state.join_error {
         body = body.child(error_line(theme, locale, error));
     }
-    body = body.child(
-        div()
-            .pt(px(theme.spacing.s2))
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(pill_button(
-                theme,
-                "communities-join-cancel",
-                s("common.cancel", locale).to_owned(),
-                !state.join_pending,
-                false,
-                false,
-                CommunitiesAction::CloseSheet,
-                &cx.entity().downgrade(),
-                on_action,
-            ))
-            .child(pill_button(
-                theme,
-                "communities-join-submit",
-                s(state.join_primary_key(), locale).to_owned(),
-                props.live_mode && !state.join_pending,
-                true,
-                false,
-                CommunitiesAction::SubmitJoinLink,
-                &cx.entity().downgrade(),
-                on_action,
-            )),
-    );
+    let mut footer = div()
+        .pt(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(pill_button(
+            theme,
+            "communities-join-cancel",
+            s("common.cancel", locale).to_owned(),
+            !state.join_pending,
+            false,
+            false,
+            CommunitiesAction::CloseSheet,
+            &cx.entity().downgrade(),
+            on_action,
+        ));
+    if props.live_mode {
+        footer = footer.child(pill_button(
+            theme,
+            "communities-join-submit",
+            s(state.join_primary_key(), locale).to_owned(),
+            state.join_primary_enabled(props.live_mode),
+            true,
+            false,
+            CommunitiesAction::SubmitJoinLink,
+            &cx.entity().downgrade(),
+            on_action,
+        ));
+    }
+    body = body.child(footer);
     sheet(
         props,
         s("groups.join_title", locale).to_owned(),
@@ -4103,6 +4146,59 @@ mod tests {
         state.join_link = "https://chat.whatsapp.com/other".to_owned();
         assert!(!state.join_preview_showing());
         assert_eq!(state.join_primary_key(), "groups.join_preview_action");
+    }
+
+    #[test]
+    fn join_dialog_close_drops_claim_and_primary_rests_while_checking() {
+        let mut state = CommunitiesState::default();
+        assert!(state.apply(CommunitiesAction::OpenJoinLink));
+        state.join_link = "https://chat.whatsapp.com/abc".to_owned();
+        assert!(state.join_primary_enabled(true));
+        assert!(!state.join_primary_enabled(false), "no primary without a session");
+        assert!(!state.apply(CommunitiesAction::SubmitJoinLink));
+        assert!(state.join_preview_pending());
+        assert!(
+            !state.join_primary_enabled(true),
+            "the primary rests while the preview check runs"
+        );
+        // Closing drops the error, preview and claim; the
+        // typed link stands, and the late answer finds no
+        // claim, so reopening starts at the preview step.
+        state.join_error = Some("stale".to_owned());
+        assert!(state.apply(CommunitiesAction::CloseSheet));
+        assert_eq!(state.sheet, Sheet::None);
+        assert_eq!(state.join_link, "https://chat.whatsapp.com/abc");
+        assert!(state.join_error.is_none());
+        assert!(state.join_preview_pending.is_none());
+        state.note_join_preview(InvitePreview {
+            link: "https://chat.whatsapp.com/abc".to_owned(),
+            title: "Weekend".to_owned(),
+            member_count: 42,
+            description: None,
+            creator_label: None,
+            photo: None,
+            community: true,
+        });
+        assert!(state.join_preview.is_none(), "a late preview never lands");
+        assert_eq!(state.join_primary_key(), "groups.join_preview_action");
+        // A claimed failure drops a standing preview and
+        // speaks under its own link only.
+        state.join_preview = Some(InvitePreview {
+            link: "https://chat.whatsapp.com/old".to_owned(),
+            title: "Old".to_owned(),
+            member_count: 1,
+            description: None,
+            creator_label: None,
+            photo: None,
+            community: false,
+        });
+        state.join_preview_pending = Some("https://chat.whatsapp.com/abc".to_owned());
+        state.note_join_preview_failed("https://chat.whatsapp.com/abc", "link refused".to_owned());
+        assert!(state.join_preview.is_none());
+        assert_eq!(state.join_error.as_deref(), Some("link refused"));
+        // An unclaimed failure moves nothing.
+        state.note_join_preview_failed("https://chat.whatsapp.com/other", "stale".to_owned());
+        assert_eq!(state.join_error.as_deref(), Some("link refused"));
     }
 
     #[test]

@@ -17715,3 +17715,50 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 56 communities lane (branch
+  `feat/gpui-communities49` over batch 55 integration
+  `3044768`), auditing the Communities surfaces
+  against the egui panel, home, create page and join
+  dialog. The Join group dialog broke the egui dialog
+  contract four ways: closing it kept its error,
+  preview and outstanding preview check, so a late
+  preview answer landed on a reopened dialog and its
+  primary already read Join group; an unclaimed
+  preview answer for the typed link stored itself
+  even when no check stood; without a live session
+  the primary painted disabled under a body-size
+  live-only note above the field, where the egui
+  dialog paints no primary at all and the note under
+  the field in the faint rung; and the primary stayed
+  enabled while the preview check ran, where the egui
+  button rests. The field also repeated its label
+  inside as the placeholder, where the egui field
+  carries the chat.whatsapp.com placeholder, and the
+  create and subgroup fields repeated theirs where
+  egui leaves them empty. The dialog now follows the
+  egui contract whole: closing drops the error,
+  preview and claim while the typed link stands, only
+  the outstanding check moves the dialog and its
+  failure drops any standing preview, the live-only
+  note sits under the field with no primary beside
+  Cancel, the primary rests while its check or the
+  join send runs, and every field paints its own
+  placeholder. One new pure test locks the close, the
+  late preview, the claimed failure and the primary
+  rule. No i18n string changed and no lookup site was
+  added or removed, so the pins stand unchanged at
+  3081 checked and 7365 dotted, 1829 central keys and
+  574 GPUI-only, no catalog row added or removed. No
+  lane gate ran: static audit only, the gate stands
+  once at the end of the batch on the coordinator
+  box, so compilation, the new test and the pin
+  recount stand UNVERIFIED until it runs. Still
+  UNVERIFIED: the dialog painted live in demo and
+  live standings, a late preview answer over a real
+  account, the header join-link doors this panel
+  paints where the egui panel paints none, the
+  community glyph center the owner ordered on
+  12 Dec 2026 standing unregressed by inspection
+  only, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.
