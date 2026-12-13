@@ -3341,12 +3341,8 @@ fn encryption_body(props: &InfoDockProps<'_>) -> Div {
     let theme = props.theme;
     let name = crate::chat_list::display_title(props.chat, props.own_profile_name, props.locale);
     let text = encryption_prose(props.locale, props.chat.own, &name, props.security_code.is_some());
-    let body = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .pt(px(theme.spacing.s4));
+    let body =
+        div().flex().flex_col().items_center().gap(px(theme.spacing.s3)).pt(px(theme.spacing.s4));
     let body = match props.security_code {
         Some(code) => body.child(
             div()

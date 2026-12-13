@@ -792,10 +792,7 @@ mod tests {
         let hour = transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, pad, false);
         assert!(ten_minute < short, "{ten_minute} !< {short}");
         assert!(hour < ten_minute, "{hour} !< {ten_minute}");
-        assert_eq!(
-            transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, pad, true),
-            hour - SLOT
-        );
+        assert_eq!(transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, pad, true), hour - SLOT);
         assert_eq!(transport_track_width(200.0, "1:01:01 / 2:02:02", 12.0, pad, true), 40.0);
     }
 

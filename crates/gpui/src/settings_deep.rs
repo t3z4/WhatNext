@@ -6719,11 +6719,7 @@ fn help_project_body<T: 'static>(
             None,
             label("help_page.contact_us", "Contact us", props.locale).to_string(),
             String::new(),
-            Trailing::SecondaryButton(label(
-                "about_page.report_bug",
-                "Report a bug",
-                props.locale,
-            )),
+            Trailing::SecondaryButton(label("about_page.report_bug", "Report a bug", props.locale)),
             false,
             SettingsAction::ReportBug,
             cx,
@@ -9030,11 +9026,8 @@ mod tests {
         // A link row speaks its address and a filled
         // button row its button label, the words the
         // trailing control paints beside the title.
-        let link = row_a11y(
-            "Help Center",
-            "",
-            &Trailing::Link(["faq", "whatsapp", "com"].join(".")),
-        );
+        let link =
+            row_a11y("Help Center", "", &Trailing::Link(["faq", "whatsapp", "com"].join(".")));
         assert_eq!(link.role, Some(Role::Button));
         assert_eq!(link.label.as_deref(), Some("Help Center"));
         assert_eq!(

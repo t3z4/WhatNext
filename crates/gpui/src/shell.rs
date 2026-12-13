@@ -30750,11 +30750,7 @@ impl Shell {
         // pair is reported with its roles, never a
         // bare label assistive technology skips.
         let button = |id: &'static str, label: &'static str, primary: bool| {
-            let node = if primary {
-                a11y::default_button(label)
-            } else {
-                a11y::button(label)
-            };
+            let node = if primary { a11y::default_button(label) } else { a11y::button(label) };
             node.apply(div().id(id))
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1))
