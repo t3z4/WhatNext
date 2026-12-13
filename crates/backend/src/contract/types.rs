@@ -1385,6 +1385,12 @@ pub struct LiveMessage {
     /// as a GIF (VideoMessage `gifPlayback`): it loops and wears
     /// no playback controls. `false` for every other kind.
     pub gif_playback: bool,
+    /// For a video message: the payload arrived in the
+    /// round video-note slot (the wire `ptvMessage`), not
+    /// the ordinary video slot. A video note wears the
+    /// round bubble and no caption; `false` for every
+    /// other kind, ordinary videos included.
+    pub video_note: bool,
     /// For a sticker message: the sender's client marked the
     /// sticker animated (StickerMessage `isAnimated`). Its WebP
     /// carries frames; the tile wears an honest badge when it
@@ -1560,6 +1566,7 @@ impl LiveMessage {
             photo_thumbnail: None,
             sticker_ref: None,
             gif_playback: false,
+            video_note: false,
             sticker_animated: false,
             sticker_lottie: false,
             sticker_thumbnail: None,

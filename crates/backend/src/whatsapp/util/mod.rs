@@ -32,7 +32,7 @@ pub(super) use meta::{
     document_name_of, document_page_count_of, document_thumbnail_of, forwarding_of,
     gif_playback_of, location_thumbnail_of, mentioned_jids_of, photo_thumbnail_of,
     preview_thumbnail_of, quoted_context_of, record_retry_target, sticker_flags_of,
-    sticker_thumbnail_of, RetryMark, RetryTargets, MAX_PHOTO_THUMBNAIL_BYTES,
+    sticker_thumbnail_of, video_note_of, RetryMark, RetryTargets, MAX_PHOTO_THUMBNAIL_BYTES,
 };
 #[allow(unused_imports)]
 pub(super) use refs::{
