@@ -6295,12 +6295,11 @@ fn control_disc<T: 'static>(
         .child(icons::element(disc.icon, icons::SIZE_TAB, disc.ink, disc.pressed.unwrap_or(false)));
     if !pending {
         let hover = disc_hover_fill(disc.bg);
-        element = element
-            .cursor_pointer()
-            .hover(move |style| style.bg(hover.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+        element = element.cursor_pointer().hover(move |style| style.bg(hover.gpui())).on_click(
+            cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
-            }));
+            }),
+        );
     }
     node.apply(element)
 }
