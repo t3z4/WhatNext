@@ -1079,6 +1079,13 @@ fn snapshot(
         .collect()
 }
 
+/// Flatten a composed preview into the one-line snippet
+/// the row paints and speaks, the egui core
+/// `flatten_preview` rule whole.
+fn flatten_preview(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl RowData {
     fn from_chat(
         model: &DemoModel,
@@ -1115,6 +1122,16 @@ impl RowData {
                 _ => chat.preview.clone(),
             },
         };
+        // The snippet is one line by construction, the
+        // egui `flatten_preview` rule: every whitespace
+        // run (newlines included) collapses to one space
+        // and the ends trim, on the cached-message and
+        // roster paths alike, so a multi-line last
+        // message never reaches the fixed-height row
+        // with its line breaks intact. The stored body
+        // and a standing draft keep their breaks; only
+        // the preview flattens.
+        let preview = flatten_preview(&preview);
         let ticks =
             last.filter(|message| message.is_outgoing()).map(|message| match message.status {
                 // The native clock while the send is pending.
@@ -2375,6 +2392,39 @@ mod tests {
         direct.preview_sender = Some("Sarah Miller".to_owned());
         let row = RowData::from_chat(&model, &direct, Locale::En, None, None, None);
         assert_eq!(row.preview, "Sure, I will send the notes", "direct rows name no sender");
+    }
+
+    #[test]
+    fn multiline_preview_flattens_to_one_snippet_line() {
+        // The egui `flatten_preview` rule: a multi-line
+        // last message paints and speaks as one snippet
+        // line, whitespace runs collapsed, on the group
+        // cached path, the direct cached path and the
+        // roster path alike, while the stored body keeps
+        // its breaks whole.
+        let mut model = DemoModel::demo();
+        let group_body = "First line\n\nSecond   line\twith tabs";
+        assert!(model.receive_message(ChatId(2), "~Dani Jones", group_body).is_some());
+        assert!(model.receive_message(ChatId(3), "Liam Carter", "see you\nat  seven").is_some());
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
+        assert_eq!(studio.preview, "~Dani Jones: First line Second line with tabs");
+        assert_eq!(row_description(studio, Locale::En), studio.preview);
+        let second = studio.preview.find("Second").unwrap();
+        assert_eq!(highlight_ranges(&studio.preview, "second"), vec![second..second + 6]);
+        let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
+        assert_eq!(liam.preview, "see you at seven");
+        assert_eq!(
+            model.last_message(ChatId(2)).unwrap().body,
+            "First line\n\nSecond   line\twith tabs",
+            "only the snippet flattens, never the stored body"
+        );
+        let mut roster = model.chat(ChatId(2)).unwrap().clone();
+        roster.id = ChatId(90);
+        roster.preview = "  Lab\nsession   moved  ".to_owned();
+        roster.preview_sender = Some("~Dani Jones".to_owned());
+        let row = RowData::from_chat(&model, &roster, Locale::En, None, None, None);
+        assert_eq!(row.preview, "~Dani Jones: Lab session moved");
     }
 
     #[test]

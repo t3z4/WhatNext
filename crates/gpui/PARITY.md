@@ -18390,3 +18390,41 @@ report at `missing_tiles=0` in both. A fourth fix
   this lane), native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 57 chat list lane (branch
+  `feat/gpui-chatlist50` over batch 56 integration
+  `bd2de33`), the chat row preview audited against
+  the egui row and the batch 56 chat list entry,
+  whose Select chats tags and spoken snippet stand.
+  A multi-line last message reached the fixed-height
+  row with its line breaks intact on the
+  cached-message path, and a roster preview carrying
+  breaks did the same, where the egui snippet is one
+  line by construction: the core `flatten_preview`
+  rule collapses every whitespace run to one space
+  and trims the ends before the row paints or speaks
+  it. The composed preview now flattens through that
+  one rule on both paths, group sender prefix
+  included, so the painted snippet, the spoken
+  description and the search highlight all read the
+  same single line; the stored body and a standing
+  draft keep their breaks, only the preview
+  flattens. One new chat list test locks the group
+  and direct cached paths, the roster path, the
+  spoken form, the highlight range on the flattened
+  line and the stored body standing whole. No i18n
+  string changed and no keyed lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand unchanged at 3082 checked and 7367 dotted,
+  1829 central keys and 574 GPUI-only, no catalog
+  row added or removed. No lane gate ran: static
+  audit only, the one gate at the end of the batch
+  on the coordinator box recounts the pins and runs
+  the new test, so compilation, the test and the pin
+  recount stand UNVERIFIED until it runs. Still
+  UNVERIFIED: a multi-line preview painted and
+  announced over a real account in a real GPU
+  window, the named group typing line the egui row
+  paints, which needs a typing name on the shared
+  model this lane may not touch, native-reference
+  pixel pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS.
