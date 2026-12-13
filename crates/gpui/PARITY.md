@@ -17014,3 +17014,35 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 53 media lane (branch `feat/gpui-media49` over
+  batch 52 integration `d10e309`), auditing the media,
+  status and channel surfaces and the video stage
+  against the egui panels. The gallery rows, the
+  status viewer and the channel media stood at
+  parity; the video transport did not. Its seek
+  track reserved a fixed 88 points for the clock
+  whatever clock painted, so a ten-minute or
+  hour-plus clock at the caption size, its padding
+  counted, painted past the reserve and pushed the
+  fullscreen slot off the bar's right edge, where
+  the egui bar measures the clock and the seek bar
+  gives up exactly its width. The one
+  `transport_track_width` rule now reserves the
+  clock's own measure, a generous share of the
+  caption size a character plus its padding both
+  sides, beside the play, mute and fullscreen slots
+  and over the same narrow-stage floor, so the
+  track shortens as the clock grows and no control
+  leaves the bar. The standing clock test grows the
+  short, ten-minute and hour-plus clocks, the mute
+  slot and the floor; no i18n string changed, so
+  the pins stand at 3075 checked and 7359 dotted,
+  1829 central keys and 574 GPUI-only, unrecounted
+  here. No gate ran on the lane: the batch gate
+  runs once at the end on the coordinator box, so
+  nothing here claims green, and no capture ran, so
+  the shot count the docs name stands at 310. Still
+  UNVERIFIED: the long clock painted live over a
+  real ten-minute video, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
