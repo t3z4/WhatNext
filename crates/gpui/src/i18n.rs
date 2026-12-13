@@ -17583,7 +17583,11 @@ mod tests {
         // row added. 7372 at the live-gaps lane: the
         // video note key literals at their lookup and
         // table sites (+6), one catalog row added.
-        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
+        // 7374 at the new chat lane: the broadcast lists
+        // no-match title and caption key literals (+2)
+        // land over keys the catalog already carried, no
+        // catalog row added.
+        assert_eq!(checked, 7374, "key-shaped literal sites scanned");
     }
 
     #[test]
