@@ -5089,8 +5089,12 @@ mod tests {
         // sync-paused warning row names its title and
         // subtitle keys the catalog already carried at
         // its two label sites (+2), no catalog row
-        // added.
-        assert_eq!(checked, 3075, "statically named lookup keys scanned");
+        // added. 3079 at batch 53 labels lane: the
+        // dock disappearing page Learn more link and
+        // footer sentence name their four keys the
+        // catalog already carried at their helper
+        // sites (+4), no catalog row added.
+        assert_eq!(checked, 3079, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17516,8 +17520,12 @@ mod tests {
         // shell lane settings root sync-paused warning
         // row title and subtitle key literals (+2)
         // land over keys the catalog already carried,
-        // no catalog row added.
-        assert_eq!(checked, 7359, "key-shaped literal sites scanned");
+        // no catalog row added. 7363 at batch 53
+        // labels lane: the dock disappearing page
+        // Learn more and footer key literals (+4) land
+        // over keys the catalog already carried, no
+        // catalog row added.
+        assert_eq!(checked, 7363, "key-shaped literal sites scanned");
     }
 
     #[test]
