@@ -5062,7 +5062,12 @@ mod tests {
         // conversation lane failed disc menu names the
         // resend key the catalog already carried at
         // its row label site, no catalog row added.
-        assert_eq!(checked, 3050, "statically named lookup keys scanned");
+        // 3060 at batch 50: the shell lane Updates
+        // status row names the status title key at
+        // its row site and the nine phase keys the
+        // catalog already carried at their status
+        // text sites, no catalog row added.
+        assert_eq!(checked, 3060, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17468,7 +17473,11 @@ mod tests {
         // summary deviation names its key literal in
         // the deviation pin over the key the catalog
         // already carried, no catalog row added.
-        assert_eq!(checked, 7343, "key-shaped literal sites scanned");
+        // 7353 at batch 50: the shell lane Updates
+        // status row title and nine phase key
+        // literals land over keys the catalog already
+        // carried, no catalog row added.
+        assert_eq!(checked, 7353, "key-shaped literal sites scanned");
     }
 
     #[test]

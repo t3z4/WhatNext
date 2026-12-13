@@ -27082,6 +27082,14 @@ impl Shell {
             self.platform.update.phase,
             platform::UpdatePhase::Available | platform::UpdatePhase::Ready
         );
+        let update_status = update_status_text(
+            &self.platform.update,
+            crate::update::target_is_installer(self.update_target.as_deref()),
+            self.locale,
+        );
+        props.update_status = &update_status;
+        props.update_failed =
+            matches!(self.platform.update.phase, platform::UpdatePhase::Failed(_));
         let (element, stops) = settings_deep::collect_focus_stops(|| match page {
             Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
                 .into_any_element(),
@@ -31400,6 +31408,46 @@ fn settings_action_ends_field_edit(action: SettingsAction) -> bool {
             | SettingsAction::FocusPinPassword
             | SettingsAction::ClearSearch
     )
+}
+
+/// The Updates status line the Help About sub-page
+/// paints, the egui `update_status_text` whole: every
+/// phase names itself, the offer carries its version,
+/// the download its live percent, and a failure speaks
+/// its own message.
+fn update_status_text(
+    update: &platform::UpdateState,
+    staged_installer: bool,
+    locale: Locale,
+) -> String {
+    match &update.phase {
+        platform::UpdatePhase::Idle => i18n::t("about_page.status_not_checked", locale).to_owned(),
+        platform::UpdatePhase::Checking => i18n::t("about_page.status_checking", locale).to_owned(),
+        platform::UpdatePhase::UpToDate => {
+            i18n::t("about_page.status_up_to_date", locale).to_owned()
+        }
+        platform::UpdatePhase::Available => match &update.offered_version {
+            Some(version) => {
+                i18n::t("about_page.status_available", locale).replace("{version}", version)
+            }
+            None => i18n::t("about_page.status_available_generic", locale).to_owned(),
+        },
+        platform::UpdatePhase::Downloading => match update.fraction() {
+            Some(fraction) => i18n::t("about_page.dialog_downloading", locale)
+                .replace("{percent}", &((fraction * 100.0).round() as u32).to_string()),
+            None => i18n::t("about_page.dialog_downloading_unknown", locale).to_owned(),
+        },
+        platform::UpdatePhase::Ready => i18n::t(
+            if staged_installer {
+                "about_page.status_ready_installer"
+            } else {
+                "about_page.status_ready"
+            },
+            locale,
+        )
+        .to_owned(),
+        platform::UpdatePhase::Failed(failure) => failure.message.clone(),
+    }
 }
 
 /// The action Escape dispatches from a settings
@@ -41496,6 +41544,55 @@ mod tests {
         assert_eq!(resolve_focus_stop(Some("settings-deep-back"), &entries, true, false), None);
         assert_eq!(resolve_focus_stop(Some("nav-chats"), &entries, true, false), None);
         assert_eq!(resolve_focus_stop(None, &entries, true, false), None);
+    }
+
+    #[test]
+    fn update_status_text_names_every_phase() {
+        // The Help About status row reads the phase
+        // whole, the egui line: idle, checking and
+        // up to date name themselves, the offer carries
+        // its version, the download its percent, the
+        // staged finish its installer form, and a
+        // failure speaks its own message.
+        let mut update = platform::UpdateState::default();
+        assert_eq!(update_status_text(&update, false, Locale::En), "Not checked yet.");
+        update.phase = platform::UpdatePhase::Checking;
+        assert_eq!(update_status_text(&update, false, Locale::En), "Checking for updates\u{2026}");
+        update.phase = platform::UpdatePhase::UpToDate;
+        assert_eq!(
+            update_status_text(&update, false, Locale::En),
+            "You are on the latest version."
+        );
+        update.phase = platform::UpdatePhase::Available;
+        assert_eq!(update_status_text(&update, false, Locale::En), "A new version is available.");
+        update.offered_version = Some("9.9.9".to_owned());
+        assert_eq!(update_status_text(&update, false, Locale::En), "Version 9.9.9 is available.");
+        update.phase = platform::UpdatePhase::Downloading;
+        update.received_bytes = 1;
+        update.total_bytes = 4;
+        assert_eq!(
+            update_status_text(&update, false, Locale::En),
+            "Downloading the new version\u{2026} 25%"
+        );
+        update.total_bytes = 0;
+        assert_eq!(
+            update_status_text(&update, false, Locale::En),
+            "Downloading the new version\u{2026}"
+        );
+        update.phase = platform::UpdatePhase::Ready;
+        assert_eq!(
+            update_status_text(&update, false, Locale::En),
+            "The update is installed. Restart whatNext to finish."
+        );
+        assert_eq!(
+            update_status_text(&update, true, Locale::En),
+            "The installer is downloaded and verified. Run it to finish updating."
+        );
+        update.phase = platform::UpdatePhase::Failed(platform::UpdateFailure::new(
+            platform::UpdateErrorKind::Network,
+            "offline",
+        ));
+        assert_eq!(update_status_text(&update, false, Locale::En), "offline");
     }
 
     #[test]
