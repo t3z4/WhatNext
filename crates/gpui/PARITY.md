@@ -21756,3 +21756,35 @@ window paint, Windows and macOS.
   event sent live to the second number after a
   cancelled draft, Windows and macOS. The parity
   map media item stands unchecked.
+- Archive, search, media and live roster rounds
+  integration (the archive list, in-chat search,
+  starred and labels, new chat, global search,
+  document bubble, sticker picker, media gallery,
+  staged tray and attach pickers lanes, the live
+  roster persistence merge, the forward own message
+  proto cache fix, the flag and read archive
+  write-through, the message mutation archive
+  write-through with its refused edit mark restore,
+  and the attach picker draft reset, landing at
+  `2a8df356` over the calls round integration
+  `282ed1be`). Gate once whole on the integration
+  box (folk-integrate49, https clone reset to the
+  integration head `2a8df356`, clean tree): fmt
+  `--all --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0, clippy with
+  `--features headless-shots` exit 0, `cargo test
+  -p gpui-app` 1136 passed and 0 failed, the same
+  with `--features headless-shots` 1191 passed and
+  0 failed, the capture run painted 310 PNG shots,
+  every shot at `missing_tiles=0`, 310 of 310, and
+  `cargo check -p gpui-app --features whatsapp`
+  exit 0. The i18n pin tests passed without
+  printing their counts, so no pin number is
+  claimed here. Still UNVERIFIED: a visual diff
+  against native reference shots, the archive,
+  search and media surfaces over a live roster in
+  a real GPU window, sending the attach kinds and
+  forwarding an own message live to the second
+  number, Windows and macOS. The parity map
+  archive, search, media and live roster items
+  stand unchecked until that evidence lands.
