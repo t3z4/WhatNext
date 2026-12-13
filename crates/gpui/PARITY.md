@@ -19864,3 +19864,44 @@ report at `missing_tiles=0` in both. A fourth fix
   window paint and frame time, Windows and macOS. The
   GPUI client is still a wired demo, not a usable
   WhatsApp client.
+- Status round picker lane (branch
+  `feat/gpui-status-picker` over gpui `d406195d`),
+  auditing the picker, reactions and staged region
+  of `status.rs` against the egui status surfaces.
+  The audience picker draft, its chips and count,
+  and the staged chip already read as the egui
+  composer picker and stage do. The gap was the
+  viewers sheet reaction summary: it painted one
+  pair per tally entry as handed in, so a tally
+  split across entries for one emoji read as two
+  pairs. That split is reachable on the heart:
+  this shell sends the bare heart (U+2764) while
+  the egui viewer and other clients send the
+  emoji-presentation form (U+2764 U+FE0F), and the
+  per-actor tally keys the two forms apart, so my
+  heart beside theirs painted two heart pairs
+  where the native sheet and the egui
+  `count_status_reactions` reading show one tally
+  per emoji. `reactions_summary` now folds entries
+  for one emoji into one pair in first-seen order,
+  ignoring the variation selector in the fold and
+  painting the selector form where any entry
+  carries it, and an empty removal glyph or a zero
+  count paints nothing. One new test,
+  `parity_summary_folds_one_emoji_into_one_pair`,
+  locks the split heart, exact repeats, the
+  removal glyph and the zero count. No i18n string
+  changed and no lookup site was added or removed,
+  so the pin delta is zero and the pins stand at
+  3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the Upstash
+  box folk-bugbundle51 (closing-bison-57027, https
+  fetch reset to the pushed branch head, box paused
+  after): fmt `--all --check`, clippy `-p gpui-app
+  --all-targets -- -D warnings` and `cargo test -p
+  gpui-app`. Still UNVERIFIED: the folded summary
+  in a real GPU window, native-reference pixel
+  pairs for the viewers sheet, a live status
+  reaction tally from the server, live QR pairing,
+  Windows and macOS. The parity map section 7
+  status items stand unchecked.
