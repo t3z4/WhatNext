@@ -18993,6 +18993,229 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+- Conversation round bubble lane (branch
+  `feat/gpui-conv-bubble` over home round
+  integration `b2f0bd9b`), auditing the
+  conversation header against the egui header.
+  The header stood without its bottom hairline,
+  its call actions ran straight into search and
+  the overflow with no dividing rule, the title
+  rode the chat font size step at body weight,
+  and the action seats carried no hover wash;
+  the egui header in
+  `crates/app/src/conversation/mod.rs` paints a
+  flat panel bar closed by a 1 px border hairline
+  along its bottom, sets the title in medium
+  16 pt, and allocates a 9 by 24 pt seat for the
+  1 px vertical border rule between the call
+  actions and the search and menu actions,
+  offering no calls and so no rule on channel
+  and Meta AI headers. `header_seats` now carries
+  that allocation whole: the rule seat stands
+  only between a call action and search, so a
+  channel, a broadcast and the Meta AI bot keep
+  search and the overflow undivided, the rule
+  paints as a centred 1 pt hairline in its 9 by
+  24 pt seat and is never a focus stop or click
+  target, the title stands at fixed medium
+  16 pt clear of the chat font size step, the
+  header closes on the border hairline, and each
+  action seat takes the search wash on hover.
+  One new test,
+  `header_rule_stands_only_between_calls_and_search`,
+  locks the seat order for a callable, group,
+  channel, broadcast and Meta AI header and the
+  rule and title measures. No i18n string changed
+  and no lookup site was added or removed, so
+  the pin delta is zero and the pins stand at
+  3084 checked and 7370 dotted, 1829 central
+  keys and 574 GPUI-only. Lane gate once on the
+  Upstash box folk-conv49
+  (intimate-poodle-81498, https clone reset to
+  the pushed branch): clippy `-p gpui-app
+  --all-targets -- -D warnings` clean and 1075
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1074 at the base, 1 new), at `59ba07bb`;
+  fmt `--all --check` first flagged the new
+  seat code's chain shape, fixed whitespace-only
+  in `ccfaf5ff` and rerun clean on that head,
+  clippy and test not rerun over a format-only
+  diff. Still UNVERIFIED: no curated native
+  WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against
+  the native client ran; native-reference pixel
+  pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS, and the header
+  rule, hairline and hover wash painted live in
+  a real window.
+- Conversation round media lane (branch
+  `feat/gpui-conv-media` over gpui `b2f0bd9b`),
+  auditing the gallery search against the view-once
+  sealing every other gallery surface already keeps.
+  The tile paints a placeholder, the viewer withholds
+  the caption, `link_payload` surfaces no link and the
+  core counts keep view-once content out of the
+  gallery links, yet `matches_query` searched the
+  sealed caption and the carried link whole, so a
+  search word could probe content the gallery must
+  never surface and surface the tile by it. A
+  view-once item now answers only on the lines its
+  tile and row paint, sender, chat and a document
+  name; caption and link text answer only unsealed,
+  exactly as they paint. One new test,
+  `view_once_caption_and_link_stay_out_of_gallery_search`,
+  locks the sealed caption and link answering nothing,
+  sender and chat still answering, the empty query
+  narrowing nothing, the unsealed item answering
+  whole, and a view-once document answering on its
+  painted name alone. No i18n string changed and no
+  lookup site was added or removed, so the pin delta
+  is zero and the pins stand at 3084 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only, the
+  pin tests in the lane gate recounting them green.
+  Gate once on the lane box (folk-media49,
+  just-swift-23827, https clone reset to the pushed
+  head `37fbf202`, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean, and 1075 gpui-app tests
+  passed, 0 failed, 2 ignored doc tests, the one new
+  test over the 1074 at the base; this entry lands
+  after that gate and changes no code. Still
+  UNVERIFIED: a sealed caption searched live in the
+  gallery in light and dark, a real view-once photo,
+  video and document end to end from the second
+  number, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS. The parity map section 3 media and album
+  items stand unchecked.
+- Conversation round voice lane (branch
+  `feat/gpui-conv-voice` over home round integration
+  `b2f0bd9b`), auditing the voice playback engine
+  against the native speed pill. The 1.5x and 2x
+  rates read the note through the same linear
+  resample as 1x, only faster, so a sped-up note
+  rose in pitch with the rate where the native
+  pill shortens the note and keeps the voice. A
+  rate above 1x now plays through a WSOLA
+  overlap-add stretch in `voice.rs`: each
+  synthesis hop takes one Hann window from the
+  input position the rate has reached, shifted by
+  the coarse then fine offset whose opening best
+  continues the previous window in phase, and the
+  sink consumes that queue at its own rate, so
+  the waveform period survives the splice and the
+  duration still divides by the rate. The 1x path
+  reads the note itself unchanged. A seek or a
+  rate change restarts the stretch at the standing
+  position so nothing queued from the old place
+  or rate is heard after it, and a non-finite seek
+  fraction is refused instead of parking the
+  playhead where it never ends. One new test,
+  `sped_up_playback_keeps_the_pitch_and_shortens_the_note`,
+  pulls a 440 Hz tone through the engine at both
+  rates and locks the shortened audible length
+  and the unraised zero-crossing pitch. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on
+  the Upstash box folk-chatlist49
+  (direct-goshawk-46484) from the pushed branch:
+  fmt `--all --check` clean after one format fix,
+  clippy `-p gpui-app --all-targets
+  -D warnings` clean, and `cargo test
+  -p gpui-app` at 1075 passed and 0 failed (1074
+  at the base, 1 new; 2 ignored doc tests) on
+  `4267bbc7`; the first full run on the earlier
+  head failed the standing player timing test
+  under suite load, the stretch search was
+  lightened to coarse then fine, and the rerun
+  passed whole. Still UNVERIFIED: real speech
+  heard at 1.5x and 2x on a device for splice
+  artifacts, a live voice note played end to end,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
+- Conversation round rich lane (branch
+  `feat/gpui-conv-rich` over home round `b2f0bd9b`),
+  auditing the rich text link affordance against WA
+  Web and the standing cards. A link run painted the
+  external-link ink and opened on click and on Enter,
+  but no pointer cursor ever stood over it, the gap
+  the module doc itself recorded, while the link
+  preview and quote cards beside the bubble already
+  wear the pointer. The block now hit-tests the
+  pointer against its link runs on every move with
+  the same layout index the click uses, and wears
+  `cursor_pointer` only while the pointer stands on
+  a link run, never over the whole block; the hover
+  entry is scoped to message, block, first link and
+  text exactly as the keyboard selection is, so a
+  stale entry after a scroll or an edit paints no
+  pointer on another block, standing down clears
+  only its own block, and the repaint fires only
+  when the entry changes, not on every move. Quote
+  card links stay plain text under the card's own
+  pointer. One new test locks the entry standing,
+  its scope, and its stand-down. No i18n string
+  changed and no lookup site was added or removed,
+  so the pin delta is zero and the pins stand at
+  3084 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the lane box
+  (folk-bugbundle51, closing-bison-57027, https
+  clone reset to the pushed branch at `30f38d61`,
+  box paused after): fmt `--all --check` clean
+  after one signature format fix, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1075 gpui-app tests passed, 0 failed (1074 at
+  the base, 1 new; 2 ignored doc tests). Still
+  UNVERIFIED: the pointer cursor changing over a
+  link run in a real GPU window, the hover entry
+  standing down across a scroll with no pointer
+  move, native-reference pixel pairs, live QR
+  pairing, Windows and macOS. The formatting
+  grammar itself, bold, italic, strikethrough,
+  mono, inline code, lists, quotes, mentions and
+  linkify, stands as the batch 29 entry records;
+  the latex path is not a WA native surface and
+  no parity is claimed for it here.
+- Conversation round message menu lane (branch
+  `feat/gpui-conv-msgmenu` over the home round
+  integration `b2f0bd9b`), auditing the menu seam
+  against the egui stream. The seam answered a full
+  participant row set for a system row: an official
+  notice or the unsupported line carried Reply, React,
+  Forward, Star, Pin, Report and a delete form, the
+  quick-reaction strip stood over it, and the delete
+  forms named it, even though the egui stream
+  intercepts both kinds before the bubble path, the
+  notice with no selection, no reply and no context
+  menu, exactly the native treatment, and the
+  unsupported payload as one quiet centered system
+  line, never a participant bubble. One `system_row`
+  rule in `msgmenu.rs` now carries that interception
+  at the seam itself: no menu rows, no reaction strip,
+  no failed-disc rows and no delete forms for either
+  kind, in any chat context, however the menu was
+  opened, so the shell paint, the keyboard strip walk
+  and the delete revalidation all refuse together.
+  One new test locks both kinds from either sender
+  across the plain, live admin and channel contexts,
+  with a participant text bubble beside them keeping
+  its rows. No i18n string changed and no lookup site
+  was added or removed, so the pin delta is zero and
+  the pins stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate once on
+  the lane box (folk-shell51, generous-hyena-99932,
+  https clone reset to the pushed branch at
+  `d7e39865`): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1075 gpui-app tests passed, 0 failed, 2 ignored
+  doc tests (1074 at the base, 1 new). Still
+  UNVERIFIED: a notice or unsupported row met live in
+  a real window, native-reference pixel pairs for the
+  menu, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
 - Conversation round message info lane (branch
   `feat/gpui-conv-msginfo` over the home round
   integration `b2f0bd9b`), auditing the receipt
