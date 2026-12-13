@@ -3228,19 +3228,16 @@ fn disappearing_body<T: 'static>(
         .flex_col()
         .child(section_label(theme, tr(props, "profile.disappearing_heading")))
         .child(prose(theme, tr(props, "profile.disappearing_body")))
-        .child(
-            div()
-                .px(px(theme.layout.drawer_inset_x))
-                .pt(px(theme.spacing.s1))
-                .child(disappearing_link(
-                    theme,
-                    "info-disappearing-learn-more",
-                    disappearing_learn_more(props.locale),
-                    InfoAction::OpenDisappearingHelp,
-                    cx,
-                    on_action,
-                )),
-        )
+        .child(div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s1)).child(
+            disappearing_link(
+                theme,
+                "info-disappearing-learn-more",
+                disappearing_learn_more(props.locale),
+                InfoAction::OpenDisappearingHelp,
+                cx,
+                on_action,
+            ),
+        ))
         .child(div().h(px(theme.spacing.s3)));
     for (index, duration) in Disappearing::ALL.into_iter().enumerate() {
         let selected = duration == props.disappearing;

@@ -7935,9 +7935,7 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
             node.toggled = Some(a11y::TriState::from_bool(*selected));
             node
         }
-        Trailing::Chevron | Trailing::Button(_) | Trailing::None => {
-            a11y::button(title.to_owned())
-        }
+        Trailing::Chevron | Trailing::Button(_) | Trailing::None => a11y::button(title.to_owned()),
     };
     if subtitle.is_empty() || subtitle == title {
         node
@@ -9176,10 +9174,7 @@ mod tests {
         // Send button, with no bell seat and no chevron
         // promising a page behind it. Only the category
         // rows above it are nav rows.
-        assert!(
-            home.contains(concat!("notifications", ".test_send\"")),
-            "the Send button label"
-        );
+        assert!(home.contains(concat!("notifications", ".test_send\"")), "the Send button label");
         assert!(home.contains(concat!("Trailing::", "Button")), "the button trailing");
         assert_eq!(home.matches("nav_row(").count(), 1, "only the category rows drill");
         // Storage keeps its drill: manage stands under

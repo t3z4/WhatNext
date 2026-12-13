@@ -1078,8 +1078,7 @@ impl ComposerView {
         if self.covered {
             return;
         }
-        if let Some((message, mentions)) = take_outgoing(&mut self.state, &mut self.mention_picks)
-        {
+        if let Some((message, mentions)) = take_outgoing(&mut self.state, &mut self.mention_picks) {
             self.reset_popups();
             let _ = window;
             cx.emit(ComposerEvent::Send { text: message, mentions });
@@ -2516,22 +2515,15 @@ mod tests {
         // instead. Only a span a pick actually inserted
         // and still standing attaches.
         let mut state = ComposerState::from_text("hi @rif");
-        let mut picks = vec![MentionPick {
-            address: "628111@s.whatsapp.net".into(),
-            span: "@628111".into(),
-        }];
-        assert_eq!(
-            take_outgoing(&mut state, &mut picks),
-            Some(("hi @rif".to_owned(), Vec::new()))
-        );
+        let mut picks =
+            vec![MentionPick { address: "628111@s.whatsapp.net".into(), span: "@628111".into() }];
+        assert_eq!(take_outgoing(&mut state, &mut picks), Some(("hi @rif".to_owned(), Vec::new())));
         assert!(state.is_empty());
         assert!(picks.is_empty());
 
         let mut state = ComposerState::from_text("hi @628111");
-        let mut picks = vec![MentionPick {
-            address: "628111@s.whatsapp.net".into(),
-            span: "@628111".into(),
-        }];
+        let mut picks =
+            vec![MentionPick { address: "628111@s.whatsapp.net".into(), span: "@628111".into() }];
         assert_eq!(
             take_outgoing(&mut state, &mut picks),
             Some(("hi @628111".to_owned(), vec!["628111@s.whatsapp.net".to_owned()]))
@@ -2539,10 +2531,8 @@ mod tests {
 
         // A blank draft sends nothing and keeps its picks.
         let mut state = ComposerState::from_text("   ");
-        let mut picks = vec![MentionPick {
-            address: "628111@s.whatsapp.net".into(),
-            span: "@628111".into(),
-        }];
+        let mut picks =
+            vec![MentionPick { address: "628111@s.whatsapp.net".into(), span: "@628111".into() }];
         assert_eq!(take_outgoing(&mut state, &mut picks), None);
         assert_eq!(picks.len(), 1);
     }
