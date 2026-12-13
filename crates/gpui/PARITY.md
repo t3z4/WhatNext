@@ -17504,6 +17504,45 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED until it runs. Still UNVERIFIED: the
   draft prefix announced by a real screen reader
   over a real account in a real GPU window,
+- Batch 55 conversation lane (branch
+  `feat/gpui-conv49` over batch 54 integration
+  `6bf39c0`), auditing the composer mention
+  fragment against the egui chooser. The fragment
+  rule stood invented beside its quick-reply
+  sibling: an `@` after an opening bracket or a
+  quote opened the popup, and the fragment ended
+  at the first character outside alphanumerics,
+  underscore, hyphen and dot, so a fragment
+  carrying other punctuation closed the chooser
+  mid-typing, where the egui `mention_fragment`
+  opens only for an `@` at the start of the text
+  or right after whitespace and runs the fragment
+  to the caret with no whitespace in it, whatever
+  else it carries, the rule the slash fragment
+  here already reads. The mention query now reads
+  that rule whole: only the last `@` up to the
+  caret counts, a bracket or quote before it
+  leaves plain text, and the query carries the
+  typed punctuation into the same match ranking,
+  so Enter, Tab, the arrows and Escape all gate
+  on the fragment the egui chooser would stand
+  over. The standing mention query test grows
+  the bracket and quote refusals, the punctuated
+  fragment, the last-`@` rule and the newline
+  opening. No i18n string changed, so the pins
+  stand at 3081 checked and 7365 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed, to be recounted by the pin
+  tests in the batch gate. No lane gate ran:
+  static audit only, the gate stands once at the
+  end of the batch on the coordinator box, so
+  compilation, the extended test and the pin
+  recount stand UNVERIFIED until it runs, and no
+  capture run, no standing shot types a bracket
+  before a mention fragment. Still UNVERIFIED:
+  the popup staying down after a bracket and
+  standing over a punctuated fragment in a real
+  window over a real account group,
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.

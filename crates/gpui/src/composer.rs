@@ -793,35 +793,30 @@ impl ComposerState {
 
     // -- mentions -------------------------------------------------------------
 
-    /// The `@mention` being typed at the cursor, if any.
-    ///
-    /// The `@` must start the text or follow whitespace or an opening
-    /// bracket or quote, so addresses like `a@b` never trigger. Query
-    /// characters are alphanumerics, `_`, `-`, and `.`.
+    /// The `@mention` being typed at the cursor, if any,
+    /// the egui `mention_fragment` rule whole: the last
+    /// `@` in the text up to the caret starts a fragment
+    /// only at the start of the text or right after
+    /// whitespace, so an `@` inside a word or after a
+    /// bracket or quote is plain text, and the fragment
+    /// runs to the caret with no whitespace in it,
+    /// whatever else it carries. The quick-reply slash
+    /// fragment reads the same discipline.
     pub fn mention_query(&self) -> Option<MentionQuery> {
         if self.has_selection() || self.is_composing() {
             return None;
         }
         let before = &self.text[..self.head];
-        for (index, ch) in before.char_indices().rev() {
-            if ch == '@' {
-                let preceded_ok = before[..index]
-                    .chars()
-                    .next_back()
-                    .is_none_or(|prev| prev.is_whitespace() || "([{<\"'".contains(prev));
-                if !preceded_ok {
-                    return None;
-                }
-                return Some(MentionQuery {
-                    range: index..self.head,
-                    query: before[index + 1..].to_owned(),
-                });
-            }
-            if !is_mention_char(ch) {
-                return None;
-            }
+        let at = before.rfind('@')?;
+        let prefix = &before[..at];
+        if !prefix.is_empty() && !prefix.ends_with(char::is_whitespace) {
+            return None;
         }
-        None
+        let query = &before[at + 1..];
+        if query.contains(char::is_whitespace) {
+            return None;
+        }
+        Some(MentionQuery { range: at..self.head, query: query.to_owned() })
     }
 
     /// Replace the active mention query with `@name ` as one undo step.
@@ -1249,10 +1244,6 @@ impl ComposerState {
             end..start
         }
     }
-}
-
-fn is_mention_char(ch: char) -> bool {
-    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.')
 }
 
 fn normalize_newlines(text: &str) -> String {
@@ -1880,6 +1871,16 @@ mod tests {
         assert!(state("mail a@b").mention_query().is_none());
         assert!(state("hey @rif ").mention_query().is_none());
         assert!(state("hey there").mention_query().is_none());
+        // The egui fragment rule whole: an `@` after a
+        // bracket or quote opens nothing, the fragment
+        // carries whatever non-whitespace was typed, and
+        // only the last `@` up to the caret counts.
+        assert!(state("hey (@rif").mention_query().is_none());
+        assert!(state("hey '@rif").mention_query().is_none());
+        assert!(state("hey @rif+an!").mention_query().is_some_and(|m| m.query == "rif+an!"));
+        assert!(state("@ana @rif").mention_query().is_some_and(|m| m.query == "rif"));
+        assert!(state("@ana@rif").mention_query().is_none());
+        assert!(state("hey\n@rif").mention_query().is_some_and(|m| m.query == "rif"));
 
         composer.set_selection(0, 4);
         assert!(composer.mention_query().is_none());
