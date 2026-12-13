@@ -47,6 +47,10 @@
 //! [`seeded_state`] carries that rule whole; the older
 //! `Option` seats read `None` as known-absent, which is
 //! honest only where no fetch stands behind the row.
+//! The drawer seats are the bytes seat (the identity
+//! hero) and the name seat (member, request and add
+//! rows), so both carry the state too:
+//! [`seeded_bytes_state`] and [`element_state`].
 
 use std::sync::Arc;
 
@@ -154,7 +158,23 @@ pub fn element(
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    seeded(theme, name, kind, photo, size, seed_for(name))
+    element_state(theme, name, kind, photo.into(), size)
+}
+
+/// [`element`] with the picture state whole, for the
+/// name-only seats (the drawer's member, request and
+/// add rows): a fetch in flight paints the plain tile
+/// disc, never the initial or silhouette standing in,
+/// the egui `paint_person_avatar_state` member rule.
+#[must_use]
+pub fn element_state(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: AvatarPhoto<'_>,
+    size: f32,
+) -> AnyElement {
+    seeded_state(theme, name, kind, photo, size, seed_for(name))
 }
 
 /// What an identity's profile picture is doing right now,
@@ -321,7 +341,9 @@ fn source_with_class(bytes: &[u8], class: crate::asset_cache::ImageClass) -> Opt
 
 /// [`seeded`] for a row whose photo is encoded bytes, the
 /// model shape (`Chat.photo`): sniff, then paint through
-/// the one facade.
+/// the one facade. `None` reads as known-absent; a caller
+/// whose fetch may still be in flight owes
+/// [`seeded_bytes_state`] instead.
 #[must_use]
 pub fn seeded_bytes(
     theme: Theme,
@@ -331,8 +353,68 @@ pub fn seeded_bytes(
     size: f32,
     seed: u8,
 ) -> AnyElement {
-    let source = photo.and_then(photo_source);
-    seeded(theme, name, kind, source.as_ref(), size, seed)
+    seeded_bytes_state(theme, name, kind, photo.into(), size, seed)
+}
+
+/// [`AvatarPhoto`] in the model shape, for the bytes
+/// seat the drawer's identity hero reads (`Chat.photo`):
+/// `Loading` paints the plain tile disc, `Absent` the
+/// default form, and bytes no format claims the default
+/// form too, the failed-decode honesty of the old seat.
+#[derive(Clone, Copy)]
+pub enum AvatarPhotoBytes<'a> {
+    /// Encoded photo bytes landed; sniffed before paint.
+    Photo(&'a [u8]),
+    /// The picture fetch is still in flight.
+    Loading,
+    /// Known to have no picture.
+    Absent,
+}
+
+impl<'a> From<Option<&'a [u8]>> for AvatarPhotoBytes<'a> {
+    fn from(photo: Option<&'a [u8]>) -> Self {
+        photo.map_or(Self::Absent, Self::Photo)
+    }
+}
+
+/// [`seeded_bytes`] with the picture state whole: while
+/// the picture loads, the hero paints the plain tile
+/// disc in the kind's shape, the egui profile header's
+/// `paint_chat_avatar_state` dispatch.
+#[must_use]
+pub fn seeded_bytes_state(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: AvatarPhotoBytes<'_>,
+    size: f32,
+    seed: u8,
+) -> AnyElement {
+    match bytes_paint_of(photo) {
+        BytesPaint::Photo(bytes) => {
+            let source = photo_source(bytes);
+            seeded(theme, name, kind, source.as_ref(), size, seed)
+        }
+        BytesPaint::Loading => seeded_state(theme, name, kind, AvatarPhoto::Loading, size, seed),
+        BytesPaint::Default => seeded_state(theme, name, kind, AvatarPhoto::Absent, size, seed),
+    }
+}
+
+/// Which paint a bytes-seat state resolves to, pure
+/// like [`paint_of`] so the dispatch tests windowless.
+#[derive(Clone, Copy)]
+enum BytesPaint<'a> {
+    Photo(&'a [u8]),
+    Loading,
+    Default,
+}
+
+fn bytes_paint_of(photo: AvatarPhotoBytes<'_>) -> BytesPaint<'_> {
+    match photo {
+        AvatarPhotoBytes::Photo(bytes) => BytesPaint::Photo(bytes),
+        AvatarPhotoBytes::Loading => BytesPaint::Loading,
+        AvatarPhotoBytes::Absent => BytesPaint::Default,
+    }
 }
 
 /// The community composite geometry at seat `size`, the
@@ -623,6 +705,33 @@ mod tests {
         }
         assert!(matches!(paint_of(AvatarPhoto::from(None::<&ImageSource>)), Paint::Default));
         assert!(matches!(paint_of(AvatarPhoto::from(Some(&source))), Paint::Photo(_)));
+    }
+
+    #[test]
+    fn drawer_seats_carry_the_loading_state_whole() {
+        // The hero reads photo bytes, member rows a name
+        // alone; both seats tell a fetch in flight from
+        // a picture known absent, the egui dispatch.
+        let bytes = crate::model::DEMO_PHOTO_PNG;
+        assert!(matches!(bytes_paint_of(AvatarPhotoBytes::Loading), BytesPaint::Loading));
+        assert!(matches!(bytes_paint_of(AvatarPhotoBytes::Absent), BytesPaint::Default));
+        assert!(matches!(
+            bytes_paint_of(AvatarPhotoBytes::Photo(bytes)),
+            BytesPaint::Photo(got) if std::ptr::eq(got, bytes)
+        ));
+        // The older Option seat keeps reading None as
+        // known-absent and Some as the photo, unchanged.
+        assert!(matches!(
+            bytes_paint_of(AvatarPhotoBytes::from(None::<&[u8]>)),
+            BytesPaint::Default
+        ));
+        assert!(matches!(
+            bytes_paint_of(AvatarPhotoBytes::from(Some(bytes))),
+            BytesPaint::Photo(_)
+        ));
+        // Unclaimed bytes paint the default form, never
+        // a broken image or the loading disc.
+        assert!(photo_source(b"not an image").is_none());
     }
 
     #[test]
