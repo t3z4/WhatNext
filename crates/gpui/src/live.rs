@@ -1111,6 +1111,57 @@ fn is_phone_label(label: &str) -> bool {
         && label.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '-' | '(' | ')'))
 }
 
+/// Whether a display string is an unresolved identifier
+/// in any form, the egui `is_unresolved_identifier`
+/// rule: a raw identifier (nine or more digits, nothing
+/// else), the local masked form (an optional `+`, three
+/// digits, the bullet separator, the last four digits),
+/// a server-masked phone (`+`, at least four digits and
+/// three mask glyphs, nothing else), or a bogus phone
+/// label (`+` and fewer than seven digits). A formatted
+/// real number and a real name are resolved.
+fn is_unresolved_identifier(text: &str) -> bool {
+    if text.len() >= 9 && text.bytes().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    let digits = text.strip_prefix('+').unwrap_or(text);
+    if let Some((head, tail)) = digits.split_once(" \u{2022}\u{2022}\u{2022} ") {
+        if head.len() == 3
+            && head.bytes().all(|b| b.is_ascii_digit())
+            && tail.len() == 4
+            && tail.bytes().all(|b| b.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    if let Some(rest) = text.strip_prefix('+') {
+        if !rest.is_empty() && rest.len() < 7 && rest.bytes().all(|b| b.is_ascii_digit()) {
+            return true;
+        }
+        let (mut seen_digits, mut masks) = (0usize, 0usize);
+        for c in rest.chars() {
+            if c.is_ascii_digit() {
+                seen_digits += 1;
+            } else if matches!(
+                c,
+                '\u{2022}'
+                    | '\u{2219}'
+                    | '\u{2024}'
+                    | '\u{b7}'
+                    | '\u{25cf}'
+                    | '\u{2217}'
+                    | '\u{2588}'
+            ) {
+                masks += 1;
+            } else {
+                return false;
+            }
+        }
+        return seen_digits >= 4 && masks >= 3;
+    }
+    false
+}
+
 /// Substitutes every whole `@<user>` mention token in one
 /// pass, returning the display body and the exact range
 /// each substituted mention stands at there. A token is
@@ -12006,14 +12057,21 @@ impl BackendPort for LiveBackend {
         // chats whose address is a phone number, named
         // as the roster names them, alphabetical. A LID
         // address carries no number to send, so it never
-        // stands here.
+        // stands here, and neither does a chat whose
+        // roster title is still an unresolved identifier:
+        // the picker would offer the masked placeholder
+        // as a person and the sent card would carry it
+        // as the contact's name.
         let mut contacts: Vec<ContactCard> = self
             .chats
             .iter()
             .filter(|(_, entry)| entry.wire_kind == LiveChatKind::Dm)
             .filter_map(|(jid, entry)| {
                 let user = jid.strip_suffix("@s.whatsapp.net")?;
-                if user.is_empty() || !user.chars().all(|ch| ch.is_ascii_digit()) {
+                if user.is_empty()
+                    || !user.chars().all(|ch| ch.is_ascii_digit())
+                    || is_unresolved_identifier(&entry.chat.name)
+                {
                     return None;
                 }
                 Some(ContactCard {
@@ -19336,6 +19394,37 @@ mod tests {
             }
             other => panic!("expected create event, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn contact_picker_skips_unresolved_identifier_titles() {
+        let (mut live, _cmd_rx) = manual();
+        // Roster titles the backend has not resolved to
+        // a name yet: the local masked form, a raw
+        // identifier, a server-masked phone and a bogus
+        // phone label. None is a person the picker may
+        // offer, the egui contact picker rule.
+        for (jid, title) in [
+            ("628120000001@s.whatsapp.net", "628 \u{2022}\u{2022}\u{2022} 0001"),
+            ("628120000002@s.whatsapp.net", "628120000002"),
+            ("628120000003@s.whatsapp.net", "+62\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}03"),
+            ("628120000004@s.whatsapp.net", "+0"),
+            // A formatted real number is the resolved
+            // unsaved-contact label and stays, as does a
+            // real name.
+            ("628120000005@s.whatsapp.net", "+628120000005"),
+            ("628120000006@s.whatsapp.net", "Sarah Miller"),
+        ] {
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                jid,
+                title,
+                LiveChatKind::Dm,
+                1_700_000_300,
+            )));
+        }
+        let contacts = live.contacts();
+        let names: Vec<&str> = contacts.iter().map(|contact| contact.name.as_str()).collect();
+        assert_eq!(names, ["+628120000005", "Sarah Miller"]);
     }
 
     #[test]
