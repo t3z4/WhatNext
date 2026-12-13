@@ -1452,6 +1452,22 @@ pub enum SearchAction {
     CloseInChatSearch,
 }
 
+/// The step Enter in the in-chat field asks for, the
+/// egui strip's `enter_step` whole: plain Enter walks
+/// to the older match, the direction the up arrow
+/// walks, and Shift+Enter back to the newer one.
+/// Typing lands on the newest match, so plain Enter
+/// walking newer would be a dead key at the end it
+/// starts from.
+#[must_use]
+pub fn in_chat_enter_action(shift: bool) -> SearchAction {
+    if shift {
+        SearchAction::InChatNext
+    } else {
+        SearchAction::InChatPrevious
+    }
+}
+
 /// Callback into the caller entity, a plain function pointer
 /// so the render helpers stay stateless.
 pub type SearchHandler<T> = fn(&mut T, SearchAction, &mut Context<T>);
@@ -4657,6 +4673,25 @@ mod tests {
         assert!(state.in_chat.query.is_empty());
         assert!(state.apply(&SearchAction::CloseInChatSearch));
         assert!(!state.in_chat.open);
+    }
+
+    #[test]
+    fn in_chat_enter_walks_older_and_shift_enter_newer() {
+        // The egui strip's Enter rule: typing lands on
+        // the newest match, so plain Enter steps to the
+        // older match instead of resting dead on the
+        // newest, and Shift+Enter steps back newer.
+        assert_eq!(in_chat_enter_action(false), SearchAction::InChatPrevious);
+        assert_eq!(in_chat_enter_action(true), SearchAction::InChatNext);
+        let mut state = SearchState::new();
+        state.in_chat.open(ChatId(1));
+        state.in_chat.set_query("slice");
+        state.in_chat.set_matches(vec![MessageId(1), MessageId(2), MessageId(3)]);
+        assert_eq!(state.in_chat.current_match(), Some(MessageId(3)), "typing lands newest");
+        assert!(!state.apply(&in_chat_enter_action(false)));
+        assert_eq!(state.in_chat.current_match(), Some(MessageId(2)));
+        assert!(!state.apply(&in_chat_enter_action(true)));
+        assert_eq!(state.in_chat.current_match(), Some(MessageId(3)));
     }
 
     #[test]
