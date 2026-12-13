@@ -16859,3 +16859,55 @@ report at `missing_tiles=0` in both. A fourth fix
   only; native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 53 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 52 integration
+  `d10e309`, the diagnostics surface audited against
+  the egui debug surface and the batch 52 entry,
+  whose loaded message count stands and is not
+  repeated). The state dump named the destination
+  under the standing surface where the egui dump
+  names its `Screen`: the bug center overlay read as
+  the chats or search destination under it, and the
+  archived, starred and labels pages all read
+  `search`, so an agent that navigated to `archived`
+  or `bug-center`, read that name back in the
+  navigate answer, and then asserted `screen`
+  through the dev protocol read a mismatch against
+  the very surface it had just opened, and a bundle
+  state summary taken over the bug center named a
+  screen nothing painted. One
+  `diagnostics_screen_name` rule now names the
+  standing surface whole: the debug inspector and
+  the bug center over their destination, the
+  archived, starred and labels pages over the search
+  destination they share, a drilled label page
+  reading `labels` with its id never riding the
+  dump, a page left in the search state naming
+  nothing once another destination stands, and the
+  global and blocked pages keeping the search name,
+  so the state dump, the dev protocol answers and
+  the bundle state summary all read the name
+  navigate gave. The trace sections, reveal bodies,
+  motion line and bodies opt-in stay unbuilt and the
+  screenshot dev action still refuses by name, as
+  batch 52 left them. One new shell test locks the
+  naming over both overlays, every search-family
+  page, the stale page and the plain destinations,
+  and the headless dev protocol test grows the
+  archived page and the bug center asserted by name
+  after navigating to each. FOR_YOUR_AGENT.md names
+  the screen rule in the GPUI schema note. No i18n
+  string changed, so the pins stand unchanged at
+  3075 checked and 7359 dotted, 1829 central keys
+  and 574 GPUI-only, no catalog row added or
+  removed. No lane gate ran: the gate stands once at
+  the batch end with the coordinator, so
+  compilation, the new and extended tests and the
+  pin recount stand UNVERIFIED until it runs. Still
+  UNVERIFIED: a dump or bundle taken over the bug
+  center and the archived, starred and labels pages
+  on a real account in a live window, the trace
+  sections, reveal bodies toggle, motion line and
+  bodies opt-in, the screenshot dev action,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

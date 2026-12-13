@@ -125,7 +125,13 @@ counts the open chat's loaded messages themselves, as
 the egui dump does, never the stream rows over them:
 date chips, the unread divider, the encryption notice
 and a typing row add nothing, and an album adds its
-whole run.
+whole run. `screen` names the standing surface by its
+egui screen name: the bug center overlay reads
+`bug-center` and the archived, starred and labels
+pages read `archived`, `starred` and `labels`, never
+the destination standing under them, so the name a
+`navigate` answer gives is the name `state` and
+`assert_state` read back.
 Its bundle timeline is the in-app log ring and bodies never ride it.
 It also answers `--dev-protocol` below on the same terms,
 and `--debug` stands its banner and inspector there too.
