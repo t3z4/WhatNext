@@ -17559,12 +17559,12 @@ mod tests {
         // twelve lanes name one net key-shaped literal
         // more than they retire, the communities join
         // dialog keys among them, no central catalog
-        // row added. 7368 at batch 57 integration:
-        // the channels and settings lanes name one
-        // key-shaped literal each over the labels
-        // lane retiring one net, no central catalog
-        // row added.
-        assert_eq!(checked, 7368, "key-shaped literal sites scanned");
+        // row added. 7370 at batch 57 integration:
+        // the twelve lanes name three net key-shaped
+        // literals more than they retire, the status
+        // fixture file name among them, no central
+        // catalog row added.
+        assert_eq!(checked, 7370, "key-shaped literal sites scanned");
     }
 
     #[test]
