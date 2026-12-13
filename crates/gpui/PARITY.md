@@ -21140,3 +21140,35 @@ window paint, Windows and macOS.
   pairs, live call behaviour against a real
   account, GPU window paint and frame time, Windows
   and macOS.
+- Global search lane (branch
+  `feat/gpui-global-search` over gpui `282ed1be`),
+  auditing the chat row in global search results.
+  The row preview painted raw and truncated at the
+  row edge, so a chat matched on its preview alone
+  stood unexplained, and a term deep in a long
+  preview truncated away unseen. The preview now
+  reads through `chat_preview_segments`, which
+  windows around its first match like a message
+  snippet and paints the matched term highlighted
+  beside the title, the egui chat-list search rule;
+  a blank query windows from the start and marks
+  nothing, the recent-chats resting row. One new
+  test, `chat_preview_segments_show_a_preview_only_match`,
+  pins a term deep in a long preview standing
+  marked inside the window behind a leading
+  ellipsis, and the blank query marking nothing.
+  No catalog lookup site stands new or retired, so
+  the i18n pins settle unchanged at 3090 checked
+  and 7372 dotted, 1830 central keys and 575
+  GPUI-only, pin delta zero. Gate once thin on the
+  lane box (organic-grizzly-45557): fmt check exit
+  0, clippy finished, and the gpui-app tests 1118
+  passed and 0 failed (2 ignored doc tests), the
+  one new test included. Still UNVERIFIED: global
+  search painted against a real account in light
+  and dark, no numeric visual diff against the
+  native client ran for this surface, native
+  reference pixel pairs, live search behaviour,
+  GPU window paint and frame time, Windows and
+  macOS. No parity map item rises to checked on
+  this lane.
