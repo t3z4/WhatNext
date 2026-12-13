@@ -3555,14 +3555,7 @@ fn sync_paused_row(props: &SettingsDeepProps<'_>) -> Div {
         .flex()
         .items_center()
         .gap(px(theme.spacing.s4))
-        .child(
-            div()
-                .w(px(24.0))
-                .flex_none()
-                .flex()
-                .justify_center()
-                .child(warning_triangle(theme)),
-        )
+        .child(div().w(px(24.0)).flex_none().flex().justify_center().child(warning_triangle(theme)))
         .child(
             div()
                 .flex_1()
@@ -3609,9 +3602,8 @@ fn warning_triangle(theme: Theme) -> Div {
                 |_bounds, _window, _cx| {},
                 move |bounds, _state, window, _cx| {
                     let mut builder = PathBuilder::fill();
-                    for (index, (x, y)) in [(11.0, 0.0), (22.0, 19.8), (0.0, 19.8)]
-                        .iter()
-                        .enumerate()
+                    for (index, (x, y)) in
+                        [(11.0, 0.0), (22.0, 19.8), (0.0, 19.8)].iter().enumerate()
                     {
                         let at = point(bounds.origin.x + px(*x), bounds.origin.y + px(*y));
                         if index == 0 {

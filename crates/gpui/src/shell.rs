@@ -27842,11 +27842,8 @@ impl Shell {
         // stands on the open chat, the egui published
         // term; a strip left on another chat marks
         // nothing here.
-        pane.search_term = if self.in_chat_search_painted() {
-            self.search_state.in_chat.query.trim()
-        } else {
-            ""
-        };
+        pane.search_term =
+            if self.in_chat_search_painted() { self.search_state.in_chat.query.trim() } else { "" };
         pane.show_back = self.platform.mode.is_single_pane();
         pane.chat_doodle = self.settings_state.chat_doodle;
         pane.font_size_points = self.settings_state.font_size.points() as u32;

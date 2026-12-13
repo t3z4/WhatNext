@@ -1887,9 +1887,8 @@ fn overlay_search_mark(
             .iter()
             .find(|(styled, _)| styled.start <= range.start && range.end <= styled.end)
             .map(|(_, style)| *style);
-        let marked = term_ranges
-            .iter()
-            .any(|term| term.start <= range.start && range.end <= term.end);
+        let marked =
+            term_ranges.iter().any(|term| term.start <= range.start && range.end <= term.end);
         if standing.is_none() && !marked {
             continue;
         }

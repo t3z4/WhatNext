@@ -4731,10 +4731,7 @@ mod tests {
     fn in_chat_term_marks_the_whole_phrase_in_a_bubble() {
         // The egui term mark: the whole phrase marks in
         // every visible bubble, never word by word.
-        assert_eq!(
-            in_chat_term_ranges("the Report card report", "report"),
-            vec![4..10, 16..22]
-        );
+        assert_eq!(in_chat_term_ranges("the Report card report", "report"), vec![4..10, 16..22]);
         assert_eq!(
             in_chat_term_ranges("report card, report cards", "report card"),
             vec![0..11, 13..24],

@@ -941,7 +941,11 @@ fn tr(props: &InfoDockProps<'_>, key: &'static str) -> &'static str {
 /// crossed bell beside an off switch read as muted
 /// whatever the standing was.
 fn mute_bell_icon(muted: bool) -> Icon {
-    if muted { Icon::BellOff } else { Icon::Bell }
+    if muted {
+        Icon::BellOff
+    } else {
+        Icon::Bell
+    }
 }
 
 /// The explanation the notifications page paints above
@@ -4729,10 +4733,7 @@ mod tests {
         once.view_once = true;
         let sealed = [once, case(8, MessageKind::Image, "")];
         let sealed: Vec<&Message> = sealed.iter().collect();
-        assert_eq!(
-            gallery_tap(&sealed, MediaTab::Media, 0),
-            Some(GalleryTap::Media(MessageId(8)))
-        );
+        assert_eq!(gallery_tap(&sealed, MediaTab::Media, 0), Some(GalleryTap::Media(MessageId(8))));
         assert_eq!(
             gallery_tap(&sealed, MediaTab::Media, 1),
             Some(GalleryTap::Locate(MessageId(7)))

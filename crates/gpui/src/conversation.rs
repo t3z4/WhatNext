@@ -2628,10 +2628,14 @@ fn album_row<T: 'static>(
     }
     if let Some(caption) = album_caption(items) {
         card = card.child(
-            div()
-                .px(px(ALBUM_CAPTION_INSET))
-                .pt(px(theme.spacing.s1))
-                .child(text_body(theme, caption, weak, on_action, None, room.search_term)),
+            div().px(px(ALBUM_CAPTION_INSET)).pt(px(theme.spacing.s1)).child(text_body(
+                theme,
+                caption,
+                weak,
+                on_action,
+                None,
+                room.search_term,
+            )),
         );
     }
     // The run's label tags, unioned in item order: the
@@ -3753,12 +3757,14 @@ fn media_body<T: 'static>(
     if message.body.is_empty() {
         body
     } else {
-        body.child(
-            div()
-                .w(px(MEDIA_W))
-                .px(px(theme.spacing.half))
-                .child(text_body(theme, row, weak, on_action, None, search_term)),
-        )
+        body.child(div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(
+            theme,
+            row,
+            weak,
+            on_action,
+            None,
+            search_term,
+        )))
     }
 }
 
@@ -3974,12 +3980,14 @@ fn video_body<T: 'static>(
     if message.body.is_empty() {
         body
     } else {
-        body.child(
-            div()
-                .w(px(MEDIA_W))
-                .px(px(theme.spacing.half))
-                .child(text_body(theme, row, weak, on_action, None, search_term)),
-        )
+        body.child(div().w(px(MEDIA_W)).px(px(theme.spacing.half)).child(text_body(
+            theme,
+            row,
+            weak,
+            on_action,
+            None,
+            search_term,
+        )))
     }
 }
 
@@ -4316,18 +4324,19 @@ fn document_body<T: 'static>(
         .bg(inner_fill(theme, message.is_outgoing()).gpui())
         .children(banner)
         .child(document_tile(theme, row, name, locale, weak, on_action));
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s1))
-        .child(card)
-        .when(!message.body.is_empty(), |body| {
-            body.child(
-                div()
-                    .w(px(MEDIA_W))
-                    .child(text_body(theme, row, weak, on_action, None, search_term)),
-            )
-        })
+    div().flex().flex_col().gap(px(theme.spacing.s1)).child(card).when(
+        !message.body.is_empty(),
+        |body| {
+            body.child(div().w(px(MEDIA_W)).child(text_body(
+                theme,
+                row,
+                weak,
+                on_action,
+                None,
+                search_term,
+            )))
+        },
+    )
 }
 
 /// Height of a document card's preview banner, the
