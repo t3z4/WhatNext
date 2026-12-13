@@ -2784,6 +2784,20 @@ mod driver {
                     })
                 })
                 .collect();
+            // The community section paints from the demo
+            // standings, the shell rule whole: the first
+            // demo group stands in Informatika 26.
+            let community_owned = info_dock::community_standing(
+                self.model.communities(),
+                self.model.chats(),
+                chat.id,
+            );
+            let sibling_chats: Vec<&crate::model::Chat> = community_owned
+                .as_ref()
+                .map(|(_, siblings)| {
+                    siblings.iter().filter_map(|id| self.model.chat(*id)).collect()
+                })
+                .unwrap_or_default();
             let mut props = info_dock::InfoDockProps::new(self.theme, chat);
             props.locale = self.locale;
             props.subpage = subpage;
@@ -2792,6 +2806,9 @@ mod driver {
             props.starred = &starred;
             props.members = &members;
             props.common_groups = &common_groups;
+            props.community = community_owned
+                .as_ref()
+                .map(|(name, _)| info_dock::CommunitySection { name, siblings: &sibling_chats });
             if group {
                 props.group = Some(info_dock::GroupDock {
                     own_admin: true,

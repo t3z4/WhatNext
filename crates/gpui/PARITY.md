@@ -16189,3 +16189,56 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, the status row painted live through a
   real check, download and failure in a real window,
   live QR pairing, Windows and macOS.
+- Batch 51 labels lane (branch `feat/gpui-labels49` over
+  batch 50 integration `9160e2c`), auditing the labels
+  and info dock surfaces against the egui panel. The
+  group dock stood at parity through the bottom action
+  group and the management rows, but the community
+  section the egui group dock paints between them stood
+  nowhere: a group belonging to a community named
+  neither the community nor the sibling groups standing
+  beside it. The section now stands in that place whole,
+  in the painted body and past the virtualization line
+  alike: the Community word, the line naming the
+  community, then one row per sibling group with the
+  group mark, the title and the drill chevron, hairlines
+  between rows, a tap opening that group and closing the
+  dock onto it, the egui open-sibling rule. The standing
+  resolves from the model the backend already holds, the
+  community whose joined groups or announcement group
+  name this chat, siblings in roster order with this
+  chat never among them; a direct chat, a group in no
+  known community and a blank community name paint no
+  section, so no community is invented. The shell and
+  the headless shots driver resolve the same standing
+  the same way. Two new info dock tests lock the
+  resolution (demo standing, sibling and announcement
+  order, direct, unknown and blank cases) and the
+  section place after the exit row before the management
+  rows in the virtual root. The i18n pins move to 3062
+  checked and 7355 dotted for the community heading
+  lookup site over the key the catalog already carried,
+  1829 central keys and 574 GPUI-only unchanged, no
+  catalog row added. Gate on the lane box (folk-labels49,
+  immense-warthog-00547, rust large aarch64; the assigned
+  folk-upstash-153 box and four other paused boxes
+  refused resume with a provider 500, so the lane box
+  already idle on the account carried the gate, https
+  clone reset to `9160e2c` plus the lane patch with
+  sha256
+  b50134e9c18321989bc638cb661041b495a66757d4299ff3a36bd5577f152430
+  identical local and box before this entry): fmt
+  `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1030 gpui-app tests
+  passed in the default configuration (2 new) and 1083
+  with `headless-shots` (2 new; 0 failed in both,
+  1 ignored capture with the feature, 2 ignored doc
+  tests in both). Capture run whole: 310 shots plus the
+  report, `missing_tiles=0` on every reported scene,
+  the group info dock shots painting the section from
+  the demo standing. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the section and a sibling tap painted
+  live against a linked account community, live QR
+  pairing, Windows and macOS.

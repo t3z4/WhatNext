@@ -37,7 +37,10 @@
 //! settings, encryption, disappearing, chat lock, members
 //! (the Add member row leading, per-member admin and
 //! remove controls for own admins), favorite, clear,
-//! exit, then the management rows (group settings,
+//! exit, the community section naming the community the
+//! group belongs to with its sibling groups when the
+//! backend holds that standing, then the management rows
+//! (group settings,
 //! invite link, reported messages for admins and
 //! member requests under approval) drilling inside
 //! the dock, the egui order. The member list carries
@@ -55,7 +58,7 @@ use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{Chat, ChatId, ChatKind, Message, MessageId, MessageKind};
+use crate::model::{Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind};
 use crate::theme::Theme;
 
 /// Drawer width in points, divider included. The widest panel
@@ -458,6 +461,56 @@ pub struct CommonGroup<'a> {
     pub members_line: &'a str,
 }
 
+/// The community a group belongs to, caller-resolved
+/// through [`community_standing`]: its name, and the
+/// sibling groups standing in it beside this one, in
+/// roster order. A group in no known community carries
+/// none of it and paints no section, the egui rule.
+#[derive(Debug, Clone, Copy)]
+pub struct CommunitySection<'a> {
+    pub name: &'a str,
+    pub siblings: &'a [&'a Chat],
+}
+
+/// Which community a group stands in, and which sibling
+/// groups stand beside it: the egui panel rule over the
+/// standings the backend already holds. The community
+/// is the one whose joined groups or announcement group
+/// name this chat; the siblings are its other joined
+/// and announcement groups that still stand as roster
+/// groups, in roster order, this chat never among
+/// them. A direct chat, a group in no known community
+/// and a blank community name resolve to nothing, so
+/// the section never invents a community.
+#[must_use]
+pub fn community_standing(
+    communities: &[Community],
+    chats: &[Chat],
+    chat_id: ChatId,
+) -> Option<(String, Vec<ChatId>)> {
+    let chat = chats.iter().find(|chat| chat.id == chat_id)?;
+    if chat.kind != ChatKind::Group {
+        return None;
+    }
+    let community = communities.iter().find(|community| {
+        community.groups.contains(&chat_id) || community.announcement_chat == Some(chat_id)
+    })?;
+    if community.name.trim().is_empty() {
+        return None;
+    }
+    let siblings = chats
+        .iter()
+        .filter(|standing| {
+            standing.id != chat_id
+                && standing.is_group()
+                && (community.groups.contains(&standing.id)
+                    || community.announcement_chat == Some(standing.id))
+        })
+        .map(|standing| standing.id)
+        .collect();
+    Some((community.name.clone(), siblings))
+}
+
 /// A group's permission standings as the settings page
 /// paints them; `None` is unreported and paints no
 /// standing choice.
@@ -612,6 +665,9 @@ pub enum InfoAction {
     /// A groups-in-common row was tapped: open that
     /// group chat, the egui open-chat intent.
     OpenCommonGroup(ChatId),
+    /// A community sibling row was tapped: open that
+    /// group chat, the egui open-sibling intent.
+    OpenSiblingGroup(ChatId),
     /// Favourite row: add or remove, caller reads the chat.
     ToggleFavorite,
     /// Add to list row, contacts only: open the label
@@ -774,6 +830,10 @@ pub struct InfoDockProps<'a> {
     /// order, direct chats alone; empty paints no
     /// groups-in-common section, the egui rule.
     pub common_groups: &'a [CommonGroup<'a>],
+    /// The community this group belongs to, with its
+    /// sibling groups; `None` paints no community
+    /// section, the egui rule.
+    pub community: Option<CommunitySection<'a>>,
     /// Current disappearing duration.
     pub disappearing: Disappearing,
     /// Chat lock state.
@@ -840,6 +900,7 @@ impl<'a> InfoDockProps<'a> {
             starred: &[],
             members: &[],
             common_groups: &[],
+            community: None,
             disappearing: Disappearing::Off,
             locked: false,
             blocked: false,
@@ -1212,6 +1273,19 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
         tr(props, "profile.exit_group"),
         InfoAction::ExitGroup,
     )));
+    // The community section keeps its standing place
+    // past the virtualization line too, between the
+    // bottom action group and the management rows.
+    if let Some((word, line)) = community_heading(props) {
+        items.push(RootItem::Label(word.to_owned()));
+        items.push(RootItem::Prose(line));
+        for (index, spec) in community_sibling_specs(props).into_iter().enumerate() {
+            if index > 0 {
+                items.push(RootItem::Separator);
+            }
+            items.push(RootItem::Row(spec));
+        }
+    }
     if let Some(group) = props.group {
         items.push(RootItem::Separator);
         items.push(RootItem::Row(RowSpec::nav(
@@ -1396,6 +1470,12 @@ fn root_body<T: 'static>(
                 )
             }),
             props.counts.total(),
+            props.community.map(|section| {
+                (
+                    section.name.to_owned(),
+                    section.siblings.iter().map(|sibling| sibling.id).collect::<Vec<_>>(),
+                )
+            }),
             props
                 .members
                 .iter()
@@ -2077,6 +2157,47 @@ fn business_section<T: 'static>(
     sections.push(separator(theme).into_any_element());
 }
 
+/// The community section's heading pair: the section
+/// word and the line under it naming the community,
+/// the egui card whole. `None` for a chat that is no
+/// group or stands in no known community.
+fn community_heading(props: &InfoDockProps<'_>) -> Option<(&'static str, String)> {
+    if props.chat.kind != ChatKind::Group {
+        return None;
+    }
+    let section = props.community?;
+    let word = tr(props, "profile.community");
+    Some((word, format!("{word} \u{b7} {}", section.name)))
+}
+
+/// One sibling row per group standing beside this one
+/// in its community, the egui rows whole: the group
+/// mark, the title, the drill chevron, a tap opening
+/// that group.
+fn community_sibling_specs(props: &InfoDockProps<'_>) -> Vec<RowSpec> {
+    if props.chat.kind != ChatKind::Group {
+        return Vec::new();
+    }
+    let Some(section) = props.community else {
+        return Vec::new();
+    };
+    section
+        .siblings
+        .iter()
+        .map(|sibling| {
+            let mut spec = RowSpec::action(
+                "info-community-sibling",
+                Icon::Group,
+                sibling.name.clone(),
+                InfoAction::OpenSiblingGroup(sibling.id),
+            );
+            spec.id_index = Some(sibling.id.0 as usize);
+            spec.trailing = Trailing::Chevron;
+            spec
+        })
+        .collect()
+}
+
 fn group_sections<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
@@ -2156,6 +2277,21 @@ fn group_sections<T: 'static>(
         )
         .into_any_element(),
     );
+    // The community section stands between the bottom
+    // action group and the management rows, the egui
+    // placement: the community word, the line naming
+    // it, then one row per sibling group with a
+    // hairline between rows.
+    if let Some((word, line)) = community_heading(props) {
+        sections.push(section_label(theme, word).into_any_element());
+        sections.push(prose(theme, &line).into_any_element());
+        for (index, spec) in community_sibling_specs(props).into_iter().enumerate() {
+            if index > 0 {
+                sections.push(separator(theme).into_any_element());
+            }
+            sections.push(row(props, spec, cx, on_action));
+        }
+    }
     // Management rows drill inside the dock, the egui
     // placement after the bottom action group.
     if props.group.is_some() {
@@ -4149,6 +4285,93 @@ mod tests {
         assert!(!remove_contact_stands(&chat), "a channel dock carries no row");
         chat.kind = ChatKind::Group;
         assert!(!remove_contact_stands(&chat), "a group dock carries no row");
+    }
+
+    /// The community standing resolves from the model
+    /// the backend holds: the demo group in Informatika
+    /// 26 names it with no sibling beside it, a sibling
+    /// and the announcement group stand in roster order
+    /// with this chat never among them, and a direct
+    /// chat, an unknown group and a blank name resolve
+    /// to nothing.
+    #[test]
+    fn community_standing_reads_the_model_groups() {
+        let model = crate::model::DemoModel::demo();
+        let (name, siblings) = community_standing(model.communities(), model.chats(), ChatId(2))
+            .expect("demo standing");
+        assert_eq!(name, "Informatika 26");
+        assert!(siblings.is_empty(), "the only joined group has no sibling");
+        // A synthetic roster: this group, the announcement
+        // group and two more joined groups stand in roster
+        // order whatever order the community lists them
+        // in, and this chat never stands among its own
+        // siblings.
+        let base = model.chat(ChatId(2)).expect("demo group").clone();
+        let group = |id: u32| {
+            let mut chat = base.clone();
+            chat.id = ChatId(id);
+            chat
+        };
+        let mut direct = base.clone();
+        direct.id = ChatId(904);
+        direct.kind = ChatKind::Direct;
+        let chats = vec![group(2), group(901), group(902), group(903), direct];
+        let mut communities = model.communities().to_vec();
+        communities[0].groups = vec![ChatId(903), ChatId(2), ChatId(902)];
+        communities[0].announcement_chat = Some(ChatId(901));
+        let (_, siblings) =
+            community_standing(&communities, &chats, ChatId(2)).expect("standing with siblings");
+        assert_eq!(siblings, vec![ChatId(901), ChatId(902), ChatId(903)]);
+        // The announcement group itself stands in the
+        // same community, its siblings the joined ones.
+        let (_, siblings) =
+            community_standing(&communities, &chats, ChatId(901)).expect("announcement standing");
+        assert_eq!(siblings, vec![ChatId(2), ChatId(902), ChatId(903)]);
+        assert_eq!(community_standing(&communities, &chats, ChatId(904)), None);
+        assert_eq!(community_standing(&communities, &chats, ChatId(999_999)), None);
+        communities[0].name = "  ".to_owned();
+        assert_eq!(community_standing(&communities, &chats, ChatId(2)), None, "blank names none");
+    }
+
+    /// The community section keeps the egui place past
+    /// the virtualization line: after the exit row and
+    /// before the management rows, the word, the line
+    /// naming the community, then the sibling rows; a
+    /// group with no standing paints none of it.
+    #[test]
+    fn community_section_stands_after_exit_in_the_virtual_root() {
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group");
+        let sibling = model
+            .chats()
+            .iter()
+            .find(|standing| standing.is_group() && standing.id != chat.id)
+            .expect("another demo group");
+        let siblings = [sibling];
+        let mut props = InfoDockProps::new(Theme::dark(), chat);
+        props.community = Some(CommunitySection { name: "Informatika 26", siblings: &siblings });
+        let labels: Vec<String> = root_items(&props)
+            .iter()
+            .filter_map(|item| match item {
+                RootItem::Label(label) | RootItem::Prose(label) => Some(label.clone()),
+                RootItem::Row(spec) => Some(spec.label.clone()),
+                _ => None,
+            })
+            .collect();
+        let at = |label: &str| labels.iter().position(|standing| standing == label);
+        let exit = at("Exit group").expect("exit row");
+        let word = at("Community").expect("community word");
+        let line = at("Community \u{b7} Informatika 26").expect("community line");
+        let row = at(&sibling.name).expect("sibling row");
+        assert!(exit < word && word < line && line < row, "{labels:?}");
+        props.community = None;
+        assert!(
+            root_items(&props).iter().all(|item| !matches!(
+                item,
+                RootItem::Label(label) if label == "Community"
+            )),
+            "no standing paints no section"
+        );
     }
 
     #[test]
