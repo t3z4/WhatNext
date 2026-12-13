@@ -17471,6 +17471,39 @@ report at `missing_tiles=0` in both. A fourth fix
   Still UNVERIFIED: the debug stops walked and
   fired from a real keyboard in a live window, the
   debug controls announced by a real screen reader,
+- Batch 55 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 54 integration
+  `6bf39c0`), the chat row spoken description audited
+  against the egui row and the batch 54 chat list
+  entry, whose weekday and date stamps stand. A row
+  carrying a standing draft painted the draft prefix
+  over the draft text, but its spoken description
+  read the bare draft alone, so assistive technology
+  announced an unsent composer draft exactly as a
+  received preview, where the egui snippet label
+  speaks the prefix over the trimmed draft text.
+  The description now stands as one rule following
+  the painted snippet precedence whole: typing
+  first, then the localized draft prefix over the
+  trimmed draft, then the label tags ahead of the
+  preview, so speech and paint name the same
+  snippet state. The standing draft test grows the
+  spoken form in both locales over a padded draft,
+  typing standing ahead of it, the tags waiting
+  under it and speaking ahead of the preview once
+  no draft stands. The i18n pins move to 3082
+  checked and 7366 dotted (+1 on both counts over
+  batch 54 integration 3081 and 7365) for the draft
+  prefix lookup site over a key the catalog already
+  carried, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added or removed. No
+  lane gate ran: static audit only, the one gate at
+  the end of the batch on the coordinator box
+  recounts the pins and runs the extended test, so
+  compilation, the test and the pin recount stand
+  UNVERIFIED until it runs. Still UNVERIFIED: the
+  draft prefix announced by a real screen reader
+  over a real account in a real GPU window,
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
