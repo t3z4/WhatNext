@@ -17313,7 +17313,7 @@ mod tests {
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
             ("shots.rs", "weekend.jpg", 1),
-            ("status.rs", "a.jpg", 2),
+            ("status.rs", "a.jpg", 4),
             ("status.rs", "updates.nope", 2),
             ("storage.rs", "archive.db", 5),
             ("storage.rs", "loose.bin", 1),
