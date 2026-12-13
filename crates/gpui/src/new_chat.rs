@@ -951,6 +951,31 @@ impl Lookup {
     pub const fn is_checking(&self) -> bool {
         matches!(self, Lookup::CheckingPhone(_) | Lookup::CheckingUsername(_))
     }
+
+    /// Whether the lookup row stands for `query`: never
+    /// while a check is in flight, and never again for a
+    /// handle whose answer already demanded its username
+    /// key, because resolving it a second time only earns
+    /// the same demand (the egui `username_lookup_block`
+    /// condition). A not-found or failed answer keeps the
+    /// row, so the lookup can be retried, and a key demand
+    /// for one handle never blocks looking up the next;
+    /// the `@` and letter case are presentation, not
+    /// identity, in that comparison (the egui
+    /// `same_username` rule).
+    #[must_use]
+    pub fn offers_row(&self, query: &LookupQuery) -> bool {
+        if self.is_checking() {
+            return false;
+        }
+        match (self, query) {
+            (Lookup::UsernameKeyRequired(standing), LookupQuery::Username(handle)) => !standing
+                .trim()
+                .trim_start_matches('@')
+                .eq_ignore_ascii_case(handle.trim().trim_start_matches('@')),
+            _ => true,
+        }
+    }
 }
 
 /// The new-contact form's draft.
@@ -1967,7 +1992,9 @@ impl NewChatState {
                     }
                 }
                 if let Some(query) = classify_query(&self.picker_query) {
-                    rows.push(NewChatAction::RunLookup(query));
+                    if self.lookup.offers_row(&query) {
+                        rows.push(NewChatAction::RunLookup(query));
+                    }
                 }
                 rows.extend(visible_contacts(&props.contacts, &self.picker_query).into_iter().map(
                     |contact| match contact.chat_id {
@@ -2800,7 +2827,7 @@ fn lookup_block<T: 'static>(
     let mut col = div().flex_none().flex().flex_col();
     let mut painted = false;
     if let Some(query) = classify_query(&state.picker_query) {
-        if !state.lookup.is_checking() {
+        if state.lookup.offers_row(&query) {
             let label = match &query {
                 LookupQuery::Phone(digits) => {
                     format!("{} +{digits}", strings.enter_phone_start)
@@ -5160,6 +5187,45 @@ mod tests {
         state.set_query("@rifan");
         let rows = state.keyboard_rows(&props);
         assert!(rows.contains(&NewChatAction::RunLookup(LookupQuery::Username("rifan".to_owned()))));
+    }
+
+    /// The lookup row stands down while its check is in
+    /// flight and after its handle demanded a username
+    /// key, in paint and keyboard alike, the egui
+    /// `username_lookup_block` standing; a not-found or
+    /// failed answer keeps the row for a retry, and a key
+    /// demand for one handle never blocks the next.
+    #[test]
+    fn lookup_row_stands_down_while_checking_and_key_required() {
+        let props = props_with(vec![contact("a", "Andy")]);
+        let offered = |state: &NewChatState| {
+            state.keyboard_rows(&props).iter().any(|row| matches!(row, NewChatAction::RunLookup(_)))
+        };
+        let mut state = NewChatState::new();
+        state.set_query("@emma_wilson");
+        assert!(offered(&state), "idle offers the row");
+        state.begin_lookup(&LookupQuery::Username("emma_wilson".to_owned()));
+        assert!(!offered(&state), "no second dispatch while checking");
+        state.settle_username_key_required("emma_wilson");
+        assert!(!offered(&state), "the key demand retires the row");
+        assert!(
+            !state.lookup.offers_row(&LookupQuery::Username("@Emma_Wilson".to_owned())),
+            "spelling is presentation, not identity"
+        );
+        assert!(
+            state.lookup.offers_row(&LookupQuery::Username("sarah_miller".to_owned())),
+            "the next handle still looks up"
+        );
+        state.set_query("@emma_wilson");
+        state.begin_lookup(&LookupQuery::Username("emma_wilson".to_owned()));
+        state.settle_username_not_found("emma_wilson");
+        assert!(offered(&state), "not found keeps the retry row");
+        state.set_query("+1 555 010 1010");
+        assert!(offered(&state));
+        state.begin_lookup(&LookupQuery::Phone("15550101010".to_owned()));
+        assert!(!offered(&state), "a number check stands the row down too");
+        state.settle_lookup_failed("offline");
+        assert!(offered(&state), "a failure keeps the retry row");
     }
 
     /// Label editor seeds, color picks wrap, and saving
