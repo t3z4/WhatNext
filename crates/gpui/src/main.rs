@@ -111,6 +111,7 @@ fn bench() {
             follower_muted: false,
             favorite: false,
             blocked: false,
+            archived: false,
             id: format!("channel-{i:05}"),
             name: format!("Channel {i:05}"),
             description: String::new(),

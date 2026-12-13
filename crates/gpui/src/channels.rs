@@ -497,6 +497,46 @@ pub const fn directory_body_state(
     }
 }
 
+/// What stands below the directory rows for one frame.
+/// A failure over standing entries is a retry, whether
+/// the caller filed it as [`LoadState::PartialFailed`]
+/// or as a plain [`LoadState::Failed`] beside the rows
+/// it still holds: the rows stay, so the failure rides
+/// below them instead of vanishing, and it never shares
+/// the frame with a load-more ask. A fetch already in
+/// flight asks for nothing more, so a second page cannot
+/// be requested over the first. Load more stands only
+/// on a settled answer that says more pages stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectoryFooter {
+    /// Nothing below the rows.
+    None,
+    /// The failed fetch and its retry.
+    Retry,
+    /// The next page ask.
+    LoadMore,
+}
+
+/// Classifies the directory footer from where its fetch
+/// stands, how many entries the caller holds, and
+/// whether more pages stand behind them. A failed first
+/// fetch carries its retry in the body itself
+/// ([`DirectoryBody::Failed`]), so the footer stays
+/// empty there rather than doubling it.
+#[must_use]
+pub const fn directory_footer_state(
+    load: &LoadState,
+    entries: usize,
+    has_more: bool,
+) -> DirectoryFooter {
+    match load {
+        LoadState::PartialFailed(_) => DirectoryFooter::Retry,
+        LoadState::Failed(_) if entries > 0 => DirectoryFooter::Retry,
+        LoadState::Ready if has_more => DirectoryFooter::LoadMore,
+        _ => DirectoryFooter::None,
+    }
+}
+
 /// One channel as the caller resolved it: the roster row
 /// facts (preview, time, unread) folded with the backend
 /// metadata the roster cannot say (role, follower count,
@@ -542,6 +582,11 @@ pub struct ChannelEntry {
     pub favorite: bool,
     /// The channel sits in the blocked set.
     pub blocked: bool,
+    /// The channel's roster chat sits in the archive.
+    /// The egui panel and portrait section both leave
+    /// archived channels off the followed list: the
+    /// archive folder is where they stand.
+    pub archived: bool,
     /// Directory category in the caller's words, when the
     /// directory groups by one.
     pub category: Option<String>,
@@ -658,14 +703,22 @@ impl Poll {
         self.options.iter().map(|option| option.votes).sum()
     }
 
-    /// One option's share of the vote, whole percent; a
-    /// poll with no votes reads zero everywhere, never a
-    /// division by nothing.
+    /// One option's share of the vote, whole percent
+    /// rounded the way the core poll math rounds it
+    /// (`poll_percents`: three of eight reads 38, five
+    /// reads 63, never the truncated 37 and 62); a poll
+    /// with no votes reads zero everywhere, never a
+    /// division by nothing. The math runs in u64: each
+    /// count may itself stand at the wire maximum, so a
+    /// u32 total or a u32 hundredfold overflows on a
+    /// large channel's poll.
     #[must_use]
     pub fn percent(&self, index: usize) -> u32 {
-        let total = self.total_votes();
+        let total: u64 = self.options.iter().map(|option| u64::from(option.votes)).sum();
         match self.options.get(index) {
-            Some(option) if total > 0 => option.votes * 100 / total,
+            Some(option) if total > 0 => {
+                ((u64::from(option.votes) * 100 + total / 2) / total) as u32
+            }
             _ => 0,
         }
     }
@@ -1275,13 +1328,17 @@ pub const fn guest_notice_stacks(pane_width: f32) -> bool {
 
 /// The followed rows a query leaves standing: title match
 /// over the account's own channels, newest first as the
-/// caller ordered them. A blank query leaves the list
-/// whole; the answer is never a directory suggestion.
+/// caller ordered them. Archived channels never stand
+/// here, the egui panel and portrait rule: the archive
+/// folder carries them. A blank query leaves the rest of
+/// the list whole; the answer is never a directory
+/// suggestion.
 #[must_use]
 pub fn filter_followed<'a>(entries: &'a [ChannelEntry], query: &str) -> Vec<&'a ChannelEntry> {
     let query = query.trim().to_lowercase();
     entries
         .iter()
+        .filter(|entry| !entry.archived)
         .filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query))
         .collect()
 }
@@ -1306,11 +1363,17 @@ pub fn filter_directory<'a>(
         .collect()
 }
 
-/// Unread updates across the followed rows, muted
-/// channels silent: the rail badge's count.
+/// Unread updates across the followed rows, muted and
+/// archived channels silent: the rail badge's count, the
+/// core `channels_have_unread` quiet rule. Each count is
+/// adopted from the wire, so the total saturates instead
+/// of overflowing, the core `total_unread` rule.
 #[must_use]
 pub fn unread_total(entries: &[ChannelEntry]) -> u32 {
-    entries.iter().filter(|entry| !entry.muted).map(|entry| entry.unread).sum()
+    entries
+        .iter()
+        .filter(|entry| !entry.muted && !entry.archived)
+        .fold(0u32, |total, entry| total.saturating_add(entry.unread))
 }
 
 // ----------------------------------------------------------------
@@ -1372,16 +1435,53 @@ pub struct EditDraft {
     pub seed_description: String,
     /// The channel the form was seeded for.
     pub seeded_for: Option<String>,
-    /// A save is in flight.
+    /// A save is in flight for the seeded channel.
     pub saving: bool,
     /// The last failure, in user words.
     pub error: Option<String>,
+    /// The channel the standing save was dispatched
+    /// for, cleared when the form seeds another channel
+    /// or the save settles.
+    saving_for: Option<String>,
+    /// The dispatch sequence the standing save owns.
+    saving_seq: Option<u64>,
+    /// Every dispatched save still awaiting its
+    /// outcome, oldest first, across channels: seeding
+    /// another channel frees this form to save too, so
+    /// several outcomes can be outstanding at once and
+    /// each must settle only the save that sent it.
+    pending_saves: Vec<PendingEditSave>,
+    /// The next dispatch sequence to hand out.
+    next_save_seq: u64,
+}
+
+/// One dispatched admin edit save awaiting its outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingEditSave {
+    /// Dispatch sequence, unique per save.
+    seq: u64,
+    /// The channel the save was dispatched for.
+    channel: Option<String>,
+    /// The submitted name, trimmed.
+    name: String,
+    /// The submitted description, trimmed.
+    description: String,
 }
 
 impl EditDraft {
     /// Seeds the form from one entry the first time it
     /// opens for that channel; a later open for the same
-    /// channel keeps the draft.
+    /// channel keeps the draft. Seeding a different
+    /// channel also drops the in-flight mark: the save
+    /// still outstanding belongs to the channel left
+    /// behind, and carrying it over would rest this
+    /// channel's Save disabled until that outcome lands
+    /// and let the outcome baseline edits here that were
+    /// never sent (the egui form carries no such lock
+    /// across channels; its Save stands live on the
+    /// freshly seeded form). A refresh for the same
+    /// channel keeps the mark, so a second submit cannot
+    /// ride over the first.
     pub fn seed(&mut self, entry: &ChannelEntry) {
         if self.seeded_for.as_deref() != Some(entry.id.as_str()) {
             self.name.clone_from(&entry.name);
@@ -1389,6 +1489,9 @@ impl EditDraft {
             self.seed_name.clone_from(&entry.name);
             self.seed_description.clone_from(&entry.description);
             self.seeded_for = Some(entry.id.clone());
+            self.saving = false;
+            self.saving_for = None;
+            self.saving_seq = None;
             self.error = None;
         }
     }
@@ -1413,13 +1516,107 @@ impl EditDraft {
         name.is_some() || description.is_some()
     }
 
+    /// Marks the seeded channel's save dispatched: the
+    /// form rests until that save's own outcome lands,
+    /// and the dispatch joins the outstanding queue so
+    /// an outcome for an earlier save, this channel's
+    /// or another's, cannot settle it.
+    pub fn begin_save(&mut self) {
+        let seq = self.next_save_seq;
+        self.next_save_seq += 1;
+        self.pending_saves.push(PendingEditSave {
+            seq,
+            channel: self.seeded_for.clone(),
+            name: self.name.trim().to_owned(),
+            description: self.description.trim().to_owned(),
+        });
+        self.saving = true;
+        self.saving_for.clone_from(&self.seeded_for);
+        self.saving_seq = Some(seq);
+        self.error = None;
+    }
+
+    /// The dispatch never left, so no outcome is
+    /// coming: its queue entry drops with the mark,
+    /// and `error` stands in place when one is given.
+    pub fn note_save_not_dispatched(&mut self, error: Option<String>) {
+        self.drop_standing_dispatch();
+        self.saving = false;
+        self.saving_for = None;
+        self.saving_seq = None;
+        if error.is_some() {
+            self.error = error;
+        }
+    }
+
+    /// Settles one save outcome against the oldest
+    /// outstanding dispatch for its channel, the order
+    /// the backend itself settles in. The outcome
+    /// touches the form only when that dispatch is the
+    /// standing save: a success baselines the submitted
+    /// values, a failure speaks in place. An outcome
+    /// for a save the form has since left behind, on
+    /// another channel or an earlier dispatch on this
+    /// one, is consumed and changes nothing here, so
+    /// it can neither baseline edits never sent nor
+    /// rest a failure on the wrong channel nor release
+    /// a lock it does not own. Returns whether the
+    /// form settled.
+    pub fn settle_save(&mut self, channel_id: Option<&str>, success: bool, error: String) -> bool {
+        let Some(at) = self
+            .pending_saves
+            .iter()
+            .position(|pending| channel_id.is_none_or(|id| pending.channel.as_deref() == Some(id)))
+        else {
+            return false;
+        };
+        let pending = self.pending_saves.remove(at);
+        if !self.saving
+            || self.saving_seq != Some(pending.seq)
+            || self.saving_for != pending.channel
+            || self.seeded_for != pending.channel
+        {
+            return false;
+        }
+        if success {
+            self.seed_name = pending.name;
+            self.seed_description = pending.description;
+            self.error = None;
+        } else {
+            self.error = Some(error);
+        }
+        self.saving = false;
+        self.saving_for = None;
+        self.saving_seq = None;
+        true
+    }
+
+    /// Drops the standing save's queue entry, when one
+    /// stands.
+    fn drop_standing_dispatch(&mut self) {
+        if let Some(seq) = self.saving_seq {
+            self.pending_saves.retain(|pending| pending.seq != seq);
+        }
+    }
+
     /// The submitted values become the new baseline after
     /// a dispatched save, so reverting a field to its
     /// pre-save value diffs as the change it now is.
     pub fn note_saved(&mut self) {
-        self.seed_name = self.name.trim().to_owned();
-        self.seed_description = self.description.trim().to_owned();
+        let submitted = self.saving_seq.and_then(|seq| {
+            self.pending_saves
+                .iter()
+                .find(|pending| pending.seq == seq)
+                .map(|pending| (pending.name.clone(), pending.description.clone()))
+        });
+        self.drop_standing_dispatch();
+        let (name, description) = submitted
+            .unwrap_or_else(|| (self.name.trim().to_owned(), self.description.trim().to_owned()));
+        self.seed_name = name;
+        self.seed_description = description;
         self.saving = false;
+        self.saving_for = None;
+        self.saving_seq = None;
         self.error = None;
     }
 }
@@ -1865,8 +2062,7 @@ impl ChannelsState {
                 if !self.edit.dirty() || self.edit.saving {
                     return true;
                 }
-                self.edit.saving = true;
-                self.edit.error = None;
+                self.edit.begin_save();
                 false
             }
             ChannelsAction::ReportPickReason(reason) => {
@@ -3519,26 +3715,35 @@ fn directory_body<T: 'static>(
             .collect();
         body = body.children(painted);
     }
-    if matches!(props.directory_load, LoadState::PartialFailed(_)) {
-        body = body.child(partial_failed_row(
-            theme,
-            locale,
-            ChannelsAction::RetryDirectory,
-            cx,
-            on_action,
-        ));
-    } else if props.directory_has_more {
-        body =
-            body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(pill_button(
+    match directory_footer_state(
+        props.directory_load,
+        props.directory.len(),
+        props.directory_has_more,
+    ) {
+        DirectoryFooter::Retry => {
+            body = body.child(partial_failed_row(
                 theme,
-                "channels-directory-more",
-                s("channels.find_caption", locale).to_owned(),
-                true,
-                false,
-                ChannelsAction::LoadMoreDirectory,
+                locale,
+                ChannelsAction::RetryDirectory,
                 cx,
                 on_action,
-            )));
+            ));
+        }
+        DirectoryFooter::LoadMore => {
+            body = body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(
+                pill_button(
+                    theme,
+                    "channels-directory-more",
+                    s("channels.find_caption", locale).to_owned(),
+                    true,
+                    false,
+                    ChannelsAction::LoadMoreDirectory,
+                    cx,
+                    on_action,
+                ),
+            ));
+        }
+        DirectoryFooter::None => {}
     }
     body
 }
@@ -5516,6 +5721,7 @@ mod tests {
             photo: None,
             favorite: false,
             blocked: false,
+            archived: false,
             category: None,
         }
     }
@@ -5633,15 +5839,22 @@ mod tests {
 
     #[test]
     fn followed_filter_matches_titles_only() {
+        let mut archived = entry("3@newsletter", "Rust Archive", Role::Follower);
+        archived.archived = true;
         let entries = vec![
             entry("1@newsletter", "whatNext Updates", Role::Owner),
             entry("2@newsletter", "Rust Weekly", Role::Follower),
+            archived,
         ];
         assert_eq!(filter_followed(&entries, "").len(), 2);
         assert_eq!(filter_followed(&entries, "  ").len(), 2);
         assert_eq!(filter_followed(&entries, "rust").len(), 1);
         assert_eq!(filter_followed(&entries, "RUST")[0].name, "Rust Weekly");
         assert!(filter_followed(&entries, "missing").is_empty());
+        // An archived channel stays off the list even
+        // when its title is the whole query, the egui
+        // panel rule: the archive folder carries it.
+        assert!(filter_followed(&entries, "Rust Archive").is_empty());
     }
 
     #[test]
@@ -5665,8 +5878,18 @@ mod tests {
         let mut quiet = entry("2@newsletter", "Quiet", Role::Follower);
         quiet.unread = 5;
         quiet.muted = true;
-        assert_eq!(unread_total(&[loud, quiet]), 3);
+        let mut archived = entry("3@newsletter", "Archived", Role::Follower);
+        archived.unread = 7;
+        archived.archived = true;
+        assert_eq!(unread_total(&[loud, quiet, archived]), 3);
         assert_eq!(unread_total(&[]), 0);
+        // Wire counts saturate the total instead of
+        // overflowing it, the core total rule.
+        let mut huge = entry("4@newsletter", "Huge", Role::Follower);
+        huge.unread = u32::MAX;
+        let mut one = entry("5@newsletter", "One", Role::Follower);
+        one.unread = 1;
+        assert_eq!(unread_total(&[huge, one]), u32::MAX);
     }
 
     #[test]
@@ -5765,6 +5988,29 @@ mod tests {
         };
         assert_eq!(empty.percent(0), 0, "no votes, no division by nothing");
         assert!(!empty.voted());
+        // Shares round like the core poll math, never
+        // truncate: three of eight is 38, five is 63.
+        let split = Poll {
+            question: "Ship it?".to_owned(),
+            options: vec![
+                PollOption { label: "Yes".to_owned(), votes: 3, selected: true },
+                PollOption { label: "No".to_owned(), votes: 5, selected: false },
+            ],
+            multiple: false,
+        };
+        assert_eq!(split.percent(0), 38);
+        assert_eq!(split.percent(1), 63);
+        // Wire maximum counts stand without overflow.
+        let maxed = Poll {
+            question: "Ship it?".to_owned(),
+            options: vec![
+                PollOption { label: "Yes".to_owned(), votes: u32::MAX, selected: true },
+                PollOption { label: "No".to_owned(), votes: u32::MAX, selected: false },
+            ],
+            multiple: false,
+        };
+        assert_eq!(maxed.percent(0), 50);
+        assert_eq!(maxed.percent(1), 50);
     }
 
     #[test]
@@ -5855,6 +6101,113 @@ mod tests {
         state.edit.name = "   ".to_owned();
         assert!(state.apply(ChannelsAction::EditSave));
         assert!(state.edit.error.is_some(), "an emptied name refuses locally");
+    }
+
+    #[test]
+    fn edit_seed_for_another_channel_drops_the_saving_mark() {
+        let mut first = entry("1@newsletter", "City News", Role::Owner);
+        first.description = "Headlines".to_owned();
+        let mut second = entry("2@newsletter", "Rust Weekly", Role::Owner);
+        second.description = "Releases".to_owned();
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(state.edit.saving, "the first channel save is in flight");
+        // A refresh for the same channel keeps the mark.
+        state.seed_edit(&first);
+        assert!(state.edit.saving, "a same-channel refresh keeps the lock");
+        assert_eq!(state.edit.description, "Headlines and weather");
+        // Opening another channel seeds its form live: the
+        // outstanding save belongs to the channel left
+        // behind and must not rest this Save disabled.
+        state.seed_edit(&second);
+        assert!(!state.edit.saving, "the other channel save does not lock this form");
+        assert_eq!(state.edit.name, "Rust Weekly");
+        assert!(!state.edit.dirty());
+        state.edit.description = "Releases and RFCs".to_owned();
+        assert!(state.edit.dirty());
+        assert!(
+            !state.apply(ChannelsAction::EditSave),
+            "this channel save sends instead of resting on the old mark"
+        );
+        assert!(state.edit.saving);
+    }
+
+    #[test]
+    fn edit_save_outcome_settles_only_its_own_save() {
+        let mut first = entry("1@newsletter", "City News", Role::Owner);
+        first.description = "Headlines".to_owned();
+        let mut second = entry("2@newsletter", "Rust Weekly", Role::Owner);
+        second.description = "Releases".to_owned();
+
+        // A cross-channel success neither baselines this
+        // channel's unsent edits nor releases its lock;
+        // this channel's own failure then speaks here.
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        state.seed_edit(&second);
+        state.edit.description = "Releases and RFCs".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(
+            !state.edit.settle_save(Some("1@newsletter"), true, String::new()),
+            "the other channel success settles nothing here"
+        );
+        assert!(state.edit.saving, "this channel lock stands");
+        assert!(state.edit.dirty(), "unsent edits stay unbaselined");
+        assert!(state.edit.error.is_none());
+        assert!(state.edit.settle_save(
+            Some("2@newsletter"),
+            false,
+            "That name is taken.".to_owned()
+        ));
+        assert!(!state.edit.saving);
+        assert_eq!(state.edit.error.as_deref(), Some("That name is taken."));
+        assert!(state.edit.dirty(), "a refused save baselines nothing");
+
+        // A cross-channel failure rests no error here and
+        // releases no lock; this channel's own success
+        // baselines the values it submitted.
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        state.seed_edit(&second);
+        state.edit.description = "Releases and RFCs".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(
+            !state.edit.settle_save(Some("1@newsletter"), false, "That name is taken.".to_owned()),
+            "the other channel failure settles nothing here"
+        );
+        assert!(state.edit.saving, "this channel lock stands");
+        assert!(state.edit.error.is_none(), "no foreign error rests here");
+        assert!(state.edit.settle_save(Some("2@newsletter"), true, String::new()));
+        assert!(!state.edit.saving);
+        assert!(!state.edit.dirty(), "the submitted values baseline");
+
+        // Returning to a channel and saving again queues
+        // behind its earlier dispatch: the earlier
+        // outcome is consumed first and settles nothing,
+        // the later one settles the standing save.
+        let mut state = ChannelsState::default();
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and weather".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        state.seed_edit(&second);
+        state.seed_edit(&first);
+        state.edit.description = "Headlines and sport".to_owned();
+        assert!(!state.apply(ChannelsAction::EditSave));
+        assert!(
+            !state.edit.settle_save(Some("1@newsletter"), true, String::new()),
+            "the earlier dispatch outcome settles nothing here"
+        );
+        assert!(state.edit.saving, "the standing save still waits");
+        assert!(state.edit.dirty(), "its edits stay unbaselined");
+        assert!(state.edit.settle_save(Some("1@newsletter"), true, String::new()));
+        assert!(!state.edit.saving);
+        assert!(!state.edit.dirty());
     }
 
     #[test]
@@ -6021,6 +6374,29 @@ mod tests {
             directory_body_state(&LoadState::PartialFailed(None), 2, 2, false),
             DirectoryBody::Rows
         );
+        // The footer follows the same frame: a failure
+        // over standing entries retries below them, filed
+        // either way, and never beside a load-more ask; a
+        // fetch in flight asks for no second page; load
+        // more stands only on a settled answer with more
+        // behind it, and the failed first fetch keeps its
+        // single retry in the body.
+        assert_eq!(
+            directory_footer_state(&LoadState::PartialFailed(None), 2, true),
+            DirectoryFooter::Retry
+        );
+        assert_eq!(
+            directory_footer_state(&LoadState::Failed(None), 2, true),
+            DirectoryFooter::Retry
+        );
+        assert_eq!(
+            directory_footer_state(&LoadState::Failed(None), 0, true),
+            DirectoryFooter::None
+        );
+        assert_eq!(directory_footer_state(&LoadState::Loading, 2, true), DirectoryFooter::None);
+        assert_eq!(directory_footer_state(&LoadState::Unavailable, 0, true), DirectoryFooter::None);
+        assert_eq!(directory_footer_state(&LoadState::Ready, 2, true), DirectoryFooter::LoadMore);
+        assert_eq!(directory_footer_state(&LoadState::Ready, 2, false), DirectoryFooter::None);
         // The unavailable words stand in both locales and
         // differ from the answered-empty words.
         for locale in [Locale::En, Locale::Id] {

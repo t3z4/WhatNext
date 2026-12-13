@@ -20121,6 +20121,433 @@ window paint, Windows and macOS.
   GPU window paint and frame time, Windows and
   macOS. The GPUI client is still a wired demo, not
   a usable WhatsApp client.
+
+- Status round list lane (branch
+  `feat/gpui-status-list` over drawer round
+  integration `d406195d`), auditing the feed
+  grouping against the egui panel in
+  `crates/app/src/panels/status.rs`. Sections,
+  ordering, open index, age labels and the My
+  Status subtitle already match. The gap was the
+  unnamed author: the live adapter files the raw
+  address as the name when the wire carries none,
+  and `feed_rows` painted that full JID as the row
+  label, where the egui feed resolves
+  `fallback_person_label`, the full number for a
+  plausible phone-number address and the masked
+  identifier for a LID or system address. The row
+  label now resolves the same way through
+  `author_label`, reusing the module's
+  `masked_identifier` for the masked arm, a device
+  suffix never reaching the label, and a real name
+  on any item in the run standing over a fallback
+  from the newest item. The portrait card and the
+  row accessibility label read the same row name,
+  so they follow; the viewer header still reads
+  the item name directly and stays with the viewer
+  lane. One new test,
+  `unnamed_authors_read_as_number_or_masked_never_a_jid`,
+  locks the phone, device, LID, system and
+  named-older arms. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only. Lane gate once on the Upstash box
+  folk-conv49 (intimate-poodle-81498, https fetch
+  reset to the pushed branch at `b357816b`, box
+  paused after): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1093 passed
+  and 0 failed (2 ignored doc tests), the new test
+  named ok in the log. Still UNVERIFIED: an unnamed
+  author arriving over a live session, the row in a
+  real GPU window, native-reference pixel pairs for
+  the status list, live QR pairing, Windows and
+  macOS. The parity map section 7 status list item
+  stands unchecked.
+
+- Status viewer lane (base `d406195d`, branch
+  `feat/gpui-status-viewer`): the viewer's progress wake
+  rule now stands in the status module, the egui
+  viewer's rule carried over whole. While an item
+  plays the next wake is the 50 ms progress cadence
+  (`PROGRESS_REPAINT_SECS`, the egui
+  `STATUS_PROGRESS_REPAINT_MS`), so the segment fill
+  moves with the timer; near the item's end the wake
+  is the remaining span, never past the end, so the
+  advance lands on time; at the end it is immediate.
+  A paused viewer (hold, menu, viewers sheet or reply
+  focus) asks for no wake at all, the pause lift
+  scheduling the next frame, and a non-finite clock
+  reading keeps the plain cadence so the wake stays a
+  usable duration. One new test locks the cadence, the
+  end clamp, the immediate wake and every pause
+  reason. The shell timer still ticks on its fixed
+  100 ms step until it adopts `ViewerState::wake_secs`,
+  so no painted pixel or advance timing changes from
+  this lane yet; that wiring is the next shell step.
+  The pins stand at 3090 checked and 7370 dotted,
+  zero delta. Gate once thin on the lane box
+  (folk-shell51, generous-hyena-99932): fmt
+  `--all --check`, clippy `-p gpui-app --all-targets
+  -- -D warnings` and test `-p gpui-app` 1093 passed
+  and 0 failed on the pushed head. Still UNVERIFIED: the shell adopting the wake,
+  live status photo and video pixels, the segment
+  fill moving in a real GPU window, native-reference
+  pixel pairs, live QR pairing, Windows and macOS.
+  The parity map section 7 viewer item stands
+  unchecked.
+
+- Status composer lane (status round, base `d406195d`):
+  the Aa font cycle now previews the face it posts. The
+  stage and the Aa glyph read weight alone before, so
+  the script and courier faces stood identical to the
+  system face while posting different protocol fonts;
+  the egui composer previews each face whole through
+  `composer_font_id` (semibold, oblique, monospace,
+  proportional) at both the 19pt Aa glyph and the 32pt
+  centred stage text. `composer_font_preview` ports
+  that table beside `composer_font_value`, the courier
+  naming the platform monospace family the rich text
+  run names because GPUI does not resolve the generic
+  name, and both composer render sites paint weight,
+  oblique and family from the one preview. One new
+  test, `composer_font_preview_stands_in_each_aa_face`,
+  locks each Aa index and the cycle wrap. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins stand
+  at 3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate on the lane box
+  (folk-labels49, immense-warthog-00547, https fetch
+  reset to the pushed branch head, box paused after):
+  the first run at `affbb34a` failed fmt
+  `--all --check` with exit 1 on four hunks of the
+  new preview code while clippy
+  `-p gpui-app --all-targets -- -D warnings` stayed
+  clean and 1093 gpui-app tests passed; a style
+  commit applied the rustfmt layout and the gate
+  reran green at that head, fmt exit 0, clippy
+  clean, and 1093 gpui-app tests passed, 0 failed,
+  the new test named ok in both logs. Still
+  UNVERIFIED: the
+  oblique and monospace previews painting in a real
+  GPU window, the platform monospace family resolving
+  on Windows and macOS, native-reference pixel pairs
+  and any numeric visual diff, posting a text status
+  in each face from a live account, and live QR
+  pairing. The parity map section 7 composer item
+  stands unchecked.
+
+- Status round privacy lane (branch
+  `feat/gpui-status-privacy` over drawer round
+  integration `d406195d`), auditing the audience
+  record in `crates/gpui/src/status.rs` against the
+  egui audience arithmetic in
+  `crates/app/src/panels/status.rs`. The four modes,
+  wire spellings, recipient computation, pill and
+  summary wording already match the egui rule whole.
+  The gap was the count the labels read: the pill, the
+  summary, the except row subline and the Settings
+  privacy audience count counted raw list entries,
+  while the recipient list drops a repeated person
+  for the
+  share and close-friends audiences and excludes them
+  once for the except audience. A standing list can
+  name one person twice, because adoption resolves
+  each recorded form to the canonical contact, so an
+  old form and a new form land on the same entry, the
+  case the egui heal names each person once for. The
+  labels claimed two excluded, shared or included
+  for the one person a post would reach once.
+  `AudienceRecord::list_count` now counts the people
+  the list names, and every audience count surface
+  reads it: the pill and summary labels, the except
+  row subline through `excluded_short_label`, and the
+  Settings privacy audience count the shell feeds
+  from the status record. The extended
+  `audience_arithmetic_and_labels` test locks a
+  doubled list to one person in the except,
+  share-with and close-friends labels, the except
+  subline, the model record count the shell reads
+  and the Settings privacy value composed from
+  `list_count`, beside the recipient list each
+  mode computes, the plain contacts labels
+  unchanged. No i18n string changed and no lookup
+  site was added or removed, so the pin delta is
+  zero and the pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only. The
+  lane gate on box folk-chatlist49 passed
+  test -p gpui-app at 1092 tests, and the follow-up
+  count fix passed fmt, clippy -p gpui-app
+  --all-targets with warnings denied and
+  test -p gpui-app at 1092 tests on the same box.
+  Still UNVERIFIED: a doubled list
+  arriving from a real account record, the labels
+  painted in a real GPU window, native-reference
+  pixel pairs for the status privacy page and sheet,
+  live QR pairing, Windows and macOS. The parity
+  map section 7 status privacy item stands
+  unchecked.
+
+- Status round picker lane (branch
+  `feat/gpui-status-picker` over gpui `d406195d`),
+  auditing the picker, reactions and staged region
+  of `status.rs` against the egui status surfaces.
+  The audience picker draft, its chips and count,
+  and the staged chip already read as the egui
+  composer picker and stage do. The gap was the
+  viewers sheet reaction summary: it painted one
+  pair per tally entry as handed in, so a tally
+  split across entries for one emoji read as two
+  pairs. That split is reachable on the heart:
+  this shell sends the bare heart (U+2764) while
+  the egui viewer and other clients send the
+  emoji-presentation form (U+2764 U+FE0F), and the
+  per-actor tally keys the two forms apart, so my
+  heart beside theirs painted two heart pairs
+  where the native sheet shows one tally per
+  emoji. The egui `count_status_reactions` keys
+  exact strings, so it splits the two heart forms
+  too; this fold is not an egui carry-over. `reactions_summary` now folds entries
+  for one emoji into one pair in first-seen order,
+  ignoring the variation selector in the fold and
+  painting the selector form where any entry
+  carries it, and an empty removal glyph or a zero
+  count paints nothing. One new test,
+  `parity_summary_folds_one_emoji_into_one_pair`,
+  locks the split heart, exact repeats, the
+  removal glyph and the zero count. No i18n string
+  changed and no lookup site was added or removed,
+  so the pin delta is zero and the pins stand at
+  3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the Upstash
+  box folk-bugbundle51 (closing-bison-57027, https
+  fetch reset to the pushed branch head, box paused
+  after): fmt `--all --check`, clippy `-p gpui-app
+  --all-targets -- -D warnings` and `cargo test -p
+  gpui-app` 1093 passed and 0 failed. Still UNVERIFIED: the folded summary
+  in a real GPU window, native-reference pixel
+  pairs for the viewers sheet, a live status
+  reaction tally from the server, live QR pairing,
+  Windows and macOS. The parity map section 7
+  status items stand unchecked.
+
+- Channels list lane (branch
+  `feat/gpui-channels-list`, base `579a56fb`):
+  an archived channel no longer stands on the
+  followed list or in its unread total. The egui
+  channels panel and the portrait Channels section
+  both filter their rows to channels that are not
+  archived, and the core `channels_have_unread`
+  rule keeps archived channels quiet, but the GPUI
+  `ChannelEntry` carried no archive standing, so
+  an archived channel painted as a followed row
+  and its unread posts counted. The channel record
+  now carries `archived`, merged by the live
+  snapshot from the roster chat row like `favorite`
+  and standing unarchived in the demo model and
+  the bench and shots fixtures, as their other
+  standing fields already stand; the shell entry
+  copies the record standing. `filter_followed`
+  leaves archived rows off the list under a blank
+  query and a title match alike. The badge the
+  shell paints reads the backend
+  `channel_unread_count`, so that production count
+  itself, in the demo model and the live adapter
+  alike, keeps muted and archived channels silent
+  and saturates instead of overflowing on wire
+  counts, the core `total_unread` rule;
+  `unread_total` states the same rule over list
+  entries. Existing tests grow to lock it:
+  `followed_filter_matches_titles_only` holds an
+  archived title match off the list,
+  `unread_total_keeps_muted_channels_silent` holds
+  archived unread silent and a maximum wire count
+  saturating the entry total, the model
+  `channels_communities_and_calls` holds archived
+  unread out of the badge and a maximum wire count
+  saturating it, and the live channel merge test
+  archives the roster row and holds the channel
+  record archived with its unread out of the badge
+  until the row is restored. Gate on the lane box
+  folk-conv49: fmt check clean, clippy gpui-app
+  all-targets with warnings denied clean, test
+  gpui-app 1097 passed and 0 failed. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Still
+  UNVERIFIED: no live account has archived a
+  channel against this list, so the roster merge
+  reading the archive standing is proven by the
+  seam and its tests only; a channel whose roster
+  row has not landed keeps its previous standing
+  and claims no new archive standing; no curated
+  native WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against
+  the native client ran; GPU window paint and frame time, live QR
+  pairing, Windows and macOS. The GPUI client is
+  still a wired demo, not a usable WhatsApp
+  client.
+
+- Channels directory lane (branch
+  `feat/gpui-channels-directory`, base `579a56fb`):
+  the Find channels footer now follows the same
+  frame the body classifies, through one pure
+  `directory_footer_state` beside
+  `directory_body_state`. Before, the footer read
+  only `PartialFailed` for its retry and otherwise
+  offered load more whenever the caller said more
+  pages stand, so a plain `Failed` beside standing
+  entries painted no retry at all and could still
+  offer the next page, and a fetch already in
+  flight could be asked for a second page over the
+  first. Now a failure over standing entries
+  retries below them filed either way, load more
+  stands only on a settled `Ready` answer with
+  more behind it, and the failed first fetch keeps
+  its single retry in the body. No directory fetch
+  was invented: the shell still passes
+  `LoadState::Unavailable`, the honest notice
+  stands alone, and no contract was faked. The
+  existing `directory_body_states_stay_honest`
+  test gains the footer transitions. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted. Lane gate
+  on the Upstash box folk-shell51
+  (generous-hyena-99932, https clone reset to
+  `579a56fb` plus the lane patch with sha256
+  74be8ab4c13d2005da7c7ddb19fd5476b719c9898199b72c87713948148fc314
+  identical local and box before this entry): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1097
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1097 at the base, assertions added to an
+  existing test). Still UNVERIFIED: the directory
+  has no backend contract, so no directory rows,
+  categories, paging or follow from the directory
+  paint against real data; no curated native
+  WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against the
+  native client ran and no parity map item rises
+  to checked on this lane; GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
+  The GPUI client is still a wired demo, not a
+  usable WhatsApp client.
+
+- Channels view lane (branch `feat/gpui-channels-view`
+  over gpui trunk `579a56fb`, the view and post region
+  of `channels.rs` only). The gap settled: a channel
+  poll share now rounds the way the core poll math
+  rounds it (`poll_percents`, the egui poll's own
+  numbers: three of eight reads 38 and five reads 63,
+  never the truncated 37 and 62 the lane base
+  painted), and the share math runs in u64 so wire
+  maximum vote counts stand without overflow where
+  the u32 total and hundredfold wrapped or panicked.
+  The standing poll test grew the rounding split and
+  the wire maximum pair; no new test function, no
+  catalog row, the pins stand at 3090 checked and
+  7370 dotted, zero delta, the pin asserts in
+  `i18n.rs` recounting them green in the gate below.
+  Lane gate once on the Upstash box folk-labels49
+  (immense-warthog-00547, https clone reset to
+  `579a56fb` plus the lane diff of 36 insertions and
+  5 deletions in `crates/gpui/src/channels.rs`): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1097
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests. The gate client's read timed out twice on
+  the long test stage, so the test stage alone
+  reran detached on the box to capture its result
+  line; fmt and clippy stand proven by the first
+  chained run reaching the test stage. Still
+  UNVERIFIED: channel view and posting against a
+  live channel, follow and save where the contract
+  is partial, admin posting live, no curated native
+  WhatsApp reference corpus stands in the workspace
+  so no numeric visual diff against the native
+  client ran and no parity map item rises to checked
+  on this lane; GPU window paint and frame time,
+  live QR pairing, Windows and macOS. The GPUI
+  client is still a wired demo, not a usable
+  WhatsApp client.
+
+- Channels create and admin lane (branch
+  `feat/gpui-channels-create`, base gpui `579a56fb`,
+  channels create and admin region only). One real
+  gap against the egui channel admin form: seeding
+  the edit form for a different channel kept the
+  in-flight saving mark from the channel left
+  behind, so the freshly seeded form rested its
+  Save disabled until that other channel outcome
+  landed, and the outcome then baselined edits on
+  this channel that were never sent. The egui form
+  carries no such lock across channels; its Save
+  stands live on the freshly seeded form. Seeding a
+  different channel now drops the saving mark with
+  the error it already dropped, while a refresh for
+  the same channel keeps the mark so a second
+  submit cannot ride over the first. One new test,
+  `edit_seed_for_another_channel_drops_the_saving_mark`,
+  pins the same-channel lock, the cross-channel
+  release, and this channel save sending after it.
+  No new catalog lookup site stands, so the i18n
+  pins settle unchanged at 3090 checked and 7370
+  dotted. Gate once thin on the lane box
+  (folk-chatlist49, direct-goshawk-46484) at this
+  head: fmt `--all --check`, clippy `-p gpui-app
+  --all-targets -- -D warnings`, and the gpui-app
+  tests, results in the lane report. Still
+  UNVERIFIED: creating a channel and saving admin
+  edits against a live account, the cross-channel
+  save outcome landing in the shell, native
+  reference pixel pairs for the create and admin
+  pages, GPU window paint and frame time, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.
+
+- Channels create and admin lane, outcome scoping fix
+  (same branch, on `47c23e18`). The seed fix above
+  freed a freshly seeded form to save while the
+  previous channel save was still outstanding, but
+  the shell settlement ignored which channel an
+  outcome belonged to: that earlier outcome then
+  baselined this channel edits that were never sent
+  on success, or rested its failure here and
+  released this channel lock on refusal. Each
+  dispatched save now queues with its channel and
+  submitted values, oldest first, and an outcome
+  settles the form only when it answers the standing
+  dispatch; a foreign outcome, another channel or an
+  earlier dispatch on this one after leaving and
+  returning, is consumed and changes nothing. A save
+  that never dispatched drops its queue entry with
+  its mark. One new test,
+  `edit_save_outcome_settles_only_its_own_save`,
+  pins the cross-channel success and failure, the
+  own-channel failure and success, and the
+  leave-and-return resave order. No new catalog
+  lookup site stands, so the i18n pins settle
+  unchanged at 3090 checked and 7370 dotted, pin
+  delta zero. The initial lane full suite stood
+  UNVERIFIED (the lane client timed out on it);
+  this fix closes it. Gate once thin on the lane
+  box (folk-chatlist49, direct-goshawk-46484) at
+  this fix head: fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and the gpui-app tests 1099 passed and 0 failed
+  (2 ignored), the one new test included.
+  Still UNVERIFIED: creating a channel and saving
+  admin edits against a live account, the
+  cross-channel save outcome landing in the shell
+  against a live account, native reference pixel
+  pairs for the create and admin pages, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS. No parity map item rises to checked on this
+  lane.
+
 - Channels report lane (branch `feat/gpui-channels-report`
   over `579a56fb`), auditing the channel mute and report
   region against the egui surfaces. Muting a channel
