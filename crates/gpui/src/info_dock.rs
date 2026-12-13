@@ -52,7 +52,10 @@
 //! reports in this client are per message, matching the egui
 //! dock's ruling.
 
-use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, ObjectFit, Stateful, StyledImage};
+use gpui::{
+    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ObjectFit, Stateful,
+    StyledImage,
+};
 
 use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
@@ -69,6 +72,13 @@ pub const WIDTH: f32 = 408.0;
 pub const ROW_H: f32 = 42.0;
 /// Identity avatar diameter (egui profile header).
 pub const AVATAR: f32 = 96.0;
+/// Width of a dock row's icon seat, centred on the icon
+/// axis; the label line stands one row gap past it.
+const ROW_ICON_SEAT: f32 = 22.0;
+/// Diameter of the Add member row's filled accent disc
+/// (the egui row paints a circle of radius 15 on the
+/// icon axis), wider than the seat it centres in.
+const ADD_MEMBER_DISC: f32 = 30.0;
 
 /// One media grid tile's side: three square tiles across
 /// the drawer between its insets, gaps included. Fixed,
@@ -1346,9 +1356,9 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
         if group.member_search_open {
             items.push(RootItem::MemberSearch);
         }
-        items.push(RootItem::Row(RowSpec::nav(
+        items.push(RootItem::Row(RowSpec::accent_nav(
             "info-add-member",
-            Icon::PersonAdd,
+            Icon::GroupAdd,
             tr(props, "profile.add_member"),
             InfoSubpage::AddParticipants,
         )));
@@ -2622,13 +2632,16 @@ fn members_section<T: 'static>(
             ));
         }
     }
-    // The native Add member row leads the list.
+    // The native Add member row leads the list, on its
+    // filled accent disc with the accent label, the
+    // egui row whole; no chevron promises a drill the
+    // row does not paint.
     if props.group.is_some() {
         block = block.child(row(
             props,
-            RowSpec::nav(
+            RowSpec::accent_nav(
                 "info-add-member",
-                Icon::PersonAdd,
+                Icon::GroupAdd,
                 tr(props, "profile.add_member"),
                 InfoSubpage::AddParticipants,
             ),
@@ -4202,6 +4215,10 @@ struct RowSpec {
     subtitle: Option<String>,
     trailing: Trailing,
     danger: bool,
+    /// The Add member anatomy: the glyph on a filled
+    /// accent disc and the label medium in the accent,
+    /// the one dock row the egui panel paints that way.
+    accent: bool,
     action: InfoAction,
 }
 
@@ -4215,6 +4232,7 @@ impl RowSpec {
             subtitle: None,
             trailing: Trailing::None,
             danger: false,
+            accent: false,
             action,
         }
     }
@@ -4224,6 +4242,18 @@ impl RowSpec {
             trailing: Trailing::Chevron,
             ..Self::action(id, icon, label, InfoAction::OpenSubpage(page))
         }
+    }
+
+    /// The accent-disc drill: it opens its page like a
+    /// nav row, but paints no chevron, the egui Add
+    /// member row whole.
+    fn accent_nav(
+        id: &'static str,
+        icon: Icon,
+        label: impl Into<String>,
+        page: InfoSubpage,
+    ) -> Self {
+        Self { accent: true, ..Self::action(id, icon, label, InfoAction::OpenSubpage(page)) }
     }
 
     fn toggle(
@@ -4260,8 +4290,40 @@ fn row_weak<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let node = row_a11y(spec.label.clone(), &spec.trailing);
-    let ink = if spec.danger { theme.colors.danger } else { theme.colors.text_primary };
+    let ink = if spec.danger {
+        theme.colors.danger
+    } else if spec.accent {
+        theme.colors.accent
+    } else {
+        theme.colors.text_primary
+    };
     let icon_ink = if spec.danger { theme.colors.danger } else { theme.colors.text_secondary };
+    // The accent row's glyph stands on its filled disc
+    // at the egui measures: the 30 pt disc centred in
+    // the 22 pt seat, its overhang taken back in
+    // negative side margins so the label line stands
+    // where every row puts it, and the glyph at 18 pt
+    // in the on-accent ink.
+    let seat = if spec.accent {
+        div().w(px(ROW_ICON_SEAT)).flex().justify_center().child(
+            div()
+                .size(px(ADD_MEMBER_DISC))
+                .mx(px(-(ADD_MEMBER_DISC - ROW_ICON_SEAT) / 2.0))
+                .flex_none()
+                .rounded_full()
+                .bg(theme.colors.accent.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(spec.icon, 18.0, theme.colors.on_accent)),
+        )
+    } else {
+        div().w(px(ROW_ICON_SEAT)).flex().justify_center().child(icons::element_resting(
+            spec.icon,
+            icons::SIZE_MENU,
+            icon_ink,
+        ))
+    };
     let action = spec.action;
     let mut el = div()
         .min_h(px(ROW_H))
@@ -4272,11 +4334,7 @@ fn row_weak<T: 'static>(
         .gap(px(theme.spacing.s4))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(div().w(px(22.0)).flex().justify_center().child(icons::element_resting(
-            spec.icon,
-            icons::SIZE_MENU,
-            icon_ink,
-        )))
+        .child(seat)
         .child(
             div()
                 .flex_1()
@@ -4287,6 +4345,7 @@ fn row_weak<T: 'static>(
                     div()
                         .text_color(ink.gpui())
                         .text_size(px(theme.type_scale.body))
+                        .when(spec.accent, |label| label.font_weight(FontWeight::MEDIUM))
                         .child(spec.label),
                 )
                 .when_some(spec.subtitle, |block, subtitle| {
@@ -4644,6 +4703,59 @@ mod tests {
             encryption.subtitle.as_deref(),
             Some("Messages are end-to-end encrypted. Click for more info.")
         );
+    }
+
+    /// The Add member row paints the egui anatomy, not
+    /// the generic nav row: the group-add glyph on the
+    /// filled accent disc with the accent label and no
+    /// chevron, in the painted body and past the
+    /// virtualization line alike. The disc overhangs
+    /// its seat by the same measure on both sides, so
+    /// the label line stands where every row puts it.
+    #[test]
+    fn add_member_row_carries_the_accent_disc() {
+        assert_eq!(ADD_MEMBER_DISC, 30.0, "the egui circle of radius 15");
+        assert_eq!((ADD_MEMBER_DISC - ROW_ICON_SEAT) / 2.0, 4.0, "overhang a side");
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group");
+        let mut props = InfoDockProps::new(Theme::dark(), chat);
+        props.group = Some(GroupDock {
+            own_admin: false,
+            members_loaded: true,
+            member_count: 0,
+            invite_link: None,
+            permissions: GroupPermissions::default(),
+            subject: "",
+            description_draft: "",
+            focused_field: None,
+            add_candidates: &[],
+            has_photo: false,
+            member_search_open: false,
+            member_search: "",
+            see_all_more: None,
+            share_history: false,
+            history_retry: false,
+            member_label_draft: "",
+            own_label: None,
+            member_label_open: false,
+            member_label_pending: false,
+            join_requests: None,
+            reported: None,
+            reported_error: None,
+        });
+        let row = root_items(&props)
+            .into_iter()
+            .find_map(|item| match item {
+                RootItem::Row(spec) if spec.id == "info-add-member" => Some(spec),
+                _ => None,
+            })
+            .expect("add member row");
+        assert_eq!(row.icon, Icon::GroupAdd);
+        assert!(row.accent, "the disc and accent label stand");
+        assert!(matches!(row.trailing, Trailing::None), "no chevron");
+        assert_eq!(row.label, "Add member");
+        assert_eq!(row.action, InfoAction::OpenSubpage(InfoSubpage::AddParticipants));
+        assert!(!row.danger);
     }
 
     /// The community standing resolves from the model
