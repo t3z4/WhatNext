@@ -6629,10 +6629,8 @@ mod tests {
         let standing = contact("4", "Sofia");
         let contacts = vec![person, group, channel, standing];
         let in_call: std::collections::HashSet<&str> = ["4"].into_iter().collect();
-        let targets: Vec<&str> = invite_targets(&contacts, "", &in_call)
-            .iter()
-            .map(|c| c.id.as_str())
-            .collect();
+        let targets: Vec<&str> =
+            invite_targets(&contacts, "", &in_call).iter().map(|c| c.id.as_str()).collect();
         assert_eq!(targets, ["1"], "no group, channel or standing participant");
         assert!(invite_targets(&contacts, "weekend", &in_call).is_empty());
     }
