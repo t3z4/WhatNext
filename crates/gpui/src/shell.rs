@@ -27284,7 +27284,7 @@ impl Shell {
             {
                 self.privacy_list(kind).len()
             }
-            _ => status_record.list.len(),
+            _ => status_record.list_count(),
         };
         props.version = Some(env!("CARGO_PKG_VERSION"));
         props.storage = self.storage_report.as_ref().map(|report| settings_deep::StorageUsage {

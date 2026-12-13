@@ -1281,6 +1281,17 @@ pub struct StatusAudience {
 }
 
 impl StatusAudience {
+    /// How many people the list names. The standing list
+    /// can carry one person twice once adoption resolves
+    /// each recorded form to the canonical contact, and
+    /// the recipient list already drops the repeat, so a
+    /// count surface reads people, never entries.
+    #[must_use]
+    pub fn list_count(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        self.list.iter().filter(|id| seen.insert(id.as_str())).count()
+    }
+
     /// The recipient list this audience computes from the
     /// account's status contacts: contacts takes everyone,
     /// except takes everyone minus the list, share-with
