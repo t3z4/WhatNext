@@ -96,9 +96,12 @@
 //! selected one, and the selection stands across repaints
 //! scoped to its message and block, painting a focus wash
 //! on the selected link once the keyboard has engaged the
-//! block and naming it as the stop's label. A quote card
-//! paints its links as plain text in one truncated line
-//! from its first block with content (blank and
+//! block and naming it as the stop's label. The pointer
+//! cursor stands only while the pointer itself stands on
+//! a link run, the WA Web affordance, never over the
+//! whole block. A quote card paints its links as plain
+//! text in one truncated line from its first block with
+//! content (blank and
 //! whitespace-only lines and empty list items stand
 //! aside, trailing blank lines earn no ellipsis), because
 //! the card itself is the tap target and a dead link stop
@@ -1908,10 +1911,11 @@ fn overlay_search_mark(
 /// carrying links is a keyboard stop with the link role:
 /// Tab, Shift+Tab and the arrow keys move the selection
 /// between the block's links (Tab past the last link leaves
-/// the block), Enter opens the selected one. No pointer
-/// cursor stands over the whole text: GPUI styles the
-/// cursor per element, not per run, so a link-only pointer
-/// waits on hitbox plumbing.
+/// the block), Enter opens the selected one. GPUI styles
+/// the cursor per element, not per run, so the block
+/// hit-tests the pointer against its link runs on every
+/// move and wears the pointer cursor only while the
+/// pointer stands on one of them.
 pub(crate) fn element(
     theme: Theme,
     id: impl Into<ElementId>,
@@ -2108,6 +2112,55 @@ fn set_link_selection(
     });
 }
 
+/// The one block the pointer currently stands on a link
+/// in, scoped exactly as the keyboard selection is, so a
+/// stale entry left by a scroll or an edit never paints
+/// the pointer cursor on another message's block. One
+/// entry stands at a time: there is one pointer.
+struct LinkHover {
+    scope: u64,
+    block: usize,
+    first_link: usize,
+    text: String,
+}
+
+thread_local! {
+    static LINK_HOVER: RefCell<Option<LinkHover>> = const { RefCell::new(None) };
+}
+
+impl LinkHover {
+    fn matches(&self, scope: u64, block: usize, first_link: usize, text: &str) -> bool {
+        self.scope == scope
+            && self.block == block
+            && self.first_link == first_link
+            && self.text == text
+    }
+}
+
+fn link_hover(scope: u64, block: usize, first_link: usize, text: &str) -> bool {
+    LINK_HOVER.with(|store| {
+        store.borrow().as_ref().is_some_and(|entry| entry.matches(scope, block, first_link, text))
+    })
+}
+
+/// Records whether the pointer stands on a link in this
+/// block, returning whether the standing entry changed,
+/// so the caller repaints only when the cursor must
+/// change, not on every pointer move. Standing down
+/// clears only this block's own entry: a hover exit
+/// delivered after the pointer already entered another
+/// block must not clear that block's entry.
+fn set_link_hover(scope: u64, block: usize, first_link: usize, text: &str, over_link: bool) -> bool {
+    if link_hover(scope, block, first_link, text) == over_link {
+        return false;
+    }
+    LINK_HOVER.with(|store| {
+        *store.borrow_mut() =
+            over_link.then(|| LinkHover { scope, block, first_link, text: text.to_owned() });
+    });
+    true
+}
+
 /// How one block paints: the theme and type size it
 /// inherits, where its links sit in body order, and the
 /// surface's link behaviour.
@@ -2223,12 +2276,14 @@ fn block_element(
         .with_highlights(highlights)
         .with_font_family_overrides(mono_ranges);
     let layout = styled.layout().clone();
+    let over_link = links_here > 0 && link_hover(scope, block_index, first_link, &text);
     let mut body_div = div()
         .id(("rich-body", block_index))
         .flex_1()
         .min_w(px(0.0))
         .text_size(px(size))
         .line_height(px(leading))
+        .when(over_link, |body| body.cursor_pointer())
         .when(rtl, |body| body.text_right())
         .when(options.single_line, |body| body.truncate())
         .when(text.is_empty(), |body| body.min_h(px(leading)))
@@ -2236,6 +2291,7 @@ fn block_element(
     if links_here > 0 {
         let click_link = Rc::clone(&on_link);
         let click_ranges = link_ranges.clone();
+        let hover_layout = layout.clone();
         body_div = body_div.on_click(move |event, _window, app| {
             // Only a point on a character counts: beside or
             // below the text the layout reports the closest
@@ -2247,6 +2303,27 @@ fn block_element(
                 click_link(first_link + link, app);
             }
         });
+        // The pointer cursor follows the same hit test
+        // the click uses: on a link run it stands, on
+        // the plain runs beside it and outside the block
+        // it stands down, repainting only on the change.
+        let hover_ranges = link_ranges.clone();
+        let hover_text = text.clone();
+        let exit_text = text.clone();
+        body_div = body_div
+            .on_mouse_move(move |event, window, _app| {
+                let over = hover_layout
+                    .index_for_position(event.position())
+                    .is_ok_and(|index| hover_ranges.iter().any(|range| range.contains(&index)));
+                if set_link_hover(scope, block_index, first_link, &hover_text, over) {
+                    window.refresh();
+                }
+            })
+            .on_hover(move |hovered: &bool, window, _app| {
+                if !hovered && set_link_hover(scope, block_index, first_link, &exit_text, false) {
+                    window.refresh();
+                }
+            });
         let key_link = Rc::clone(&on_link);
         let selected = stored_selected.min(links_here - 1);
         let aria_label = link_labels.get(selected).copied().unwrap_or_default().to_owned();
@@ -3064,6 +3141,30 @@ mod tests {
                 selected.underline.map(|underline| underline.thickness)
             );
         }
+    }
+
+    #[test]
+    fn link_hover_pointer_stands_only_over_its_own_block() {
+        // Entering a link changes the standing entry
+        // once; moving inside it changes nothing, so the
+        // repaint fires on the boundary, not per move.
+        assert!(set_link_hover(97, 0, 0, "see the guide", true));
+        assert!(link_hover(97, 0, 0, "see the guide"));
+        assert!(!set_link_hover(97, 0, 0, "see the guide", true));
+        // The same text in another message, another
+        // block, or at another first link, and an edited
+        // text, read no pointer from this entry.
+        assert!(!link_hover(98, 0, 0, "see the guide"));
+        assert!(!link_hover(97, 1, 0, "see the guide"));
+        assert!(!link_hover(97, 0, 2, "see the guide"));
+        assert!(!link_hover(97, 0, 0, "see the manual"));
+        // A stand-down from another block clears nothing;
+        // this block standing down clears it once.
+        assert!(!set_link_hover(98, 0, 0, "see the guide", false));
+        assert!(link_hover(97, 0, 0, "see the guide"));
+        assert!(set_link_hover(97, 0, 0, "see the guide", false));
+        assert!(!link_hover(97, 0, 0, "see the guide"));
+        assert!(!set_link_hover(97, 0, 0, "see the guide", false));
     }
 
     #[test]
