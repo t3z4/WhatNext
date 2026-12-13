@@ -20703,3 +20703,41 @@ window paint, Windows and macOS.
   pairs for the create page, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
   No parity map item rises to checked on this lane.
+
+
+- Communities members and header lane (branch
+  `feat/gpui-communities-members` over `c55b3acf`),
+  auditing the member row, panel header and Add group
+  bar against the egui surfaces. The member row
+  painted the phone number under the name at body2 in
+  the secondary ink and the Group admin tag as a
+  tinted chip, where the egui `dock_member_row_labeled`
+  anatomy, and the GPUI info dock member row with it,
+  carry a right aligned trailing column: a filled
+  accent pill, 18 pt and fully rounded, medium micro
+  text in the on-accent ink, with the number under it
+  at caption in the faint ink. The row now paints
+  that column whole, pill over number, each alone
+  when the other fact is absent, and the accessible
+  name follows the new paint order. The header and
+  the pinned Add group bar stand as they were. One
+  new test, `member_trailing_is_pill_over_number`,
+  pins the trailing order, the empty case and the
+  pill metrics. No catalog row was added or removed
+  and the one `profile.group_admin` lookup only
+  moved, so the i18n pins settle unchanged at 3086
+  checked and 7366 dotted, pin delta zero. Gate once
+  thin on the lane box (folk-comm-members,
+  choice-possum-99698, created for this lane after
+  the numbered stock boxes refused to resume, system
+  link libraries and libdbus installed on the box,
+  clone reset to the lane head, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and the
+  gpui-app tests 1104 passed and 0 failed, the one
+  new test included. Still UNVERIFIED: the trailing
+  column painted over a real community member list
+  in light and dark, native reference pixel pairs
+  for the community home, GPU window paint and frame
+  time, live QR pairing, Windows and macOS. No
+  parity map item rises to checked on this lane.
