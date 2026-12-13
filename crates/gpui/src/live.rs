@@ -17076,7 +17076,7 @@ mod tests {
         // The snapshot carries the same row, so the
         // painted list searches what the port answers.
         let mut view = live.snapshot();
-        view.set_search_query("joest lab");
+        view.set_search_query("jones lab");
         assert_eq!(view.visible_chats().len(), 1);
     }
 

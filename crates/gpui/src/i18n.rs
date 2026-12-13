@@ -17259,7 +17259,7 @@ mod tests {
             ("media.rs", "report.pdf", 2),
             ("media.rs", "still.png", 1),
             ("model.rs", "report.pdf", 1),
-            ("new_chat.rs", "rifan.dev", 2),
+            ("new_chat.rs", "alex.dev", 2),
             ("photo_editor.rs", "dot.png", 1),
             ("photo_editor.rs", "holiday.png", 1),
             ("photo_editor.rs", "s.webp", 1),

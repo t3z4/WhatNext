@@ -2795,7 +2795,7 @@ mod tests {
         // query word marked in text order on the title
         // and on the preview, nothing marked at rest.
         assert_eq!(highlight_ranges("Studio Slicing", "slicing studio"), vec![0..6, 7..14]);
-        assert_eq!(highlight_ranges("Sofia Reyes: Virtual list holds.", "VIRTUAL"), vec![15..22]);
+        assert_eq!(highlight_ranges("Sofia Reyes: Virtual list holds.", "VIRTUAL"), vec![13..20]);
         assert!(highlight_ranges("Studio Slicing", "").is_empty());
         assert!(highlight_ranges("Studio Slicing", "  ").is_empty());
         assert!(highlight_ranges("Studio Slicing", "zzz").is_empty());
@@ -2807,7 +2807,7 @@ mod tests {
         let rows = snapshot(&model, Locale::En, None, None, None);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, ChatId(2));
-        assert_eq!(highlight_ranges(&rows[0].preview, model.search_query()), vec![15..22]);
+        assert_eq!(highlight_ranges(&rows[0].preview, model.search_query()), vec![13..20]);
         assert!(highlight_ranges(&rows[0].name, model.search_query()).is_empty());
     }
 

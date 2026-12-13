@@ -4824,13 +4824,13 @@ mod tests {
     #[test]
     fn contact_search_matches_every_field() {
         let mut c = contact("1", "Alex");
-        c.about = "Halo dunia".to_owned();
-        c.username = "rifan.dev".to_owned();
-        c.phone = "6285196519731".to_owned();
-        assert!(c.matches("rif"));
-        assert!(c.matches("DUNIA"));
-        assert!(c.matches("@rifan"));
-        assert!(c.matches("+62 851-9651"));
+        c.about = "Hello world".to_owned();
+        c.username = "alex.dev".to_owned();
+        c.phone = "14155550132".to_owned();
+        assert!(c.matches("alex"));
+        assert!(c.matches("WORLD"));
+        assert!(c.matches("@alex"));
+        assert!(c.matches("+1 415-555"));
         assert!(!c.matches("zaki"));
         assert!(c.matches("  "));
     }
