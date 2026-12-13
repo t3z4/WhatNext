@@ -67,7 +67,8 @@ use crate::business::label_tag_pill;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    format_clock, format_day_label, Chat, ChatFilter, ChatId, DemoModel, MessageStatus, Sender,
+    civil_from_wall_minutes, format_clock, Chat, ChatFilter, ChatId, DemoModel, MessageStatus,
+    Sender,
 };
 use crate::rowmenu::{self, BulkAction, ChatSelection};
 use crate::theme::{Color, Theme};
@@ -1226,13 +1227,28 @@ pub(crate) fn display_title(chat: &Chat, profile_name: &str, locale: Locale) -> 
     format!("{base} {}", i18n::t("chat.you_suffix", locale))
 }
 
-/// Today reads as the clock, yesterday as the word, older as the
-/// model's day label.
+/// Today reads as the clock, yesterday as the word, a day
+/// inside the past week as its weekday name and anything
+/// older (or ahead, under clock skew) as its calendar
+/// date, the native row stamp and the call-history row's
+/// relative-day rule with the clock in today's seat. The
+/// model's day label names no date at all past yesterday,
+/// so a chat idle two days painted its epoch day count
+/// ("Day 1" in the demo roster, a five-digit count on a
+/// live account) where the weekday stands. Decided on the
+/// wall-clock day grid, never by matching a formatter's
+/// words.
 fn time_label(minutes: i64, now: i64, locale: Locale) -> String {
-    match format_day_label(minutes, now).as_str() {
-        "Today" => format_clock(minutes),
-        "Yesterday" => i18n::t("time.yesterday", locale).to_owned(),
-        label => label.to_owned(),
+    let day = minutes.div_euclid(24 * 60);
+    match day - now.div_euclid(24 * 60) {
+        0 => format_clock(minutes),
+        -1 => i18n::t("time.yesterday", locale).to_owned(),
+        // Epoch day 0 was a Thursday; names index from Sunday.
+        -6..=-2 => i18n::weekday_name(locale, (day + 4).rem_euclid(7) as u32).to_owned(),
+        _ => {
+            let (year, month, date) = civil_from_wall_minutes(minutes);
+            format!("{date:02}/{month:02}/{year}")
+        }
     }
 }
 
@@ -2657,6 +2673,28 @@ mod tests {
             time_label(model.now_minutes() - 24 * 60, model.now_minutes(), Locale::En),
             "Yesterday"
         );
+        // Two days back inside the week the weekday
+        // stands, never the epoch day count the model's
+        // day label painted: the demo roster's day-one
+        // chat reads Friday under the day-three clock,
+        // in both locales.
+        assert_eq!(
+            time_label(model.now_minutes() - 2 * 24 * 60, model.now_minutes(), Locale::En),
+            "Friday"
+        );
+        assert_eq!(
+            time_label(model.now_minutes() - 2 * 24 * 60, model.now_minutes(), Locale::Id),
+            "Jumat"
+        );
+        // On a live-scale grid (2026-12-13 18:42 wall
+        // minutes) the week's last weekday and the
+        // calendar date beyond it: six days back is
+        // Monday, seven is the date, and a stamp ahead
+        // of the clock takes the date too.
+        let now = 29_953_122;
+        assert_eq!(time_label(now - 6 * 24 * 60, now, Locale::En), "Monday");
+        assert_eq!(time_label(now - 7 * 24 * 60, now, Locale::En), "06/12/2026");
+        assert_eq!(time_label(now + 24 * 60, now, Locale::En), "14/12/2026");
     }
 
     #[test]
