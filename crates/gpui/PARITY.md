@@ -18192,3 +18192,43 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 shell lane (branch `feat/gpui-shell50` over
+  batch 56 integration `bd2de33`), auditing the connect
+  footer block under the card against the egui panel.
+  The footer rows stood on one uniform 12 pt gap, the
+  sign-up link painted a separate open-in-new icon
+  beside an underline that stopped at the words, the
+  encryption lock painted at row size, and the demo
+  pill padded 22 pt a side around an 8 pt gap, where
+  the egui `footer` spaces its rows 16, 12 and 8 pt,
+  paints the diagonal arrow inside the underlined run
+  itself, draws the lock at 15 pt, and `demo_entry`
+  stands 34 pt tall and 44 pt wider than its text with
+  the accent dot centred 16 pt from the left edge and
+  the label centre 8 pt right of the pill centre. The
+  footer now spaces its rows by those three measures,
+  the sign-up label carries its arrow in the
+  underlined run with no separate icon, the lock
+  paints at 15 pt, and the demo pill takes the egui
+  measures whole: 13 pt left padding, the 6 pt dot,
+  an 11 pt gap and 14 pt right padding, putting the
+  dot centre at 16 pt and the label 30 pt in with
+  14 pt after it. One new connect test,
+  `footer_block_keeps_the_egui_anatomy`, locks the
+  three gaps, the arrow inside the label and the demo
+  pill measures. No i18n string changed and no dotted
+  literal was added, so the pin delta is zero and the
+  pins stand unrecounted here at the batch 56
+  integration counts, 3082 checked and 7367 dotted,
+  1829 central keys and 574 GPUI-only. No gate ran on
+  this lane by the batch rule; the gate runs once at
+  batch integration. Still UNVERIFIED: compilation,
+  the new test and the pin counts unexecuted, the
+  footer rows, underlined arrow, lock and demo pill
+  painted live in light and dark and at narrow
+  widths, the video transport buttons' tab stops and
+  focus rings that batch 55 left with the shell
+  registry, which need the video stage file outside
+  this lane, native reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.
