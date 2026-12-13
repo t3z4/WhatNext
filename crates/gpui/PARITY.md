@@ -21944,3 +21944,27 @@ unchanged. Still UNVERIFIED: the resting sections in a
 real GPU window against native reference shots, and
 any live away or greeting save, which no linked-device
 command backs yet.
+
+## Desktop model lane: entry writes carry the egui atomic write
+
+The tray, deep link inbox, autostart and desktop install
+model in `desktop.rs` was audited against the egui shell
+(`tray/linux.rs`, `deep_link.rs`, `autostart.rs`,
+`desktop_install.rs`, `notify.rs`; the notification
+decision and firing half lives in `platform.rs`, outside
+this lane). The inbox budget, forwarding validation,
+genuine hosting conjunction and autostart mechanisms
+already match egui and stand unchanged. One gap was
+real: `write_if_changed`, which writes the Linux
+autostart entry, the macOS LaunchAgent and the Linux
+desktop install files, claimed an atomic write but
+dropped the egui `write_file_atomic` halves: no sync
+before the rename, so a crash could leave a torn or
+empty entry, no temp cleanup, so a failed write
+stranded a `.tmp` file beside the entry, and no
+owner-only mode on Unix. The write now mirrors the egui
+helper whole. One test pins it:
+`a_failed_entry_write_reports_and_strands_no_temp`.
+Still UNVERIFIED: tray, notification and autostart
+runtime on Windows and macOS, and any live OS
+notification.

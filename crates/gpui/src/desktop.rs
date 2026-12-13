@@ -671,14 +671,20 @@ fn host_registered(connection: &zbus::blocking::Connection) -> Option<bool> {
 
 /// Writes one file only when its content differs, so a
 /// steady state costs one comparison per launch. The
-/// write is atomic through a sibling temp file, so a
-/// crash mid-write never leaves a torn entry the desktop
-/// would try to launch. Only the Linux and macOS file
+/// write is atomic through a sibling temp file, the egui
+/// shell's `write_file_atomic` whole: the temp is synced
+/// before the rename, so a crash mid-write never leaves
+/// a torn entry the desktop would try to launch, a
+/// failed write removes its temp instead of stranding it
+/// beside the entry, and on Unix the temp is owner-only
+/// before any bytes land, inherited by the target
+/// through the rename. Only the Linux and macOS file
 /// entries and the Linux desktop install use it; the
 /// Windows Run value never touches a file, and the unit
 /// test exercises it on every platform.
 #[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
     if std::fs::read(path).is_ok_and(|current| current == bytes) {
         return Ok(());
     }
@@ -686,8 +692,24 @@ fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
         std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Removes a file, treating an already-absent file as
@@ -1368,6 +1390,30 @@ mod tests {
         assert!(!path.exists());
         sync_file_entry(&path, false, crate::platform::linux_autostart_entry)
             .expect("disabling an absent entry is success");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_entry_write_reports_and_strands_no_temp() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatNext-gpui-atomic-entry-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("whatNext.desktop");
+        write_if_changed(&path, b"one").expect("first write lands");
+        assert_eq!(std::fs::read(&path).expect("entry reads back"), b"one");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).expect("entry metadata").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "the entry is owner-only, the egui write");
+        }
+        // Block the target with a directory: the rename
+        // fails, the error surfaces, and no temp file is
+        // left beside the entry.
+        std::fs::remove_file(&path).expect("clear the entry");
+        std::fs::create_dir(&path).expect("block the target with a directory");
+        assert!(write_if_changed(&path, b"two").is_err(), "a blocked write reports its error");
+        assert!(!dir.join("whatNext.tmp").exists(), "the temp file is cleaned up");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
