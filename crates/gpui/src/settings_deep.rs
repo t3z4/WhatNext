@@ -3956,9 +3956,11 @@ fn root_row<T: 'static>(
 // ----------------------------------------------------------------
 
 /// The Edit profile page in the egui panel's anatomy: the
-/// large avatar disc with its camera badge (the whole disc
-/// is the change-photo button; native has no remove-photo
-/// button), then About, Name, the reserved username and
+/// large avatar disc (a standing photo under its camera
+/// badge, the camera-plus placeholder while none stands;
+/// the whole disc is the change-photo button and native
+/// has no remove-photo button), then About, Name, the
+/// reserved username and
 /// Phone sections in that order, each a muted label over
 /// its content row. There is no global save button: a
 /// field's inline editor commits that field, and the photo
@@ -4042,9 +4044,30 @@ fn profile_body<T: 'static>(
     div().flex().flex_col().children(children)
 }
 
-/// The centred avatar disc with the camera badge at its
-/// lower right, the native change-photo affordance. A tap
-/// asks the caller for its file picker; while a save is in
+/// Profile avatar disc diameter.
+const PROFILE_AVATAR_D: f32 = 128.0;
+/// Photo-less profile disc and glyph, the native pair the
+/// egui editor paints (`OWN_AVATAR_PAIR_NEW_CHAT`): a dark
+/// teal disc with the camera-plus glyph, never the own
+/// silhouette and never a camera badge over nothing.
+const PROFILE_PLACEHOLDER_DISC: Color = Color::opaque(0x09_2d2f);
+const PROFILE_PLACEHOLDER_GLYPH: Color = Color::opaque(0x42_c7b8);
+/// Camera badge diameter over a standing photo, the egui
+/// badge (radius 14, centred 0.72 radii out on both axes).
+const PROFILE_BADGE_D: f32 = 28.0;
+
+/// Whether a decodable own photo stands, the egui
+/// `photo_texture.is_some()` branch: bytes that sniff as
+/// no image paint the placeholder, not a broken disc.
+fn profile_photo_stands(own_photo: Option<&[u8]>) -> bool {
+    own_photo.is_some_and(|bytes| crate::avatar::photo_source(bytes).is_some())
+}
+
+/// The centred avatar disc, the native change-photo
+/// affordance: a standing photo under the small camera
+/// badge at its lower right, or the camera-plus
+/// placeholder disc while no photo stands. A tap asks
+/// the caller for its file picker; while a save is in
 /// flight the disc rests.
 fn profile_avatar<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -4061,40 +4084,59 @@ fn profile_avatar<T: 'static>(
         );
     }
     let focused = !saving && stop_focused(props, "settings-profile-photo");
+    let photo_stands = profile_photo_stands(props.own_photo);
     let disc = a11y::button(
         label("profile.my_change_photo", "Change profile photo", props.locale).to_string(),
     )
     .apply(div().id("settings-profile-photo"))
     .relative()
-    .size(px(128.0))
+    .size(px(PROFILE_AVATAR_D))
     .flex_none()
     .rounded_full()
     .when(focused, |disc| disc.border_1().border_color(theme.colors.focus_ring.gpui()))
-    .child(crate::avatar::seeded_bytes(
-        theme,
-        props.profile_name,
-        crate::avatar::AvatarKind::Own,
-        props.own_photo,
-        128.0,
-        0,
-    ))
-    .child(
-        div()
-            .absolute()
-            .right(px(2.0))
-            .bottom(px(2.0))
-            .size(px(36.0))
-            .rounded_full()
-            .bg(theme.colors.accent.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(icons::element_resting(
-                Icon::PhotoCamera,
-                icons::SIZE_ROW,
-                theme.colors.on_accent,
-            )),
-    );
+    .when(photo_stands, |disc| {
+        disc.child(crate::avatar::seeded_bytes(
+            theme,
+            props.profile_name,
+            crate::avatar::AvatarKind::Own,
+            props.own_photo,
+            PROFILE_AVATAR_D,
+            0,
+        ))
+        .child(
+            div()
+                .absolute()
+                .right(px(4.0))
+                .bottom(px(4.0))
+                .size(px(PROFILE_BADGE_D))
+                .rounded_full()
+                .bg(theme.colors.accent.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::PhotoCamera,
+                    icons::SIZE_ROW,
+                    theme.colors.on_accent,
+                )),
+        )
+    })
+    .when(!photo_stands, |disc| {
+        disc.child(
+            div()
+                .size(px(PROFILE_AVATAR_D))
+                .rounded_full()
+                .bg(PROFILE_PLACEHOLDER_DISC.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::AddPhoto,
+                    PROFILE_AVATAR_D / 2.0 * 0.95,
+                    PROFILE_PLACEHOLDER_GLYPH,
+                )),
+        )
+    });
     let disc = if saving {
         disc
     } else {
@@ -10024,6 +10066,31 @@ mod tests {
         assert!(block.contains("OpenAccountMenu"), "the block opens the account menu");
         assert!(block.contains("ROOT_AVATAR_D"), "the disc paints at the native measure");
         assert!(!block.contains(concat!("Edit", "Profile")), "the block never opens the editor");
+    }
+
+    #[test]
+    fn profile_avatar_placeholder_matches_the_egui_editor() {
+        // The egui editor branches on a standing photo:
+        // photo under the 28 pt camera badge, otherwise
+        // the dark teal camera-plus placeholder disc
+        // (glyph 0.95 radii) with no badge and no own
+        // silhouette. Undecodable bytes stand as no
+        // photo, exactly as the avatar facade paints.
+        assert!(!profile_photo_stands(None));
+        assert!(!profile_photo_stands(Some(&[])));
+        assert!(!profile_photo_stands(Some(b"not an image")));
+        assert!(profile_photo_stands(Some(crate::model::DEMO_PHOTO_PNG)));
+        assert_eq!(PROFILE_AVATAR_D, 128.0);
+        assert_eq!(PROFILE_BADGE_D, 28.0);
+        assert_eq!(PROFILE_PLACEHOLDER_DISC, Color::opaque(0x09_2d2f));
+        assert_eq!(PROFILE_PLACEHOLDER_GLYPH, Color::opaque(0x42_c7b8));
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn profile_avatar").expect("profile avatar");
+        let end = start + src[start..].find("fn profile_field_section").expect("field section");
+        let block = &src[start..end];
+        assert!(block.contains("Icon::AddPhoto"), "placeholder glyph stands");
+        assert!(block.contains("when(photo_stands"), "badge only over a photo");
+        assert!(block.contains("when(!photo_stands"), "placeholder without a photo");
     }
 
     #[test]
