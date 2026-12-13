@@ -2632,7 +2632,7 @@ mod tests {
             MentionCandidate::new("Alex", "", "628111@s.whatsapp.net"),
             MentionCandidate::new("Bella", "", "628122@s.whatsapp.net"),
         ];
-        assert_eq!(filter_mentions(&candidates, "rif").len(), 1);
+        assert_eq!(filter_mentions(&candidates, "alex").len(), 1);
         assert_eq!(filter_mentions(&candidates, "").len(), 2);
         assert!(filter_mentions(&candidates, "zzz").is_empty());
     }

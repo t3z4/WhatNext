@@ -4458,7 +4458,7 @@ mod tests {
         assert!(match_ranges("", "x").is_empty());
         // Non-overlapping: the second match starts past the first.
         assert_eq!(match_ranges("aaaa", "aa"), vec![0..2, 2..4]);
-        assert!(contains_folded("Family", "KELU"));
+        assert!(contains_folded("Family", "FAMI"));
         assert!(!contains_folded("Family", "studio"));
         assert!(contains_folded("Family", ""));
     }
@@ -4900,7 +4900,7 @@ mod tests {
         assert_eq!(state.visible_labels(&props)[0].id, "l1");
         state.blocked_query = "812".to_owned();
         assert_eq!(state.visible_blocked(&props).len(), 1, "detail line matches");
-        state.archived_query = "dim".to_owned();
+        state.archived_query = "noa".to_owned();
         assert_eq!(state.visible_archived(&props).len(), 1);
         state.archived_query = "absent".to_owned();
         assert!(state.visible_archived(&props).is_empty());

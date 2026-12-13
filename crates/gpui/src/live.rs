@@ -17063,14 +17063,14 @@ mod tests {
         assert_eq!(found.len(), 1, "archived title, reversed words");
         assert_eq!(found[0].preview, "Lab session moved");
         assert_eq!(found[0].preview_sender.as_deref(), Some("Dani Jones"));
-        assert_eq!(live.chats(ChatFilter::All, "dani praktikum").len(), 1);
+        assert_eq!(live.chats(ChatFilter::All, "dani lab").len(), 1);
         assert!(live.chats(ChatFilter::Groups, "weekend").is_empty());
         let mut stale = live_chat(GROUP, "Weekend Plans", LiveChatKind::Group, 1_700_000_100);
         stale.archived = true;
         stale.preview = "old preview".to_owned();
         stale.preview_sender = Some("Old Sender".to_owned());
         live.apply_wire_event(WireEvent::ChatUpsert(stale));
-        assert_eq!(live.chats(ChatFilter::All, "dani praktikum").len(), 1, "stale preview refused");
+        assert_eq!(live.chats(ChatFilter::All, "dani lab").len(), 1, "stale preview refused");
         assert!(live.chats(ChatFilter::All, "old").is_empty());
         // The snapshot carries the same row, so the
         // painted list searches what the port answers.
@@ -20757,7 +20757,7 @@ mod tests {
 
         // Text post: audience is the saved contacts minus
         // the exception, privacy spelling denylist.
-        live.post_text_status("  Halo  ", 0xff21_c063, 2).unwrap();
+        live.post_text_status("  Hello  ", 0xff21_c063, 2).unwrap();
         match cmd_rx.try_recv() {
             Ok(WireCommand::PostTextStatus {
                 text,

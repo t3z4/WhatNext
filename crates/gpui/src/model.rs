@@ -4532,7 +4532,7 @@ mod tests {
         // search still hide it, and a locked or channel
         // row never surfaces here.
         let mut model = DemoModel::demo();
-        model.set_search_query("saputra noah");
+        model.set_search_query("brooks noah");
         assert_eq!(visible_ids(&model), vec![6], "archived title, reversed words");
         model.set_search_query("noah studio");
         assert_eq!(visible_ids(&model), vec![6], "title plus preview word");

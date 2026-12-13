@@ -2094,7 +2094,7 @@ mod tests {
             "Kolom pesan, kosong. Ketik pesan"
         );
         indonesian.set_text("hello");
-        assert_eq!(indonesian.accessibility_label_localized(Locale::Id), "Kolom pesan, 4 karakter");
+        assert_eq!(indonesian.accessibility_label_localized(Locale::Id), "Kolom pesan, 5 karakter");
         let info = composer.accessibility();
         assert_eq!(info.value, "hello");
         assert!(!info.hint.is_empty());

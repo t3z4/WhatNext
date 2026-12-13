@@ -4842,7 +4842,7 @@ mod tests {
     fn classify_query_splits_lookups_from_search() {
         assert_eq!(
             classify_query("@Alex.Dev"),
-            Some(LookupQuery::Username("rifan.dev".to_owned()))
+            Some(LookupQuery::Username("alex.dev".to_owned()))
         );
         assert_eq!(
             classify_query("+62 851-9651-9731"),
@@ -4852,7 +4852,7 @@ mod tests {
             classify_query("0062 851 9651"),
             Some(LookupQuery::Phone("628519651".to_owned()))
         );
-        assert_eq!(classify_query("rifan"), None);
+        assert_eq!(classify_query("alex"), None);
         assert_eq!(classify_query("@ab"), None);
         assert_eq!(classify_query("123"), None);
         assert_eq!(classify_query(""), None);
@@ -4866,7 +4866,7 @@ mod tests {
         state.set_group_subject("é".repeat(GROUP_SUBJECT_MAX + 5));
         assert_eq!(state.group.subject.chars().count(), GROUP_SUBJECT_MAX);
         assert_eq!(subject_remaining(&state.group.subject), 0);
-        assert_eq!(subject_remaining("Hello"), GROUP_SUBJECT_MAX - 4);
+        assert_eq!(subject_remaining("Hello"), GROUP_SUBJECT_MAX - 5);
     }
 
     /// Composed numbers drop the trunk zero outside the
@@ -5192,15 +5192,15 @@ mod tests {
             message_id: MessageId(2),
             chat_name: "Family".to_owned(),
             sender_label: Some("Mom".to_owned()),
-            body: "Jangan lupa pulang".to_owned(),
+            body: "Do not forget to come home".to_owned(),
             date_label: "Yesterday".to_owned(),
             kind: HitKind::Text,
             outgoing: false,
         };
         assert!(starred_matches(&item, ""));
-        assert!(starred_matches(&item, "pulang"));
-        assert!(starred_matches(&item, "KELUARGA"));
-        assert!(starred_matches(&item, "ibu"));
+        assert!(starred_matches(&item, "home"));
+        assert!(starred_matches(&item, "FAMILY"));
+        assert!(starred_matches(&item, "mom"));
         assert!(!starred_matches(&item, "zaki"));
     }
 

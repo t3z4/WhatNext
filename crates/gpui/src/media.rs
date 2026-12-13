@@ -8046,7 +8046,7 @@ mod tests {
             ForwardTarget { chat_id: ChatId(1), name: "Emma".to_owned(), avatar: None },
             ForwardTarget { chat_id: ChatId(2), name: "Liam".to_owned(), avatar: None },
         ];
-        state.query = "aly".to_owned();
+        state.query = "emm".to_owned();
         let visible = state.visible(&targets);
         assert_eq!(visible.len(), 1);
         assert_eq!(visible[0].name, "Emma");

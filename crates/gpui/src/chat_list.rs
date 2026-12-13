@@ -2324,7 +2324,7 @@ mod tests {
         let rows = snapshot(&model, Locale::En, None, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
         assert_eq!(studio.preview, "~Dani Jones: see you at 7");
-        assert_eq!(highlight_ranges(&studio.preview, "joest"), vec![6..11]);
+        assert_eq!(highlight_ranges(&studio.preview, "jones"), vec![6..11]);
     }
 
     #[test]
