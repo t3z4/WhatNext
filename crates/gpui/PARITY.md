@@ -21451,3 +21451,59 @@ window paint, Windows and macOS.
   feature store-restart test 1 passed, all exit 0.
   Still UNVERIFIED: the flag standings across a
   real restart in a GPU window, Windows and macOS.
+- Live message mutation archive write-through (14
+  Dec 2026, independent critic blocking on the
+  merged live roster): three archive gaps stood
+  behind the roster seed. A non-text own send
+  (media, location, contact, status reply) filed
+  no echo row, so a sent photo vanished from
+  history and search at restart while the roster
+  preview still named it; `file_send_echo` now
+  files the row whole, wire kind, caption,
+  document name and size, GIF mark, view-once
+  mark, status-reply quote, Sending rung and the
+  chat timer expiry, the text send's rule.
+  Message flag mutations moved only the mirror
+  while the reads stand on the archive bits, so
+  `ArchiveAccess` gained targeted writers (one
+  flag bit, edited body, row delete, reaction
+  tally) bound to the store's
+  `update_message_flag`, `set_message_body`,
+  `delete_message` and `set_message_reactions`,
+  each flushing queued batch writes first so a
+  targeted update never misses a row the batch
+  has not filed. Star and pin write locally, on
+  their reports and on their failure restores,
+  the archive-only star included; the view-once
+  opened and voice played bits write on the
+  receipt and local transitions that settle
+  them. Edit, revoke and reactions write the
+  same three ways, the tombstone bit and cleared
+  tally together and restored together; a
+  settled delete-for-me takes the archive row
+  out, while the local verb leaves it standing
+  until the report settles, because the failure
+  restore holds only the mirror snapshot and a
+  removed row could not come back. Three tests
+  lock it: every non-text echo files its row
+  with kind, document name, view-once and expiry
+  whole; each optimistic write and its failure
+  restore reach the targeted writers in order;
+  and a real in-memory store restart pages the
+  star, pin, edited body, both reaction actors,
+  opened view-once, played voice and tombstone
+  back in with the settled delete-for-me gone.
+  No i18n string changed, pin delta zero, pins
+  stand. Lane gate on the Upstash box
+  folk-gpui-archive-wt (balanced-marten-90658,
+  https fetch of the pushed branch at
+  `e4479902`): fmt `--all --check`, clippy
+  `-p gpui-app --all-targets -- -D warnings`,
+  `cargo test -p gpui-app` 1129 passed and 0
+  failed, `cargo check -p gpui-app --features
+  whatsapp,archive`, and the archive feature
+  store-restart test 1 passed, all exit 0. Still
+  UNVERIFIED: the standings across a real restart
+  in a GPU window on the live slot, a mutation
+  landing while its message upsert still stands
+  in a history burst, Windows and macOS.
