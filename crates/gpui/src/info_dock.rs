@@ -962,6 +962,24 @@ fn notifications_explanation(locale: Locale) -> &'static str {
     i18n::t("profile.notifications_body", locale)
 }
 
+/// The explanation the chat lock page paints above its
+/// switch, the egui page whole.
+fn chat_lock_explanation(locale: Locale) -> &'static str {
+    i18n::t("profile.chat_lock_body", locale)
+}
+
+/// The subtitle under the Encryption row: the contact
+/// panel points at verifying the code, the group panel
+/// at more info, the egui rows whole. A channel dock
+/// borrowing the contact anatomy and a broadcast dock
+/// borrowing the group anatomy read with their panel.
+fn encryption_subtitle(locale: Locale, kind: ChatKind) -> &'static str {
+    match kind {
+        ChatKind::Direct | ChatKind::Channel => i18n::t("profile.encryption_verify", locale),
+        ChatKind::Group | ChatKind::Broadcast => i18n::t("profile.encryption_more", locale),
+    }
+}
+
 /// The Help Center article the disappearing page's
 /// Learn more link opens, the egui page whole.
 pub const DISAPPEARING_HELP_URL: &str = "https://faq.whatsapp.com/673193694148537";
@@ -1291,11 +1309,11 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
     )));
     let mut encryption = RowSpec::nav(
         "info-encryption",
-        Icon::Key,
+        Icon::Lock,
         tr(props, "profile.encryption"),
         InfoSubpage::Encryption,
     );
-    encryption.subtitle = Some(tr(props, "profile.messages_encrypted").to_string());
+    encryption.subtitle = Some(encryption_subtitle(props.locale, props.chat.kind).to_string());
     items.push(RootItem::Row(encryption));
     let mut disappearing = RowSpec::nav(
         "info-disappearing",
@@ -1307,7 +1325,7 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
     items.push(RootItem::Row(disappearing));
     let mut lock = RowSpec::nav(
         "info-chat-lock",
-        Icon::Lock,
+        Icon::Shield,
         tr(props, "profile.chat_lock"),
         InfoSubpage::ChatLock,
     );
@@ -2505,7 +2523,7 @@ fn chat_lock_row<T: 'static>(
 ) -> AnyElement {
     let mut spec = RowSpec::nav(
         "info-chat-lock",
-        Icon::Lock,
+        Icon::Shield,
         tr(props, "profile.chat_lock"),
         InfoSubpage::ChatLock,
     );
@@ -2521,11 +2539,11 @@ fn encryption_row<T: 'static>(
 ) -> AnyElement {
     let mut spec = RowSpec::nav(
         "info-encryption",
-        Icon::Key,
+        Icon::Lock,
         tr(props, "profile.encryption"),
         InfoSubpage::Encryption,
     );
-    spec.subtitle = Some(tr(props, "profile.messages_encrypted").to_string());
+    spec.subtitle = Some(encryption_subtitle(props.locale, props.chat.kind).to_string());
     row(props, spec, cx, on_action)
 }
 
@@ -3371,7 +3389,9 @@ fn encryption_body(props: &InfoDockProps<'_>) -> Div {
     body.child(prose(theme, &text))
 }
 
-/// Chat lock page: explanation, then the switch row.
+/// Chat lock page: what the lock does, then the switch
+/// row under the shield the root row carries, the egui
+/// page whole.
 fn chat_lock_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
@@ -3382,13 +3402,13 @@ fn chat_lock_body<T: 'static>(
         .flex()
         .flex_col()
         .child(div().h(px(theme.spacing.s3)))
-        .child(prose(theme, tr(props, "profile.chat_lock_caption")))
+        .child(prose(theme, chat_lock_explanation(props.locale)))
         .child(div().h(px(theme.spacing.s3)))
         .child(row(
             props,
             RowSpec::toggle(
                 "info-chat-lock-toggle",
-                Icon::Lock,
+                Icon::Shield,
                 tr(props, "profile.chat_lock"),
                 props.locked,
                 InfoAction::ToggleChatLock,
@@ -4567,6 +4587,62 @@ mod tests {
         assert_eq!(
             encryption_prose(Locale::Id, true, "Sari", true),
             "Untuk memverifikasi bahwa pesan ke diri Anda sendiri terenkripsi secara end-to-end, pindai atau unggah kode ini di perangkat lain Anda. Anda juga dapat membandingkan angka di atas secara langsung."
+        );
+    }
+
+    /// The Encryption row carries the lock and the
+    /// subtitle its panel names, verify on the contact
+    /// panel and more info on the group panel, the Chat
+    /// lock row and its page switch carry the shield,
+    /// and the page explanation says what the lock does
+    /// in both locales, the egui rows and page whole.
+    #[test]
+    fn lock_and_encryption_rows_carry_the_egui_marks() {
+        assert_eq!(
+            encryption_subtitle(Locale::En, ChatKind::Direct),
+            "Messages are end-to-end encrypted. Click to verify."
+        );
+        assert_eq!(
+            encryption_subtitle(Locale::Id, ChatKind::Direct),
+            "Pesan terenkripsi secara end-to-end. Klik untuk memverifikasi."
+        );
+        assert_eq!(
+            encryption_subtitle(Locale::En, ChatKind::Group),
+            "Messages are end-to-end encrypted. Click for more info."
+        );
+        assert_eq!(
+            encryption_subtitle(Locale::Id, ChatKind::Group),
+            "Pesan terenkripsi end-to-end. Klik untuk info selengkapnya."
+        );
+        assert_eq!(
+            chat_lock_explanation(Locale::En),
+            "When chat lock is on, this chat asks for your chat lock code before it opens."
+        );
+        assert_eq!(
+            chat_lock_explanation(Locale::Id),
+            "Saat kunci chat aktif, chat ini akan meminta kode kunci chat Anda sebelum dibuka."
+        );
+        // The virtual group root carries the same marks
+        // past the virtualization line.
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group");
+        let props = InfoDockProps::new(Theme::dark(), chat);
+        let items = root_items(&props);
+        let row = |id: &'static str| {
+            items
+                .iter()
+                .find_map(|item| match item {
+                    RootItem::Row(spec) if spec.id == id => Some(spec),
+                    _ => None,
+                })
+                .expect("settings row")
+        };
+        assert_eq!(row("info-chat-lock").icon, Icon::Shield);
+        let encryption = row("info-encryption");
+        assert_eq!(encryption.icon, Icon::Lock);
+        assert_eq!(
+            encryption.subtitle.as_deref(),
+            Some("Messages are end-to-end encrypted. Click for more info.")
         );
     }
 

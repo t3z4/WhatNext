@@ -17546,3 +17546,44 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 55 labels lane (branch `feat/gpui-labels49`
+  over batch 54 integration `6bf39c0`), auditing the
+  labels and info dock surfaces against the egui
+  panel. The settings rows painted invented marks:
+  the Chat lock row and its page switch carried the
+  lock, the Encryption row carried the key over one
+  generic subtitle on both panels, and the chat lock
+  page explained itself with a caption no egui page
+  paints, where the egui Chat lock row and switch
+  carry the shield, the Encryption row carries the
+  lock over the verify subtitle on the contact panel
+  and the more-info subtitle on the group panel, and
+  the chat lock page says the chat asks for the lock
+  code before it opens. The rows and the page now
+  paint that anatomy whole, drilling inside the dock
+  as before: the shield on the Chat lock row in the
+  painted body and past the virtualization line
+  alike and on the page switch, the lock on the
+  Encryption row in both standings with the subtitle
+  its panel names, a channel dock borrowing the
+  contact anatomy and a broadcast dock the group
+  anatomy reading with their panel, and the egui
+  explanation above the switch in the drawer locale.
+  One new info dock test locks both subtitles and
+  the explanation in both locales and the shield,
+  lock and group subtitle in the virtual root. No
+  i18n pin moves: the three helper lookup sites over
+  keys the catalog already carried stand where the
+  two generic subtitle sites and the caption site
+  stood, so the pins stand at 3081 checked and 7365
+  dotted, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added, unrecounted here.
+  No gate on this lane: static verification only,
+  the batch gate stands with the coordinator. Still
+  UNVERIFIED: the gate itself, the new test and the
+  pin recount unexecuted, the shield, lock,
+  subtitles and explanation painted live in a real
+  window, the channel and broadcast standings the
+  borrowed anatomies paint, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
