@@ -19883,13 +19883,19 @@ report at `missing_tiles=0` in both. A fourth fix
   string changed and no lookup site was added or
   removed, so the pin delta is zero and the pins stand
   at 3090 checked and 7370 dotted, 1829 central keys
-  and 574 GPUI-only. Lane gate once on the lane box
+  and 574 GPUI-only. Lane gate on the lane box
   (folk-labels49, immense-warthog-00547, https fetch
   reset to the pushed branch head, box paused after):
-  fmt `--all --check` exit 0, clippy
-  `-p gpui-app --all-targets -- -D warnings` clean,
-  and 1093 gpui-app tests passed, 0 failed, the new
-  test named ok in the log. Still UNVERIFIED: the
+  the first run at `affbb34a` failed fmt
+  `--all --check` with exit 1 on four hunks of the
+  new preview code while clippy
+  `-p gpui-app --all-targets -- -D warnings` stayed
+  clean and 1093 gpui-app tests passed; a style
+  commit applied the rustfmt layout and the gate
+  reran green at that head, fmt exit 0, clippy
+  clean, and 1093 gpui-app tests passed, 0 failed,
+  the new test named ok in both logs. Still
+  UNVERIFIED: the
   oblique and monospace previews painting in a real
   GPU window, the platform monospace family resolving
   on Windows and macOS, native-reference pixel pairs
