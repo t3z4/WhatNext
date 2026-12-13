@@ -20904,3 +20904,36 @@ window paint, Windows and macOS.
   native-reference pixel pairs, live community
   behaviour against a real account, GPU window paint
   and frame time, Windows and macOS.
+
+- Calls stage lane (branch `feat/gpui-calls-stage` over
+  `57382f9a`), auditing the stage region against the
+  egui call overlay. The stage control discs sat flat
+  under the pointer until clicked, where the egui discs
+  step their fill on hover through the shared
+  `hover_step` derivation. A non-pending disc now
+  answers hover with that same derivation, 12 percent
+  toward white on a dark fill and toward black on a
+  light one by relative luminance; a pending disc still
+  rests dimmed with no hover, cursor, or click. One
+  new test,
+  `stage_disc_hover_steps_off_every_resting_fill`,
+  pins every resting disc fill in both schemes stepping
+  off its own tone in the derivation direction. No
+  catalog lookup site stands new or retired, so the
+  i18n pins settle unchanged at 3090 checked and 7372
+  dotted, 1830 central keys and 575 GPUI-only, pin
+  delta zero. Gate once thin on the lane box
+  (folk-upstash-73, meet-quagga-71330, fresh clone
+  reset to the lane head, apt deps installed on the
+  box): fmt `--all --check` clean after one format
+  spot in the hover chain, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and the gpui-app tests 1112 passed and 0 failed
+  (2 ignored doc tests), the one new test included.
+  Still UNVERIFIED: a live call stage against a real
+  account, call media, camera, and OS audio, which
+  have no backend yet, the egui pressed step and ring
+  pulse on the discs, native reference pixel pairs
+  for the stage, GPU window paint and frame time,
+  live QR pairing, Windows and macOS. No parity map
+  item rises to checked on this lane.
