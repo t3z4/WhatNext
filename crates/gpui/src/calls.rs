@@ -4689,6 +4689,19 @@ fn picker_row<T: 'static>(
     node.apply(row)
 }
 
+/// The shared dialpad construction's off-ladder steps, the
+/// egui ui-kit tokens verbatim (`DIALPAD_FIELD_RADIUS`,
+/// `DIALPAD_SUBTITLE_SIZE`, `KEY_SUB_SIZE`): the number
+/// field corners at 10, its subtitle at 13, and the key
+/// letter groups at 11. The field text itself rides the
+/// theme dialog body step, the same 15 the egui field
+/// paints. Named here so the sheet cannot drift back onto
+/// the neighbouring ladder steps (small radius 12, body2
+/// 14, micro text 10, body 16).
+const DIAL_FIELD_RADIUS: f32 = 10.0;
+const DIAL_SUBTITLE_SIZE: f32 = 13.0;
+const DIAL_KEY_SUB_SIZE: f32 = 11.0;
+
 /// The dialpad keys in native order: digit with its letter
 /// group, then plus, zero, backspace.
 const DIAL_KEYS: [(&str, &str); 12] = [
@@ -4751,7 +4764,7 @@ fn dialpad_sheet<T: 'static>(
                 .px(px(theme.spacing.s3))
                 .flex()
                 .items_center()
-                .rounded(px(theme.radius.small))
+                .rounded(px(DIAL_FIELD_RADIUS))
                 .border_1()
                 .border_color(colors.accent.gpui())
                 .child(
@@ -4759,7 +4772,7 @@ fn dialpad_sheet<T: 'static>(
                         .flex_1()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(theme.type_scale.body))
+                        .text_size(px(theme.type_scale.dialog_body))
                         .text_color(
                             if dial.number.is_empty() {
                                 colors.text_secondary
@@ -4778,7 +4791,7 @@ fn dialpad_sheet<T: 'static>(
         .child(
             div().pt(px(theme.spacing.s2)).flex().justify_center().child(
                 div()
-                    .text_size(px(theme.type_scale.body2))
+                    .text_size(px(DIAL_SUBTITLE_SIZE))
                     .text_color(colors.text_secondary.gpui())
                     .child(s("chats.enter_phone_start", locale).to_owned()),
             ),
@@ -4861,7 +4874,10 @@ fn dial_key<T: 'static>(
             )
             .when(!sub.is_empty(), |col| {
                 col.child(
-                    div().text_size(px(10.0)).text_color(colors.text_secondary.gpui()).child(sub),
+                    div()
+                        .text_size(px(DIAL_KEY_SUB_SIZE))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(sub),
                 )
             })
             .into_any_element()
@@ -4881,6 +4897,25 @@ fn dial_key<T: 'static>(
             on_action(this, CallsAction::DialKey(main), cx);
         }));
     node.apply(key)
+}
+
+#[cfg(test)]
+mod dialpad_metrics_tests {
+    use super::{DIAL_FIELD_RADIUS, DIAL_KEY_SUB_SIZE, DIAL_SUBTITLE_SIZE};
+    use crate::theme::Theme;
+
+    #[test]
+    fn dialpad_metrics_hold_the_shared_construction_steps() {
+        // The egui ui-kit dialpad tokens, literal for
+        // literal, off the neighbouring ladder steps.
+        assert_eq!(DIAL_FIELD_RADIUS, 10.0);
+        assert_eq!(DIAL_SUBTITLE_SIZE, 13.0);
+        assert_eq!(DIAL_KEY_SUB_SIZE, 11.0);
+        let theme = Theme::dark();
+        assert_ne!(DIAL_FIELD_RADIUS, theme.radius.small);
+        assert_ne!(DIAL_SUBTITLE_SIZE, theme.type_scale.body2);
+        assert_eq!(theme.type_scale.dialog_body, 15.0);
+    }
 }
 
 /// The create call-link dialog. Before creation: the kind

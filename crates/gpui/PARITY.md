@@ -20905,6 +20905,42 @@ window paint, Windows and macOS.
   behaviour against a real account, GPU window paint
   and frame time, Windows and macOS.
 
+- Calls dialpad lane (branch
+  `feat/gpui-calls-dialpad` over `57382f9a`),
+  auditing the sheets and dialpad region against
+  the egui dialpad. The number field stood on the
+  neighbouring ladder steps, small radius 12, body
+  16 and body2 14, and the key letter groups at
+  micro 10, where the shared construction holds
+  its own off-ladder tokens. The field corners
+  now take the egui `DIALPAD_FIELD_RADIUS` 10,
+  the field text the dialog body step 15 the egui
+  `BODY_SIZE` paints, the subtitle the egui
+  `DIALPAD_SUBTITLE_SIZE` 13, and the key letter
+  groups the egui `KEY_SUB_SIZE` 11, each named
+  in the region so the sheet cannot drift back.
+  One new test,
+  `dialpad_metrics_hold_the_shared_construction_steps`,
+  pins the three tokens literal for literal and
+  off the neighbouring steps. No catalog lookup
+  site stands new or retired, so the i18n pins
+  settle unchanged at 3090 checked and 7372
+  dotted, pin delta zero. Gate once thin on the
+  lane box (folk-calls-dialpad-fin,
+  organic-grizzly-45557, fresh box after the
+  assigned paused box refused to resume, apt deps
+  installed on the box, clone reset to the lane
+  head): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1112 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. Still UNVERIFIED: the dialpad painted
+  against a real account in light and dark,
+  native reference pixel pairs and numeric visual
+  diff for the sheet, placing a call from the
+  dialpad, GPU window paint and frame time, live
+  QR pairing, Windows and macOS. No parity map
+  item rises to checked on this lane.
 - Calls link and invite lane (branch
   `feat/gpui-calls-link` over `57382f9a`), auditing
   the link and invite region against the egui call
