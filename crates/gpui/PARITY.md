@@ -18688,3 +18688,44 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Home round new chat lane (branch
+  `feat/gpui-home-newchat` over batch 57 integration
+  `e0c7c55c`), auditing the picker lookup row against
+  the egui picker. The row stood again over its own
+  key-required line, so a handle whose answer already
+  demanded its username key offered a second resolve
+  that could only earn the same demand, and the
+  keyboard order carried the row while its check was
+  in flight even though the paint stood it down, so
+  Enter dispatched a second check; the egui
+  `username_lookup_block` in
+  `crates/app/src/rich_ui/menus/new_chat.rs` offers
+  its row only while no check stands and no
+  key-required answer stands for the typed handle,
+  with `same_username` making the `@` and letter case
+  presentation, not identity. `Lookup::offers_row`
+  now carries that one condition for both the paint
+  and the keyboard order: never while checking, never
+  again for the key-demanding handle in any spelling,
+  still offered after a not-found or failed answer so
+  the lookup can be retried, and a key demand for one
+  handle never blocks the next. One new test locks
+  the standing across idle, checking, key-required,
+  not-found and failed for a username and a number.
+  No i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829 central
+  keys and 574 GPUI-only. Lane gate on the Upstash
+  box folk-conv49 (intimate-poodle-81498) from the
+  pushed branch: fmt `--all --check` clean after one
+  format fix, clippy `-p gpui-app --all-targets
+  -D warnings` clean, and the full `cargo test
+  -p gpui-app` run at 1069 passed with 1 failed, the
+  dotted-literal pin naming the new test's dotted
+  fixture handles; the fixtures went undotted and the
+  rerun of the failed pin beside the new test passed
+  2 of 2, the rest of the suite not rerun whole.
+  Still UNVERIFIED: a key-required answer standing
+  live over the picker in a real window,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
