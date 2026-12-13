@@ -12237,8 +12237,7 @@ impl BackendPort for LiveBackend {
         });
         archive.gif_playback = gif_playback;
         if matches!(media.kind, OutgoingMediaKind::Document | OutgoingMediaKind::Audio) {
-            archive.document_name =
-                media.file_name.clone().filter(|name| !name.trim().is_empty());
+            archive.document_name = media.file_name.clone().filter(|name| !name.trim().is_empty());
         }
         let echo = self.file_send_echo(
             chat_id,
@@ -23741,7 +23740,10 @@ mod tests {
             )
         };
         live.apply_wire_event(WireEvent::MessageUpsert(text(
-            "m1", "keep this", 1_700_000_300, false,
+            "m1",
+            "keep this",
+            1_700_000_300,
+            false,
         )));
         live.apply_wire_event(WireEvent::MessageUpsert(text("m2", "before", 1_700_000_310, true)));
         let mut view_once = text("m3", "", 1_700_000_320, false);
@@ -23762,10 +23764,16 @@ mod tests {
         };
         live.apply_wire_event(WireEvent::MessageUpsert(voice));
         live.apply_wire_event(WireEvent::MessageUpsert(text(
-            "m5", "take it back", 1_700_000_340, true,
+            "m5",
+            "take it back",
+            1_700_000_340,
+            true,
         )));
         live.apply_wire_event(WireEvent::MessageUpsert(text(
-            "m6", "only for me", 1_700_000_350, false,
+            "m6",
+            "only for me",
+            1_700_000_350,
+            false,
         )));
         let id_of = |live: &LiveBackend, body: &str| {
             live.messages(chat_id)
