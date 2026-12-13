@@ -368,16 +368,20 @@ impl ComposerState {
 
     /// Replace completed emoticons with emoji in place,
     /// the Settings > Chats conversion, keeping the
-    /// cursor at the same logical spot: the replaced
-    /// prefix up to the cursor names its new offset.
-    /// Returns whether anything converted.
+    /// cursor and the anchor at the same logical spot.
+    /// An offset inside a converted spelling lands after
+    /// the emoji, before any trailing punctuation: the
+    /// egui field keeps its caret as a character index
+    /// through the same conversion, so a caret restored
+    /// inside a spelling by undo never lands inside the
+    /// emoji's bytes. Returns whether anything converted.
     pub fn replace_emoticons_in_place(&mut self) -> bool {
         let replaced = replace_emoticons(&self.text);
         if replaced == self.text {
             return false;
         }
-        let cursor = replace_emoticons(&self.text[..self.head]).len();
-        let anchor = replace_emoticons(&self.text[..self.anchor]).len();
+        let cursor = emoticon_mapped_offset(&self.text, self.head);
+        let anchor = emoticon_mapped_offset(&self.text, self.anchor);
         self.text = replaced;
         self.head = cursor.min(self.text.len());
         self.anchor = anchor.min(self.text.len());
@@ -1608,26 +1612,68 @@ const EMOTICONS: &[(&str, &str)] = &[
 pub fn replace_emoticons(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for chunk in text.split_inclusive(char::is_whitespace) {
-        let (token, rest) = match chunk.find(char::is_whitespace) {
-            Some(at) => chunk.split_at(at),
-            None => (chunk, ""),
-        };
-        const SENTENCE_PUNCT: [char; 4] = ['.', ',', '!', '?'];
-        let trail_at = token
-            .find(|c| SENTENCE_PUNCT.contains(&c))
-            .filter(|at| token[*at..].chars().all(|c| SENTENCE_PUNCT.contains(&c)))
-            .unwrap_or(token.len());
-        let (core, trail) = token.split_at(trail_at);
-        match EMOTICONS.iter().find(|(spelling, _)| *spelling == core) {
-            Some((_, emoji)) => {
+        let (core, trail, rest, emoji) = emoticon_chunk(chunk);
+        match emoji {
+            Some(emoji) => {
                 out.push_str(emoji);
                 out.push_str(trail);
             }
-            None => out.push_str(token),
+            None => {
+                out.push_str(core);
+                out.push_str(trail);
+            }
         }
         out.push_str(rest);
     }
     out
+}
+
+/// One whitespace-delimited chunk split for the conversion:
+/// the token core, its trailing sentence punctuation, the
+/// whitespace that closed the chunk, and the emoji the core
+/// converts to when it is exactly one spelling.
+fn emoticon_chunk(chunk: &str) -> (&str, &str, &str, Option<&'static str>) {
+    let (token, rest) = match chunk.find(char::is_whitespace) {
+        Some(at) => chunk.split_at(at),
+        None => (chunk, ""),
+    };
+    const SENTENCE_PUNCT: [char; 4] = ['.', ',', '!', '?'];
+    let trail_at = token
+        .find(|c| SENTENCE_PUNCT.contains(&c))
+        .filter(|at| token[*at..].chars().all(|c| SENTENCE_PUNCT.contains(&c)))
+        .unwrap_or(token.len());
+    let (core, trail) = token.split_at(trail_at);
+    let emoji = EMOTICONS.iter().find(|(spelling, _)| *spelling == core).map(|(_, e)| *e);
+    (core, trail, rest, emoji)
+}
+
+/// The byte offset `offset` in `text` stands at once
+/// [`replace_emoticons`] has run over it. Offsets outside a
+/// converted spelling shift by the length change before
+/// them; an offset inside one lands after the emoji and
+/// before its trailing punctuation, so the mapped offset
+/// always stands on a grapheme boundary of the new text.
+fn emoticon_mapped_offset(text: &str, offset: usize) -> usize {
+    let offset = offset.min(text.len());
+    let mut old_start = 0usize;
+    let mut new_start = 0usize;
+    for chunk in text.split_inclusive(char::is_whitespace) {
+        let (core, trail, rest, emoji) = emoticon_chunk(chunk);
+        let new_len = emoji.map_or(core.len(), str::len) + trail.len() + rest.len();
+        if offset <= old_start + chunk.len() {
+            let inside = offset - old_start;
+            return match emoji {
+                Some(emoji) if inside > 0 && inside < core.len() => new_start + emoji.len(),
+                Some(emoji) if inside >= core.len() => {
+                    new_start + emoji.len() + (inside - core.len())
+                }
+                _ => new_start + inside,
+            };
+        }
+        old_start += chunk.len();
+        new_start += new_len;
+    }
+    new_start
 }
 
 #[cfg(test)]
@@ -2158,5 +2204,48 @@ mod tests {
         assert_eq!(composer.text(), "hi \u{1f642}");
         assert_eq!(composer.cursor(), composer.text().len());
         assert!(!composer.replace_emoticons_in_place());
+    }
+
+    #[test]
+    fn emoticon_conversion_keeps_offsets_on_grapheme_boundaries() {
+        // Undo restores the caret inside the spelling, and
+        // the conversion that follows the undo lands it
+        // after the emoji, never inside its bytes.
+        let mut composer = state("hi :) yo");
+        composer.set_selection(4, 4);
+        assert!(composer.delete_forward());
+        assert_eq!(composer.text(), "hi : yo");
+        assert!(composer.undo());
+        assert_eq!(composer.cursor(), 4);
+        assert!(composer.replace_emoticons_in_place());
+        assert_eq!(composer.text(), "hi \u{1f642} yo");
+        assert_eq!(composer.cursor(), 7);
+        assert_eq!(composer.selected_text(), "");
+        composer.move_left(false);
+        assert_eq!(composer.cursor(), 3);
+
+        // A selection anchored inside the spelling keeps
+        // its head past the space, and the trail of
+        // sentence punctuation stays behind the caret.
+        let mut composer = state("hi :) yo");
+        composer.set_selection(4, 6);
+        assert!(composer.replace_emoticons_in_place());
+        assert_eq!(composer.anchor(), 7);
+        assert_eq!(composer.cursor(), 8);
+        assert_eq!(composer.selected_text(), " ");
+
+        let mut composer = state("ok :). yes");
+        composer.set_selection(4, 4);
+        assert!(composer.replace_emoticons_in_place());
+        assert_eq!(composer.text(), "ok \u{1f642}. yes");
+        assert_eq!(composer.cursor(), 7);
+
+        // The heart is two grapheme parts, and a caret
+        // inside its spelling lands after both.
+        let mut composer = state("a <3 b");
+        composer.set_selection(3, 3);
+        assert!(composer.replace_emoticons_in_place());
+        assert_eq!(composer.text(), "a \u{2764}\u{fe0f} b");
+        assert_eq!(composer.cursor(), 8);
     }
 }
