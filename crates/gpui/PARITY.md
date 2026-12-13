@@ -20576,3 +20576,51 @@ window paint, Windows and macOS.
   reference pixel pairs, GPU window paint and frame
   time, live QR pairing, Windows and macOS. No parity
   map item rises on this lane.
+
+- Live-gaps lane (branch `fix/gpui-live-gaps` over
+  `3aaa96e`, PR #665), closing the four gaps the 13 Dec
+  live session left unproven. A reply restored from
+  history dropped its quote whole (the live path filed
+  quoted id, sender and body, the history path filed
+  none); history translation now carries the quote the
+  same way. A round video note arrived in its own wire
+  slot (`ptvMessage`) and was flattened into an
+  ordinary video; the marker now travels as
+  `video_note` through the backend contract, the
+  archive and the model, and the bubble paints the
+  square round tile with no caption line, the meta
+  under it, and a Video note preview and quote label.
+  An outgoing reaction got no success echo from the
+  real backend, so the optimistic write stayed pending
+  forever; the backend now emits the same
+  ReactionUpdate actor Me echo the fake backend sent
+  and the UI settles on. Read receipts were gated on
+  the local read-receipts setting, suppressing the
+  read-self sync and every group receipt, and group
+  receipts named no participant; receipts now always
+  go (the library downgrades direct chats itself),
+  grouped by author in groups, status receipts
+  likewise, and a refused receipt in the backend is
+  spoken instead of swallowed. Seven new or extended
+  tests pin the history quote, the video-note flag on
+  both slots, its archive round trip, the incoming
+  reply quote, the round-note identity, receipts with
+  the setting off, and group receipts by sender. The
+  one new catalog key (`message.video_note`, both
+  locales) moves the pins to 3090 checked and 7372
+  dotted, 1830 central keys and 575 GPUI-only,
+  recounted by the lane gate. Gate thin on the lane
+  box (folk-upstash-41, mighty-ferret-60697) at
+  `7819a90`: fmt `--all --check` clean, clippy
+  `-p backend -p store -p gpui-app --all-targets --
+  -D warnings` clean, backend and store tests 640
+  passed and 0 failed, gpui-app tests 1102 passed
+  with the five i18n pin tests failing on the new
+  key, repinned and rerun 17 of 17 i18n tests green
+  for 1107 in all, check `-p gpui-app --features
+  whatsapp` exit 0. Still UNVERIFIED live: a reply
+  arriving from the second number, blue ticks seen on
+  the sender, a Read receipt arriving, the round tile
+  painted against a native frame, GPU window paint
+  and frame time, Windows and macOS. No parity map
+  item rises to checked on this lane.
