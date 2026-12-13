@@ -19622,3 +19622,40 @@ report at `missing_tiles=0` in both. A fourth fix
   live composer behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Drawer round contact lane (branch
+  `feat/gpui-drawer-contact` over gpui `b736cefd`),
+  auditing the contact identity block against the
+  egui profile header. The drawer painted the name
+  alone: a verified contact, business, group or
+  channel carried no badge beside its identity name,
+  where the egui header centres the name and its
+  verified badge as one unit, the 16 pt check disc
+  one item gap past the name. The identity name now
+  stands in that row whole, the badge in the badge
+  fill from the chat record's own verified standing
+  alone, and the name truncates into the width the
+  badge leaves instead of painting past the drawer
+  edges. One new test,
+  `identity_badge_stands_from_the_chat_verified_standing`,
+  locks the verified and unverified cases across
+  direct, group, channel and broadcast kinds. No
+  i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on the
+  Upstash box folk-conv49 (intimate-poodle-81498,
+  https fetch reset to the pushed branch at
+  `0784f827`, box paused after; the first gate run
+  finished in the box but its output was lost to
+  the client read timeout, so the gate was rerun
+  detached to a box log and read from there): fmt
+  `--all --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0, and
+  `cargo test -p gpui-app` 1088 passed, 0 failed
+  (2 ignored doc tests), the new test named ok in
+  the log. Still UNVERIFIED: the badge beside a
+  verified name in a real GPU window over a real
+  account, native-reference pixel pairs for the
+  contact drawer, live QR pairing, Windows and
+  macOS. The parity map section 5 contact info
+  item stands unchecked.

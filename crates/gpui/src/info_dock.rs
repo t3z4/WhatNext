@@ -1655,6 +1655,14 @@ fn username_line(chat: &Chat) -> Option<String> {
         .map(|name| format!("@{name}"))
 }
 
+/// Whether the verified badge stands beside the identity
+/// name: the chat record's own verified standing whole,
+/// the egui profile header read, which badges every kind
+/// that carries the standing and no other.
+fn identity_badge_stands(chat: &Chat) -> bool {
+    chat.verified
+}
+
 /// Centred identity block: avatar, name, subtitle, then the
 /// Audio / Video / Search action circles.
 fn identity<T: 'static>(
@@ -1696,7 +1704,35 @@ fn identity_weak<T: 'static>(
             AVATAR,
             chat.avatar_seed,
         ))
-        .child(div().pt(px(theme.spacing.s2)).text_size(px(theme.type_scale.heading)).child(title))
+        // The name and its verified badge centre as one
+        // unit, the egui title group whole: the badge is
+        // the 16 pt check disc in the badge fill one item
+        // gap past the name, and the name truncates into
+        // the width the badge leaves instead of painting
+        // past the drawer edges.
+        .child(
+            div()
+                .pt(px(theme.spacing.s2))
+                .max_w_full()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_size(px(theme.type_scale.heading))
+                        .child(title),
+                )
+                .when(identity_badge_stands(chat), |row| {
+                    row.child(div().flex_none().child(icons::element(
+                        Icon::Verified,
+                        16.0,
+                        theme.colors.badge_bg,
+                        true,
+                    )))
+                }),
+        )
         .when(!chat.subtitle.is_empty(), |block| {
             block.child(
                 div()
@@ -4553,6 +4589,33 @@ mod tests {
         chat.kind = ChatKind::Group;
         chat.username = Some("sarah_miller".to_owned());
         assert_eq!(username_line(&chat), None, "a group dock carries no line");
+    }
+
+    /// The verified badge stands beside the identity
+    /// name from the chat's own verified standing alone,
+    /// on every kind that carries it, the egui profile
+    /// header whole: a verified contact, group or
+    /// channel badges, an unverified one never does.
+    #[test]
+    fn identity_badge_stands_from_the_chat_verified_standing() {
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct)
+            .expect("demo model carries a direct chat")
+            .clone();
+        chat.verified = true;
+        assert!(identity_badge_stands(&chat), "a verified contact badges");
+        chat.verified = false;
+        assert!(!identity_badge_stands(&chat), "an unverified contact paints no badge");
+        for kind in [ChatKind::Group, ChatKind::Channel, ChatKind::Broadcast] {
+            chat.kind = kind;
+            chat.verified = true;
+            assert!(identity_badge_stands(&chat), "a verified {kind:?} badges");
+            chat.verified = false;
+            assert!(!identity_badge_stands(&chat), "an unverified {kind:?} paints no badge");
+        }
     }
 
     #[test]
