@@ -440,6 +440,10 @@ struct MessageData {
     /// clip still loops in later sessions.
     #[serde(default)]
     gif_playback: bool,
+    /// A video note's round-bubble flag, archived with the
+    /// message so the note stays round in later sessions.
+    #[serde(default)]
+    video_note: bool,
     /// A sticker's animation flags, archived with the message
     /// so its badge stays honest in later sessions.
     #[serde(default)]

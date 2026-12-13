@@ -1246,6 +1246,13 @@ impl CommunitiesState {
         use CommunitiesAction as A;
         match action {
             A::Back => {
+                // A create in flight holds its page: the
+                // egui form closes on dispatch, so no door
+                // here may leave or edit the draft the
+                // settlement will clear or fail in place.
+                if self.create_pending && self.page == Page::Create {
+                    return true;
+                }
                 self.page = Page::Overview;
                 self.sheet = Sheet::None;
                 self.create_error = None;
@@ -1282,6 +1289,11 @@ impl CommunitiesState {
                 true
             }
             A::FocusField(field) => {
+                if self.create_pending
+                    && matches!(field, Field::CreateName | Field::CreateDescription)
+                {
+                    return true;
+                }
                 self.focused = Some(field);
                 true
             }
@@ -1406,10 +1418,10 @@ impl CommunitiesState {
                 self.sheet = Sheet::None;
                 false
             }
+            A::PickCreatePhoto => self.create_pending,
             A::OpenChat(_)
             | A::RetryLoad
             | A::OpenExamples
-            | A::PickCreatePhoto
             | A::FetchInvite
             | A::CopyInvite(_)
             | A::ResetInvite => false,
@@ -3099,7 +3111,7 @@ fn create_body<T: 'static>(
         .gap(px(theme.spacing.s3));
     if props.live_mode {
         let label = s("community.add_photo", locale).to_owned();
-        let node = a11y::button(label.clone());
+        let node = a11y::button(label.clone()).with_disabled(state.create_pending);
         let disc: AnyElement = match props.create_photo {
             Some(source) => avatar(theme, "", Some(source), CREATE_PHOTO),
             None => div()
@@ -3118,23 +3130,24 @@ fn create_body<T: 'static>(
                 ))
                 .into_any_element(),
         };
-        let step = div()
+        let mut step = div()
             .id("communities-create-photo")
             .flex()
             .flex_col()
             .items_center()
             .gap(px(theme.spacing.s1))
-            .cursor_pointer()
             .child(disc)
             .child(
                 div()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.accent.gpui())
                     .child(label),
-            )
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            );
+        if !state.create_pending {
+            step = step.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, CommunitiesAction::PickCreatePhoto, cx);
             }));
+        }
         body = body.child(node.apply(step));
     }
     body = body
@@ -4139,9 +4152,18 @@ mod tests {
         assert!(!state.apply(CommunitiesAction::SubmitCreate));
         assert!(state.create_pending);
         assert!(state.apply(CommunitiesAction::SubmitCreate), "double press waits");
+        // The pending create holds the whole form, not
+        // just its buttons: no leaving, no field focus,
+        // no new photo pick until it settles.
+        assert!(state.apply(CommunitiesAction::Back));
+        assert_eq!(state.page, Page::Create, "back waits for the settlement");
+        assert!(state.apply(CommunitiesAction::FocusField(Field::CreateName)));
+        assert_eq!(state.focused, None, "create fields rest while pending");
+        assert!(state.apply(CommunitiesAction::PickCreatePhoto), "photo pick waits");
         state.note_create_failed("server said no".to_owned());
         assert!(!state.create_pending);
         assert_eq!(state.create_name, "  Weekend  ", "draft stands for retry");
+        assert!(!state.apply(CommunitiesAction::PickCreatePhoto), "doors reopen on failure");
         assert!(!state.apply(CommunitiesAction::SubmitCreate));
         state.note_create_settled();
         assert_eq!(state.page, Page::Overview);
