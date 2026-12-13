@@ -444,7 +444,8 @@ pub struct MemberRow {
     /// Display name, or the phone number when no name is
     /// known.
     pub label: String,
-    /// About or phone line under the name, when known.
+    /// Phone number for the trailing column, under the
+    /// admin pill, when resolved.
     pub detail: Option<String>,
     /// Community admin: the Group admin tag stands.
     pub admin: bool,
@@ -703,9 +704,9 @@ pub fn member_detail(address: &str, label: &str) -> Option<String> {
 
 /// One member row's painted lines: the name (You for the
 /// self row), the member's own label beside it, and the
-/// detail line under it. The label and the detail are
-/// separate facts and both paint, the egui member row;
-/// neither replaces the other.
+/// number for the trailing column. The label and the
+/// number are separate facts and both paint, the egui
+/// member row; neither replaces the other.
 fn member_lines(
     member: &MemberRow,
     is_self: bool,
@@ -726,11 +727,11 @@ fn member_a11y_label(member: &MemberRow, is_self: bool, locale: Locale) -> Strin
     if let Some(label) = label {
         parts.push(label);
     }
-    if let Some(detail) = detail {
-        parts.push(detail);
-    }
     if member.admin {
         parts.push(s("profile.group_admin", locale).to_owned());
+    }
+    if let Some(detail) = detail {
+        parts.push(detail);
     }
     parts.join(", ")
 }
@@ -1245,6 +1246,13 @@ impl CommunitiesState {
         use CommunitiesAction as A;
         match action {
             A::Back => {
+                // A create in flight holds its page: the
+                // egui form closes on dispatch, so no door
+                // here may leave or edit the draft the
+                // settlement will clear or fail in place.
+                if self.create_pending && self.page == Page::Create {
+                    return true;
+                }
                 self.page = Page::Overview;
                 self.sheet = Sheet::None;
                 self.create_error = None;
@@ -1281,6 +1289,11 @@ impl CommunitiesState {
                 true
             }
             A::FocusField(field) => {
+                if self.create_pending
+                    && matches!(field, Field::CreateName | Field::CreateDescription)
+                {
+                    return true;
+                }
                 self.focused = Some(field);
                 true
             }
@@ -1405,10 +1418,10 @@ impl CommunitiesState {
                 self.sheet = Sheet::None;
                 false
             }
+            A::PickCreatePhoto => self.create_pending,
             A::OpenChat(_)
             | A::RetryLoad
             | A::OpenExamples
-            | A::PickCreatePhoto
             | A::FetchInvite
             | A::CopyInvite(_)
             | A::ResetInvite => false,
@@ -1975,11 +1988,44 @@ fn group_row<T: 'static>(
     div().child(node.apply(row))
 }
 
+/// The member row's admin pill height, the egui row's
+/// 18 pt pill, fully rounded at half its height. The
+/// info dock member row carries the same pill; the two
+/// rows never drift apart.
+const MEMBER_ADMIN_PILL_H: f32 = 18.0;
+/// The admin pill's text step, the egui micro size.
+const MEMBER_ADMIN_PILL_TEXT: f32 = 10.0;
+
+/// One piece of the member row's trailing column, in
+/// paint order: the filled Group admin pill on top, the
+/// phone number under it, both right aligned, the egui
+/// `dock_member_row_labeled` anatomy. The number never
+/// rides under the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MemberTrailing {
+    AdminPill,
+    Number(String),
+}
+
+/// The trailing column for one member: the pill for an
+/// admin, the number when one resolved, neither for a
+/// plain member with no number.
+fn member_trailing(admin: bool, detail: Option<String>) -> Vec<MemberTrailing> {
+    let mut trailing = Vec::new();
+    if admin {
+        trailing.push(MemberTrailing::AdminPill);
+    }
+    if let Some(number) = detail {
+        trailing.push(MemberTrailing::Number(number));
+    }
+    trailing
+}
+
 /// One member row: avatar, name (You for the self row)
-/// with the member's own label beside it, the detail
-/// line under the name, the Group admin tag trailing,
-/// and for admins the kebab menu against everyone but
-/// themselves. Label and detail both paint, the egui
+/// with the member's own label beside it, the trailing
+/// column (admin pill over the phone number), and for
+/// admins the kebab menu against everyone but
+/// themselves. Label and number both paint, the egui
 /// member row.
 #[allow(clippy::too_many_arguments)]
 fn member_row<T: 'static>(
@@ -2022,24 +2068,7 @@ fn member_row<T: 'static>(
                 .child(label),
         );
     }
-    let mut text = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.half))
-        .child(name_line);
-    if let Some(line) = detail {
-        text = text.child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(line),
-        );
-    }
+    let text = div().flex_1().min_w(px(0.0)).overflow_hidden().flex().flex_col().child(name_line);
     let mut row = div()
         .id(("communities-member", position))
         .min_h(px(ROW_H))
@@ -2050,18 +2079,32 @@ fn member_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .child(avatar(theme, &member.label, member.photo.as_ref(), AVATAR))
         .child(text);
-    if member.admin {
-        row = row.child(
-            div()
-                .flex_none()
-                .px(px(theme.spacing.s1_5))
-                .py(px(theme.spacing.half))
-                .rounded(px(theme.radius.tiny))
-                .bg(colors.chip_active.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.accent.gpui())
-                .child(s("profile.group_admin", locale).to_owned()),
-        );
+    let trailing = member_trailing(member.admin, detail);
+    if !trailing.is_empty() {
+        let mut column =
+            div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.half));
+        for piece in trailing {
+            column = column.child(match piece {
+                MemberTrailing::AdminPill => div()
+                    .flex_none()
+                    .h(px(MEMBER_ADMIN_PILL_H))
+                    .px(px(MEMBER_ADMIN_PILL_H / 2.0))
+                    .rounded(px(MEMBER_ADMIN_PILL_H / 2.0))
+                    .bg(colors.accent.gpui())
+                    .flex()
+                    .items_center()
+                    .text_size(px(MEMBER_ADMIN_PILL_TEXT))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.on_accent.gpui())
+                    .child(s("profile.group_admin", locale).to_owned()),
+                MemberTrailing::Number(number) => div()
+                    .flex_none()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_faint.gpui())
+                    .child(number),
+            });
+        }
+        row = row.child(column);
     }
     if own_admin && !is_self {
         row = row.child(icon_button(
@@ -2551,10 +2594,20 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
     // Groups you're in: the announcement group opens the
     // section (native files it here, not in a section of
     // its own), captioned with the chat-list note, then
-    // the joined groups.
-    items.push(HomeItem::Section(s("community.your_groups", locale).to_owned()));
-    items.push(HomeItem::Caption(s("community.shown_in_chat_list", locale).to_owned()));
+    // the joined groups. The chrome waits for a row to
+    // stand under it: a community whose announcement and
+    // groups have not resolved paints no empty section,
+    // and the chat-list caption stands only over rows
+    // the chat list actually shows, never over the
+    // archive alone.
     let active = community.active_groups();
+    let archived = community.archived_groups();
+    if community.announcement.is_some() || !active.is_empty() || !archived.is_empty() {
+        items.push(HomeItem::Section(s("community.your_groups", locale).to_owned()));
+        if community.announcement.is_some() || !active.is_empty() {
+            items.push(HomeItem::Caption(s("community.shown_in_chat_list", locale).to_owned()));
+        }
+    }
     if let Some(announcement) = &community.announcement {
         items.push(HomeItem::Group {
             id: ("communities-announcement", 0),
@@ -2582,7 +2635,6 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
     // Archived subgroups sit behind the See archive
     // expander, the native partition: still the user's
     // groups, just filed away.
-    let archived = community.archived_groups();
     if !archived.is_empty() {
         let open = state.archive_open(&community.id);
         items.push(HomeItem::ArchiveToggle { open });
@@ -3082,7 +3134,7 @@ fn create_body<T: 'static>(
         .gap(px(theme.spacing.s3));
     if props.live_mode {
         let label = s("community.add_photo", locale).to_owned();
-        let node = a11y::button(label.clone());
+        let node = a11y::button(label.clone()).with_disabled(state.create_pending);
         let disc: AnyElement = match props.create_photo {
             Some(source) => avatar(theme, "", Some(source), CREATE_PHOTO),
             None => div()
@@ -3101,23 +3153,24 @@ fn create_body<T: 'static>(
                 ))
                 .into_any_element(),
         };
-        let step = div()
+        let mut step = div()
             .id("communities-create-photo")
             .flex()
             .flex_col()
             .items_center()
             .gap(px(theme.spacing.s1))
-            .cursor_pointer()
             .child(disc)
             .child(
                 div()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.accent.gpui())
                     .child(label),
-            )
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            );
+        if !state.create_pending {
+            step = step.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, CommunitiesAction::PickCreatePhoto, cx);
             }));
+        }
         body = body.child(node.apply(step));
     }
     body = body
@@ -3560,12 +3613,60 @@ fn confirm_sheet<T: 'static>(
     sheet(props, title, true, body.into_any_element(), cx, on_action)
 }
 
+/// Whether a parked sheet's subject and the authority
+/// it needs still stand in the data painting now. Live
+/// updates can land under an open sheet: the member is
+/// removed by another admin, the group is unlinked, the
+/// community is deactivated or left on the phone, or
+/// own admin is revoked. The menus already resolve
+/// their subject or paint nothing; the confirmations
+/// painted on regardless, naming an empty community
+/// and dispatching against a subject that is gone, so
+/// every sheet but the join dialog answers here first.
+/// Unlink, member and deactivate sheets are admin
+/// doors, the egui sections that open them; leaving
+/// needs only the community itself.
+fn sheet_subject_stands(
+    sheet: &Sheet,
+    community: Option<&Community>,
+    is_self: impl Fn(&str) -> bool,
+) -> bool {
+    let group_stands = |group_id: &str| {
+        community.is_some_and(|community| {
+            community.own_admin && community.groups.iter().any(|group| group.id == group_id)
+        })
+    };
+    let member_stands = |address: &str| {
+        community.is_some_and(|community| {
+            community.own_admin
+                && !is_self(address)
+                && community.members.iter().any(|member| member.address == address)
+        })
+    };
+    match sheet {
+        Sheet::None | Sheet::JoinLink => true,
+        Sheet::GroupMenu { group_id } | Sheet::ConfirmUnlink { group_id, .. } => {
+            group_stands(group_id)
+        }
+        Sheet::MemberMenu { address } | Sheet::ConfirmRemoveMember { address, .. } => {
+            member_stands(address)
+        }
+        Sheet::ConfirmDeactivate => community.is_some_and(|community| community.own_admin),
+        Sheet::ConfirmExit => community.is_some(),
+    }
+}
+
 fn render_sheet<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Option<Div> {
     let locale = props.locale;
+    if !sheet_subject_stands(&props.state.sheet, props.open_community(), |address| {
+        props.is_self(address)
+    }) {
+        return None;
+    }
     match &props.state.sheet {
         Sheet::None => None,
         Sheet::JoinLink => Some(join_sheet(props, cx, on_action)),
@@ -3627,8 +3728,7 @@ fn render_sheet<T: 'static>(
         | Sheet::ConfirmRemoveMember { .. }
         | Sheet::ConfirmDeactivate
         | Sheet::ConfirmExit => {
-            let community_name =
-                props.open_community().map_or_else(String::new, |c| c.name.clone());
+            let community_name = props.open_community()?.name.clone();
             let (title, body, confirm_label) =
                 props.state.sheet.confirm_text(locale, &community_name)?;
             let action = match &props.state.sheet {
@@ -4134,9 +4234,18 @@ mod tests {
         assert!(!state.apply(CommunitiesAction::SubmitCreate));
         assert!(state.create_pending);
         assert!(state.apply(CommunitiesAction::SubmitCreate), "double press waits");
+        // The pending create holds the whole form, not
+        // just its buttons: no leaving, no field focus,
+        // no new photo pick until it settles.
+        assert!(state.apply(CommunitiesAction::Back));
+        assert_eq!(state.page, Page::Create, "back waits for the settlement");
+        assert!(state.apply(CommunitiesAction::FocusField(Field::CreateName)));
+        assert_eq!(state.focused, None, "create fields rest while pending");
+        assert!(state.apply(CommunitiesAction::PickCreatePhoto), "photo pick waits");
         state.note_create_failed("server said no".to_owned());
         assert!(!state.create_pending);
         assert_eq!(state.create_name, "  Weekend  ", "draft stands for retry");
+        assert!(!state.apply(CommunitiesAction::PickCreatePhoto), "doors reopen on failure");
         assert!(!state.apply(CommunitiesAction::SubmitCreate));
         state.note_create_settled();
         assert_eq!(state.page, Page::Overview);
@@ -4344,6 +4453,60 @@ mod tests {
     }
 
     #[test]
+    fn parked_sheet_rests_when_its_subject_or_admin_rights_leave() {
+        // A live update under an open sheet: the member
+        // or group is gone, the community itself is
+        // gone, or own admin was revoked. The sheet
+        // paints nothing then, confirmations included,
+        // instead of naming an empty community or
+        // dispatching against a subject that left.
+        let mut admin = community();
+        admin.own_admin = true;
+        admin.members = vec![MemberRow {
+            address: "123@lid".to_owned(),
+            label: "Ava".to_owned(),
+            detail: None,
+            admin: false,
+            member_label: None,
+            photo: None,
+        }];
+        let never_self = |_: &str| false;
+        let sheets = [
+            Sheet::GroupMenu { group_id: "g1".to_owned() },
+            Sheet::MemberMenu { address: "123@lid".to_owned() },
+            Sheet::ConfirmUnlink { group_id: "g1".to_owned(), name: "Plans".to_owned() },
+            Sheet::ConfirmRemoveMember { address: "123@lid".to_owned(), name: "Ava".to_owned() },
+            Sheet::ConfirmDeactivate,
+            Sheet::ConfirmExit,
+        ];
+        for sheet in &sheets {
+            assert!(sheet_subject_stands(sheet, Some(&admin), never_self), "{sheet:?} stands");
+            assert!(!sheet_subject_stands(sheet, None, never_self), "{sheet:?} needs a community");
+        }
+        // Admin revoked under the sheet: every admin
+        // door rests, leaving still stands.
+        let mut demoted = admin.clone();
+        demoted.own_admin = false;
+        for sheet in &sheets[..5] {
+            assert!(!sheet_subject_stands(sheet, Some(&demoted), never_self), "{sheet:?} rests");
+        }
+        assert!(sheet_subject_stands(&Sheet::ConfirmExit, Some(&demoted), never_self));
+        // Subject gone from the standing community.
+        let mut emptied = admin.clone();
+        emptied.groups.clear();
+        emptied.members.clear();
+        for sheet in &sheets[..4] {
+            assert!(!sheet_subject_stands(sheet, Some(&emptied), never_self), "{sheet:?} rests");
+        }
+        // The self row never carries a member sheet.
+        assert!(!sheet_subject_stands(&sheets[1], Some(&admin), |_| true));
+        assert!(!sheet_subject_stands(&sheets[3], Some(&admin), |_| true));
+        // The join dialog has no community subject.
+        assert!(sheet_subject_stands(&Sheet::JoinLink, None, never_self));
+        assert!(sheet_subject_stands(&Sheet::None, None, never_self));
+    }
+
+    #[test]
     fn caller_actions_hand_back_and_link_closes_picker() {
         let mut state = CommunitiesState { link_picker_open: true, ..CommunitiesState::default() };
         assert!(!state.apply(CommunitiesAction::LinkGroup("g9".to_owned())));
@@ -4415,6 +4578,50 @@ mod tests {
     }
 
     #[test]
+    fn home_your_groups_chrome_waits_for_a_group_row() {
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let kinds = |community: &Community| {
+            let props = CommunitiesProps {
+                theme: Theme::dark(),
+                locale: Locale::En,
+                state: &state,
+                communities: std::slice::from_ref(community),
+                load: &load,
+                own_addresses: &[],
+                live_mode: true,
+                create_photo: None,
+            };
+            home_items(&props, community)
+                .iter()
+                .map(|item| match item {
+                    HomeItem::Section(_) => "section",
+                    HomeItem::Caption(_) => "caption",
+                    HomeItem::ArchiveToggle { .. } => "archive",
+                    HomeItem::Exit => "exit",
+                    _ => "other",
+                })
+                .collect::<Vec<_>>()
+        };
+        // Nothing resolved yet: no announcement, no joined
+        // or archived group, so no section or caption
+        // stands over an empty run.
+        let mut empty = community();
+        empty.announcement = None;
+        empty.groups = Vec::new();
+        empty.other_groups = Vec::new();
+        assert_eq!(kinds(&empty), ["exit"]);
+        // Archived groups alone keep the section and the
+        // expander, but archived rows are not shown in
+        // the chat list, so the caption stays away.
+        let mut archived_only = community();
+        archived_only.announcement = None;
+        archived_only.groups = vec![group("g4", true)];
+        archived_only.other_groups = Vec::new();
+        assert_eq!(kinds(&archived_only), ["section", "archive", "exit"]);
+    }
+
+    #[test]
     fn member_detail_only_under_a_resolved_name() {
         // Named, number-addressed: the number line.
         assert_eq!(
@@ -4442,17 +4649,40 @@ mod tests {
             member_label: Some("Chair".to_owned()),
             photo: None,
         };
-        // The label rides beside the name and the detail
-        // under it; neither replaces the other.
+        // The label rides beside the name and the number
+        // in the trailing column; neither replaces the
+        // other. The accessible name follows paint order:
+        // name, label, admin pill, number under it.
         assert_eq!(
             member_lines(&member, false, Locale::En),
             ("Emma".to_owned(), Some("Chair".to_owned()), Some("+628123456789".to_owned()))
         );
         assert_eq!(
             member_a11y_label(&member, false, Locale::En),
-            "Emma, Chair, +628123456789, Group admin"
+            "Emma, Chair, Group admin, +628123456789"
         );
         assert_eq!(member_lines(&member, true, Locale::En).0, "You");
+    }
+
+    #[test]
+    fn member_trailing_is_pill_over_number() {
+        // The egui right column whole: filled pill on
+        // top, number under it, each alone when the
+        // other fact is absent, nothing for a plain
+        // member with no resolved number.
+        assert_eq!(
+            member_trailing(true, Some("+628123456789".to_owned())),
+            [MemberTrailing::AdminPill, MemberTrailing::Number("+628123456789".to_owned()),]
+        );
+        assert_eq!(member_trailing(true, None), [MemberTrailing::AdminPill]);
+        assert_eq!(
+            member_trailing(false, Some("+628123456789".to_owned())),
+            [MemberTrailing::Number("+628123456789".to_owned())]
+        );
+        assert!(member_trailing(false, None).is_empty());
+        assert_eq!(MEMBER_ADMIN_PILL_H, 18.0, "the egui pill height");
+        assert_eq!(MEMBER_ADMIN_PILL_H / 2.0, 9.0, "fully rounded, the egui chip radius");
+        assert_eq!(MEMBER_ADMIN_PILL_TEXT, 10.0, "the egui micro text step");
     }
 
     #[test]
