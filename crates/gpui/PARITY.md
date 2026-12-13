@@ -20165,3 +20165,35 @@ window paint, Windows and macOS.
   the status list, live QR pairing, Windows and
   macOS. The parity map section 7 status list item
   stands unchecked.
+
+- Status viewer lane (base `d406195d`, branch
+  `feat/gpui-status-viewer`): the viewer's progress wake
+  rule now stands in the status module, the egui
+  viewer's rule carried over whole. While an item
+  plays the next wake is the 50 ms progress cadence
+  (`PROGRESS_REPAINT_SECS`, the egui
+  `STATUS_PROGRESS_REPAINT_MS`), so the segment fill
+  moves with the timer; near the item's end the wake
+  is the remaining span, never past the end, so the
+  advance lands on time; at the end it is immediate.
+  A paused viewer (hold, menu, viewers sheet or reply
+  focus) asks for no wake at all, the pause lift
+  scheduling the next frame, and a non-finite clock
+  reading keeps the plain cadence so the wake stays a
+  usable duration. One new test locks the cadence, the
+  end clamp, the immediate wake and every pause
+  reason. The shell timer still ticks on its fixed
+  100 ms step until it adopts `ViewerState::wake_secs`,
+  so no painted pixel or advance timing changes from
+  this lane yet; that wiring is the next shell step.
+  The pins stand at 3090 checked and 7370 dotted,
+  zero delta. Gate once thin on the lane box
+  (folk-shell51, generous-hyena-99932): fmt
+  `--all --check`, clippy `-p gpui-app --all-targets
+  -- -D warnings` and test `-p gpui-app` 1093 passed
+  and 0 failed on the pushed head. Still UNVERIFIED: the shell adopting the wake,
+  live status photo and video pixels, the segment
+  fill moving in a real GPU window, native-reference
+  pixel pairs, live QR pairing, Windows and macOS.
+  The parity map section 7 viewer item stands
+  unchecked.
