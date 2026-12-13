@@ -13317,7 +13317,7 @@ impl BackendPort for LiveBackend {
         if !self.chats.contains_key(&author_jid) {
             self.upsert_chat(LiveChat {
                 jid: author_jid.clone(),
-                title: author_name,
+                title: author_name.clone(),
                 kind: LiveChatKind::Dm,
                 preview: String::new(),
                 preview_sender: None,
