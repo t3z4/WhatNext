@@ -96,6 +96,25 @@ fn gallery_tile_size(theme: Theme) -> f32 {
     (WIDTH - 2.0 * theme.layout.drawer_inset_x - 2.0 * theme.spacing.s1) / 3.0
 }
 
+/// Height of the gallery tab strip (the egui gallery
+/// allocates its tab row 34 pt).
+const GALLERY_TAB_H: f32 = 34.0;
+/// Height of the active gallery tab's accent underline
+/// (the egui gallery strokes it 2 pt over the hairline).
+const GALLERY_TAB_UNDERLINE_H: f32 = 2.0;
+
+/// Ink of one gallery tab label: the active tab reads in
+/// the primary text colour, the rest secondary, the egui
+/// gallery's tab paint. No chip fill and no count stand
+/// on the strip; the counts live on the root entry row.
+fn gallery_tab_ink(theme: Theme, active: bool) -> crate::theme::Color {
+    if active {
+        theme.colors.text_primary
+    } else {
+        theme.colors.text_secondary
+    }
+}
+
 // ----------------------------------------------------------------
 // Vocabulary
 // ----------------------------------------------------------------
@@ -1078,11 +1097,12 @@ fn named_a11y(action: &str, name: &str) -> A11y {
     a11y::button(format!("{action}: {name}"))
 }
 
-/// Accessible node for one gallery tab chip: the painted
-/// label and count, selected state and place in the tab
-/// set carried as state, not spelled into the name.
-fn gallery_tab_a11y(label: &str, count: usize, active: bool, index: usize) -> A11y {
-    a11y::tab(format!("{label} {count}"), active, index + 1, MediaTab::ALL.len())
+/// Accessible node for one gallery tab: the painted
+/// label alone, selected state and place in the tab set
+/// carried as state, not spelled into the name, the egui
+/// gallery's tab node.
+fn gallery_tab_a11y(label: &str, active: bool, index: usize) -> A11y {
+    a11y::tab(label.to_owned(), active, index + 1, MediaTab::ALL.len())
 }
 
 /// Accessible node for one Everyone / Only admins radio:
@@ -1296,6 +1316,20 @@ enum RootItem {
     MemberLabelEditor,
 }
 
+/// Whether the members empty state may stand: only a
+/// loaded list the caller counted at zero, with no
+/// search standing, is known empty. A list not yet
+/// loaded and a search that filtered every row out
+/// paint no empty claim, the egui members section,
+/// which stands no section at all before its live
+/// list lands and no row under a fruitless search.
+fn members_empty_stands(props: &InfoDockProps<'_>) -> bool {
+    props.members.is_empty()
+        && props.group.is_some_and(|group| {
+            group.members_loaded && group.member_count == 0 && group.member_search.trim().is_empty()
+        })
+}
+
 fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
     let mut items = vec![
         RootItem::Identity,
@@ -1371,7 +1405,7 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
             InfoSubpage::AddParticipants,
         )));
     }
-    if props.members.is_empty() {
+    if members_empty_stands(props) {
         items.push(RootItem::EmptyMembers);
     }
     for member in props.members {
@@ -1655,6 +1689,14 @@ fn username_line(chat: &Chat) -> Option<String> {
         .map(|name| format!("@{name}"))
 }
 
+/// Whether the verified badge stands beside the identity
+/// name: the chat record's own verified standing whole,
+/// the egui profile header read, which badges every kind
+/// that carries the standing and no other.
+fn identity_badge_stands(chat: &Chat) -> bool {
+    chat.verified
+}
+
 /// Centred identity block: avatar, name, subtitle, then the
 /// Audio / Video / Search action circles.
 fn identity<T: 'static>(
@@ -1696,7 +1738,35 @@ fn identity_weak<T: 'static>(
             AVATAR,
             chat.avatar_seed,
         ))
-        .child(div().pt(px(theme.spacing.s2)).text_size(px(theme.type_scale.heading)).child(title))
+        // The name and its verified badge centre as one
+        // unit, the egui title group whole: the badge is
+        // the 16 pt check disc in the badge fill one item
+        // gap past the name, and the name truncates into
+        // the width the badge leaves instead of painting
+        // past the drawer edges.
+        .child(
+            div()
+                .pt(px(theme.spacing.s2))
+                .max_w_full()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_size(px(theme.type_scale.heading))
+                        .child(title),
+                )
+                .when(identity_badge_stands(chat), |row| {
+                    row.child(div().flex_none().child(icons::element(
+                        Icon::Verified,
+                        16.0,
+                        theme.colors.badge_bg,
+                        true,
+                    )))
+                }),
+        )
         .when(!chat.subtitle.is_empty(), |block| {
             block.child(
                 div()
@@ -2657,7 +2727,7 @@ fn members_section<T: 'static>(
             on_action,
         ));
     }
-    if props.members.is_empty() {
+    if members_empty_stands(props) {
         block = block.child(empty_state(theme, tr(props, "profile.members_empty"), ""));
     }
     for member in props.members {
@@ -3071,17 +3141,16 @@ fn media_body<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let chips: Vec<AnyElement> = MediaTab::ALL
+    // The native tab strip, the egui gallery whole: three
+    // equal-width labels over a hairline, the active one
+    // in primary ink with the accent underline, the rest
+    // secondary. No chip pills and no counts on the strip.
+    let tabs: Vec<AnyElement> = MediaTab::ALL
         .into_iter()
         .enumerate()
         .map(|(index, candidate)| {
             let active = candidate == tab;
-            let node = gallery_tab_a11y(
-                candidate.label(props.locale),
-                props.counts.of(candidate),
-                active,
-                index,
-            );
+            let node = gallery_tab_a11y(candidate.label(props.locale), active, index);
             node.apply(
                 div()
                     .id(match candidate {
@@ -3089,22 +3158,27 @@ fn media_body<T: 'static>(
                         MediaTab::Links => "info-tab-links",
                         MediaTab::Docs => "info-tab-docs",
                     })
-                    .px(px(theme.spacing.s3))
-                    .py(px(theme.spacing.s1_5))
-                    .rounded_full()
-                    .bg(if active { theme.colors.chip_active } else { theme.colors.bg_search }
-                        .gpui())
-                    .text_color(
-                        if active { theme.colors.accent } else { theme.colors.text_secondary }
-                            .gpui(),
-                    )
+                    .relative()
+                    .flex_1()
+                    .h(px(GALLERY_TAB_H))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(gallery_tab_ink(theme, active).gpui())
                     .text_size(px(theme.type_scale.body2))
                     .cursor_pointer()
-                    .child(format!(
-                        "{} {}",
-                        candidate.label(props.locale),
-                        props.counts.of(candidate)
-                    ))
+                    .child(candidate.label(props.locale))
+                    .when(active, |tab| {
+                        tab.child(
+                            div()
+                                .absolute()
+                                .left(px(0.0))
+                                .right(px(0.0))
+                                .bottom(px(0.0))
+                                .h(px(GALLERY_TAB_UNDERLINE_H))
+                                .bg(theme.colors.accent.gpui()),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, InfoAction::OpenSubpage(InfoSubpage::Media(candidate)), cx);
                     })),
@@ -3112,14 +3186,18 @@ fn media_body<T: 'static>(
             .into_any_element()
         })
         .collect();
-    let mut body = div().flex().flex_col().child(
-        div()
-            .flex()
-            .gap(px(theme.spacing.s2))
-            .px(px(theme.layout.drawer_inset_x))
-            .py(px(theme.spacing.s3))
-            .children(chips),
-    );
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .w_full()
+                .border_b_1()
+                .border_color(theme.colors.border.gpui())
+                .children(tabs),
+        )
+        .child(div().h(px(theme.spacing.s2_5)));
     if props.gallery_items.is_empty() {
         let (title, caption) = tab.empty(props.locale);
         return body.child(empty_state(theme, title, caption));
@@ -4555,6 +4633,33 @@ mod tests {
         assert_eq!(username_line(&chat), None, "a group dock carries no line");
     }
 
+    /// The verified badge stands beside the identity
+    /// name from the chat's own verified standing alone,
+    /// on every kind that carries it, the egui profile
+    /// header whole: a verified contact, group or
+    /// channel badges, an unverified one never does.
+    #[test]
+    fn identity_badge_stands_from_the_chat_verified_standing() {
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct)
+            .expect("demo model carries a direct chat")
+            .clone();
+        chat.verified = true;
+        assert!(identity_badge_stands(&chat), "a verified contact badges");
+        chat.verified = false;
+        assert!(!identity_badge_stands(&chat), "an unverified contact paints no badge");
+        for kind in [ChatKind::Group, ChatKind::Channel, ChatKind::Broadcast] {
+            chat.kind = kind;
+            chat.verified = true;
+            assert!(identity_badge_stands(&chat), "a verified {kind:?} badges");
+            chat.verified = false;
+            assert!(!identity_badge_stands(&chat), "an unverified {kind:?} paints no badge");
+        }
+    }
+
     #[test]
     fn remove_contact_stands_for_saved_direct_contacts_alone() {
         let model = crate::model::DemoModel::demo();
@@ -4783,6 +4888,58 @@ mod tests {
         assert!(!row.danger);
     }
 
+    /// The members empty state stands only for a list
+    /// known empty: loaded, counted at zero, and no
+    /// search standing. Before the caller loads the
+    /// list, under a search that filtered every row
+    /// out, and with no group record at all, the root
+    /// paints no empty claim, the egui section.
+    #[test]
+    fn members_empty_state_stands_for_a_known_empty_list_alone() {
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group");
+        let mut props = InfoDockProps::new(Theme::dark(), chat);
+        let empty_stands = |props: &InfoDockProps<'_>| {
+            root_items(props).iter().any(|item| matches!(item, RootItem::EmptyMembers))
+        };
+        assert!(!empty_stands(&props), "no group record paints no claim");
+        props.group = Some(GroupDock {
+            own_admin: false,
+            members_loaded: false,
+            member_count: 0,
+            invite_link: None,
+            permissions: GroupPermissions::default(),
+            subject: "",
+            description_draft: "",
+            focused_field: None,
+            add_candidates: &[],
+            has_photo: false,
+            member_search_open: false,
+            member_search: "",
+            see_all_more: None,
+            share_history: false,
+            history_retry: false,
+            member_label_draft: "",
+            own_label: None,
+            member_label_open: false,
+            member_label_pending: false,
+            join_requests: None,
+            reported: None,
+            reported_error: None,
+        });
+        assert!(!empty_stands(&props), "an unloaded list paints no claim");
+        let group = props.group.as_mut().expect("group record");
+        group.members_loaded = true;
+        assert!(empty_stands(&props), "a loaded empty list stands the state");
+        let group = props.group.as_mut().expect("group record");
+        group.member_search = "sara";
+        assert!(!empty_stands(&props), "a fruitless search paints no claim");
+        let group = props.group.as_mut().expect("group record");
+        group.member_search = "  ";
+        group.member_count = 3;
+        assert!(!empty_stands(&props), "a counted list paints no claim");
+    }
+
     /// The member row's admin pill paints the egui
     /// anatomy, not a tinted chip: the filled accent
     /// pill at its 18 pt height, fully rounded, the
@@ -4972,6 +5129,31 @@ mod tests {
         assert!((tile - 122.666_67).abs() < 0.01);
         assert!((3.0 * tile + 2.0 * 4.0 + 2.0 * 16.0 - WIDTH).abs() < 0.01);
         assert_eq!(tile, gallery_tile_size(Theme::light()));
+    }
+
+    #[test]
+    fn gallery_tabs_are_the_native_equal_width_strip() {
+        // The strip the egui gallery paints: 34 pt tall,
+        // the active label in primary ink under a 2 pt
+        // accent underline, the rest secondary, and the
+        // painted label alone with no count, in the demo
+        // locale and the drawer locale alike.
+        assert_eq!(GALLERY_TAB_H, 34.0);
+        assert_eq!(GALLERY_TAB_UNDERLINE_H, 2.0);
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(gallery_tab_ink(theme, true), theme.colors.text_primary);
+            assert_eq!(gallery_tab_ink(theme, false), theme.colors.text_secondary);
+        }
+        let labels: Vec<&str> =
+            MediaTab::ALL.into_iter().map(|tab| tab.label(Locale::En)).collect();
+        assert_eq!(labels, ["Media", "Docs", "Links"]);
+        for (index, tab) in MediaTab::ALL.into_iter().enumerate() {
+            let node = gallery_tab_a11y(tab.label(Locale::En), index == 0, index);
+            assert_eq!(node.label.as_deref(), Some(labels[index]));
+            assert_eq!(node.selected, Some(index == 0));
+            assert_eq!(node.position_in_set, Some(index + 1));
+            assert_eq!(node.size_of_set, Some(3));
+        }
     }
 
     #[test]
@@ -5263,9 +5445,9 @@ mod tests {
         // entry, disappearing and permission radios, search
         // and label fields, group and request buttons, and
         // the add-participant candidate.
-        let tab = gallery_tab_a11y(MediaTab::Links.label(Locale::Id), 2, true, 1);
+        let tab = gallery_tab_a11y(MediaTab::Links.label(Locale::Id), true, 1);
         assert_eq!(tab.role, Some(gpui::Role::Tab));
-        assert_eq!(tab.label.as_deref(), Some("Tautan 2"));
+        assert_eq!(tab.label.as_deref(), Some("Tautan"));
         assert_eq!(tab.selected, Some(true));
         assert_eq!(tab.position_in_set, Some(2));
         assert_eq!(tab.size_of_set, Some(3));
