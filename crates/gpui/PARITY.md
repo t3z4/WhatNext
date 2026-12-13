@@ -18861,3 +18861,40 @@ report at `missing_tiles=0` in both. A fourth fix
   live QR pairing, Windows and macOS. The GPUI
   client is still a wired demo, not a usable
   WhatsApp client.
+- Home round search lane (branch
+  `feat/gpui-home-search` over gpui `e0c7c55c`),
+  auditing the destination page searches against the
+  core search rule. The starred, label-chats, blocked
+  and archived filters demanded every query word inside
+  one field (starred body or chat name, blocked name or
+  detail) or searched the name alone (label chats,
+  archived), so a name plus a preview word found
+  nothing and a preview word alone never surfaced an
+  archived or label chat, where the core `filter_chats`
+  the egui chat list searches by matches each word
+  against any of title, preview and preview sender, the
+  native standing. One `matches_fields` helper now
+  carries that rule for the four pages: starred across
+  body, chat name and sender, label chats and archived
+  across name and preview, blocked across name and
+  detail; labels keep the single-field folded match.
+  One new test locks sender plus body word, chat name
+  plus body word, a word no field carries narrowing
+  away, and name plus preview or detail word on the
+  other three pages, preview alone included. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins stand
+  at 3084 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate on the lane box
+  (folk-labels49, immense-warthog-00547, https clone
+  reset to the pushed branch): clippy `-p gpui-app
+  --all-targets -D warnings` clean and 1070 gpui-app
+  tests passed, 0 failed (1069 at the base, 1 new),
+  at `b98d36b2`; fmt `--all --check` first flagged the
+  new helper's chain shape, fixed whitespace-only in
+  `6aa9a988` and rerun clean on that head, clippy and
+  test not rerun over a format-only diff. Still
+  UNVERIFIED: native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS, and a preview-word match painted live on the
+  archived and label pages.
