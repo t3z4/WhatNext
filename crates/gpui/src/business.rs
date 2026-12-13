@@ -4855,13 +4855,19 @@ fn money_row(theme: Theme, label: &'static str, amount: String, strong: bool) ->
 // Orders
 // ----------------------------------------------------------------
 
+/// The word the status chip paints, in the shell locale
+/// like the detail summary: an unnamed spelling paints
+/// no chip rather than an invented word.
+fn status_chip_word(status: &OrderStatus, locale: Locale) -> Option<&str> {
+    status.word_in(locale)
+}
+
 /// The status chip on an order row: the status word in its
 /// native voice, accepted in the accent, declined in
-/// danger, inquiry quiet. An unnamed spelling paints no
-/// chip rather than an invented word.
-fn status_chip(theme: Theme, status: &OrderStatus) -> Div {
+/// danger, inquiry quiet.
+fn status_chip(theme: Theme, locale: Locale, status: &OrderStatus) -> Div {
     let colors = theme.colors;
-    match status.word() {
+    match status_chip_word(status, locale) {
         Some(word) => {
             let (fill, ink) = match status {
                 OrderStatus::Accepted => (colors.chip_active, colors.accent),
@@ -4958,7 +4964,7 @@ fn order_row<T: 'static>(
                         )),
                 ),
         )
-        .child(status_chip(theme, &order.status))
+        .child(status_chip(theme, locale, &order.status))
         .on_click(crate::r#virtual::dispatch(weak, on_action, BusinessAction::OpenOrder(id), false))
 }
 
@@ -5053,6 +5059,32 @@ fn orders_body<T: 'static>(
     )
 }
 
+/// What the order detail paints under the summary. A
+/// missing load state is not a fetch in flight: the
+/// request never landed (or never ran), so it settles
+/// unavailable with its retry instead of painting
+/// loading rows forever over a fetch nobody started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrderDetailLoad<'a> {
+    /// The details fetch is in flight.
+    Loading,
+    /// No load state stands for the open order.
+    Unavailable,
+    /// The fetch failed, in user words.
+    Failed(&'a str),
+    /// The order's line items and totals.
+    Loaded(&'a Order),
+}
+
+fn order_detail_load(load: Option<&OrderLoad>) -> OrderDetailLoad<'_> {
+    match load {
+        None => OrderDetailLoad::Unavailable,
+        Some(OrderLoad::Loading) => OrderDetailLoad::Loading,
+        Some(OrderLoad::Failed(message)) => OrderDetailLoad::Failed(message),
+        Some(OrderLoad::Loaded(order)) => OrderDetailLoad::Loaded(order),
+    }
+}
+
 /// The order details: the message's own summary first
 /// (items, total, status), then the fetched line items when
 /// they land, then subtotal and total. An inquiry the
@@ -5064,16 +5096,17 @@ fn order_detail_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let unavailable_caption = text(
+        "business.order_unavailable_caption",
+        props.locale,
+        "This order is no longer available.",
+    );
     let Some(order) = props.open_order() else {
         return div().flex().flex_col().child(empty_state(
             theme,
             Icon::Receipt,
             text("business.order_unavailable", props.locale, "Order unavailable"),
-            text(
-                "business.order_unavailable_caption",
-                props.locale,
-                "This order is no longer available.",
-            ),
+            unavailable_caption,
         ));
     };
     let mut summary = format!(
@@ -5097,12 +5130,17 @@ fn order_detail_body<T: 'static>(
                 .child(order.peer_name.clone()),
         )
         .child(prose(theme, summary));
-    match props.order_load {
-        None | Some(OrderLoad::Loading) => {
+    let load = order_detail_load(props.order_load);
+    match load {
+        OrderDetailLoad::Loading => {
             body = body.child(loading_rows(theme, 3));
         }
-        Some(OrderLoad::Failed(message)) => {
-            body = body.child(error_line(theme, Some(message.clone()))).child(
+        OrderDetailLoad::Unavailable | OrderDetailLoad::Failed(_) => {
+            let message = match load {
+                OrderDetailLoad::Failed(message) => message.to_owned(),
+                _ => unavailable_caption.to_owned(),
+            };
+            body = body.child(error_line(theme, Some(message))).child(
                 div().px(px(theme.spacing.s4)).child(text_button(
                     theme,
                     "business-order-retry",
@@ -5114,7 +5152,7 @@ fn order_detail_body<T: 'static>(
                 )),
             );
         }
-        Some(OrderLoad::Loaded(loaded)) => {
+        OrderDetailLoad::Loaded(loaded) => {
             body = body.child(divider(theme));
             for item in &loaded.items {
                 let mut line = item.name.clone().unwrap_or_default();
@@ -7564,6 +7602,26 @@ mod tests {
         assert!(!PaymentsAvailability::Loading.shows_sections());
         assert!(!PaymentsAvailability::Unavailable("not here".to_owned()).shows_sections());
         assert!(PaymentsAvailability::Available.shows_sections());
+    }
+
+    #[test]
+    fn order_detail_without_a_load_state_is_unavailable_not_loading() {
+        // No load state means no fetch stands in flight:
+        // the detail settles unavailable with its retry,
+        // never loading rows over a fetch nobody started.
+        assert_eq!(order_detail_load(None), OrderDetailLoad::Unavailable);
+        assert_eq!(order_detail_load(Some(&OrderLoad::Loading)), OrderDetailLoad::Loading);
+        let failed = OrderLoad::Failed("Could not load the order.".to_owned());
+        assert_eq!(
+            order_detail_load(Some(&failed)),
+            OrderDetailLoad::Failed("Could not load the order.")
+        );
+        // The list chip speaks the shell locale like the
+        // detail summary, and an unnamed spelling still
+        // paints no chip.
+        assert_eq!(status_chip_word(&OrderStatus::Accepted, Locale::Id), Some("Diterima"));
+        assert_eq!(status_chip_word(&OrderStatus::Accepted, Locale::En), Some("Accepted"));
+        assert_eq!(status_chip_word(&OrderStatus::Unknown("SHIPPED".to_owned()), Locale::Id), None);
     }
 
     #[test]
