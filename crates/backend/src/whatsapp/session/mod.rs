@@ -37,9 +37,9 @@ use super::translate::{
 
 use super::util::{
     abort_latest, cache_proto, cap_event_secrets, cap_poll_secrets, error_words,
-    event_response_payload,
-    lock_cache, poll_vote_payload, received_event_secret, received_poll_secret, selected_indices,
-    spawn_latest, EventSecrets, LatestTask, PollSecrets, ProtoCache,
+    event_response_payload, lock_cache, poll_vote_payload, received_event_secret,
+    received_poll_secret, selected_indices, spawn_latest, EventSecrets, LatestTask, PollSecrets,
+    ProtoCache,
 };
 
 /// How many session events may wait for the event callbacks.

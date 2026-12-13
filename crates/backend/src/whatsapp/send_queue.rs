@@ -183,7 +183,15 @@ pub(super) async fn execute_chat_send_guarded(
     let client = client.clone();
     let events_owned = events.clone();
     let join = run_send_isolated(async move {
-        execute_chat_send(&client, &events_owned, link_previews_enabled, &bot_personas, &proto_cache, cmd).await;
+        execute_chat_send(
+            &client,
+            &events_owned,
+            link_previews_enabled,
+            &bot_personas,
+            &proto_cache,
+            cmd,
+        )
+        .await;
     })
     .await;
     if let Err(join_error) = join {

@@ -47,9 +47,8 @@ pub(super) use refs::{
 #[allow(unused_imports)]
 pub(super) use secrets::{
     cache_proto, cached_proto, cap_event_secrets, cap_poll_secrets, event_response_payload,
-    poll_vote_payload,
-    received_event_secret, received_poll_secret, selected_indices, EventSecrets, PollSecrets,
-    ProtoCache, EVENT_SECRETS_CAP, POLL_SECRETS_CAP,
+    poll_vote_payload, received_event_secret, received_poll_secret, selected_indices, EventSecrets,
+    PollSecrets, ProtoCache, EVENT_SECRETS_CAP, POLL_SECRETS_CAP,
 };
 
 use whatsapp_rust::prelude::*;
