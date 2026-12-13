@@ -4494,7 +4494,7 @@ fn document_body<T: 'static>(
         .children(banner)
         .child(document_tile(theme, row, name, locale, weak, on_action));
     div().flex().flex_col().gap(px(theme.spacing.s1)).child(card).when(
-        !message.body.is_empty(),
+        document_caption(message).is_some(),
         |body| {
             body.child(div().w(px(MEDIA_W)).child(text_body(
                 theme,
@@ -4512,6 +4512,23 @@ fn document_body<T: 'static>(
 /// egui `DOC_THUMB_H`: the embedded preview
 /// cover-crops into the fixed shape, never stretches.
 const DOC_THUMB_H: f32 = 96.0;
+
+/// The caption under a document card, the egui measure
+/// and paint rule whole: an uncaptioned document's
+/// body repeats its file name (search names the file
+/// through it), so that body is not painted a second
+/// time under the card that already states the name.
+/// A real caption paints even when it happens to read
+/// as the localized kind label, because the comparison
+/// is against the file's own name, never the fallback
+/// label an unnamed file stands on.
+fn document_caption(message: &Message) -> Option<&str> {
+    if message.body.is_empty() || message.document_name.as_deref() == Some(message.body.as_str()) {
+        None
+    } else {
+        Some(&message.body)
+    }
+}
 
 /// A byte count the way file cards state it, the egui
 /// `human_size`: bytes under 1 KiB, whole KiB below
@@ -6008,6 +6025,29 @@ mod tests {
         assert!(document_sub_line(&document, Locale::En).ends_with("Opened"));
         assert_eq!(human_size(512), "512 B");
         assert_eq!(human_size(3 * 1024 * 1024 * 1024), "3.0 GB");
+    }
+
+    #[test]
+    fn document_caption_never_repeats_the_file_name() {
+        // The uncaptioned shape: the body repeats the
+        // file name the card already states, so no
+        // caption paints under it.
+        let mut document = Message::outgoing(1, 1, "weekend-plan.pdf", 0);
+        document.kind = MessageKind::Document;
+        document.document_name = Some("weekend-plan.pdf".to_owned());
+        assert_eq!(document_caption(&document), None);
+        // A real caption paints whole.
+        document.body = "the final plan".to_owned();
+        assert_eq!(document_caption(&document), Some("the final plan"));
+        // No caption at all paints nothing.
+        document.body = String::new();
+        assert_eq!(document_caption(&document), None);
+        // An unnamed file's caption is not swallowed by
+        // the fallback label: only the file's own name
+        // suppresses the caption.
+        document.document_name = None;
+        document.body = "Document".to_owned();
+        assert_eq!(document_caption(&document), Some("Document"));
     }
 
     #[test]
