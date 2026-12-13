@@ -780,6 +780,71 @@ fn ptv_classifies_as_video() {
     assert_eq!(body_for(&kind, false, None), "round note");
 }
 
+/// The video-note marker survives translation: a PTV
+/// payload files `video_note` true through the history
+/// path (the same carry the live path runs), and an
+/// ordinary video payload files it false, so the app
+/// can tell the round note from a plain clip.
+#[test]
+fn ptv_history_message_carries_the_video_note_flag() {
+    let book = super::IdentityBook::default();
+    let history = |id: &str, inner: wa::Message| {
+        let mut info = wa::WebMessageInfo::default();
+        let mut key = wa::MessageKey::default();
+        key.id = Some(id.to_owned());
+        key.from_me = Some(false);
+        key.participant = Some("6281234567890@s.whatsapp.net".to_owned());
+        info.key = MessageField::some(key);
+        info.message_timestamp = Some(1_700_000_000);
+        info.message = MessageField::some(inner);
+        let mut resolved = Vec::new();
+        super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
+            .expect("the message translates")
+    };
+    let mut note = wa::Message::default();
+    note.ptv_message = MessageField::some(wa::message::VideoMessage::default());
+    assert!(history("h-ptv", note).video_note);
+    let mut clip = wa::Message::default();
+    clip.video_message = MessageField::some(wa::message::VideoMessage::default());
+    assert!(!history("h-video", clip).video_note);
+}
+
+/// A reply restored from history keeps its quote: the
+/// stanza ID, the quoted author resolved through the
+/// book and the quoted excerpt all file on the message,
+/// the live path's rule whole. Without this, reopening
+/// a chat stripped every quote history carried.
+#[test]
+fn history_reply_keeps_its_quote() {
+    let mut book = super::IdentityBook::default();
+    book.saved.insert("6281234567890@s.whatsapp.net".to_owned(), "Saved Sarah".to_owned());
+    let mut quoted = wa::Message::default();
+    quoted.conversation = Some("the original words".to_owned());
+    let mut context = wa::ContextInfo::default();
+    context.stanza_id = Some("wamid-original".to_owned());
+    context.participant = Some("6281234567890@s.whatsapp.net".to_owned());
+    context.quoted_message = MessageField::some(quoted);
+    let mut text = wa::message::ExtendedTextMessage::default();
+    text.text = Some("agreed".to_owned());
+    text.context_info = MessageField::some(context);
+    let mut inner = wa::Message::default();
+    inner.extended_text_message = MessageField::some(text);
+    let mut info = wa::WebMessageInfo::default();
+    let mut key = wa::MessageKey::default();
+    key.id = Some("h-reply".to_owned());
+    key.from_me = Some(false);
+    key.participant = Some("6281234567890@s.whatsapp.net".to_owned());
+    info.key = MessageField::some(key);
+    info.message_timestamp = Some(1_700_000_000);
+    info.message = MessageField::some(inner);
+    let mut resolved = Vec::new();
+    let msg = super::history_message("6281234567890@s.whatsapp.net", &info, &book, &mut resolved)
+        .expect("the reply translates");
+    assert_eq!(msg.quoted_id.as_deref(), Some("wamid-original"));
+    assert_eq!(msg.quoted_sender.as_deref(), Some("Saved Sarah"));
+    assert_eq!(msg.quoted_body.as_deref(), Some("the original words"));
+}
+
 /// An order message classifies as the Order kind with
 /// its capability (id and token) retained, which the
 /// order-details fetch needs to authorize with; a Text
