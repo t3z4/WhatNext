@@ -17549,8 +17549,12 @@ mod tests {
         // list lane: the row spoken description draft
         // prefix key literal (+1) lands over the key
         // the catalog already carried, no catalog row
-        // added.
-        assert_eq!(checked, 7366, "key-shaped literal sites scanned");
+        // added. 7367 at batch 56 integration: the
+        // twelve lanes name one net key-shaped literal
+        // more than they retire, the communities join
+        // dialog keys among them, no central catalog
+        // row added.
+        assert_eq!(checked, 7367, "key-shaped literal sites scanned");
     }
 
     #[test]
