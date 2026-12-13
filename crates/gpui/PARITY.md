@@ -18192,3 +18192,47 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 bug bundle lane (branch
+  `feat/gpui-bugbundle50` over batch 56 integration
+  `bd2de33`, the diagnostics and a11y surfaces audited
+  against the egui debug surfaces and the batch 56
+  entry, whose single-announced field hint stands and
+  is not repeated). A slider announced its raw numeric
+  value whole: a seek position past the end read past
+  the end, and a seek track before its duration landed
+  read as an enabled slider over an empty range with a
+  step, where the egui `seek_widget_info` clamps the
+  position into the media and a duration-less slider
+  reports disabled at zero with no step declared. The
+  slider and progress constructors now share one
+  in-range rule: a finite value clamps to the range
+  the caller named, an inverted range rests at its low
+  end, and a step over an empty range or one not
+  positive and finite drops instead of announcing; an
+  empty-range slider also carries the disabled state,
+  which the pinned gpui-ce still cannot stamp, so the
+  clamped value and the dropped step are what reach
+  assistive technology today. Non-finite bounds or
+  value stand as given and the audit now flags
+  non-finite bounds beside the value it already
+  flagged, never a number nothing measured rewritten
+  into the node. One new test locks the clamp at both
+  ends, the duration-less slider, the inverted range
+  and progress reading as a share of its whole with
+  indeterminate standing; the standing validate test
+  now builds its out-of-range node by hand, the
+  constructors no longer carrying one. No i18n string
+  changed and no lookup site was added or removed, so
+  the pins stand unchanged at 3082 checked and 7367
+  dotted, 1829 central keys and 574 GPUI-only, no
+  catalog row added or removed. No lane gate ran: the
+  gate stands once at the end of the batch on the
+  coordinator box, so compilation, the new test and
+  the pin recount stand UNVERIFIED until it runs.
+  Still UNVERIFIED: a seek slider announced by a real
+  screen reader before and after its duration lands
+  in a live window, the disabled state reaching
+  assistive technology once the pinned gpui-ce grows
+  the builder, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.
