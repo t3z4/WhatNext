@@ -16859,3 +16859,44 @@ report at `missing_tiles=0` in both. A fourth fix
   only; native-reference pixel pairs, GPU window
   paint and frame time, live QR pairing, Windows
   and macOS.
+- Batch 53 conversation lane (branch
+  `feat/gpui-conv49` over batch 52 integration
+  `d10e309`), auditing the composer send paths
+  against the egui composer. The send button did
+  not always send: its click landed in the same
+  `send` the Enter key reaches, and that path
+  completed a standing mention pick first and
+  returned, so tapping send over a mention
+  fragment the popup still stood over inserted
+  the highlighted span and sent nothing, where
+  the egui mention gate blocks Enter alone and
+  its `send_clicked` sends the draft as typed.
+  Completing a standing popup is now Enter's
+  alone whole: the key completes the highlighted
+  quick reply or mention and never falls through
+  to a send the popup stood over, the platform
+  text Enter keeps its standing completion, and
+  the button sends the draft exactly as typed
+  through one `take_outgoing` core both send
+  paths share, a fragment attaching no address
+  and only a span a pick inserted and still
+  standing naming its mention. One new composer
+  test locks the fragment leaving as plain text
+  with no address, the standing span attaching
+  its address, and a blank draft taking nothing
+  and keeping its picks. No i18n string changed,
+  so the pins stand at 3075 checked and 7359
+  dotted, 1829 central keys and 574 GPUI-only,
+  no catalog row added or removed, to be
+  recounted by the pin tests in the batch gate.
+  No lane gate ran: static audit only, the gate
+  stands once at the end of the batch on the
+  coordinator box, so compilation, the new test
+  and the pin recount stand UNVERIFIED until it
+  runs, and no capture run, no standing shot
+  taps send over a mention fragment. Still
+  UNVERIFIED: the button sending a fragment and
+  Enter completing its pick in a real window
+  over a real account group, native-reference
+  pixel pairs, GPU window paint and frame time,
+  live QR pairing, Windows and macOS.
