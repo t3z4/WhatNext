@@ -16806,3 +16806,56 @@ report at `missing_tiles=0` in both. A fourth fix
   GPU window paint and frame time, the warning row
   painted live over an interrupted drain on a real
   account, live QR pairing, Windows and macOS.
+- Batch 52 integration (the six lanes merged in
+  order: bug bundle, chat list, conversation,
+  labels, media, shell, plus the group preview
+  sender test expectation and a format pass over
+  the lane code). The parity ledger stands whole:
+  the six lane entries stand in merge order with
+  no duplicate and no interleave. The code seams
+  stand clean: the loaded message count in the
+  state dump, the whole cached group preview
+  sender, the in-chat search term mark inside
+  bubbles, the mute bell painted from the muted
+  standing with the notifications explanation,
+  the view-once dock gallery tile locating its
+  message and the sync paused warning row in
+  settings stand beside each other without
+  touching. The community glyph center the owner
+  ordered on 12 Dec 2026 stands unregressed: no
+  lane touched the rail or avatar geometry. The
+  i18n pins settle at 3075 checked and 7359
+  dotted, the sum of the lane deltas over the
+  batch 51 pins (labels +1 and shell +2 on both
+  counts, the other lanes unchanged, no catalog
+  row added or removed, 1829 central keys and
+  574 GPUI-only unchanged). Gate once on the
+  integration box (folk-integrate49,
+  relaxed-dragon-77222, rust large aarch64, https
+  clone at batch 51 integration `2487d7e` plus
+  the integration patch with sha256
+  8633a0292241d7e806eba3633550a9cc1e9d5ea8ff8f6976871d12d0b728da68
+  identical local and box, tree
+  `0f6fd47f3da08516083ec68f6b25147a02b5f589`
+  identical before the format pass, paused
+  after): clippy `-p gpui-app --all-targets -D
+  warnings` clean with and without
+  `headless-shots`, 1040 gpui-app tests passed
+  in the default configuration (1034 before, 6
+  new across the lanes) and 1093 with
+  `headless-shots` (1087 before, 6 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). The first fmt
+  `--all --check` named 11 diffs across the lane
+  files; the format pass ran on the box, its
+  patch (sha256
+  d3752195a42a6ce789321a76b24f8611b16e97364087dbe0b0164d636aae86a1)
+  landed as its own commit and the recheck on
+  the box reads clean. The capture run painted
+  310 shots plus its report, the count the docs
+  name, and passed. Still UNVERIFIED: everything
+  the lane entries above name, none of it
+  re-proven by this gate, which proves the seams
+  only; native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.
