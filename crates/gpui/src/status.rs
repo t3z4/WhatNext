@@ -1067,6 +1067,26 @@ pub fn item_progress(elapsed_secs: f64, seconds: f64) -> f32 {
     (elapsed_secs / seconds).clamp(0.0, 1.0) as f32
 }
 
+/// The progress repaint cadence while an item plays, in
+/// seconds: the egui viewer's 50 ms wake, so the segment
+/// fill moves with the timer instead of stepping in
+/// coarse jumps.
+pub const PROGRESS_REPAINT_SECS: f64 = 0.05;
+
+/// Seconds until the viewer's next wake: the progress
+/// cadence while the item plays, and never past the
+/// item's end, so the advance itself lands on time. An
+/// item already at its end wakes at once. A reading that
+/// is not finite keeps the plain cadence, so the wake
+/// stays a usable duration whatever the clock handed in.
+#[must_use]
+pub fn viewer_wake_secs(elapsed_secs: f64, seconds: f64) -> f64 {
+    if !elapsed_secs.is_finite() || !seconds.is_finite() {
+        return PROGRESS_REPAINT_SECS;
+    }
+    (seconds - elapsed_secs).clamp(0.0, PROGRESS_REPAINT_SECS)
+}
+
 /// One progress segment's fill: played segments read full,
 /// the shown segment fills with the timer's elapsed share,
 /// later segments stay on the track.
@@ -1472,6 +1492,19 @@ impl ViewerState {
     #[must_use]
     pub const fn paused(&self) -> bool {
         self.held || self.menu_open || self.show_viewers || self.reply_focused
+    }
+
+    /// Seconds until the next progress wake for an item of
+    /// `item_seconds`, or `None` while paused: a pause asks
+    /// for no wake, the pause lift itself schedules the
+    /// next frame, the egui viewer's rule.
+    #[must_use]
+    pub fn wake_secs(&self, item_seconds: f64) -> Option<f64> {
+        if self.paused() {
+            None
+        } else {
+            Some(viewer_wake_secs(self.elapsed_secs, item_seconds))
+        }
     }
 
     fn step_to(&mut self, index: usize) {
@@ -6418,6 +6451,36 @@ mod tests {
         assert_eq!(state.tick_viewer(5.0, 2, VIEW_SECONDS), ViewerTick::Closed);
         assert!(state.viewer.is_none());
         assert_eq!(state.tick_viewer(1.0, 0, VIEW_SECONDS), ViewerTick::Closed);
+    }
+
+    #[test]
+    fn viewer_wakes_on_the_progress_cadence() {
+        // Mid-item the wake is the cadence, so the segment
+        // fill moves with the timer; near the end it is
+        // the remaining span, so the advance lands on
+        // time; at the end it is immediate, the egui
+        // viewer's wake rule.
+        assert_eq!(viewer_wake_secs(0.0, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        assert_eq!(viewer_wake_secs(2.5, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        assert!((viewer_wake_secs(4.98, VIEW_SECONDS) - 0.02).abs() < 1e-9);
+        assert_eq!(viewer_wake_secs(5.0, VIEW_SECONDS), 0.0);
+        assert_eq!(viewer_wake_secs(6.0, VIEW_SECONDS), 0.0);
+        assert_eq!(viewer_wake_secs(f64::NAN, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        // A paused viewer asks for no wake at all; the
+        // pause lift schedules the next frame.
+        let mut viewer = ViewerState { elapsed_secs: 2.5, ..ViewerState::default() };
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), Some(PROGRESS_REPAINT_SECS));
+        viewer.held = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.held = false;
+        viewer.menu_open = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.menu_open = false;
+        viewer.show_viewers = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.show_viewers = false;
+        viewer.reply_focused = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
     }
 
     #[test]
