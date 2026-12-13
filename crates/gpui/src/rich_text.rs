@@ -76,8 +76,12 @@
 //! clearing whole.
 //!
 //! Rendering is one GPUI [`StyledText`] per block (text run,
-//! quote, list item) so a quote paints its vertical bar and
-//! a list item wraps under its own text, the WA Web anatomy:
+//! quote passage, list item) so a quote paints its vertical
+//! bar and a list item wraps under its own text, the WA Web
+//! anatomy: consecutive quote lines are one passage under
+//! one continuous bar, never a bar per line cut by the
+//! block margin between them, and a blank line ends the
+//! passage:
 //! a 3 px deemphasized bar with the quote text 15 px in and
 //! deemphasized, a bullet hanging in a 12 px gutter. A block
 //! whose first strong character is right-to-left (the
@@ -177,8 +181,10 @@ impl Segment {
 }
 
 /// One block of a body. Text blocks join consecutive plain
-/// lines with newline runs; a quote and each list item are
-/// their own block so the bar and the hanging indent paint.
+/// lines with newline runs, and a quote block joins
+/// consecutive quote lines the same way, so one passage
+/// paints under one bar; each list item is its own block
+/// so the hanging indent paints per item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Block {
     Text(Vec<Segment>),
@@ -456,14 +462,24 @@ fn mono_span(text: &str) -> Option<(usize, &str, usize)> {
     None
 }
 
-/// One line into blocks: a quote or list item stands alone,
-/// a text line joins the standing text block with a
-/// newline run, and a blank line stands as its own empty
-/// text block when it cannot join, so blank lines survive
-/// between blocks instead of collapsing.
+/// One line into blocks: a quote line joins the standing
+/// quote passage with a newline run, so the passage paints
+/// under one continuous bar and its margin stands once,
+/// a list item stands alone, a text line joins the
+/// standing text block with a newline run, and a blank
+/// line stands as its own empty text block when it cannot
+/// join, so blank lines survive between blocks, and end a
+/// quote passage, instead of collapsing.
 fn push_line(blocks: &mut Vec<Block>, line: &[Atom], spans: &HashMap<usize, &MentionSpan>) {
     if let Some(content) = quote_content(line) {
-        blocks.push(Block::Quote(parse_atoms(content, spans)));
+        let segments = parse_atoms(content, spans);
+        match blocks.last_mut() {
+            Some(Block::Quote(standing)) => {
+                standing.push(Segment::plain("\n".to_owned()));
+                standing.extend(segments);
+            }
+            _ => blocks.push(Block::Quote(segments)),
+        }
         return;
     }
     if let Some((marker, content)) = list_item(line) {
@@ -2550,11 +2566,41 @@ mod tests {
     fn block_quote_lines_carry_the_bar_block() {
         let parsed = parse_body("before\n> quoted *bold*\n> second\nafter", &[]);
         assert!(matches!(parsed.blocks[1], Block::Quote(_)));
-        assert!(matches!(parsed.blocks[2], Block::Quote(_)));
+        assert!(matches!(parsed.blocks[2], Block::Text(_)));
         assert_eq!(plain_text("before\n> quoted *bold*\nafter", &[]), "before\nquoted bold\nafter");
         // Exactly one space: no space or two spaces is text.
         assert!(matches!(parse_body(">tight", &[]).blocks[0], Block::Text(_)));
         assert!(matches!(parse_body(">  wide", &[]).blocks[0], Block::Text(_)));
+    }
+
+    #[test]
+    fn consecutive_quote_lines_paint_one_passage_under_one_bar() {
+        // One passage, one block: the bar and its margin
+        // stand once, not per line with a gap cut between
+        // the bars. The lines join with a newline run, so
+        // the plain text and the link order read exactly
+        // as the per-line blocks read before.
+        let body = "> first example.com\n> second *bold* example.org\n> third";
+        let parsed = parse_body(body, &[]);
+        assert_eq!(parsed.blocks.len(), 1);
+        assert!(matches!(parsed.blocks[0], Block::Quote(_)));
+        assert_eq!(plain_text(body, &[]), "first example.com\nsecond bold example.org\nthird");
+        assert_eq!(parsed.links, vec!["https://example.com", "https://example.org"]);
+        assert!(parsed.blocks[0].segments().iter().any(|s| s.style.has(Style::BOLD)));
+        // A blank line ends the passage: the next quote
+        // line starts a new bar below it.
+        let parsed = parse_body("> one\n\n> two", &[]);
+        assert_eq!(parsed.blocks.len(), 3);
+        assert!(matches!(parsed.blocks[0], Block::Quote(_)));
+        assert!(matches!(parsed.blocks[2], Block::Quote(_)));
+        assert_eq!(plain_text("> one\n\n> two", &[]), "one\n\ntwo");
+        // A list item between quote lines ends it too, and
+        // an empty quote line inside a passage keeps its
+        // blank line under the same bar.
+        let parsed = parse_body("> one\n- item\n> two", &[]);
+        assert_eq!(parsed.blocks.len(), 3);
+        assert_eq!(plain_text("> one\n> \n> two", &[]), "one\n\ntwo");
+        assert_eq!(parse_body("> one\n> \n> two", &[]).blocks.len(), 1);
     }
 
     #[test]
