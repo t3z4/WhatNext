@@ -2185,6 +2185,19 @@ fn overview_child_width(panel: f32, inset: f32) -> f32 {
     (panel - CHILD_INDENT - inset).max(0.0)
 }
 
+/// See all row height in the overview (egui 36, the
+/// native fixed preview link under the group rows).
+const SEE_ALL_ROW_H: f32 = 36.0;
+
+/// Left inset of the See all label inside the children
+/// column: the group rows' name column (row inset plus
+/// avatar plus gap), so the link stands under the group
+/// names it expands, the egui `TEXT_X` placement, never
+/// under their avatars.
+fn see_all_text_inset(theme: Theme) -> f32 {
+    theme.spacing.s4 + AVATAR + theme.spacing.s3
+}
+
 /// One community in the overview: the header row, then
 /// its announcement row and preview groups indented on
 /// the connector hairline, then See all while more
@@ -2271,8 +2284,9 @@ fn overview_community<T: 'static>(
         let see_all_node = a11y::button(label.clone());
         let see_all = div()
             .id(("communities-see-all", index))
-            .min_h(px(40.0))
-            .px(px(theme.spacing.s4))
+            .min_h(px(SEE_ALL_ROW_H))
+            .pl(px(see_all_text_inset(theme)))
+            .pr(px(theme.spacing.s4))
             .flex()
             .items_center()
             .cursor_pointer()
@@ -4086,6 +4100,18 @@ mod tests {
         assert_eq!(overview_child_width(WIDTH, 16.0), 388.0);
         assert_eq!(CHILD_INDENT + 16.0 + overview_child_width(WIDTH, 16.0), WIDTH);
         assert_eq!(overview_child_width(40.0, 16.0), 0.0);
+    }
+
+    #[test]
+    fn see_all_label_stands_on_the_group_name_column() {
+        // The group row name column: 16 row inset, the
+        // 49 avatar and the 12 gap. The See all label
+        // shares that column at the egui 36 row height,
+        // not the avatar column at 40.
+        let theme = Theme::dark();
+        assert_eq!(see_all_text_inset(theme), 77.0);
+        assert_eq!(see_all_text_inset(theme), theme.spacing.s4 + AVATAR + theme.spacing.s3);
+        assert_eq!(SEE_ALL_ROW_H, 36.0);
     }
 
     #[test]
