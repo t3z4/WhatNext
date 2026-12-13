@@ -16596,3 +16596,50 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint
   and frame time, live QR pairing, Windows and
   macOS.
+- Batch 52 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 51 integration
+  `2487d7e`, the diagnostics surface audited against
+  the egui debug surface and the batch 51 entry,
+  whose link status variant stands and is not
+  repeated). The state dump counted the conversation
+  stream rows where the egui dump counts the loaded
+  messages themselves: a date chip, the unread
+  divider, the encryption notice and a typing row
+  each inflated `conversation_messages_loaded`, an
+  album of many photos shrank it to one, and an
+  empty chat read as two loaded, so an agent
+  asserting the count through the dev protocol or
+  reading a bundle state summary debugged against a
+  number no message load ever produced. The stream
+  rows now sum by the messages they carry through
+  one `ConversationRow::message_count` rule, a
+  bubble one, an album its whole run and a system
+  row none, and the dump, the dev protocol answers
+  and the bundle summary all read that sum. The
+  trace sections, reveal bodies, motion line and
+  bodies opt-in stay unbuilt and the screenshot dev
+  action still refuses by name, as batch 51 left
+  them. One new conversation test locks the count
+  over an album, a second day and a typing row
+  standing apart from the row count in both
+  directions, and over the empty stream painting
+  its chip and notice over zero; the headless dev
+  protocol test grows the standing demo dump
+  asserted against the open chat's loaded messages
+  with the row count standing apart.
+  FOR_YOUR_AGENT.md names the count in the GPUI
+  schema note. No i18n string changed, so the pins
+  stand unchanged at 3072 checked and 7356 dotted,
+  1829 central keys and 574 GPUI-only, no catalog
+  row added or removed. No lane gate ran: the gate
+  stands once at the batch end with the
+  coordinator, so compilation, the new and extended
+  tests and the pin recount stand UNVERIFIED until
+  it runs. Still UNVERIFIED: a dump or bundle taken
+  from a real account over an album, a typing row
+  and an empty chat in a live window, the trace
+  sections, reveal bodies toggle, motion line and
+  bodies opt-in, the screenshot dev action,
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS.
