@@ -18192,3 +18192,38 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 channels lane (branch `feat/gpui-channels50`
+  over batch 56 integration `bd2de33`), auditing the
+  channel post stream against the egui bubble tail. An
+  edited post painted a lone pencil glyph after a
+  left-aligned time, with the view counter trailing
+  both, where the egui meta row rests at the bubble's
+  trailing edge in one order: the eye and counter
+  first, then the edited mark in words ahead of the
+  time (`meta_display_text` in
+  `crates/app/src/conversation/bubble/text.rs`, painted
+  by `paint_tail`), the same words the GPUI
+  conversation meta line already carries. `Post::meta_text`
+  now carries that line in one pure seam, a placeholder
+  time contributing no words so the edited mark stands
+  alone, and the post row paints the cluster trailing
+  in the egui order with the spoken row label reading
+  the same words. One new pure test locks the plain,
+  edited and placeholder cases in both locales. The
+  edited words resolve through the central catalog key
+  the conversation already carries, so no catalog row
+  was added or removed; the one new lookup site moves
+  the pins by one each, from 3082 checked and 7367
+  dotted to an expected 3083 and 7368, 1829 central
+  keys and 574 GPUI-only standing, unrecounted here.
+  No gate ran on the lane: the batch gate runs once at
+  the end on the coordinator box, so compilation, the
+  new test and the pin recount stand UNVERIFIED, and
+  no capture ran, so the shot count the docs name
+  stands at 310. Still UNVERIFIED: an edited post
+  painted live in light and dark beside a view counter
+  over a real channel, native-reference pixel pairs,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS. The directory and report pages
+  still stand on their honest unavailable states from
+  batch 31, no backend contract having landed since.
