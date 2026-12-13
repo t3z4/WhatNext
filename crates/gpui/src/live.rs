@@ -1250,6 +1250,19 @@ struct ChatEntry {
     /// when a timed mute simply runs out, so the poll
     /// lifts it locally at the end, the egui tick rule.
     mute_until: i64,
+    /// Newest activity in unix seconds, the exact stamp
+    /// behind `chat.last_activity`'s whole minutes: the
+    /// seed row's own timestamp, raised by every roster
+    /// upsert, filed message and own send to the newest
+    /// stamp the mirror has resolved, the egui
+    /// `session.times` standing. A flag-only archive
+    /// write carries it whole, so the store's preview
+    /// and unread guard (`excluded.timestamp >=
+    /// chats.timestamp`) admits the resolved row
+    /// without moving the stored stamp, and a restart
+    /// seed can neither resurrect the old flag or badge
+    /// nor jump the chat to the top of the list.
+    timestamp: i64,
     /// Presence line from the last presence event, empty until
     /// one arrives. The roster row carries no presence.
     presence: String,
@@ -3350,6 +3363,7 @@ impl LiveBackend {
                 entry.mute_until = 0;
             }
             self.push_chat_upsert(&jid);
+            self.queue_resolved_chat_row(&jid);
         }
         // A typing mark past its freshness window lifts
         // locally, the egui six-second rule: the stop
@@ -4415,11 +4429,13 @@ impl LiveBackend {
                 let painted = standing.unwrap_or(unread_count);
                 self.update_chat(&chat_jid, |chat| chat.set_unread_count(painted));
                 self.refresh_mention_count(&chat_jid);
+                self.queue_resolved_chat_row(&chat_jid);
             }
             WireEvent::MarkUnreadFailed { chat_jid, message } => {
                 if let Some(previous) = queue_fail(&mut self.pending_reads, &chat_jid) {
                     self.update_chat(&chat_jid, |chat| chat.set_unread_count(previous));
                     self.refresh_mention_count(&chat_jid);
+                    self.queue_resolved_chat_row(&chat_jid);
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -4525,6 +4541,7 @@ impl LiveBackend {
                     entry.ephemeral_secs = painted;
                 }
                 self.update_chat(&chat_jid, |chat| chat.disappearing_secs = painted);
+                self.queue_resolved_chat_row(&chat_jid);
             }
             WireEvent::DisappearingTimerFailed { chat_jid, message } => {
                 if let Some(previous) = queue_fail(&mut self.pending_timers, &chat_jid) {
@@ -4532,6 +4549,7 @@ impl LiveBackend {
                         entry.ephemeral_secs = previous;
                     }
                     self.update_chat(&chat_jid, |chat| chat.disappearing_secs = previous);
+                    self.queue_resolved_chat_row(&chat_jid);
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -7175,6 +7193,7 @@ impl LiveBackend {
             ChatFlag::Pinned => chat.pinned = painted,
             ChatFlag::Locked => chat.locked = painted,
         });
+        self.queue_resolved_chat_row(chat_jid);
     }
 
     /// Restores a chat flag after its write failed,
@@ -7188,6 +7207,7 @@ impl LiveBackend {
                 ChatFlag::Pinned => chat.pinned = previous,
                 ChatFlag::Locked => chat.locked = previous,
             });
+            self.queue_resolved_chat_row(chat_jid);
         }
     }
 
@@ -7204,6 +7224,7 @@ impl LiveBackend {
             entry.mute_until = until;
         }
         self.push_chat_upsert(chat_jid);
+        self.queue_resolved_chat_row(chat_jid);
     }
 
     /// Restores the mute standing after its write
@@ -7217,6 +7238,7 @@ impl LiveBackend {
                 entry.mute_until = until;
             }
             self.push_chat_upsert(chat_jid);
+            self.queue_resolved_chat_row(chat_jid);
         }
     }
 
@@ -7467,6 +7489,13 @@ impl LiveBackend {
         let avatar_asked = previous.is_some_and(|entry| entry.avatar_asked);
         let avatar_missing = previous.is_some_and(|entry| entry.avatar_missing);
         let picture_id = previous.and_then(|entry| entry.picture_id.clone());
+        // The exact activity stamp never moves
+        // backwards: a stale upsert keeps the newest
+        // stamp the mirror resolved, the egui times
+        // merge, so a later flag write still passes
+        // the store guard whole.
+        let timestamp =
+            previous.map_or(live.timestamp, |entry| entry.timestamp.max(live.timestamp));
         let (muted, mute_until) = Self::protect_mute(
             (live.muted, live.mute_until),
             previous.map(|entry| (entry.chat.muted, entry.mute_until)),
@@ -7554,6 +7583,7 @@ impl LiveBackend {
             is_parent: live.is_parent,
             ephemeral_secs,
             mute_until,
+            timestamp,
             presence,
             typing,
             typing_until,
@@ -7608,6 +7638,27 @@ impl LiveBackend {
         if !self.archive_batching {
             self.flush_archive_writes();
         }
+    }
+
+    /// Queues one chat's archive row after a change
+    /// that arrived without a roster upsert of its own
+    /// (a flag, mute, timer or read change, local or
+    /// reported, and each one's failure restore): the
+    /// egui `persist_chat_row` write-through, without
+    /// which a restart seed resurrects the standing
+    /// the archive still holds. The row carries the
+    /// entry's exact activity stamp in seconds, never
+    /// the display minutes and never the wall clock:
+    /// the stamp is the newest the mirror resolved for
+    /// the chat, so it is never older than the stored
+    /// row and the store guard admits the resolved
+    /// preview and unread, while the stored stamp
+    /// itself stands and the chat keeps its place.
+    fn queue_resolved_chat_row(&mut self, jid: &str) {
+        let Some(timestamp) = self.chats.get(jid).map(|entry| entry.timestamp) else {
+            return;
+        };
+        self.queue_archive_chat_row(jid, timestamp, false);
     }
 
     fn upsert_message(&mut self, live: LiveMessage) {
@@ -7687,6 +7738,7 @@ impl LiveBackend {
                 is_parent: false,
                 ephemeral_secs: 0,
                 mute_until: 0,
+                timestamp: live.timestamp,
                 presence: String::new(),
                 typing: false,
                 typing_until: None,
@@ -8168,6 +8220,7 @@ impl LiveBackend {
             if activity > entry.chat.last_activity {
                 entry.chat.last_activity = activity;
             }
+            entry.timestamp = entry.timestamp.max(live.timestamp);
         }
         // Keep chats archived off: a new incoming
         // message brings an archived chat back to the
@@ -8183,6 +8236,7 @@ impl LiveBackend {
             && self.chats.get(&live.chat_jid).is_some_and(|entry| entry.chat.archived)
         {
             self.update_chat(&live.chat_jid, |chat| chat.archived = false);
+            self.queue_resolved_chat_row(&live.chat_jid);
         }
     }
 
@@ -8730,6 +8784,7 @@ impl LiveBackend {
             // Read on another of the account's own devices: the
             // chat's unread state follows.
             self.update_chat(chat_jid, |chat| chat.set_unread_count(0));
+            self.queue_resolved_chat_row(chat_jid);
         }
     }
 
@@ -10310,7 +10365,13 @@ impl LiveBackend {
             entry.chat.archived = false;
             entry.chat.preview = preview;
             entry.chat.preview_sender = None;
+            entry.timestamp = entry.timestamp.max(now);
         }
+        // The roster row settles in the archive with
+        // the send, the text send's rule: the echo
+        // unarchives and clears the badge, and a
+        // restart must not resurrect either.
+        self.queue_archive_chat_row(jid, now, false);
         self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(jid);
         id
@@ -10504,6 +10565,7 @@ impl BackendPort for LiveBackend {
             }
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10519,6 +10581,7 @@ impl BackendPort for LiveBackend {
             entry.chat.set_unread_count(entry.chat.unread_count.max(1));
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10538,6 +10601,7 @@ impl BackendPort for LiveBackend {
             entry.chat.archived = archived;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10560,6 +10624,7 @@ impl BackendPort for LiveBackend {
             entry.mute_until = 0;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10595,6 +10660,7 @@ impl BackendPort for LiveBackend {
             entry.mute_until = until.unwrap_or(0);
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10619,6 +10685,7 @@ impl BackendPort for LiveBackend {
             entry.chat.pinned = pinned;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10654,6 +10721,7 @@ impl BackendPort for LiveBackend {
             entry.chat.locked = locked;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10767,6 +10835,7 @@ impl BackendPort for LiveBackend {
             entry.ephemeral_secs = secs;
         }
         self.update_chat(&jid, |chat| chat.disappearing_secs = secs);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -11206,6 +11275,7 @@ impl BackendPort for LiveBackend {
             entry.chat.archived = false;
             entry.chat.preview = body.to_owned();
             entry.chat.preview_sender = None;
+            entry.timestamp = entry.timestamp.max(now);
         }
         // The roster row settles in the archive with the
         // send, so a restart restores this chat at the top
@@ -13203,6 +13273,7 @@ impl BackendPort for LiveBackend {
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.set_unread_count(0);
         }
+        self.queue_resolved_chat_row(&jid);
         if let Some(entry) = self.channels.get_mut(&jid) {
             entry.channel.unread_count = 0;
         }
@@ -14228,6 +14299,7 @@ impl BackendPort for LiveBackend {
             if let Some(entry) = self.chats.get_mut(subgroup) {
                 entry.chat.set_unread_count(0);
             }
+            self.queue_resolved_chat_row(subgroup);
         }
         if let Some(snapshot) = self.community_snapshot(&jid) {
             self.pending.push(PortEvent::CommunityUpdated(snapshot));
@@ -15634,6 +15706,7 @@ impl BackendPort for LiveBackend {
                 is_parent: false,
                 ephemeral_secs: 0,
                 mute_until: 0,
+                timestamp: 0,
                 presence: String::new(),
                 typing: false,
                 typing_until: None,
@@ -22655,6 +22728,173 @@ mod tests {
         let messages = saved_messages.lock().unwrap();
         assert_eq!(messages.len(), 1, "the wire message files into the archive");
         assert_eq!(messages[0].id, "m2");
+    }
+
+    #[test]
+    fn flag_changes_write_through_and_the_restart_seed_keeps_them() {
+        // Every flag, mute, timer and read change that
+        // lands without a roster upsert of its own, local
+        // or reported and each failure restore beside it,
+        // writes the resolved row through: a restart
+        // before any new upsert must seed the standing
+        // the mirror settled, never the one the archive
+        // still held. The seed stamp carries odd seconds
+        // inside its minute, so a row written from the
+        // display minutes would read older than the
+        // stored row and the store guard would refuse
+        // its unread; every written row must carry the
+        // exact stamp whole, and never the wall clock,
+        // which would jump the chat to the top.
+        const STAMP: i64 = 1_700_000_345;
+        let saved_chats: Arc<Mutex<Vec<LiveChat>>> = Arc::new(Mutex::new(Vec::new()));
+        let chat_sink = saved_chats.clone();
+        let mut seed = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, STAMP);
+        seed.unread = 2;
+        seed.pinned = true;
+        seed.archived = true;
+        seed.locked = true;
+        seed.muted = true;
+        seed.mute_until = STAMP + 3_600;
+        seed.ephemeral_secs = 86_400;
+        let access = ArchiveAccess {
+            roster: Arc::new(move || Ok(vec![seed.clone()])),
+            save_chat: Arc::new(move |chats| {
+                chat_sink.lock().unwrap().extend(chats.iter().cloned());
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        assert!(saved_chats.lock().unwrap().is_empty(), "the seed writes nothing back");
+        // The authoritative reports settle each standing.
+        live.apply_wire_event(WireEvent::ArchiveChanged {
+            chat_jid: DM.to_owned(),
+            archived: false,
+        });
+        live.apply_wire_event(WireEvent::PinChanged { chat_jid: DM.to_owned(), pinned: false });
+        live.apply_wire_event(WireEvent::LockChanged { chat_jid: DM.to_owned(), locked: false });
+        live.apply_wire_event(WireEvent::MuteChanged {
+            chat_jid: DM.to_owned(),
+            muted: false,
+            mute_until: 0,
+        });
+        live.apply_wire_event(WireEvent::ChatReadChanged {
+            chat_jid: DM.to_owned(),
+            read: true,
+            unread_count: 0,
+        });
+        live.apply_wire_event(WireEvent::DisappearingChanged {
+            chat_jid: DM.to_owned(),
+            duration_secs: 3_600,
+        });
+        {
+            let rows = saved_chats.lock().unwrap();
+            assert_eq!(rows.len(), 6, "each report writes its row through");
+            let last = rows.last().unwrap();
+            assert!(!last.archived && !last.pinned && !last.locked && !last.muted);
+            assert_eq!(last.mute_until, 0);
+            assert_eq!(last.unread, 0, "the read badge settles in the archive");
+            assert_eq!(last.ephemeral_secs, 3_600);
+        }
+        // The local verbs settle theirs, and the failure
+        // restores settle back.
+        live.mark_unread(chat_id).unwrap();
+        live.apply_wire_event(WireEvent::MarkUnreadFailed {
+            chat_jid: DM.to_owned(),
+            message: "refused".to_owned(),
+        });
+        assert_eq!(saved_chats.lock().unwrap().last().unwrap().unread, 0, "the restore writes");
+        live.mark_unread(chat_id).unwrap();
+        live.mark_read(chat_id).unwrap();
+        live.set_pinned(chat_id, true).unwrap();
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Pin,
+            message: "refused".to_owned(),
+        });
+        assert!(!saved_chats.lock().unwrap().last().unwrap().pinned, "the unpin restore writes");
+        live.set_muted(chat_id, true).unwrap();
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Mute,
+            message: "refused".to_owned(),
+        });
+        assert!(!saved_chats.lock().unwrap().last().unwrap().muted, "the unmute restore writes");
+        live.set_archived(chat_id, true).unwrap();
+        live.set_locked(chat_id, true).unwrap();
+        live.set_disappearing_timer(chat_id, 7_200).unwrap();
+        let rows = saved_chats.lock().unwrap().clone();
+        assert!(
+            rows.iter().all(|row| row.timestamp == STAMP),
+            "every flag row carries the exact activity stamp, never minutes or the wall clock"
+        );
+        assert!(
+            rows.iter().all(|row| row.preview == "recent words"),
+            "the preview stands through every flag write"
+        );
+        // The restart: the seed stands on the last
+        // written row alone, no upsert replayed.
+        let last = rows.last().unwrap().clone();
+        assert!(last.archived && last.locked && !last.pinned && !last.muted);
+        assert_eq!(last.unread, 0);
+        assert_eq!(last.ephemeral_secs, 7_200);
+        let access =
+            ArchiveAccess { roster: Arc::new(move || Ok(vec![last.clone()])), ..archive_access() };
+        let (live, _cmd_rx) = manual();
+        let live = live.with_archive(access);
+        let chat = live.chat(live.chat_id_for_jid(DM).unwrap()).unwrap();
+        assert!(chat.archived && chat.locked, "the seed keeps the settled flags");
+        assert!(!chat.pinned && !chat.muted, "no settled flag resurrects");
+        assert_eq!(chat.unread_count, 0, "the cleared badge stays cleared");
+        assert_eq!(chat.disappearing_secs, 7_200);
+        assert_eq!(chat.last_activity, minutes(STAMP), "the chat keeps its place");
+    }
+
+    #[cfg(feature = "archive")]
+    #[test]
+    fn flag_write_through_survives_a_real_store_restart() {
+        // The store guard whole: the stored row's stamp
+        // carries odd seconds, so a flag row written
+        // from the display minutes would be refused its
+        // unread and the seed would resurrect the badge.
+        const STAMP: i64 = 1_700_000_345;
+        let store = Arc::new(Mutex::new(store::Store::open_in_memory().unwrap()));
+        let mut seed = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, STAMP);
+        seed.unread = 2;
+        seed.pinned = true;
+        seed.archived = true;
+        seed.muted = true;
+        store.lock().unwrap().upsert_chat(&seed).unwrap();
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(store_archive(store.clone()));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        live.apply_wire_event(WireEvent::ArchiveChanged {
+            chat_jid: DM.to_owned(),
+            archived: false,
+        });
+        live.apply_wire_event(WireEvent::PinChanged { chat_jid: DM.to_owned(), pinned: false });
+        live.apply_wire_event(WireEvent::MuteChanged {
+            chat_jid: DM.to_owned(),
+            muted: false,
+            mute_until: 0,
+        });
+        live.apply_wire_event(WireEvent::ChatReadChanged {
+            chat_jid: DM.to_owned(),
+            read: true,
+            unread_count: 0,
+        });
+        live.set_locked(chat_id, true).unwrap();
+        drop(live);
+        // The restart seeds from the same store alone.
+        let (live, _cmd_rx) = manual();
+        let live = live.with_archive(store_archive(store));
+        let chat = live.chat(live.chat_id_for_jid(DM).unwrap()).unwrap();
+        assert!(!chat.archived && !chat.pinned && !chat.muted, "no settled flag resurrects");
+        assert!(chat.locked, "the local lock settles in the archive");
+        assert_eq!(chat.unread_count, 0, "the guard admits the exact-stamp row's unread");
+        assert_eq!(chat.preview, "recent words", "the preview stands");
+        assert_eq!(chat.last_activity, minutes(STAMP), "the chat keeps its place");
     }
 
     #[test]
