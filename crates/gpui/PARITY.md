@@ -20741,3 +20741,35 @@ window paint, Windows and macOS.
   for the community home, GPU window paint and frame
   time, live QR pairing, Windows and macOS. No
   parity map item rises to checked on this lane.
+
+
+- Communities home lane (branch
+  `feat/gpui-communities-home` over `c55b3acf`),
+  auditing the community home region against the egui
+  home. The Your groups section and its shown in chat
+  list caption painted unconditionally, so a community
+  whose announcement and joined groups have not
+  resolved yet, a shape the live mapping reaches and
+  the egui home never does because its announcement
+  row is required, stood under an empty section
+  claiming groups the chat list does not show, and
+  the caption also stood over archived groups alone,
+  which the chat list does not show either. The
+  section now waits for an announcement, active or
+  archived row, and the caption only for rows the
+  chat list actually shows. One standing test locks
+  the empty and archived-only shapes. No catalog row
+  was added or removed and no lookup literal moved,
+  so the pins stand at 3086 checked and 7366 dotted,
+  1829 central keys and 574 GPUI-only. Gate once on
+  the lane box (folk-upstash-148, clone reset to the
+  lane head `85659a30`): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, 1104 gpui-app tests passed, 0 failed, the
+  new home chrome test among them. Still UNVERIFIED:
+  the empty and archived-only home painted in light
+  and dark, a live community resolving its groups
+  under the section, native reference pixel pairs,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS. No parity map item rises to
+  checked on this lane.

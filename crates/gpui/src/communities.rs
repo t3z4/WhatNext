@@ -2580,10 +2580,20 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
     // Groups you're in: the announcement group opens the
     // section (native files it here, not in a section of
     // its own), captioned with the chat-list note, then
-    // the joined groups.
-    items.push(HomeItem::Section(s("community.your_groups", locale).to_owned()));
-    items.push(HomeItem::Caption(s("community.shown_in_chat_list", locale).to_owned()));
+    // the joined groups. The chrome waits for a row to
+    // stand under it: a community whose announcement and
+    // groups have not resolved paints no empty section,
+    // and the chat-list caption stands only over rows
+    // the chat list actually shows, never over the
+    // archive alone.
     let active = community.active_groups();
+    let archived = community.archived_groups();
+    if community.announcement.is_some() || !active.is_empty() || !archived.is_empty() {
+        items.push(HomeItem::Section(s("community.your_groups", locale).to_owned()));
+        if community.announcement.is_some() || !active.is_empty() {
+            items.push(HomeItem::Caption(s("community.shown_in_chat_list", locale).to_owned()));
+        }
+    }
     if let Some(announcement) = &community.announcement {
         items.push(HomeItem::Group {
             id: ("communities-announcement", 0),
@@ -2611,7 +2621,6 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
     // Archived subgroups sit behind the See archive
     // expander, the native partition: still the user's
     // groups, just filed away.
-    let archived = community.archived_groups();
     if !archived.is_empty() {
         let open = state.archive_open(&community.id);
         items.push(HomeItem::ArchiveToggle { open });
@@ -4439,6 +4448,50 @@ mod tests {
             positions,
             [("ann", 1, 4), ("g1", 2, 4), ("g2", 3, 4), ("g3", 4, 4), ("g4", 1, 1), ("g5", 1, 1),]
         );
+    }
+
+    #[test]
+    fn home_your_groups_chrome_waits_for_a_group_row() {
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let kinds = |community: &Community| {
+            let props = CommunitiesProps {
+                theme: Theme::dark(),
+                locale: Locale::En,
+                state: &state,
+                communities: std::slice::from_ref(community),
+                load: &load,
+                own_addresses: &[],
+                live_mode: true,
+                create_photo: None,
+            };
+            home_items(&props, community)
+                .iter()
+                .map(|item| match item {
+                    HomeItem::Section(_) => "section",
+                    HomeItem::Caption(_) => "caption",
+                    HomeItem::ArchiveToggle { .. } => "archive",
+                    HomeItem::Exit => "exit",
+                    _ => "other",
+                })
+                .collect::<Vec<_>>()
+        };
+        // Nothing resolved yet: no announcement, no joined
+        // or archived group, so no section or caption
+        // stands over an empty run.
+        let mut empty = community();
+        empty.announcement = None;
+        empty.groups = Vec::new();
+        empty.other_groups = Vec::new();
+        assert_eq!(kinds(&empty), ["exit"]);
+        // Archived groups alone keep the section and the
+        // expander, but archived rows are not shown in
+        // the chat list, so the caption stays away.
+        let mut archived_only = community();
+        archived_only.announcement = None;
+        archived_only.groups = vec![group("g4", true)];
+        archived_only.other_groups = Vec::new();
+        assert_eq!(kinds(&archived_only), ["section", "archive", "exit"]);
     }
 
     #[test]
