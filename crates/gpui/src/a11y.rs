@@ -1624,6 +1624,25 @@ mod tests {
         assert_eq!(node.toggled, Some(TriState::Mixed));
         assert!(node.validate().is_empty());
 
+        // The debug surfaces' nodes: a severity choice
+        // carries its pressed state, the export dialog's
+        // primary action reads as the default button,
+        // and the inspector title as a level one heading.
+        let node = toggle_button("Warn+", true);
+        assert!(matches!(node.role, Some(Role::Button)));
+        assert_eq!(node.toggled, Some(TriState::On));
+        assert!(node.validate().is_empty());
+        assert_eq!(toggle_button("All", false).toggled, Some(TriState::Off));
+
+        let node = default_button("Export bundle");
+        assert!(matches!(node.role, Some(Role::DefaultButton)));
+        assert!(node.validate().is_empty());
+
+        let node = heading("Debug inspector", 1);
+        assert!(matches!(node.role, Some(Role::Heading)));
+        assert_eq!(node.level, Some(1));
+        assert!(node.validate().is_empty());
+
         assert!(dialog("Delete chat?").modal == Some(true));
         assert!(status("Message sent").live == Some(LiveRegion::Polite));
         assert!(alert("Message failed").live == Some(LiveRegion::Assertive));

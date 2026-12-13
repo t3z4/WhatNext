@@ -30635,10 +30635,13 @@ impl Shell {
             return None;
         }
         let colors = theme.colors;
+        // Through the a11y constructor, not a bare
+        // label: a node with an id but no role is never
+        // reported to assistive technology, so the egui
+        // banner buttons would stand mouse-only.
         let button = |id: &'static str, label: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .aria_label(label)
+            a11y::button(label)
+                .apply(div().id(id))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
                 .rounded(px(6.0))
@@ -30741,10 +30744,18 @@ impl Shell {
             return None;
         }
         let colors = theme.colors;
+        // The egui primary Export is the dialog's
+        // default action and Cancel a plain button,
+        // both through the a11y constructors so the
+        // pair is reported with its roles, never a
+        // bare label assistive technology skips.
         let button = |id: &'static str, label: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .aria_label(label)
+            let node = if primary {
+                a11y::default_button(label)
+            } else {
+                a11y::button(label)
+            };
+            node.apply(div().id(id))
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1))
                 .rounded(px(6.0))
@@ -30757,7 +30768,12 @@ impl Shell {
                 })
                 .child(label)
         };
-        let card = div()
+        // The card names itself as the modal dialog
+        // it paints, the egui window title, so
+        // assistive technology announces the surface
+        // the Export and Cancel buttons stand in.
+        let card = a11y::dialog("Export debug bundle")
+            .apply(div().id("debug-export-dialog"))
             .w(px(430.0_f32.min((self.platform.window.width - 32.0).max(280.0))))
             .flex()
             .flex_col()
@@ -30865,10 +30881,14 @@ impl Shell {
         let mut severities = div().flex().items_center().gap(px(theme.spacing.s1));
         for (label, rank) in diagnostics::LOG_SEVERITIES {
             let selected = self.debug_log_max_rank == rank;
+            // A toggle button carrying its pressed
+            // state, the filter-chip anatomy: the egui
+            // selectable label announces which severity
+            // stands, where a bare label with no role
+            // was never reported at all.
             severities = severities.child(
-                div()
-                    .id(label)
-                    .aria_label(label)
+                a11y::toggle_button(label, selected)
+                    .apply(div().id(label))
                     .px(px(theme.spacing.s2))
                     .py(px(theme.spacing.half))
                     .rounded(px(6.0))
@@ -30931,7 +30951,11 @@ impl Shell {
             .gap(px(theme.spacing.s2))
             .p(px(theme.spacing.s4))
             .child(
-                div()
+                // The egui inspector title is a heading;
+                // stamp it as one so it can be skimmed
+                // by heading, not read as plain text.
+                a11y::heading("Debug inspector", 1)
+                    .apply(div().id("debug-inspector-heading"))
                     .text_size(px(theme.type_scale.heading))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Debug inspector"),
