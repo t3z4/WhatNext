@@ -1306,9 +1306,7 @@ enum RootItem {
 fn members_empty_stands(props: &InfoDockProps<'_>) -> bool {
     props.members.is_empty()
         && props.group.is_some_and(|group| {
-            group.members_loaded
-                && group.member_count == 0
-                && group.member_search.trim().is_empty()
+            group.members_loaded && group.member_count == 0 && group.member_search.trim().is_empty()
         })
 }
 
