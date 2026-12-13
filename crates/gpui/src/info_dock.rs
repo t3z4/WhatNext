@@ -138,7 +138,7 @@ impl InfoSubpage {
                 Self::Starred => "profile.starred_messages",
                 Self::Notifications => "profile.notification_settings",
                 Self::Disappearing => "profile.disappearing",
-                Self::Encryption => "profile.encryption",
+                Self::Encryption => "profile.verify_title",
                 Self::ChatLock => "profile.chat_lock",
                 Self::GroupSettings => "profile.group_settings",
                 Self::GroupInvite => "profile.invite_link",
@@ -985,6 +985,21 @@ fn disappearing_footer(locale: Locale) -> (&'static str, &'static str, &'static 
     )
 }
 
+/// The prose the encryption page paints under its disc
+/// or code: the egui verify page whole, naming the chat
+/// it verifies (or the account itself on the self chat)
+/// and never pointing at a code that is not there while
+/// the session holds none. A generic line read the same
+/// over every chat and named neither.
+fn encryption_prose(locale: Locale, own: bool, name: &str, has_code: bool) -> String {
+    match (has_code, own) {
+        (true, true) => i18n::t("profile.verify_self", locale).to_owned(),
+        (true, false) => i18n::tf("profile.verify_other", locale, &[("name", name)]),
+        (false, true) => i18n::t("profile.verify_self_pending", locale).to_owned(),
+        (false, false) => i18n::tf("profile.verify_other_pending", locale, &[("name", name)]),
+    }
+}
+
 /// Accessible node for a [`RowSpec`] row: a toggle row is a
 /// switch carrying its on/off state (the `a11y::switch`
 /// contract, so assistive technology never hears a bare
@@ -1164,8 +1179,32 @@ fn header<T: 'static>(
         )
         .child(
             div()
-                .text_size(px(theme.type_scale.heading))
-                .child(props.subpage.title(props.chat.kind, props.locale)),
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(theme.type_scale.heading))
+                        .child(props.subpage.title(props.chat.kind, props.locale)),
+                )
+                // The encryption page header stands two
+                // lines, the egui verify header whole: the
+                // verify title over the chat it verifies.
+                .when(props.subpage == InfoSubpage::Encryption, |block| {
+                    block.child(
+                        div()
+                            .truncate()
+                            .text_color(theme.colors.text_secondary.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .child(crate::chat_list::display_title(
+                                props.chat,
+                                props.own_profile_name,
+                                props.locale,
+                            )),
+                    )
+                }),
         )
 }
 
@@ -3293,34 +3332,23 @@ fn disappearing_body<T: 'static>(
     )
 }
 
-/// Encryption page: what end-to-end means here, and the
-/// security code when the session actually has one.
+/// Encryption page: the security code when the session
+/// actually has one, else the lock disc at the egui
+/// pending measure, then the verify prose naming this
+/// chat, the egui page whole. No heading stands over
+/// it: the header already names the page and the chat.
 fn encryption_body(props: &InfoDockProps<'_>) -> Div {
     let theme = props.theme;
-    let mut body = div()
+    let name = crate::chat_list::display_title(props.chat, props.own_profile_name, props.locale);
+    let text = encryption_prose(props.locale, props.chat.own, &name, props.security_code.is_some());
+    let body = div()
         .flex()
         .flex_col()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .px(px(theme.layout.drawer_inset_x))
-        .pt(px(theme.spacing.s6))
-        .child(
-            div()
-                .size(px(72.0))
-                .rounded_full()
-                .bg(theme.colors.chip_active.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element_resting(Icon::Key, icons::SIZE_DISPLAY, theme.colors.accent)),
-        )
-        .child(
-            div()
-                .text_size(px(theme.type_scale.heading))
-                .child(tr(props, "profile.messages_encrypted")),
-        );
-    body = match props.security_code {
-        Some(code) => body.child(prose(theme, tr(props, "profile.encryption_verify_body"))).child(
+        .pt(px(theme.spacing.s4));
+    let body = match props.security_code {
+        Some(code) => body.child(
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s3))
@@ -3329,9 +3357,22 @@ fn encryption_body(props: &InfoDockProps<'_>) -> Div {
                 .text_size(px(theme.type_scale.body))
                 .child(code.to_string()),
         ),
-        None => body.child(prose(theme, tr(props, "profile.encryption_code_pending"))),
+        None => body.child(
+            div()
+                .size(px(96.0))
+                .rounded_full()
+                .bg(theme.colors.bg_search.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::Lock,
+                    icons::SIZE_LARGE,
+                    theme.colors.text_secondary,
+                )),
+        ),
     };
-    body
+    body.child(prose(theme, &text))
 }
 
 /// Chat lock page: explanation, then the switch row.
@@ -4492,6 +4533,44 @@ mod tests {
         assert_eq!(
             format!("{before}{link}{after}"),
             "Perbarui pengatur waktu pesan default di Pengaturan"
+        );
+    }
+
+    /// The encryption page prose names the chat it
+    /// verifies in both locales, the self chat reads as
+    /// messages to yourself, and the pending wording
+    /// never points at a code that is not there, the
+    /// egui verify page whole. The header title is the
+    /// verify title, not the row label that opened it.
+    #[test]
+    fn encryption_prose_names_the_chat_and_the_pending_state() {
+        assert_eq!(
+            InfoSubpage::Encryption.title(ChatKind::Direct, Locale::En),
+            "Verify security code"
+        );
+        assert_eq!(
+            InfoSubpage::Encryption.title(ChatKind::Direct, Locale::Id),
+            "Verifikasi kode keamanan"
+        );
+        assert_eq!(
+            encryption_prose(Locale::En, false, "Sari", false),
+            "Messages with Sari are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session with this contact has been established, and then you can compare it with the code on their device."
+        );
+        assert_eq!(
+            encryption_prose(Locale::En, true, "Sari", false),
+            "Messages to yourself are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session has been established, and then you can compare it with the code on your other device."
+        );
+        assert_eq!(
+            encryption_prose(Locale::En, false, "Sari", true),
+            "To verify that messages with Sari are end-to-end encrypted, scan or upload this code on their device. You can also compare the numbers above directly."
+        );
+        assert_eq!(
+            encryption_prose(Locale::Id, false, "Sari", false),
+            "Pesan dengan Sari terenkripsi end-to-end. Kode keamanan untuk chat ini belum tersedia di perangkat ini: kode akan muncul di sini setelah sesi end-to-end dengan kontak ini dibuat, lalu Anda dapat membandingkannya dengan kode di perangkat mereka."
+        );
+        assert_eq!(
+            encryption_prose(Locale::Id, true, "Sari", true),
+            "Untuk memverifikasi bahwa pesan ke diri Anda sendiri terenkripsi secara end-to-end, pindai atau unggah kode ini di perangkat lain Anda. Anda juga dapat membandingkan angka di atas secara langsung."
         );
     }
 
