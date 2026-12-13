@@ -1003,3 +1003,32 @@ fn ptv_video_ref_reads_the_ptv_slot() {
     let reference = video_ref_of(&msg).expect("the PTV ref must be found");
     assert_eq!(reference.file_length, 4321);
 }
+
+/// Regression: forwarding a message sent during this session
+/// failed with "Only messages received or sent during this
+/// session can be forwarded", because only received messages
+/// entered the proto cache. Own sends now record their send
+/// result's proto through `cache_proto`, and the forward
+/// lookup (`cached_proto`) must find it under the chat and ID
+/// the app knows the sent message by.
+#[test]
+fn own_sent_message_is_forwardable_from_the_proto_cache() {
+    let cache: ProtoCache = std::sync::Arc::new(std::sync::Mutex::new((
+        std::collections::HashMap::new(),
+        std::collections::VecDeque::new(),
+    )));
+    let mut proto = wa::Message::default();
+    proto.conversation = Some("sent this session".to_owned());
+    let proto = std::sync::Arc::new(proto);
+    assert!(cached_proto(&cache, "1234@s.whatsapp.net", "OWN1").is_none());
+    cache_proto(&cache, "1234@s.whatsapp.net", "OWN1", proto.clone());
+    let found = cached_proto(&cache, "1234@s.whatsapp.net", "OWN1")
+        .expect("a message sent this session must be forwardable");
+    assert!(std::sync::Arc::ptr_eq(&found, &proto));
+    // Recording the same message again replaces it in place:
+    // the eviction queue must not gain a duplicate key.
+    cache_proto(&cache, "1234@s.whatsapp.net", "OWN1", proto);
+    let guard = lock_cache(&cache);
+    assert_eq!(guard.0.len(), 1);
+    assert_eq!(guard.1.len(), 1);
+}

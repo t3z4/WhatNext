@@ -8,7 +8,7 @@ use whatsapp_rust::prelude::*;
 
 use crate::{BackendCommand, BackendEvent, EventSink};
 
-use super::util::send_failure;
+use super::util::{cache_proto, send_failure, ProtoCache};
 
 /// Whether a JID addresses a broadcast list: any `@broadcast`
 /// address except the status broadcast, which is not a list.
@@ -176,13 +176,22 @@ pub(super) async fn execute_chat_send_guarded(
     events: &EventSink,
     link_previews_enabled: bool,
     bot_personas: super::bots::BotPersonas,
+    proto_cache: ProtoCache,
     cmd: BackendCommand,
 ) {
     let identity = queued_send_identity(&cmd);
     let client = client.clone();
     let events_owned = events.clone();
     let join = run_send_isolated(async move {
-        execute_chat_send(&client, &events_owned, link_previews_enabled, &bot_personas, cmd).await;
+        execute_chat_send(
+            &client,
+            &events_owned,
+            link_previews_enabled,
+            &bot_personas,
+            &proto_cache,
+            cmd,
+        )
+        .await;
     })
     .await;
     if let Err(join_error) = join {
@@ -231,6 +240,7 @@ pub(super) async fn execute_chat_send(
     events: &EventSink,
     link_previews_enabled: bool,
     bot_personas: &super::bots::BotPersonas,
+    proto_cache: &ProtoCache,
     cmd: BackendCommand,
 ) {
     match cmd {
@@ -311,12 +321,24 @@ pub(super) async fn execute_chat_send(
                         stamp_bot_persona(&mut message, &persona_id);
                     }
                     match send_with_id(client, jid, message, Some(&send_id)).await {
-                        Ok(sent) => events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: sent.message_id.to_string(),
-                            echo_id: None,
-                            link_preview: sent_preview,
-                        }),
+                        Ok(sent) => {
+                            // An own send joins the session
+                            // proto cache under the chat the
+                            // composer addressed, so it can be
+                            // forwarded like a received message.
+                            cache_proto(
+                                proto_cache,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                sent.message.clone(),
+                            );
+                            events.emit(BackendEvent::MessageSent {
+                                chat_jid: chat_jid.clone(),
+                                message_id: sent.message_id.to_string(),
+                                echo_id: None,
+                                link_preview: sent_preview,
+                            });
+                        }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
@@ -379,6 +401,12 @@ pub(super) async fn execute_chat_send(
                         .await
                         {
                             Ok(Ok(sent)) => {
+                                cache_proto(
+                                    proto_cache,
+                                    &chat_jid,
+                                    sent.message_id.as_ref(),
+                                    sent.message.clone(),
+                                );
                                 events.emit(BackendEvent::MessageSent {
                                     chat_jid: chat_jid.clone(),
                                     message_id: sent.message_id.to_string(),
@@ -444,12 +472,20 @@ pub(super) async fn execute_chat_send(
                     let mut message = outgoing_location_message(&name, latitude, longitude);
                     stamp_ephemeral(&mut message, ephemeral_secs);
                     match send_with_id(client, jid, message, Some(&send_id)).await {
-                        Ok(sent) => events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: sent.message_id.to_string(),
-                            echo_id: None,
-                            link_preview: None,
-                        }),
+                        Ok(sent) => {
+                            cache_proto(
+                                proto_cache,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                sent.message.clone(),
+                            );
+                            events.emit(BackendEvent::MessageSent {
+                                chat_jid: chat_jid.clone(),
+                                message_id: sent.message_id.to_string(),
+                                echo_id: None,
+                                link_preview: None,
+                            });
+                        }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
@@ -479,12 +515,20 @@ pub(super) async fn execute_chat_send(
                     let mut message = outgoing_contact_message(&name, &phone);
                     stamp_ephemeral(&mut message, ephemeral_secs);
                     match send_with_id(client, jid, message, Some(&send_id)).await {
-                        Ok(sent) => events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: sent.message_id.to_string(),
-                            echo_id: None,
-                            link_preview: None,
-                        }),
+                        Ok(sent) => {
+                            cache_proto(
+                                proto_cache,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                sent.message.clone(),
+                            );
+                            events.emit(BackendEvent::MessageSent {
+                                chat_jid: chat_jid.clone(),
+                                message_id: sent.message_id.to_string(),
+                                echo_id: None,
+                                link_preview: None,
+                            });
+                        }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
@@ -533,12 +577,20 @@ pub(super) async fn execute_chat_send(
                         &choice_text,
                     );
                     match send_with_id(client, jid, message, Some(&send_id)).await {
-                        Ok(sent) => events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: sent.message_id.to_string(),
-                            echo_id: None,
-                            link_preview: None,
-                        }),
+                        Ok(sent) => {
+                            cache_proto(
+                                proto_cache,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                sent.message.clone(),
+                            );
+                            events.emit(BackendEvent::MessageSent {
+                                chat_jid: chat_jid.clone(),
+                                message_id: sent.message_id.to_string(),
+                                echo_id: None,
+                                link_preview: None,
+                            });
+                        }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
@@ -575,7 +627,7 @@ pub(super) async fn execute_chat_send(
                 parent_from_me,
                 body,
             };
-            super::comments::execute_send_comment(client, events, send).await;
+            super::comments::execute_send_comment(client, events, proto_cache, send).await;
         }
         // The dispatch loop routes only the six send kinds here;
         // anything else is a routing bug, and dropping it loudly

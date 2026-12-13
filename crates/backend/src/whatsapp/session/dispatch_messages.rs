@@ -6,8 +6,8 @@ use crate::{BackendCommand, BackendEvent, ChatAction};
 
 use super::super::translate::{event_creation_upsert, forward_upsert, poll_creation_upsert};
 use super::super::util::{
-    app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets, error_words,
-    lock_cache, proto_is_view_once, unix_now,
+    app_state_error_words, build_message_target, cache_proto, cached_proto, cap_event_secrets,
+    cap_poll_secrets, error_words, lock_cache, proto_is_view_once, unix_now,
 };
 
 #[allow(clippy::result_large_err)]
@@ -82,6 +82,12 @@ pub(super) async fn try_handle_messages(
                                 ),
                             );
                             cap_poll_secrets(&ctx.poll_secrets);
+                            cache_proto(
+                                &ctx.proto_cache,
+                                &chat_jid,
+                                created.send_result().message_id.as_ref(),
+                                created.send_result().message.clone(),
+                            );
                             // The creation upsert: the only confirmation a poll
                             // send gets, carrying the secret and creator the
                             // app archives.
@@ -233,6 +239,12 @@ pub(super) async fn try_handle_messages(
                                 ),
                             );
                             cap_event_secrets(&ctx.event_secrets);
+                            cache_proto(
+                                &ctx.proto_cache,
+                                &chat_jid,
+                                created.send_result().message_id.as_ref(),
+                                created.send_result().message.clone(),
+                            );
                             // The creation upsert: the
                             // only confirmation an
                             // event send gets, carrying
@@ -722,10 +734,7 @@ pub(super) async fn try_handle_messages(
             }
         }
         BackendCommand::ForwardMessage { from_chat_jid, message_id, to_chat_jid } => {
-            let proto = lock_cache(&ctx.proto_cache)
-                .0
-                .get(&(from_chat_jid.clone(), message_id.clone()))
-                .cloned();
+            let proto = cached_proto(&ctx.proto_cache, &from_chat_jid, &message_id);
             match (proto, to_chat_jid.parse::<Jid>()) {
                 (Some(_), Ok(_)) if is_broadcast_list(&to_chat_jid) => {
                     // Forwarding into a broadcast list is
@@ -749,6 +758,15 @@ pub(super) async fn try_handle_messages(
                 (Some(proto), Ok(to)) => {
                     match ctx.client.forward_message(to, &proto).await {
                         Ok(sent) => {
+                            // The forwarded copy is an own send
+                            // too: cache it so it can be
+                            // forwarded again this session.
+                            cache_proto(
+                                &ctx.proto_cache,
+                                &to_chat_jid,
+                                sent.message_id.as_ref(),
+                                sent.message.clone(),
+                            );
                             // The forward's upsert:
                             // the only confirmation
                             // a forward gets, built
