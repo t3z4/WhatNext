@@ -20937,3 +20937,157 @@ window paint, Windows and macOS.
   for the stage, GPU window paint and frame time,
   live QR pairing, Windows and macOS. No parity map
   item rises to checked on this lane.
+- Calls dialpad lane (branch
+  `feat/gpui-calls-dialpad` over `57382f9a`),
+  auditing the sheets and dialpad region against
+  the egui dialpad. The number field stood on the
+  neighbouring ladder steps, small radius 12, body
+  16 and body2 14, and the key letter groups at
+  micro 10, where the shared construction holds
+  its own off-ladder tokens. The field corners
+  now take the egui `DIALPAD_FIELD_RADIUS` 10,
+  the field text the dialog body step 15 the egui
+  `BODY_SIZE` paints, the subtitle the egui
+  `DIALPAD_SUBTITLE_SIZE` 13, and the key letter
+  groups the egui `KEY_SUB_SIZE` 11, each named
+  in the region so the sheet cannot drift back.
+  One new test,
+  `dialpad_metrics_hold_the_shared_construction_steps`,
+  pins the three tokens literal for literal and
+  off the neighbouring steps. No catalog lookup
+  site stands new or retired, so the i18n pins
+  settle unchanged at 3090 checked and 7372
+  dotted, pin delta zero. Gate once thin on the
+  lane box (folk-calls-dialpad-fin,
+  organic-grizzly-45557, fresh box after the
+  assigned paused box refused to resume, apt deps
+  installed on the box, clone reset to the lane
+  head): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1112 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. Still UNVERIFIED: the dialpad painted
+  against a real account in light and dark,
+  native reference pixel pairs and numeric visual
+  diff for the sheet, placing a call from the
+  dialpad, GPU window paint and frame time, live
+  QR pairing, Windows and macOS. No parity map
+  item rises to checked on this lane.
+- Calls link and invite lane (branch
+  `feat/gpui-calls-link` over `57382f9a`), auditing
+  the link and invite region against the egui call
+  panel. The in-call add-people picker drew its rows
+  from the shared picker targets, which drop channels
+  but keep group chats, so a group row stood in the
+  picker and picking it would invite the group itself.
+  The egui candidates are people only, DM chats for a
+  call with no roster and the group members for a
+  group call. The picker now takes its rows from
+  `invite_targets`, the shared targets minus group
+  chats and minus whoever already stands in the call.
+  One new test,
+  `invite_targets_are_people_not_group_chats`, pins
+  the group, channel and standing-participant
+  exclusions and the search narrowing. No catalog
+  lookup site stands new or retired, so the i18n pins
+  settle unchanged at 3090 checked and 7372 dotted,
+  1830 central keys and 575 GPUI-only, pin delta
+  zero. Gate once thin on the lane box
+  (folk-upstash-72, actual-mako-84535, fresh clone
+  reset to the lane head, apt deps installed on the
+  box): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings` exit 0,
+  and the gpui-app tests 1112 passed and 0 failed
+  (2 ignored doc tests), the one new test included.
+  Still UNVERIFIED: the invite picker painted in a
+  real call in light and dark, the group-member
+  roster source the egui picker reads for a group
+  call (this picker still lists contacts only),
+  native reference pixel pairs for the link and
+  invite sheets, live call link create, join and
+  send against a real account, GPU window paint and
+  frame time, Windows and macOS. No parity map item
+- Calls list and favorites lane (branch
+  `feat/gpui-calls-list` over `57382f9a`), auditing
+  the list page region against the egui panel. On
+  the wide panel the Favorites section stood over
+  the no-match state whenever the log held any row,
+  where the egui panel draws the section inside
+  Recent's content, only while a Recent row stands
+  under it; in portrait the section rides outside
+  Recent's states and stands above them, the egui
+  construction both ways. The visibility rule now
+  reads that way in one helper,
+  `favorites_section_visible`, and one new test,
+  `favorites_section_rides_inside_recent_on_the_wide_panel`,
+  pins the wide, portrait and no-favorites shapes.
+  No catalog lookup site stands new or retired, so
+  the i18n pins settle unchanged at 3090 checked
+  and 7372 dotted, 1830 central keys and 575
+  GPUI-only, pin delta zero. Gate once thin on the
+  lane box (folk-upstash-71, workable-goldfish-11655,
+  apt deps installed on the box, fresh clone reset
+  to the lane head): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1112 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. A critic follow-up on the same lane then
+  closed the history detail header blank-name gap:
+  the header title now reads through
+  `history_detail_header_title`, which skips a blank
+  contact name and a blank peer name before the
+  no-caller-ID wording, the `display_name` rule, and
+  one new test,
+  `history_detail_header_title_never_paints_a_blank_name`,
+  pins the blank pair, the blank contact over a real
+  peer name, and the contact-first order. No catalog
+  lookup site stands new or retired, pin delta zero
+  again. Gate once thin on the same lane box at the
+  follow-up head: fmt `--all --check` clean after
+  the format spots the first run caught, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and the gpui-app tests 1113 passed and 0 failed
+  (2 ignored doc tests), the new test included.
+  Still UNVERIFIED: the calls list painted
+  against a real call history in light and dark, no
+  numeric visual diff against the native client ran
+  for this surface, native reference pixel pairs,
+  live call behaviour against a real account, GPU
+  window paint and frame time, Windows and macOS.
+  No parity map item rises to checked on this lane.
+- Calls history lane (branch
+  `feat/gpui-calls-history` over `57382f9a`), auditing
+  the history and detail region against the
+  `HistoryEntry::display_name` contract. The history
+  row and the detail identity painted a roster or peer
+  name raw, so a blank name painted an empty title and
+  an empty accessibility label where the entry name
+  line already reads a blank name as no name. Both now
+  answer one `history_name` check: the roster contact
+  when it carries a real name, else the entry name
+  line, else the no-caller-ID wording. One new test,
+  `history_name_never_paints_a_blank_contact_or_peer_name`,
+  pins a real roster name winning, a blank roster name
+  falling back to the entry name, and a blank peer name
+  reading as no caller ID with or without a roster
+  contact. No catalog row stands new and the one
+  no-caller-ID lookup site moved into the helper, so
+  the i18n pins settle unchanged at 3090 checked and
+  7372 dotted, 1830 central keys and 575 GPUI-only,
+  pin delta zero. Gate once thin on the lane box
+  (folk-upstash-74, moving-turkey-86694, clone reset
+  to the lane code head `87eec234`, system deps
+  installed on the box): fmt `--all --check` clean
+  after the one format spot the first run caught in
+  the new test, clippy `-p gpui-app --all-targets --
+  -D warnings` clean, and the gpui-app tests 1112
+  passed and 0 failed (2 ignored doc tests), the one
+  new test included. Still UNVERIFIED: the detail page
+  header title in the panel header region still paints
+  a blank roster or peer name raw, outside this lane
+  region and left for its owner; the history list and
+  detail painted against a real call history in light
+  and dark, native reference pixel pairs for the
+  detail, GPU window paint and frame time, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.
