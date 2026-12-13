@@ -1689,7 +1689,7 @@ mod tests {
         // instead of standing as empty bars.
         let mut cap = Capture::default();
         assert!(levels_with_partial(&cap).is_empty(), "nothing captured, no tap invented");
-        push_samples(&vec![16384i16; 100], &mut cap);
+        push_samples(&[16384i16; 100], &mut cap);
         assert!(cap.levels.is_empty(), "the chunk has not filled yet");
         let levels = levels_with_partial(&cap);
         assert_eq!(levels.len(), 1);
@@ -1704,7 +1704,7 @@ mod tests {
         // tail still stands as a tap at the floor.
         let mut cap = Capture::default();
         push_samples(&vec![8000i16; LEVEL_CHUNK * 2], &mut cap);
-        push_samples(&vec![0i16; 100], &mut cap);
+        push_samples(&[0i16; 100], &mut cap);
         let levels = levels_with_partial(&cap);
         assert_eq!(levels.len(), 3, "two folded chunks and the partial tail");
         assert_eq!(levels[2], 0.0);
