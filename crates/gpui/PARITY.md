@@ -18779,3 +18779,49 @@ report at `missing_tiles=0` in both. A fourth fix
   with and without a real photo end to end,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Home round virtual lane (branch
+  `feat/gpui-home-virtual` over batch 57 integration
+  `e0c7c55c`), auditing the chat list virtualization
+  window against the egui list. A scroll left past the
+  end by a list that shrank under it, a filter
+  narrowing 10,000 chats or rows archived away while
+  scrolled deep, painted an empty uniform window and
+  only the overscan slice of the variable window,
+  where the egui row strip rests on the clamped offset
+  (`clamped_offset` in
+  `crates/app/src/chatlist/list_body_rows.rs`) and the
+  standing tail paints whole. The contradiction stood
+  in one test: the scroll clamped to the last
+  viewportful while the window at that same scroll
+  stood empty past the rows. Both windows now clamp
+  the scroll through the `clamp_scroll` rule they
+  already carried before slicing, a non-finite
+  viewport paints nothing on either list, and a
+  non-finite overscan drops on the uniform window as
+  it already did on the variable one. One new test,
+  `window_clamps_a_scroll_left_past_a_shrunk_list`,
+  locks the deep scroll over a list shrunk from
+  10,000 rows to ten and to a hundred, the variable
+  tail at the same measures, the bottom spacer
+  accounting whole, and the non-finite viewport; the
+  standing clamp test now expects the last
+  viewportful where it expected the empty range. No
+  i18n string changed and no dotted literal was
+  added, so the pin delta is zero and the pins stand
+  at 3084 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate on the pushed head
+  `8e2115b7` (box folk-bugbundle51,
+  closing-bison-57027, https clone reset to the
+  branch): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  after one fix naming the non-finite viewport guard
+  for the negated comparison lint, and 1070 gpui-app
+  tests passed, 0 failed, 2 ignored doc tests, the
+  one new test over the batch 57 count of 1069.
+  Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time over a real 10,000-row scroll, live QR
+  pairing, Windows and macOS. The parity map item
+  for 10,000-row virtualization on GPU stands
+  unchecked: this lane proves the window geometry
+  seam only, no frame time was measured.
