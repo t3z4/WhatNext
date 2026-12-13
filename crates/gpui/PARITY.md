@@ -18192,3 +18192,37 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 communities lane (branch
+  `feat/gpui-communities50` over batch 56 integration
+  `bd2de33`), auditing the community home against the
+  egui home. The description toggle stood as its own
+  medium accent row under the text, where the egui
+  layout job rides Read more and Show less inline at
+  the end of the description, one space after the
+  shown text, accent on the same body rung, and the
+  whole label takes the tap. The description now
+  paints as one styled run in that anatomy: the
+  toggle label alone carries the accent range, the
+  disclosure node and its expanded state stand
+  unchanged, and a description with no toggle paints
+  plain and takes no tap. One new pure test,
+  `description_toggle_rides_inline_at_the_text_end`,
+  locks the joined text and the exact accent byte
+  range for the collapsed, expanded and untoggled
+  standings, multibyte text included. No i18n string
+  changed and no lookup site was added or removed,
+  the two toggle keys only moving inside the arm, so
+  the pin delta is zero and the pins stand
+  unrecounted here at the batch 56 integration
+  reading of 3082 checked and 7367 dotted. No lane
+  gate ran: static audit only, the gate stands once
+  at the end of the batch on the coordinator box, so
+  compilation, the new test and the pin recount stand
+  UNVERIFIED until it runs. Still UNVERIFIED: the
+  inline toggle painted live in light and dark at
+  narrow widths and wrapping past the last line, the
+  whole-label tap over a real account, the community
+  glyph center the owner ordered on 12 Dec 2026
+  standing unregressed by inspection only,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

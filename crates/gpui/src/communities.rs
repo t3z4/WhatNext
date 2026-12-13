@@ -106,7 +106,10 @@
 //! glyph on the tile rung in its place, which is a
 //! stand-in, not parity.
 
-use gpui::{div, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, Stateful};
+use gpui::{
+    div, prelude::*, px, AnyElement, Context, Div, FontWeight, HighlightStyle, ImageSource,
+    Stateful, StyledText,
+};
 
 use crate::a11y;
 use crate::i18n::{self, Locale};
@@ -645,6 +648,22 @@ pub fn collapsed_description(description: &str) -> String {
 #[must_use]
 pub fn description_needs_toggle(description: &str) -> bool {
     description.chars().count() > DESC_COLLAPSED_CHARS
+}
+
+/// The description as painted, with its toggle riding
+/// inline at the end of the text in the accent, the
+/// egui layout job: one space, then the label, and the
+/// returned byte range marks exactly that label for the
+/// accent run. No toggle, no range, the text stands
+/// alone.
+fn description_paint(shown: &str, toggle: Option<&str>) -> (String, Option<std::ops::Range<usize>>) {
+    match toggle {
+        Some(label) => {
+            let start = shown.len() + 1;
+            (format!("{shown} {label}"), Some(start..start + label.len()))
+        }
+        None => (shown.to_owned(), None),
+    }
 }
 
 /// Whether two addresses name the same account: the
@@ -2683,45 +2702,49 @@ fn home_item<T: 'static>(
     let colors = theme.colors;
     match item {
         HomeItem::Description { shown, expanded, needs_toggle } => {
-            let mut block = div()
+            // The toggle rides inline at the end of the
+            // text, accent on the same body rung, and the
+            // whole label takes the tap, the egui layout
+            // job. It never stands as its own row under
+            // the description.
+            let label = needs_toggle.then(|| {
+                s(if *expanded { "community.show_less" } else { "community.read_more" }, locale)
+                    .to_owned()
+            });
+            let (text, toggle_range) = description_paint(shown, label.as_deref());
+            let mut styled = StyledText::new(text);
+            if let Some(range) = toggle_range {
+                styled = styled.with_highlights([(
+                    range,
+                    HighlightStyle {
+                        color: Some(gpui::rgb_to_hsla(colors.accent.gpui())),
+                        ..Default::default()
+                    },
+                )]);
+            }
+            let block = div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s3))
-                .flex()
-                .flex_col()
-                .gap(px(theme.spacing.s1))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .line_height(px(theme.type_scale.leading_body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(shown.clone()),
-                );
-            if *needs_toggle {
-                let label = s(
-                    if *expanded { "community.show_less" } else { "community.read_more" },
-                    locale,
-                )
-                .to_owned();
-                let node = a11y::disclosure_button(label.clone(), *expanded);
-                let toggle = div()
-                    .id("communities-desc-toggle")
-                    .min_h(px(40.0))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(theme.type_scale.body2))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(colors.accent.gpui())
-                    .child(label)
-                    .on_click(crate::r#virtual::dispatch(
-                        weak,
-                        on_action,
-                        CommunitiesAction::ToggleDescription,
-                        false,
-                    ));
-                block = block.child(node.apply(toggle));
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(styled);
+            match label {
+                Some(label) => {
+                    let node = a11y::disclosure_button(label, *expanded);
+                    let block = block
+                        .id("communities-desc-toggle")
+                        .cursor_pointer()
+                        .on_click(crate::r#virtual::dispatch(
+                            weak,
+                            on_action,
+                            CommunitiesAction::ToggleDescription,
+                            false,
+                        ));
+                    node.apply(block).into_any_element()
+                }
+                None => block.into_any_element(),
             }
-            block.into_any_element()
         }
         HomeItem::Section(label) => section_label(theme, label.clone()).into_any_element(),
         HomeItem::Caption(text) => div()
@@ -4012,6 +4035,24 @@ mod tests {
         assert!(collapsed.ends_with('…'));
         assert!(collapsed.chars().count() <= DESC_COLLAPSED_CHARS + 1);
         assert!(!collapsed.contains("  "));
+    }
+
+    #[test]
+    fn description_toggle_rides_inline_at_the_text_end() {
+        // The egui layout job: shown text, one space,
+        // then the toggle label, and only the label
+        // carries the accent run. Multibyte text before
+        // it keeps the byte range exact.
+        let (text, range) = description_paint("Weekend plans\u{2026}", Some("Read more"));
+        assert_eq!(text, "Weekend plans\u{2026} Read more");
+        let range = range.expect("a standing toggle marks its label");
+        assert_eq!(&text[range], "Read more");
+        let (text, range) = description_paint("Weekend plans in full", Some("Show less"));
+        assert_eq!(text, "Weekend plans in full Show less");
+        assert_eq!(&text[range.expect("expanded still toggles")], "Show less");
+        let (text, range) = description_paint("Short", None);
+        assert_eq!(text, "Short");
+        assert_eq!(range, None);
     }
 
     #[test]
