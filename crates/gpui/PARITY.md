@@ -20904,3 +20904,35 @@ window paint, Windows and macOS.
   native-reference pixel pairs, live community
   behaviour against a real account, GPU window paint
   and frame time, Windows and macOS.
+
+- Calls list and favorites lane (branch
+  `feat/gpui-calls-list` over `57382f9a`), auditing
+  the list page region against the egui panel. On
+  the wide panel the Favorites section stood over
+  the no-match state whenever the log held any row,
+  where the egui panel draws the section inside
+  Recent's content, only while a Recent row stands
+  under it; in portrait the section rides outside
+  Recent's states and stands above them, the egui
+  construction both ways. The visibility rule now
+  reads that way in one helper,
+  `favorites_section_visible`, and one new test,
+  `favorites_section_rides_inside_recent_on_the_wide_panel`,
+  pins the wide, portrait and no-favorites shapes.
+  No catalog lookup site stands new or retired, so
+  the i18n pins settle unchanged at 3090 checked
+  and 7372 dotted, 1830 central keys and 575
+  GPUI-only, pin delta zero. Gate once thin on the
+  lane box (folk-upstash-71, workable-goldfish-11655,
+  apt deps installed on the box, fresh clone reset
+  to the lane head): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1112 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. Still UNVERIFIED: the calls list painted
+  against a real call history in light and dark, no
+  numeric visual diff against the native client ran
+  for this surface, native reference pixel pairs,
+  live call behaviour against a real account, GPU
+  window paint and frame time, Windows and macOS.
+  No parity map item rises to checked on this lane.
