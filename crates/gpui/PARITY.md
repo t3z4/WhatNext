@@ -18045,3 +18045,40 @@ report at `missing_tiles=0` in both. A fourth fix
   with and without a photo, native-reference pixel
   pairs, GPU window paint and frame time, every live
   call wire, Windows and macOS.
+- Batch 56 shell lane (branch `feat/gpui-shell49` over
+  batch 55 integration `3044768`), auditing the connect
+  shell against the egui panel. The connect brand seats
+  painted invented marks: the brand bar carried a green
+  disc with the chat glyph and the QR centre a smaller
+  white disc with the same glyph in green, where the
+  egui `brand_row` paints the app's own brand raster at
+  30 pt, the black mark on light grounds and its white
+  twin on dark, 8 pt from the 19 pt semibold wordmark,
+  and `paint_qr_center` paints that raster in its black
+  variant on a white disc near 27 percent of the code
+  with the mark near 21 percent, in both schemes. Both
+  seats now paint the packaged rasters the egui shell
+  paints through one brand seat in `connect.rs`, never
+  a drawn stand-in, a sniff failure keeping the empty
+  seat rather than improvising a glyph: the 30 pt mark
+  beside the wordmark on the brand bar, and the QR
+  centre disc and mark at the egui proportions of the
+  264 pt slot, the passkey hybrid code sharing the same
+  slot paint as the egui `draw_qr_matrix` does. The
+  loading screen's disc stands untouched: it has no
+  egui counterpart to measure a brand seat against. One
+  new connect test locks the brand bar seat, the QR
+  centre proportions and both packaged variants
+  sniffing as images. No i18n string changed, so the
+  pins stand unchanged at 3081 checked and 7365 dotted,
+  1829 central keys and 574 GPUI-only, no catalog row
+  added or removed. No gate ran on this lane by the
+  batch rule; the gate runs once at batch integration.
+  Still UNVERIFIED: compilation, the new test and the
+  pin counts unexecuted, both marks painted live in
+  light and dark over a real pairing code, the video
+  transport buttons' tab stops and focus rings that
+  batch 55 left with the shell registry, which need
+  the video stage file outside this lane, native
+  reference pixel pairs, GPU window paint and frame
+  time, live QR pairing, Windows and macOS.
