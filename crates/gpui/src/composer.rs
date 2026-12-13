@@ -1431,7 +1431,7 @@ fn prev_boundary(text: &str, offset: usize) -> Option<usize> {
 }
 
 /// Nearest boundary at or before `offset`.
-fn snap_boundary_down(text: &str, offset: usize) -> usize {
+pub(crate) fn snap_boundary_down(text: &str, offset: usize) -> usize {
     let offset = offset.min(text.len());
     boundaries(text).into_iter().rev().find(|&b| b <= offset).unwrap_or(0)
 }

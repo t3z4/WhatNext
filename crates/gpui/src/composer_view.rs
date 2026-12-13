@@ -62,8 +62,8 @@ use gpui::{
 
 use crate::a11y;
 use crate::composer::{
-    format_core_range, Clipboard, ClipboardPayload, ComposerState, Format, PasteOutcome,
-    TextDirection,
+    format_core_range, snap_boundary_down, Clipboard, ClipboardPayload, ComposerState, Format,
+    PasteOutcome, TextDirection,
 };
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
@@ -358,16 +358,20 @@ pub fn quick_reply_matches<'a>(
     hits.into_iter().map(|index| &replies[index]).collect()
 }
 
-/// One chooser row's preview: the message whole up to
-/// 48 characters, cut with an ellipsis past that, the
-/// egui row rule.
+/// One chooser row's preview, the egui row rule whole:
+/// the message whole up to 48 characters, and past
+/// that the longest prefix inside 48 characters,
+/// floored to a grapheme boundary so the cut never
+/// splits a cluster, with the ellipsis standing after
+/// the prefix rather than inside its count.
 #[must_use]
 pub fn quick_reply_preview(message: &str) -> String {
     if message.chars().count() <= 48 {
         return message.to_owned();
     }
-    let cut: String = message.chars().take(47).collect();
-    format!("{cut}\u{2026}")
+    let end = message.char_indices().nth(48).map_or(message.len(), |(index, _)| index);
+    let cut = snap_boundary_down(message, end);
+    format!("{}\u{2026}", &message[..cut])
 }
 
 /// What the composer asks its owner to do. Text edits also emit
@@ -2766,10 +2770,19 @@ mod tests {
         assert_eq!(quick_reply_preview("Ships today."), "Ships today.");
         let exact = "x".repeat(48);
         assert_eq!(quick_reply_preview(&exact), exact);
+        // Past the cap the prefix keeps its whole 48
+        // characters and the ellipsis stands after it,
+        // the egui row rule.
         let long = "y".repeat(60);
         let preview = quick_reply_preview(&long);
-        assert_eq!(preview.chars().count(), 48);
-        assert!(preview.ends_with('\u{2026}'));
+        assert_eq!(preview, format!("{}\u{2026}", "y".repeat(48)));
+        // A cut landing inside a grapheme cluster drops
+        // the cluster whole: no bare base letter, and no
+        // lone regional indicator from a flag pair.
+        let accented = format!("{}e\u{301} and more text follows", "x".repeat(47));
+        assert_eq!(quick_reply_preview(&accented), format!("{}\u{2026}", "x".repeat(47)));
+        let flagged = format!("{}\u{1f1ee}\u{1f1e9} and more text follows", "x".repeat(47));
+        assert_eq!(quick_reply_preview(&flagged), format!("{}\u{2026}", "x".repeat(47)));
     }
 
     #[test]
