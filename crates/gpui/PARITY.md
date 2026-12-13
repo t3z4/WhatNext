@@ -19622,3 +19622,56 @@ report at `missing_tiles=0` in both. A fourth fix
   live composer behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Settings storage large-item lane (branch
+  `feat/gpui-settings-storage`, base `f24f4ce4`):
+  the Manage storage data seam now reviews single
+  large items, the native Larger than 5 MB list,
+  as data only. `StorageReport` gains
+  `large_media`, one `LargeMediaFile` row per
+  saved or cached regular file strictly over
+  `LARGE_MEDIA_THRESHOLD_BYTES` (5 MiB), largest
+  first across both media folders, each row
+  carrying the plain file name, its measured
+  bytes, the stem chat user part when the name
+  follows the stem contract, and which folder it
+  stands in; a file at exactly 5 MiB, a small
+  file and a symlink stay off the list.
+  `clear_large_media` removes one reviewed file
+  alone and re-checks the file on disk first: a
+  name carrying a path, a symlink, a file that
+  shrank to or under the threshold, a stem that
+  no longer matches the row, or a file already
+  gone removes nothing and answers false, so a
+  stale row never deletes a smaller file that
+  took the name. One new test,
+  `large_media_reviews_single_files_over_five_mb_and_clears_one_alone`,
+  locks the largest-first order across downloads
+  and the video cache, the exact-threshold edge,
+  the loose file with no chat, the single clear
+  leaving the edge file, the chat rest and the
+  other folder standing, and the traversal,
+  symlink and shrink refusals. No settings page
+  paints the list yet and no clear control calls
+  the seam: this lane is the data contract only,
+  the UI wiring is still owed. No i18n string
+  changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate once
+  on the Upstash box folk-bugbundle51
+  (closing-bison-57027, base `f24f4ce4` plus the
+  lane diff of 169 insertions and 9 deletions in
+  `crates/gpui/src/storage.rs`): fmt `--all
+  --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1089
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1088 at the base, 1 new). Still
+  UNVERIFIED: the Larger than 5 MB list has no
+  UI surface yet, so nothing paints or clears
+  from the settings page; no curated native
+  WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against
+  the native client ran; GPU window paint and
+  frame time, live QR pairing, Windows and
+  macOS. The GPUI client is still a wired demo,
+  not a usable WhatsApp client.
