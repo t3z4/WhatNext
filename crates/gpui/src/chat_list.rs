@@ -672,7 +672,7 @@ pub fn chip_label(model: &DemoModel, filter: ChatFilter, locale: Locale) -> Stri
     let name = i18n::t(key, locale);
     let count = chip_count(model, filter);
     if filter != ChatFilter::All && count > 0 {
-        format!("{name} {count}")
+        format!("{name} {}", count_label(count as u64))
     } else {
         name.to_owned()
     }
@@ -703,7 +703,19 @@ pub fn archived_entry_focus_label(
 /// The Archived entry's accessible label: its name and
 /// the count it paints at its right edge.
 fn archived_entry_label(count: usize, locale: Locale) -> String {
-    format!("{}, {count}", i18n::t("nav.archived", locale))
+    format!("{}, {}", i18n::t("nav.archived", locale), count_label(count as u64))
+}
+
+/// The one count form the badges and counted entries
+/// on this surface paint, the egui `format_count` rule
+/// whole: exact below a thousand, then a floored `K+`
+/// or `M+` form,
+/// so a busy group's unread pill, a counted filter
+/// chip and the Archived entry all state their count
+/// the way the settled shell states it, through the
+/// shared badge formatter the rail already reads.
+fn count_label(count: u64) -> String {
+    crate::platform::format_count(count)
 }
 
 fn filter_chips<T: 'static>(
@@ -917,7 +929,7 @@ fn archived_entry<T: 'static>(
                         .pr(px(theme.spacing.s1_5))
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_faint.gpui())
-                        .child(count.to_string()),
+                        .child(count_label(count as u64)),
                 ),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -1886,15 +1898,7 @@ fn unread_badge(theme: Theme, row: &RowData) -> Div {
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink.gpui())
-        .child(badge_label(row.unread))
-}
-
-fn badge_label(unread: u32) -> String {
-    if unread > 99 {
-        "99+".to_owned()
-    } else {
-        unread.to_string()
-    }
+        .child(count_label(u64::from(row.unread)))
 }
 
 /// The selection bar under the header while Select chats
@@ -2598,9 +2602,18 @@ mod tests {
 
     #[test]
     fn badge_and_time_labels() {
-        assert_eq!(badge_label(1), "1");
-        assert_eq!(badge_label(99), "99");
-        assert_eq!(badge_label(100), "99+");
+        // The egui count rule whole: exact below a
+        // thousand, floored thousands and millions
+        // above, on the badge, the chips and the
+        // Archived entry alike.
+        assert_eq!(count_label(1), "1");
+        assert_eq!(count_label(99), "99");
+        assert_eq!(count_label(100), "100");
+        assert_eq!(count_label(999), "999");
+        assert_eq!(count_label(1_000), "1K+");
+        assert_eq!(count_label(2_075), "2K+");
+        assert_eq!(count_label(2_400_000), "2M+");
+        assert_eq!(archived_entry_label(2_075, Locale::En), "Archived, 2K+");
         let model = DemoModel::demo();
         assert_eq!(time_label(model.now_minutes(), model.now_minutes(), Locale::En), "18:42");
         assert_eq!(
