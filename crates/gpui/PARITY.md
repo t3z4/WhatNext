@@ -22118,3 +22118,35 @@ GPU window against native reference shots. No parity
 map section 14 item is checked; there is no numeric
 screenshot diff against a native desktop reference
 yet.
+## Accessibility lane: combobox node and state role audit
+
+The egui language and business-hours fields stand as
+comboboxes, a named field with a current choice and an
+open state, but the facade had no combobox constructor:
+the settings field hand-built its node and the shared
+combobox primitive still stamps a disclosure button, so
+assistive technology heard a button where the egui app
+announces a combobox. The facade now builds the node
+whole, choice as the value and expanded as state, and a
+label already ending in the choice, the egui "App
+language, English" spelling, drops the value rather
+than announcing the choice twice. The node audit also
+grew the state checks it was missing beside toggled and
+selected: expanded, numeric, and heading level on a
+role that cannot carry them now fail validation. One
+test pins the combobox node and the three refusals. The
+primitive and settings call sites still stand as they
+were, outside this lane, so the wiring onto the new
+constructor is recorded here as not done. No i18n
+string or lookup site was added, so the pin delta is
+zero. Lane gate once on the Upstash box
+`modern-hermit-07674` (folk-upstash-64, https clone of
+the pushed branch, `libxkbcommon-x11-dev` installed on
+the box for the test link): fmt `--all --check` exit
+0, clippy `-p gpui-app --all-targets -- -D warnings`
+exit 0, `cargo test -p gpui-app` 1142 passed and 0
+failed. Still UNVERIFIED: a real screen reader hearing
+the combobox, keyboard traversal in a real GPU window,
+OS reduced-motion and high-contrast detection, Windows
+and macOS. The parity map accessibility item stands
+unchecked.
