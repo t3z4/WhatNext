@@ -922,6 +922,21 @@ fn tr(props: &InfoDockProps<'_>, key: &'static str) -> &'static str {
     i18n::t(key, props.locale)
 }
 
+/// The bell a mute row paints: the crossed bell only
+/// while the chat stands muted, the plain bell while
+/// it does not, the egui dock rule whole. A fixed
+/// crossed bell beside an off switch read as muted
+/// whatever the standing was.
+fn mute_bell_icon(muted: bool) -> Icon {
+    if muted { Icon::BellOff } else { Icon::Bell }
+}
+
+/// The explanation the notifications page paints above
+/// its mute switch, the egui page whole.
+fn notifications_explanation(locale: Locale) -> &'static str {
+    i18n::t("profile.notifications_body", locale)
+}
+
 /// Accessible node for a [`RowSpec`] row: a toggle row is a
 /// switch carrying its on/off state (the `a11y::switch`
 /// contract, so assistive technology never hears a bare
@@ -1183,7 +1198,7 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
     )));
     items.push(RootItem::Row(RowSpec::nav(
         "info-notifications",
-        Icon::Bell,
+        mute_bell_icon(props.chat.muted),
         tr(props, "profile.notification_settings"),
         InfoSubpage::Notifications,
     )));
@@ -1695,7 +1710,7 @@ fn contact_sections<T: 'static>(
             props,
             RowSpec::toggle(
                 "info-mute",
-                Icon::BellOff,
+                mute_bell_icon(props.chat.muted),
                 tr(props, "profile.mute_notifications"),
                 props.chat.muted,
                 InfoAction::ToggleMute,
@@ -2233,7 +2248,7 @@ fn group_sections<T: 'static>(
             props,
             RowSpec::nav(
                 "info-notifications",
-                Icon::Bell,
+                mute_bell_icon(props.chat.muted),
                 tr(props, "profile.notification_settings"),
                 InfoSubpage::Notifications,
             ),
@@ -3081,25 +3096,34 @@ fn starred_body<T: 'static>(
     body
 }
 
-/// Notification settings page: the mute toggle, the group
-/// placement. Contacts carry the same toggle on the root.
+/// Notification settings page: what muting does, then
+/// the mute toggle, the group placement and the egui
+/// page whole. Contacts carry the same toggle on the
+/// root.
 fn notifications_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    div().flex().flex_col().pt(px(props.theme.spacing.s2)).child(row(
-        props,
-        RowSpec::toggle(
-            "info-mute",
-            Icon::BellOff,
-            tr(props, "profile.mute_notifications"),
-            props.chat.muted,
-            InfoAction::ToggleMute,
-        ),
-        cx,
-        on_action,
-    ))
+    let theme = props.theme;
+    div()
+        .flex()
+        .flex_col()
+        .child(div().h(px(theme.spacing.s3)))
+        .child(prose(theme, notifications_explanation(props.locale)))
+        .child(div().h(px(theme.spacing.s3)))
+        .child(row(
+            props,
+            RowSpec::toggle(
+                "info-mute",
+                mute_bell_icon(props.chat.muted),
+                tr(props, "profile.mute_notifications"),
+                props.chat.muted,
+                InfoAction::ToggleMute,
+            ),
+            cx,
+            on_action,
+        ))
 }
 
 /// Disappearing picker: native heading and body prose, then
@@ -4285,6 +4309,43 @@ mod tests {
         assert!(!remove_contact_stands(&chat), "a channel dock carries no row");
         chat.kind = ChatKind::Group;
         assert!(!remove_contact_stands(&chat), "a group dock carries no row");
+    }
+
+    /// The mute bell follows the muted standing on
+    /// every dock row that paints it, and the
+    /// notifications page explanation resolves in both
+    /// locales, the egui dock whole: an unmuted chat
+    /// never paints the crossed bell beside its off
+    /// switch or its notification settings row.
+    #[test]
+    fn mute_bell_and_notifications_explanation_follow_the_standing() {
+        assert_eq!(mute_bell_icon(true), Icon::BellOff);
+        assert_eq!(mute_bell_icon(false), Icon::Bell);
+        assert_eq!(
+            notifications_explanation(Locale::En),
+            "When notifications are muted, new messages in this group arrive without an alert."
+        );
+        assert_eq!(
+            notifications_explanation(Locale::Id),
+            "Saat notifikasi dibisukan, pesan baru di grup ini masuk tanpa peringatan."
+        );
+        // The virtual group root carries the same bell:
+        // the notification settings row flips with the
+        // standing past the virtualization line too.
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model.chat(ChatId(2)).expect("demo group").clone();
+        for (muted, icon) in [(false, Icon::Bell), (true, Icon::BellOff)] {
+            chat.muted = muted;
+            let props = InfoDockProps::new(Theme::dark(), &chat);
+            let row = root_items(&props)
+                .into_iter()
+                .find_map(|item| match item {
+                    RootItem::Row(spec) if spec.id == "info-notifications" => Some(spec),
+                    _ => None,
+                })
+                .expect("notification settings row");
+            assert_eq!(row.icon, icon, "muted {muted}");
+        }
     }
 
     /// The community standing resolves from the model

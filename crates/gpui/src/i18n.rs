@@ -5080,8 +5080,12 @@ mod tests {
         // helper names the audience and online label
         // tables whole (+9) over the row sites that
         // named them through the state fields, no
+        // catalog row added. 3073 at batch 52 labels
+        // lane: the dock notifications page explanation
+        // names the notifications body key the catalog
+        // already carried at its helper site (+1), no
         // catalog row added.
-        assert_eq!(checked, 3072, "statically named lookup keys scanned");
+        assert_eq!(checked, 3073, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17499,8 +17503,12 @@ mod tests {
         // added. 7356 at batch 51 media lane: the dock
         // Docs row meta yesterday key literal (+1)
         // lands over the key the catalog already
-        // carried, no catalog row added.
-        assert_eq!(checked, 7356, "key-shaped literal sites scanned");
+        // carried, no catalog row added. 7357 at batch
+        // 52 labels lane: the dock notifications page
+        // explanation key literal (+1) lands over the
+        // key the catalog already carried, no catalog
+        // row added.
+        assert_eq!(checked, 7357, "key-shaped literal sites scanned");
     }
 
     #[test]
