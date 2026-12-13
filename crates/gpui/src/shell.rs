@@ -17439,7 +17439,7 @@ impl Shell {
                     .model()
                     .messages_for(chat_id)
                     .iter()
-                    .filter(|message| message.body.to_lowercase().contains(&needle))
+                    .filter(|message| message.matches_search(&needle))
                     .map(|message| (message.sent_at, message.id))
                     .collect();
                 for hit in self.backend.search_messages(&query) {

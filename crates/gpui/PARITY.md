@@ -15888,3 +15888,60 @@ report at `missing_tiles=0` in both. A fourth fix
   native-reference pixel pairs, GPU window paint and
   frame time, the About sub-page painted live in a
   real window, live QR pairing, Windows and macOS.
+- Batch 50 conversation lane (branch
+  `feat/gpui-conv50` over batch 49 integration
+  `940d1e2`), auditing search in chat against the
+  egui strip and the archive index. The strip unioned
+  the archive's matches with the loaded window's raw
+  bodies, so the two halves disagreed: a poll
+  question, event or contact name, location name and
+  document caption counted and stepped in the loaded
+  window where the archive index holds no such text,
+  a document never matched by the file name the
+  archive searches, and a captionless photo filed
+  the wire's preview label as its body, so searching
+  the label matched every uncaptioned photo and
+  sticker and the label painted as its caption. One
+  search text rule now stands on the message, the
+  egui `visible_text` the archive stores: text and
+  photo or video captions, a document's file name
+  and never its caption, an unsupported payload
+  label, and nothing for the kinds whose body only
+  names them for previews, deleted and view-once
+  included. The strip's loaded half, the demo search
+  and the live session cache all read it, and the
+  live media conversion files the caption alone as
+  the body, the egui conversion whole, the kind
+  label standing in the preview from the kind. Two
+  new tests lock the rule per kind with the sealed,
+  tombstoned, caption and nameless-document cases,
+  and a captionless photo filing no label body, its
+  preview and both search answers. The i18n pins
+  stand unchanged at 3050 checked and 7343 dotted,
+  1829 central keys and 574 GPUI-only, no catalog
+  row added or removed. Gate on the lane box
+  (folk-conv49, intimate-poodle-81498, rust large
+  aarch64, https clone reset to `1c683ae` plus the
+  lane patch over the batch 49 integration with
+  sha256
+  eac7c61031be07bf3d69943dde466a1a49cc4d41ecf0258f42970241c3dfbd21
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after; the first runs caught fmt
+  wraps, a dotted test literal the pin scanner names
+  and a caption word standing in the file name,
+  the final tree re-gated whole on the same box):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 1024 gpui-app tests passed in
+  the default configuration (1022 before, 2 new)
+  and 1076 with `headless-shots` (1074 before, 2
+  new; 0 failed in both, 1 ignored capture with the
+  feature, 2 ignored doc tests in both). No capture
+  run: no standing shot opens the in-chat search
+  strip. Still UNVERIFIED: the strip counting and
+  stepping over a real account's archive in a real
+  window, a captionless photo's tile and meta
+  overlay painted live, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.

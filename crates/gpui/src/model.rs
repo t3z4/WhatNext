@@ -851,6 +851,45 @@ impl Message {
         self.display_body.as_deref().unwrap_or(&self.body)
     }
 
+    /// The text a message search may match, the egui
+    /// `visible_text` rule the archive index stores: a
+    /// text body, a photo or video caption, a document's
+    /// file name, or an unsupported message's payload
+    /// label. Every other kind carries its name or
+    /// question in the body for previews and quotes
+    /// alone, and a deleted or view-once message matches
+    /// nothing, so the loaded window, the session cache
+    /// and the archive never disagree about a match.
+    #[must_use]
+    pub fn search_text(&self) -> Option<&str> {
+        if self.deleted || self.view_once {
+            return None;
+        }
+        match self.kind {
+            MessageKind::Text
+            | MessageKind::Image
+            | MessageKind::Video
+            | MessageKind::Unsupported => Some(&self.body),
+            MessageKind::Document => self.document_name.as_deref().filter(|name| !name.is_empty()),
+            MessageKind::Voice
+            | MessageKind::Location
+            | MessageKind::Contact
+            | MessageKind::Poll
+            | MessageKind::Event
+            | MessageKind::Order
+            | MessageKind::Unavailable
+            | MessageKind::Notice => None,
+        }
+    }
+
+    /// Whether the search text contains the trimmed,
+    /// lowercased needle, the core matcher whole.
+    #[must_use]
+    pub fn matches_search(&self, needle: &str) -> bool {
+        !needle.is_empty()
+            && self.search_text().is_some_and(|text| text.to_lowercase().contains(needle))
+    }
+
     /// The media bytes a surface may paint for this
     /// message, or `None` when it must stand on its
     /// labelled tile. View-once media never paints from
@@ -2732,11 +2771,8 @@ impl DemoModel {
         if query.is_empty() {
             return Vec::new();
         }
-        let mut hits: Vec<&Message> = self
-            .messages
-            .iter()
-            .filter(|message| message.body.to_lowercase().contains(&query))
-            .collect();
+        let mut hits: Vec<&Message> =
+            self.messages.iter().filter(|message| message.matches_search(&query)).collect();
         hits.sort_by_key(|message| (message.sent_at, message.id));
         hits
     }
@@ -4600,6 +4636,50 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].chat_id, ChatId(6));
         assert!(model.search_messages("  ").is_empty());
+    }
+
+    #[test]
+    fn search_matches_only_the_visible_text_of_each_kind() {
+        // The egui matcher the archive index stores: text
+        // and media captions match, a document matches by
+        // file name and never by caption, and the kinds
+        // whose body only names them for previews, plus
+        // deleted and view-once messages, match nothing.
+        let mut photo = Message::incoming(1, 1, "Alya", "the harbour at dawn", 10);
+        photo.kind = MessageKind::Image;
+        assert!(photo.matches_search("harbour"));
+        photo.view_once = true;
+        assert!(!photo.matches_search("harbour"), "a sealed caption never matches");
+        photo.view_once = false;
+        photo.deleted = true;
+        assert!(!photo.matches_search("harbour"), "a tombstone never matches");
+
+        let mut document = Message::incoming(2, 1, "Alya", "the numbers inside", 11);
+        document.kind = MessageKind::Document;
+        document.document_name = Some("QuarterlyReport".to_owned());
+        assert!(document.matches_search("quarterlyreport"));
+        assert!(!document.matches_search("numbers"), "never by caption");
+        document.document_name = None;
+        assert!(!document.matches_search("document"), "no invented fallback name");
+
+        for kind in [
+            MessageKind::Voice,
+            MessageKind::Location,
+            MessageKind::Contact,
+            MessageKind::Poll,
+            MessageKind::Event,
+            MessageKind::Order,
+            MessageKind::Unavailable,
+            MessageKind::Notice,
+        ] {
+            let mut named = Message::incoming(3, 1, "Alya", "harbour", 12);
+            named.kind = kind;
+            assert!(!named.matches_search("harbour"), "{kind:?} carries no search text");
+        }
+        let mut unsupported = Message::incoming(4, 1, "Alya", "Live location", 13);
+        unsupported.kind = MessageKind::Unsupported;
+        assert!(unsupported.matches_search("live location"));
+        assert!(!unsupported.matches_search(""), "an empty needle matches nothing");
     }
 
     #[test]
