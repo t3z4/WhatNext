@@ -18217,7 +18217,11 @@ report at `missing_tiles=0` in both. A fourth fix
   register. My own quoted message and every
   direct-chat quote keep the accent, the native
   standing, where the egui assignment would slot
-  the quoted You label like a member. Identity is
+  the quoted You label like a member; the same
+  holds when my quoted original stands outside
+  the loaded window and the wire excerpt names it
+  under the you label in either locale, which
+  keys no slot and shifts no member. Identity is
   the display name, the only author key this model
   carries, so two members sharing one name share
   a slot until the model carries an author key.
@@ -18225,8 +18229,11 @@ report at `missing_tiles=0` in both. A fourth fix
   Mike and Emma hash-collision pair taking
   distinct slots, a repeat keeping its slot, the
   seventh member on the hash fallback, my quote
-  of a member wearing her slot, her quote of me
-  and the direct chat keeping the accent, and
+  of a member wearing her slot, her quote of me,
+  my quotes of my own outside-window messages
+  under the you label in either locale opening
+  the stream without taking a slot, and the
+  direct chat keeping the accent, and
   both palette registers. No i18n string changed,
   so the pin delta is zero and the pins stand at
   3082 checked and 7367 dotted, 1829 central keys

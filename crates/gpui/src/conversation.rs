@@ -860,6 +860,10 @@ fn sender_name_color(theme: Theme, slot: Option<usize>) -> crate::theme::Color {
 /// wire excerpt's sender when the original stands
 /// outside the loaded window, and nothing for my own
 /// quoted message, whose bar and name keep the accent.
+/// Outside the window my own message arrives under the
+/// you label the reply path stamps, in either locale,
+/// so that label keys no slot either and shifts no
+/// member's color.
 fn quoted_color_key(messages: &[&Message], message: &Message) -> Option<String> {
     let id = message.reply_to?;
     match messages.iter().find(|candidate| candidate.id == id) {
@@ -867,7 +871,10 @@ fn quoted_color_key(messages: &[&Message], message: &Message) -> Option<String> 
             Sender::Other(name) => Some(name.clone()),
             Sender::Me => None,
         },
-        None => message.quoted_sender.clone().filter(|name| !name.is_empty()),
+        None => message
+            .quoted_sender
+            .clone()
+            .filter(|name| !name.is_empty() && name != "You" && name != "Anda"),
     }
 }
 
@@ -6366,7 +6373,19 @@ mod tests {
         mine.reply_to = Some(MessageId(2));
         let mut quoting_mine = from(6, "Emma", 105);
         quoting_mine.reply_to = Some(MessageId(5));
+        // Quotes of my own messages whose originals stand
+        // outside the loaded window, under the you label
+        // in each locale: neither keys a slot, so Mike
+        // still opens the palette below.
+        let mut quoting_own_outside = Message::outgoing(11, 2, "again", 98);
+        quoting_own_outside.reply_to = Some(MessageId(99));
+        quoting_own_outside.quoted_sender = Some("You".to_owned());
+        let mut quoting_own_outside_id = Message::outgoing(12, 2, "once more", 99);
+        quoting_own_outside_id.reply_to = Some(MessageId(98));
+        quoting_own_outside_id.quoted_sender = Some("Anda".to_owned());
         let messages = [
+            quoting_own_outside,
+            quoting_own_outside_id,
             from(1, "Mike", 100),
             from(2, "Emma", 101),
             from(3, "Sarah", 102),
@@ -6404,8 +6423,10 @@ mod tests {
                 ("Zoe", Some(2)),
             ]
         );
-        // My quote of Emma wears Emma's slot; Emma's
-        // quote of me keeps the accent.
+        // My quotes of my own outside-window messages
+        // keep the accent in either locale, my quote of
+        // Emma wears Emma's slot, and Emma's quote of me
+        // keeps the accent.
         let quote_slots: Vec<Option<usize>> = rows
             .iter()
             .filter_map(|row| match row {
@@ -6413,7 +6434,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(quote_slots, [Some(1), None]);
+        assert_eq!(quote_slots, [None, None, Some(1), None]);
         // The slot paints the egui palette in each
         // scheme, and no slot the accent.
         assert_eq!(sender_name_color(Theme::dark(), Some(0)).hex, 0xff_8a80);
@@ -6421,7 +6442,7 @@ mod tests {
         assert_eq!(sender_name_color(Theme::dark(), None).hex, Theme::dark().colors.accent.hex);
         // A direct chat colors no name and no quote.
         let direct = model.chat(ChatId(1)).unwrap().clone();
-        let rows = build_rows(&direct, &refs[1..6], 200, None);
+        let rows = build_rows(&direct, &refs[3..8], 200, None);
         assert!(rows.iter().all(|row| match row {
             ConversationRow::Message(row) => row.sender_color_slot.is_none()
                 && row.quote.as_ref().is_none_or(|quote| quote.color_slot.is_none()),
