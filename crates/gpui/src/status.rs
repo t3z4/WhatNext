@@ -963,6 +963,38 @@ impl FeedRow {
     }
 }
 
+/// One item's author label for the feed row, and whether
+/// it is a real name. An unnamed author arrives with the
+/// raw address standing as the name (the live adapter's
+/// fallback) or no name at all; the row never paints a
+/// full JID. Like the egui feed's `fallback_person_label`,
+/// a plausible phone-number address reads as the full
+/// number, the label the reference client gives an
+/// unsaved contact, and a LID or system address reads
+/// masked, since no number for it is known anywhere.
+fn author_label(item: &StatusItem) -> (String, bool) {
+    let name = item.author_name.trim();
+    if !name.is_empty() && !(name == item.author_id && name.contains('@')) {
+        return (item.author_name.clone(), true);
+    }
+    let user = item
+        .author_id
+        .split('@')
+        .next()
+        .unwrap_or(&item.author_id)
+        .split(':')
+        .next()
+        .unwrap_or(&item.author_id);
+    if item.author_id.ends_with("@s.whatsapp.net")
+        && (7..=15).contains(&user.len())
+        && user.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        (format!("+{user}"), false)
+    } else {
+        (masked_identifier(&item.author_id), false)
+    }
+}
+
 /// The feed grouped for display: one row per author,
 /// authors ordered by their newest status, newest first.
 /// Expired items never group, so a status past its lifetime
@@ -971,13 +1003,17 @@ impl FeedRow {
 pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
     let mut authors: Vec<FeedRow> = Vec::new();
     let mut runs: Vec<Vec<(i64, bool)>> = Vec::new();
+    // Whether each row's label is a real name yet: a
+    // fallback label never overwrites one, whatever the
+    // newest item carried.
+    let mut named: Vec<bool> = Vec::new();
     for item in feed.iter().filter(|item| item.is_live(now_unix)) {
         let idx = match authors.iter().position(|row| row.author_id == item.author_id) {
             Some(idx) => idx,
             None => {
                 authors.push(FeedRow {
                     author_id: item.author_id.clone(),
-                    name: item.author_name.clone(),
+                    name: author_label(item).0,
                     segments: Vec::new(),
                     latest: i64::MIN,
                     count: 0,
@@ -986,10 +1022,12 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
                     muted: item.muted,
                 });
                 runs.push(Vec::new());
+                named.push(false);
                 authors.len() - 1
             }
         };
         runs[idx].push((item.posted_at, item.viewed));
+        let (label, real) = author_label(item);
         let row = &mut authors[idx];
         row.count += 1;
         if !item.viewed {
@@ -997,8 +1035,16 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
         }
         if item.posted_at >= row.latest {
             row.latest = item.posted_at;
-            row.name = item.author_name.clone();
             row.muted = item.muted;
+            if real || !named[idx] {
+                row.name = label;
+                named[idx] = real;
+            }
+        } else if real && !named[idx] {
+            // An older item still names the author the
+            // newest item left unnamed.
+            row.name = label;
+            named[idx] = true;
         }
     }
     for (row, run) in authors.iter_mut().zip(&mut runs) {
@@ -1108,6 +1154,26 @@ pub fn item_progress(elapsed_secs: f64, seconds: f64) -> f32 {
         return if seconds <= 0.0 { 1.0 } else { 0.0 };
     }
     (elapsed_secs / seconds).clamp(0.0, 1.0) as f32
+}
+
+/// The progress repaint cadence while an item plays, in
+/// seconds: the egui viewer's 50 ms wake, so the segment
+/// fill moves with the timer instead of stepping in
+/// coarse jumps.
+pub const PROGRESS_REPAINT_SECS: f64 = 0.05;
+
+/// Seconds until the viewer's next wake: the progress
+/// cadence while the item plays, and never past the
+/// item's end, so the advance itself lands on time. An
+/// item already at its end wakes at once. A reading that
+/// is not finite keeps the plain cadence, so the wake
+/// stays a usable duration whatever the clock handed in.
+#[must_use]
+pub fn viewer_wake_secs(elapsed_secs: f64, seconds: f64) -> f64 {
+    if !elapsed_secs.is_finite() || !seconds.is_finite() {
+        return PROGRESS_REPAINT_SECS;
+    }
+    (seconds - elapsed_secs).clamp(0.0, PROGRESS_REPAINT_SECS)
 }
 
 /// One progress segment's fill: played segments read full,
@@ -1515,6 +1581,19 @@ impl ViewerState {
     #[must_use]
     pub const fn paused(&self) -> bool {
         self.held || self.menu_open || self.show_viewers || self.reply_focused
+    }
+
+    /// Seconds until the next progress wake for an item of
+    /// `item_seconds`, or `None` while paused: a pause asks
+    /// for no wake, the pause lift itself schedules the
+    /// next frame, the egui viewer's rule.
+    #[must_use]
+    pub fn wake_secs(&self, item_seconds: f64) -> Option<f64> {
+        if self.paused() {
+            None
+        } else {
+            Some(viewer_wake_secs(self.elapsed_secs, item_seconds))
+        }
     }
 
     fn step_to(&mut self, index: usize) {
@@ -6242,6 +6321,36 @@ mod tests {
     }
 
     #[test]
+    fn unnamed_authors_read_as_number_or_masked_never_a_jid() {
+        let now = 1_000_000;
+        let mut phone = item("1", "6281234567890@s.whatsapp.net", now - 300, false, false);
+        phone.author_name = phone.author_id.clone();
+        let mut device = item("2", "6281234567891:3@s.whatsapp.net", now - 200, false, false);
+        device.author_name = device.author_id.clone();
+        let mut lid = item("3", "123456789012345@lid", now - 100, false, false);
+        lid.author_name = String::new();
+        let mut system = item("4", "0@s.whatsapp.net", now - 50, false, false);
+        system.author_name = system.author_id.clone();
+        // The newest item unnamed, an older one named: the
+        // real name stands.
+        let mut older_named = item("5", "Emma Wilson", now - 400, true, false);
+        older_named.author_id = "6281234567892@s.whatsapp.net".to_owned();
+        let mut newest_unnamed = item("6", "6281234567892@s.whatsapp.net", now - 10, false, false);
+        newest_unnamed.author_name = newest_unnamed.author_id.clone();
+        let feed = vec![phone, device, lid, system, older_named, newest_unnamed];
+        let rows = feed_rows(&feed, now);
+        let name_of = |author_id: &str| {
+            rows.iter().find(|row| row.author_id == author_id).unwrap().name.clone()
+        };
+        assert_eq!(name_of("6281234567890@s.whatsapp.net"), "+6281234567890");
+        assert_eq!(name_of("6281234567891:3@s.whatsapp.net"), "+6281234567891");
+        assert_eq!(name_of("123456789012345@lid"), "123 \u{2022}\u{2022}\u{2022} 2345");
+        assert_eq!(name_of("0@s.whatsapp.net"), "0");
+        assert_eq!(name_of("6281234567892@s.whatsapp.net"), "Emma Wilson");
+        assert!(rows.iter().all(|row| !row.name.contains('@')));
+    }
+
+    #[test]
     fn run_is_oldest_first_and_expired_items_leave() {
         let now = 1_000_000;
         let feed = vec![
@@ -6488,6 +6597,36 @@ mod tests {
         assert_eq!(state.tick_viewer(5.0, 2, VIEW_SECONDS), ViewerTick::Closed);
         assert!(state.viewer.is_none());
         assert_eq!(state.tick_viewer(1.0, 0, VIEW_SECONDS), ViewerTick::Closed);
+    }
+
+    #[test]
+    fn viewer_wakes_on_the_progress_cadence() {
+        // Mid-item the wake is the cadence, so the segment
+        // fill moves with the timer; near the end it is
+        // the remaining span, so the advance lands on
+        // time; at the end it is immediate, the egui
+        // viewer's wake rule.
+        assert_eq!(viewer_wake_secs(0.0, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        assert_eq!(viewer_wake_secs(2.5, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        assert!((viewer_wake_secs(4.98, VIEW_SECONDS) - 0.02).abs() < 1e-9);
+        assert_eq!(viewer_wake_secs(5.0, VIEW_SECONDS), 0.0);
+        assert_eq!(viewer_wake_secs(6.0, VIEW_SECONDS), 0.0);
+        assert_eq!(viewer_wake_secs(f64::NAN, VIEW_SECONDS), PROGRESS_REPAINT_SECS);
+        // A paused viewer asks for no wake at all; the
+        // pause lift schedules the next frame.
+        let mut viewer = ViewerState { elapsed_secs: 2.5, ..ViewerState::default() };
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), Some(PROGRESS_REPAINT_SECS));
+        viewer.held = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.held = false;
+        viewer.menu_open = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.menu_open = false;
+        viewer.show_viewers = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
+        viewer.show_viewers = false;
+        viewer.reply_focused = true;
+        assert_eq!(viewer.wake_secs(VIEW_SECONDS), None);
     }
 
     #[test]

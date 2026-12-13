@@ -3956,9 +3956,11 @@ fn root_row<T: 'static>(
 // ----------------------------------------------------------------
 
 /// The Edit profile page in the egui panel's anatomy: the
-/// large avatar disc with its camera badge (the whole disc
-/// is the change-photo button; native has no remove-photo
-/// button), then About, Name, the reserved username and
+/// large avatar disc (a standing photo under its camera
+/// badge, the camera-plus placeholder while none stands;
+/// the whole disc is the change-photo button and native
+/// has no remove-photo button), then About, Name, the
+/// reserved username and
 /// Phone sections in that order, each a muted label over
 /// its content row. There is no global save button: a
 /// field's inline editor commits that field, and the photo
@@ -4042,9 +4044,30 @@ fn profile_body<T: 'static>(
     div().flex().flex_col().children(children)
 }
 
-/// The centred avatar disc with the camera badge at its
-/// lower right, the native change-photo affordance. A tap
-/// asks the caller for its file picker; while a save is in
+/// Profile avatar disc diameter.
+const PROFILE_AVATAR_D: f32 = 128.0;
+/// Photo-less profile disc and glyph, the native pair the
+/// egui editor paints (`OWN_AVATAR_PAIR_NEW_CHAT`): a dark
+/// teal disc with the camera-plus glyph, never the own
+/// silhouette and never a camera badge over nothing.
+const PROFILE_PLACEHOLDER_DISC: Color = Color::opaque(0x09_2d2f);
+const PROFILE_PLACEHOLDER_GLYPH: Color = Color::opaque(0x42_c7b8);
+/// Camera badge diameter over a standing photo, the egui
+/// badge (radius 14, centred 0.72 radii out on both axes).
+const PROFILE_BADGE_D: f32 = 28.0;
+
+/// Whether a decodable own photo stands, the egui
+/// `photo_texture.is_some()` branch: bytes that sniff as
+/// no image paint the placeholder, not a broken disc.
+fn profile_photo_stands(own_photo: Option<&[u8]>) -> bool {
+    own_photo.is_some_and(|bytes| crate::avatar::photo_source(bytes).is_some())
+}
+
+/// The centred avatar disc, the native change-photo
+/// affordance: a standing photo under the small camera
+/// badge at its lower right, or the camera-plus
+/// placeholder disc while no photo stands. A tap asks
+/// the caller for its file picker; while a save is in
 /// flight the disc rests.
 fn profile_avatar<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -4061,40 +4084,59 @@ fn profile_avatar<T: 'static>(
         );
     }
     let focused = !saving && stop_focused(props, "settings-profile-photo");
+    let photo_stands = profile_photo_stands(props.own_photo);
     let disc = a11y::button(
         label("profile.my_change_photo", "Change profile photo", props.locale).to_string(),
     )
     .apply(div().id("settings-profile-photo"))
     .relative()
-    .size(px(128.0))
+    .size(px(PROFILE_AVATAR_D))
     .flex_none()
     .rounded_full()
     .when(focused, |disc| disc.border_1().border_color(theme.colors.focus_ring.gpui()))
-    .child(crate::avatar::seeded_bytes(
-        theme,
-        props.profile_name,
-        crate::avatar::AvatarKind::Own,
-        props.own_photo,
-        128.0,
-        0,
-    ))
-    .child(
-        div()
-            .absolute()
-            .right(px(2.0))
-            .bottom(px(2.0))
-            .size(px(36.0))
-            .rounded_full()
-            .bg(theme.colors.accent.gpui())
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(icons::element_resting(
-                Icon::PhotoCamera,
-                icons::SIZE_ROW,
-                theme.colors.on_accent,
-            )),
-    );
+    .when(photo_stands, |disc| {
+        disc.child(crate::avatar::seeded_bytes(
+            theme,
+            props.profile_name,
+            crate::avatar::AvatarKind::Own,
+            props.own_photo,
+            PROFILE_AVATAR_D,
+            0,
+        ))
+        .child(
+            div()
+                .absolute()
+                .right(px(4.0))
+                .bottom(px(4.0))
+                .size(px(PROFILE_BADGE_D))
+                .rounded_full()
+                .bg(theme.colors.accent.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::PhotoCamera,
+                    icons::SIZE_ROW,
+                    theme.colors.on_accent,
+                )),
+        )
+    })
+    .when(!photo_stands, |disc| {
+        disc.child(
+            div()
+                .size(px(PROFILE_AVATAR_D))
+                .rounded_full()
+                .bg(PROFILE_PLACEHOLDER_DISC.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::AddPhoto,
+                    PROFILE_AVATAR_D / 2.0 * 0.95,
+                    PROFILE_PLACEHOLDER_GLYPH,
+                )),
+        )
+    });
     let disc = if saving {
         disc
     } else {
@@ -5161,21 +5203,11 @@ fn privacy_body<T: 'static>(
             cx,
             on_action,
         ),
-        // The egui row's green Learn more link, its own
-        // row here so the tap opens the Help Center and
-        // never toggles the switch above it.
-        row(
-            props,
-            "settings-privacy-link-previews-learn".into(),
-            None,
-            label("privacy.learn_more", "Learn more", props.locale).to_string(),
-            String::new(),
-            Trailing::None,
-            false,
-            SettingsAction::OpenHelpCenter,
-            cx,
-            on_action,
-        ),
+        // The egui row's green Learn more link under
+        // the switch row, its own tap target so it
+        // opens the Help Center and never toggles the
+        // switch above it.
+        learn_more_link(props, cx, on_action),
         prose(
             theme,
             label("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
@@ -5187,6 +5219,60 @@ fn privacy_body<T: 'static>(
         // phone-managed security rows standing as dead
         // ends a linked device cannot answer.
     ])
+}
+
+/// The Learn more link's hit height under the link
+/// previews switch row, the blocked header button's
+/// measure; the link text itself stands at the
+/// description's body2 rung.
+const LEARN_MORE_HIT: f32 = 28.0;
+
+/// The link previews Learn more link, the egui
+/// anatomy as close as a separate tap target gets:
+/// the accent link at the description's size and
+/// inset, never a full primary-ink nav row. The
+/// egui link rides inline at the description's end;
+/// here it stands under the switch row so its tap
+/// opens the Help Center and never toggles.
+fn learn_more_link<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let text = label("privacy.learn_more", "Learn more", props.locale);
+    register_button_stop(
+        "settings-privacy-link-previews-learn",
+        text.to_string(),
+        SettingsAction::OpenHelpCenter,
+    );
+    let focused = stop_focused(props, "settings-privacy-link-previews-learn");
+    a11y::button(text.to_string())
+        .apply(div().id("settings-privacy-link-previews-learn"))
+        .min_h(px(LEARN_MORE_HIT))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .text_color(theme.colors.accent.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .line_height(px(theme.type_scale.leading_body2))
+        .when(focused, |link| {
+            link.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .child(text)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::OpenHelpCenter, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, SettingsAction::OpenHelpCenter, cx);
+            }
+        }))
+        .into_any_element()
 }
 
 /// The status audience row's height, the egui native
@@ -6498,6 +6584,45 @@ fn notification_category_body<T: 'static>(
 // Storage and data
 // ----------------------------------------------------------------
 
+/// Segment widths for the storage usage bar: the shares
+/// split what the gaps between standing segments leave of
+/// `bar_width`, so segments and gaps together end exactly
+/// on the page inset. A zero share stands no segment and
+/// claims no gap; three zero shares stand nothing, and
+/// the caller paints the empty track instead.
+fn storage_bar_widths(shares: [f32; 3], bar_width: f32, gap: f32) -> [f32; 3] {
+    let standing = shares.iter().filter(|share| **share > 0.0).count();
+    if standing == 0 {
+        return [0.0; 3];
+    }
+    let gaps = gap * (standing - 1) as f32;
+    let room = (bar_width - gaps).max(0.0);
+    shares.map(|share| if share > 0.0 { room * share } else { 0.0 })
+}
+
+/// One storage bucket row: the legend dot in the bar
+/// segment's own colour, the bucket name, and its size
+/// on the right edge, so each row names the segment it
+/// counts. Downloads and cached videos share the media
+/// segment and its colour.
+fn storage_bucket_row(theme: Theme, label: &'static str, bytes: u64, color: Color) -> AnyElement {
+    div()
+        .min_h(px(44.0))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(div().size(px(8.0)).flex_none().rounded_full().bg(color.gpui()))
+        .child(div().flex_1().text_size(px(theme.type_scale.body)).child(label))
+        .child(
+            div()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(format_bytes(bytes)),
+        )
+        .into_any_element()
+}
+
 fn storage_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6510,13 +6635,22 @@ fn storage_body<T: 'static>(
         Some(usage) => {
             let (chats, media, other) = usage.shares();
             let bar_width = WIDTH - theme.spacing.s4 * 2.0;
-            let segment = |share: f32, color: Color| {
-                div()
-                    .w(px(bar_width * share))
-                    .h(px(8.0))
-                    .rounded(px(theme.radius.hairline))
-                    .bg(color.gpui())
-            };
+            let widths = storage_bar_widths([chats, media, other], bar_width, theme.spacing.half);
+            let segment_colors =
+                [theme.colors.accent, theme.colors.tick_read, theme.colors.text_faint];
+            let segments: Vec<AnyElement> = widths
+                .iter()
+                .zip(segment_colors)
+                .filter(|(width, _)| **width > 0.0)
+                .map(|(width, color)| {
+                    div()
+                        .w(px(*width))
+                        .h(px(8.0))
+                        .rounded(px(theme.radius.hairline))
+                        .bg(color.gpui())
+                        .into_any_element()
+                })
+                .collect();
             children.push(
                 section_label(theme, label("settings.storage_used", "Storage used", props.locale))
                     .into_any_element(),
@@ -6533,29 +6667,49 @@ fn storage_body<T: 'static>(
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(format_bytes(usage.total())),
                     )
-                    .child(
+                    .child(if segments.is_empty() {
+                        // An empty store still stands the
+                        // bar's track, the native empty
+                        // meter, never a blank gap under
+                        // the total.
+                        div()
+                            .w_full()
+                            .h(px(8.0))
+                            .rounded(px(theme.radius.hairline))
+                            .bg(theme.colors.bg_search.gpui())
+                            .into_any_element()
+                    } else {
                         div()
                             .flex()
                             .gap(px(theme.spacing.half))
-                            .child(segment(chats, theme.colors.accent))
-                            .child(segment(media, theme.colors.tick_read))
-                            .child(segment(other, theme.colors.text_faint)),
-                    )
+                            .children(segments)
+                            .into_any_element()
+                    })
                     .into_any_element(),
             );
-            for (label, bytes) in [
-                (label("settings.chats", "Chats", props.locale), usage.chats_bytes),
+            for (label, bytes, color) in [
+                (
+                    label("settings.chats", "Chats", props.locale),
+                    usage.chats_bytes,
+                    theme.colors.accent,
+                ),
                 (
                     label("settings.storage_downloads", "Downloads", props.locale),
                     usage.downloads_bytes,
+                    theme.colors.tick_read,
                 ),
                 (
                     label("settings.storage_cached_videos", "Cached videos", props.locale),
                     usage.video_cache_bytes,
+                    theme.colors.tick_read,
                 ),
-                (label("settings.storage_other", "Other", props.locale), usage.other_bytes),
+                (
+                    label("settings.storage_other", "Other", props.locale),
+                    usage.other_bytes,
+                    theme.colors.text_faint,
+                ),
             ] {
-                children.push(value_row(theme, label, format_bytes(bytes)));
+                children.push(storage_bucket_row(theme, label, bytes, color));
             }
             children.push(nav_row(
                 props,
@@ -8255,8 +8409,7 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
         | Trailing::Button(_)
         | Trailing::SecondaryButton(_)
         | Trailing::Link(_)
-        | Trailing::GitHubLink(_)
-        | Trailing::None => a11y::button(title.to_owned()),
+        | Trailing::GitHubLink(_) => a11y::button(title.to_owned()),
     };
     let trailing_words = match trailing {
         Trailing::Button(label) | Trailing::SecondaryButton(label) => Some(*label),
@@ -8352,7 +8505,6 @@ enum Trailing {
     /// control; the whole row stays the click
     /// target.
     GitHubLink(String),
-    None,
 }
 
 /// What marks a row's icon seat: a vector icon from the
@@ -8460,7 +8612,6 @@ fn row<T: 'static>(
                 .child(github_mark(theme))
                 .child(link_action(theme, address)),
         ),
-        Trailing::None => el,
     };
     let el = match id {
         RowId::Named(name) => el.id(name),
@@ -9662,6 +9813,43 @@ mod tests {
     }
 
     #[test]
+    fn learn_more_link_matches_the_egui_anatomy() {
+        // The egui link previews row carries Learn
+        // more as the accent link at the description's
+        // size; this page painted it as a full
+        // primary-ink nav row instead. The link now
+        // stands under the switch row in that anatomy,
+        // keeping its stop, label and Help Center
+        // action whole.
+        assert_eq!(LEARN_MORE_HIT, 28.0);
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let privacy_start = src.find("fn privacy_body").expect("privacy body");
+        let privacy_end =
+            privacy_start + src[privacy_start..].find("fn learn_more_link").expect("link");
+        let privacy = &src[privacy_start..privacy_end];
+        assert!(
+            privacy.contains("learn_more_link(props, cx, on_action)"),
+            "the link stands under the switch row"
+        );
+        assert!(
+            privacy.find("settings-privacy-link-previews\"").expect("switch row")
+                < privacy.find("learn_more_link(props").expect("link call"),
+            "the switch row stands first"
+        );
+        let link_end =
+            privacy_end + src[privacy_end..].find("const STATUS_AUDIENCE_ROW_H").expect("status");
+        let link = &src[privacy_end..link_end];
+        assert!(link.contains(concat!("colors", ".accent")), "the accent ink");
+        assert!(link.contains(concat!("type_scale", ".body2")), "the description rung");
+        assert!(link.contains("LEARN_MORE_HIT"), "the compact hit height");
+        assert!(link.contains("register_button_stop"), "the registry stop stands");
+        assert!(link.contains("settings-privacy-link-previews-learn"), "the standing stop id");
+        assert!(link.contains(concat!("privacy", ".learn_more")), "the spoken label");
+        assert!(link.contains("SettingsAction::OpenHelpCenter"), "the standing action");
+        assert!(!link.contains("Trailing::"), "never a nav row again");
+    }
+
+    #[test]
     fn status_audience_rows_match_the_egui_anatomy() {
         // The egui status section whole: each audience
         // stands in its disc (person, person-remove,
@@ -9819,6 +10007,39 @@ mod tests {
     }
 
     #[test]
+    fn storage_bar_segments_end_on_the_page_inset() {
+        // Segments and the gaps between them together
+        // fill the bar exactly: the shares split only
+        // what the gaps leave, never the whole width
+        // plus gaps past the inset.
+        let widths = storage_bar_widths([0.25, 0.75, 0.0], 408.0, 2.0);
+        assert_eq!(widths[2], 0.0, "a zero share stands no segment");
+        let total: f32 = widths.iter().sum::<f32>() + 2.0;
+        assert!((total - 408.0).abs() < 0.001, "one gap between two segments: {total}");
+        assert!((widths[0] - 101.5).abs() < 0.001);
+        assert!((widths[1] - 304.5).abs() < 0.001);
+        // Three standing segments claim two gaps.
+        let widths = storage_bar_widths([0.5, 0.25, 0.25], 408.0, 2.0);
+        let total: f32 = widths.iter().sum::<f32>() + 4.0;
+        assert!((total - 408.0).abs() < 0.001, "two gaps: {total}");
+        // One standing segment takes the whole bar and
+        // claims no gap; an empty store stands nothing
+        // and the page paints the empty track.
+        assert_eq!(storage_bar_widths([1.0, 0.0, 0.0], 408.0, 2.0), [408.0, 0.0, 0.0]);
+        assert_eq!(storage_bar_widths([0.0, 0.0, 0.0], 408.0, 2.0), [0.0, 0.0, 0.0]);
+        // The bucket rows carry the legend dot in the
+        // segment colour they count, downloads and
+        // cached videos sharing the media segment.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn storage_body").expect("storage body");
+        let end = start + src[start..].find("fn help_body").expect("help body");
+        let body = &src[start..end];
+        assert!(body.contains("storage_bucket_row(theme, label, bytes, color)"));
+        assert_eq!(body.matches(concat!("theme.colors.", "tick_read")).count(), 3);
+        assert!(body.contains("segments.is_empty()"), "the empty track stands");
+    }
+
+    #[test]
     fn root_panel_and_advanced_match_the_egui_anatomy() {
         // The root panel whole: the egui rows in order,
         // no section label, and the retired root doors
@@ -9946,6 +10167,31 @@ mod tests {
         assert!(block.contains("OpenAccountMenu"), "the block opens the account menu");
         assert!(block.contains("ROOT_AVATAR_D"), "the disc paints at the native measure");
         assert!(!block.contains(concat!("Edit", "Profile")), "the block never opens the editor");
+    }
+
+    #[test]
+    fn profile_avatar_placeholder_matches_the_egui_editor() {
+        // The egui editor branches on a standing photo:
+        // photo under the 28 pt camera badge, otherwise
+        // the dark teal camera-plus placeholder disc
+        // (glyph 0.95 radii) with no badge and no own
+        // silhouette. Undecodable bytes stand as no
+        // photo, exactly as the avatar facade paints.
+        assert!(!profile_photo_stands(None));
+        assert!(!profile_photo_stands(Some(&[])));
+        assert!(!profile_photo_stands(Some(b"not an image")));
+        assert!(profile_photo_stands(Some(crate::model::DEMO_PHOTO_PNG)));
+        assert_eq!(PROFILE_AVATAR_D, 128.0);
+        assert_eq!(PROFILE_BADGE_D, 28.0);
+        assert_eq!(PROFILE_PLACEHOLDER_DISC, Color::opaque(0x09_2d2f));
+        assert_eq!(PROFILE_PLACEHOLDER_GLYPH, Color::opaque(0x42_c7b8));
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn profile_avatar").expect("profile avatar");
+        let end = start + src[start..].find("fn profile_field_section").expect("field section");
+        let block = &src[start..end];
+        assert!(block.contains("Icon::AddPhoto"), "placeholder glyph stands");
+        assert!(block.contains("when(photo_stands"), "badge only over a photo");
+        assert!(block.contains("when(!photo_stands"), "placeholder without a photo");
     }
 
     #[test]

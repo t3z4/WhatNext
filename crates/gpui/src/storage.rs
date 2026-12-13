@@ -30,6 +30,13 @@
 //! directly inside a media folder are removed: symlinks
 //! are neither followed nor deleted, and subdirectories
 //! are left alone.
+//!
+//! Manage storage also reviews single large items, the
+//! native Larger than 5 MB list: one saved or cached
+//! file over the threshold stands on its own row,
+//! largest first, and clears alone. The single-file
+//! clear re-checks the file on disk first, so a stale
+//! row never deletes a smaller file that took the name.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -62,6 +69,30 @@ pub struct ChatMediaUsage {
     pub files: usize,
 }
 
+/// The native large-item threshold: a single media
+/// file strictly over 5 MB earns its own review row.
+/// Binary steps, the storage page's own arithmetic.
+pub const LARGE_MEDIA_THRESHOLD_BYTES: u64 = 5 * 1024 * 1024;
+
+/// One large saved or cached file, the review row a
+/// single-item clear takes. The name is the plain file
+/// name inside its folder, never a path: the clear
+/// joins it back onto the folder it came from and
+/// refuses anything else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LargeMediaFile {
+    /// Plain file name inside the folder.
+    pub name: String,
+    /// Bytes the file held at measure time.
+    pub bytes: u64,
+    /// Chat user part from the stem, when the name
+    /// follows the stem contract; a loose large file
+    /// still reviews and clears, it just names no chat.
+    pub user_part: Option<String>,
+    /// In the video cache rather than downloads.
+    pub in_video_cache: bool,
+}
+
 /// Measured storage, one frame of the settings page.
 /// Every figure is a filesystem sum taken at measure
 /// time; a folder that does not exist yet measures
@@ -78,6 +109,9 @@ pub struct StorageReport {
     pub other_bytes: u64,
     /// Per-chat media, largest first.
     pub per_chat: Vec<ChatMediaUsage>,
+    /// Single files over the large-item threshold,
+    /// largest first, across both media folders.
+    pub large_media: Vec<LargeMediaFile>,
 }
 
 impl StorageReport {
@@ -126,12 +160,28 @@ impl StorageRoots {
     #[must_use]
     pub fn measure(&self) -> StorageReport {
         let mut per_chat: BTreeMap<String, ChatMediaUsage> = BTreeMap::new();
-        let downloads_bytes = measure_media_dir(&self.downloads_dir(), &mut per_chat);
-        let video_cache_bytes = measure_media_dir(&self.video_cache_dir(), &mut per_chat);
+        let mut large_media: Vec<LargeMediaFile> = Vec::new();
+        let downloads_bytes =
+            measure_media_dir(&self.downloads_dir(), false, &mut per_chat, &mut large_media);
+        let video_cache_bytes =
+            measure_media_dir(&self.video_cache_dir(), true, &mut per_chat, &mut large_media);
         let mut per_chat: Vec<ChatMediaUsage> = per_chat.into_values().collect();
         per_chat.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.user_part.cmp(&b.user_part)));
+        large_media.sort_by(|a, b| {
+            b.bytes
+                .cmp(&a.bytes)
+                .then_with(|| a.in_video_cache.cmp(&b.in_video_cache))
+                .then_with(|| a.name.cmp(&b.name))
+        });
         let (chats_bytes, other_bytes) = measure_slot(&self.slot_dir);
-        StorageReport { chats_bytes, downloads_bytes, video_cache_bytes, other_bytes, per_chat }
+        StorageReport {
+            chats_bytes,
+            downloads_bytes,
+            video_cache_bytes,
+            other_bytes,
+            per_chat,
+            large_media,
+        }
     }
 
     /// Empties one shared media folder of its regular
@@ -156,6 +206,39 @@ impl StorageRoots {
     pub fn clear_chat_media(&self, user_part: &str) -> usize {
         clear_chat_in(&self.downloads_dir(), user_part)
             + clear_chat_in(&self.video_cache_dir(), user_part)
+    }
+
+    /// Removes one reviewed large file, and only that
+    /// file. The row is a claim about a past measure,
+    /// so the file on disk must still stand as the row
+    /// says: a plain name directly inside its folder, a
+    /// regular file, still over the threshold, still
+    /// carrying the same stem user part. Anything else
+    /// (a name with a path in it, a symlink, a smaller
+    /// file that took the name, a file already gone)
+    /// removes nothing and answers false; the next
+    /// measure paints what stands.
+    #[must_use]
+    pub fn clear_large_media(&self, file: &LargeMediaFile) -> bool {
+        if file.name.is_empty()
+            || file.name.contains(['/', '\\', ':'])
+            || file.name == "."
+            || file.name == ".."
+        {
+            return false;
+        }
+        let dir = if file.in_video_cache { self.video_cache_dir() } else { self.downloads_dir() };
+        let path = dir.join(&file.name);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            return false;
+        };
+        if !meta.is_file()
+            || meta.len() <= LARGE_MEDIA_THRESHOLD_BYTES
+            || stem_user_part(&file.name).map(str::to_owned) != file.user_part
+        {
+            return false;
+        }
+        std::fs::remove_file(&path).is_ok()
     }
 }
 
@@ -227,9 +310,15 @@ fn stem_user_part(name: &str) -> Option<&str> {
     Some(user)
 }
 
-/// Sums one media folder's regular files and folds each
-/// into its chat row.
-fn measure_media_dir(dir: &Path, per_chat: &mut BTreeMap<String, ChatMediaUsage>) -> u64 {
+/// Sums one media folder's regular files, folds each
+/// into its chat row, and stands the ones over the
+/// large-item threshold on the review list.
+fn measure_media_dir(
+    dir: &Path,
+    in_video_cache: bool,
+    per_chat: &mut BTreeMap<String, ChatMediaUsage>,
+    large_media: &mut Vec<LargeMediaFile>,
+) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
@@ -241,14 +330,18 @@ fn measure_media_dir(dir: &Path, per_chat: &mut BTreeMap<String, ChatMediaUsage>
         let len = entry.metadata().map_or(0, |meta| meta.len());
         total += len;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if let Some(user) = stem_user_part(&name) {
-            let row = per_chat.entry(user.to_owned()).or_insert_with(|| ChatMediaUsage {
-                user_part: user.to_owned(),
+        let user = stem_user_part(&name).map(str::to_owned);
+        if let Some(user) = &user {
+            let row = per_chat.entry(user.clone()).or_insert_with(|| ChatMediaUsage {
+                user_part: user.clone(),
                 bytes: 0,
                 files: 0,
             });
             row.bytes += len;
             row.files += 1;
+        }
+        if len > LARGE_MEDIA_THRESHOLD_BYTES {
+            large_media.push(LargeMediaFile { name, bytes: len, user_part: user, in_video_cache });
         }
     }
     total
@@ -400,6 +493,73 @@ mod tests {
         let outcome = roots.clear(StorageClear::Downloads);
         assert_eq!(outcome, ClearOutcome { files: 2, bytes: 27, failed: 0 });
         assert_eq!(roots.measure().downloads_bytes, 0);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn sparse(path: &Path, len: u64) {
+        let file = std::fs::File::create(path).unwrap();
+        file.set_len(len).unwrap();
+    }
+
+    #[test]
+    fn large_media_reviews_single_files_over_five_mb_and_clears_one_alone() {
+        let (root, roots) = roots("large");
+        let over = LARGE_MEDIA_THRESHOLD_BYTES;
+        sparse(&root.join("downloads/62812-BIG1.mp4"), over + 30);
+        sparse(&root.join("downloads/62812-EDGE1.mp4"), over);
+        std::fs::write(root.join("downloads/62812-SMALL1.jpg"), vec![0u8; 10]).unwrap();
+        sparse(&root.join("downloads/62814-BIG3.mp4"), over + 20);
+        sparse(&root.join("video-cache/62813-BIG2.mp4"), over + 50);
+        sparse(&root.join("video-cache/Holiday.mp4"), over + 10);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            root.join("video-cache/62813-BIG2.mp4"),
+            root.join("downloads/62815-LINK1.mp4"),
+        )
+        .unwrap();
+
+        let row = |name: &str, bytes: u64, user: Option<&str>, cached: bool| LargeMediaFile {
+            name: name.to_owned(),
+            bytes,
+            user_part: user.map(str::to_owned),
+            in_video_cache: cached,
+        };
+        let report = roots.measure();
+        assert_eq!(
+            report.large_media,
+            vec![
+                row("62813-BIG2.mp4", over + 50, Some("62813"), true),
+                row("62812-BIG1.mp4", over + 30, Some("62812"), false),
+                row("62814-BIG3.mp4", over + 20, Some("62814"), false),
+                row("Holiday.mp4", over + 10, None, true),
+            ],
+            "largest first across both folders; exactly 5 MB, small files and symlinks stay off"
+        );
+
+        let big1 = report.large_media[1].clone();
+        assert!(roots.clear_large_media(&big1), "the reviewed file clears alone");
+        assert!(!root.join("downloads/62812-BIG1.mp4").exists());
+        assert!(root.join("downloads/62812-EDGE1.mp4").exists(), "the edge file stands");
+        assert!(root.join("downloads/62812-SMALL1.jpg").exists(), "the chat keeps its rest");
+        assert!(root.join("video-cache/62813-BIG2.mp4").exists(), "the other folder stands");
+        assert!(!roots.clear_large_media(&big1), "already gone removes nothing");
+
+        let big3 = report.large_media[2].clone();
+        let traversal =
+            LargeMediaFile { name: "../downloads/62814-BIG3.mp4".to_owned(), ..big3.clone() };
+        assert!(!roots.clear_large_media(&traversal), "a path in the name removes nothing");
+        assert!(root.join("downloads/62814-BIG3.mp4").exists());
+
+        #[cfg(unix)]
+        {
+            let link = row("62815-LINK1.mp4", over + 50, Some("62815"), false);
+            assert!(!roots.clear_large_media(&link), "a symlink is never the reviewed file");
+            assert!(root.join("video-cache/62813-BIG2.mp4").exists(), "the target stands");
+        }
+
+        sparse(&root.join("downloads/62814-BIG3.mp4"), 10);
+        assert!(!roots.clear_large_media(&big3), "a shrunk file is not the reviewed file");
+        assert!(root.join("downloads/62814-BIG3.mp4").exists(), "the smaller file stands");
         let _ = std::fs::remove_dir_all(&root);
     }
 
