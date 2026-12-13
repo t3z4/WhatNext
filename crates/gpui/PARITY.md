@@ -21715,3 +21715,44 @@ window paint, Windows and macOS.
   in a GPU window on the live slot, a mutation
   landing while its message upsert still stands
   in a history burst, Windows and macOS.
+- Attach picker draft reset lane (branch
+  `fix/gpui-picker-draft-reset` off `gpui` 47e1d0f,
+  14 Dec 2026): the poll and location pickers kept
+  their draft across opens, so a cancelled poll or a
+  dropped pin with its place name and search query
+  reopened as it stood, sendable at once, in this or
+  another chat, and event create opened blank. The
+  egui attach menu starts every one of these fresh:
+  a new poll draft, a new location draft, and an
+  event draft seeded at the next whole local hour
+  with the end date carrying the start date and no
+  end time. The GPUI open arms now do the same, the
+  event seed rounds on the model wall minute grid
+  that already reads local time so half-hour zones
+  keep their own hour, and closing the poll or
+  location picker discards its draft whole, place
+  results included, with a place search still in
+  flight answering stale. Two new tests pin it:
+  `event_create_seed_opens_on_the_next_whole_hour`
+  covers the mid-hour, on-hour and year-edge seeds,
+  and the headless
+  `attach_pickers_open_on_fresh_drafts` covers the
+  poll and location resets on open and close and
+  the seeded event open. No i18n string changed and
+  no lookup site was added or removed, so the pin
+  delta is zero. Lane gate once on a fresh Upstash
+  box (folk-gpui-picker-draft,
+  causal-flamingo-25444, https clone of the pushed
+  branch, system link libraries installed on the
+  box): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings`
+  finished clean and `cargo test -p gpui-app` 1133
+  passed and 0 failed (2 ignored doc tests), the
+  new seed test included; the headless shell test
+  stands behind the headless-shots feature and did
+  not run in this gate. Still UNVERIFIED: the three
+  pickers opened, cancelled and reopened in a real
+  GPU window against native, a poll, location and
+  event sent live to the second number after a
+  cancelled draft, Windows and macOS. The parity
+  map media item stands unchecked.

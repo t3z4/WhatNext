@@ -3189,6 +3189,20 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
 }
 
 impl EventDraft {
+    /// A fresh create draft seeded at the next whole
+    /// local hour after `now_wall_minutes`, strictly
+    /// after it, the egui opening rule: the model grid
+    /// already reads local wall time, so rounding on
+    /// it keeps half-hour zones on their own hour. The
+    /// end date carries the start date and the end
+    /// time stands empty, as the egui seed leaves it.
+    #[must_use]
+    pub fn new_at(now_wall_minutes: i64) -> Self {
+        let next_hour = (now_wall_minutes.div_euclid(60) + 1) * 60;
+        let (date, start_time) = crate::model::event_form_fields(next_hour);
+        Self { start_date: date.clone(), start_time, end_date: date, ..Self::default() }
+    }
+
     /// Why creating is blocked, as the egui catalog key
     /// naming the refusal, or `None`. An empty end time
     /// is no end at all and the end date beside it is
@@ -8809,6 +8823,25 @@ mod tests {
         assert_eq!(event_minutes("2026-13-01", "09:00"), None);
         assert_eq!(event_minutes("2026-12-10", "24:00"), None);
         assert_eq!(event_minutes("2026-02-31", "09:00"), None);
+    }
+
+    #[test]
+    fn event_create_seed_opens_on_the_next_whole_hour() {
+        // Mid-hour rounds up to the coming hour, on
+        // the hour strictly to the next one, and the
+        // last hour of a year rolls the date over.
+        let at = |date: &str, time: &str| event_minutes(date, time).expect("valid fields");
+        let seeded = EventDraft::new_at(at("2026-12-14", "10:20"));
+        assert_eq!(seeded.start_date, "2026-12-14");
+        assert_eq!(seeded.start_time, "11:00");
+        assert_eq!(seeded.end_date, "2026-12-14");
+        assert!(seeded.end_time.is_empty() && seeded.name.is_empty());
+        let on_hour = EventDraft::new_at(at("2026-12-14", "11:00"));
+        assert_eq!(on_hour.start_time, "12:00", "strictly after now");
+        let year_edge = EventDraft::new_at(at("2026-12-31", "23:45"));
+        assert_eq!(year_edge.start_date, "2027-01-01");
+        assert_eq!(year_edge.start_time, "00:00");
+        assert_eq!(year_edge.end_date, "2027-01-01");
     }
 
     #[test]

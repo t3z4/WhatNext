@@ -19332,10 +19332,24 @@ impl Shell {
             }
             MediaAction::SendLocation => self.send_location(cx),
             MediaAction::CloseLocation if self.leave_deep_door(cx) => {}
-            MediaAction::CloseLocation
-            | MediaAction::CloseContacts
-            | MediaAction::ClosePoll
-            | MediaAction::CloseForward => {
+            MediaAction::CloseLocation => {
+                // Closing discards the pin whole, so
+                // nothing sendable stands behind the
+                // next open either.
+                self.location_state = media::LocationState::default();
+                self.place_results.clear();
+                self.place_search_seq += 1;
+                self.media_overlay = None;
+                self.text_target = TextTarget::None;
+                cx.notify();
+            }
+            MediaAction::ClosePoll => {
+                self.poll_draft = media::PollDraft::default();
+                self.media_overlay = None;
+                self.text_target = TextTarget::None;
+                cx.notify();
+            }
+            MediaAction::CloseContacts | MediaAction::CloseForward => {
                 self.media_overlay = None;
                 self.text_target = TextTarget::None;
                 cx.notify();
@@ -19766,15 +19780,40 @@ impl Shell {
             return;
         }
         match kind {
-            AttachKind::Location => self.media_overlay = Some(MediaOverlay::Location),
+            AttachKind::Location => {
+                // Every open starts from a fresh pin,
+                // the egui opening rule: a cancelled
+                // pin, name or query never reopens
+                // sendable in this or another chat, and
+                // a place search still in flight for
+                // the old draft answers stale.
+                self.location_state = media::LocationState::default();
+                self.place_results.clear();
+                self.place_search_seq += 1;
+                self.media_overlay = Some(MediaOverlay::Location);
+            }
             AttachKind::Contact => {
                 self.contact_state = media::ContactState { multi: true, ..Default::default() };
                 self.media_overlay = Some(MediaOverlay::Contacts);
             }
-            AttachKind::Poll => self.media_overlay = Some(MediaOverlay::Poll),
+            AttachKind::Poll => {
+                // Every open starts a fresh draft, the
+                // egui opening rule: a cancelled poll
+                // never reappears in this or another
+                // chat.
+                self.poll_draft = media::PollDraft::default();
+                self.media_overlay = Some(MediaOverlay::Poll);
+            }
             AttachKind::Event => {
                 self.event_edit = None;
-                self.event_draft = media::EventDraft::default();
+                // Seeded at the next whole local hour,
+                // the egui opening rule, never blank.
+                // The seed reads the backend snapshot
+                // fresh, not the render view: the view
+                // only rebuilds when drained events say
+                // the backend moved, so an idle shell
+                // would seed from a stale clock.
+                self.event_draft = media::EventDraft::new_at(self.backend.snapshot().now_minutes());
                 self.media_overlay = Some(MediaOverlay::Event);
             }
             AttachKind::PhotoVideo => {
@@ -34811,6 +34850,72 @@ mod tests {
             shell.land(Destination::Surface(Surface::Theme), cx);
             assert_eq!(shell.settings_state.page, SettingsPage::Chats);
             assert!(matches!(shell.dialog, Some(DialogKind::Theme { .. })));
+        });
+    }
+
+    /// The attach pickers open fresh, the egui opening
+    /// rule: a cancelled poll or location pin never
+    /// reopens sendable, closing discards both whole,
+    /// and event create seeds the next whole local
+    /// hour instead of opening blank.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn attach_pickers_open_on_fresh_drafts() {
+        with_headless_shell(|shell, cx| {
+            let chat = shell
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.kind != ChatKind::Channel)
+                .expect("a non-channel demo chat")
+                .id;
+            shell.open_chat = Some(chat);
+            shell.poll_draft.question = "Cancelled?".to_owned();
+            shell.poll_draft.options = vec!["Yes".to_owned(), "No".to_owned()];
+            shell.on_attach_kind(AttachKind::Poll, cx);
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::Poll));
+            assert_eq!(shell.poll_draft, media::PollDraft::default());
+            shell.poll_draft.question = "Cancelled again?".to_owned();
+            shell.on_media_action(MediaAction::ClosePoll, cx);
+            assert!(shell.media_overlay.is_none());
+            assert_eq!(shell.poll_draft, media::PollDraft::default());
+            shell.location_state.query = "old query".to_owned();
+            shell.location_state.name = "Old place".to_owned();
+            assert!(shell.location_state.set_pin(-1.2, 116.8));
+            shell.place_results.push(media::PlaceResult {
+                name: "Old place".to_owned(),
+                address: "Old road".to_owned(),
+                latitude: -1.2,
+                longitude: 116.8,
+                distance_label: String::new(),
+            });
+            shell.on_attach_kind(AttachKind::Location, cx);
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::Location));
+            assert_eq!(shell.location_state, media::LocationState::default());
+            assert!(!shell.location_state.can_send(), "no stale pin stands sendable");
+            assert!(shell.place_results.is_empty());
+            assert!(shell.location_state.set_pin(-1.2, 116.8));
+            shell.on_media_action(MediaAction::CloseLocation, cx);
+            assert!(shell.media_overlay.is_none());
+            assert_eq!(shell.location_state, media::LocationState::default());
+            shell.event_draft.name = "Cancelled event".to_owned();
+            // The render view only rebuilds when drained
+            // events say the backend moved, so an idle
+            // shell holds a stale clock in the view. Move
+            // the view clock two days past the backend
+            // clock: the seed must follow the backend
+            // snapshot, never the frozen view.
+            shell.view.advance_minutes(2 * 24 * 60);
+            shell.on_attach_kind(AttachKind::Event, cx);
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::Event));
+            assert_eq!(
+                shell.event_draft,
+                media::EventDraft::new_at(shell.backend.snapshot().now_minutes())
+            );
+            assert_ne!(shell.event_draft, media::EventDraft::new_at(shell.model().now_minutes()));
+            assert!(shell.event_draft.start_time.ends_with(":00"));
+            assert_eq!(shell.event_draft.end_date, shell.event_draft.start_date);
+            assert!(shell.event_draft.end_time.is_empty());
         });
     }
 
