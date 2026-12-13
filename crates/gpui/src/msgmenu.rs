@@ -13,7 +13,13 @@
 //! already shipped. The failed-send disc carries its
 //! own two-row menu instead (`failed_menu_rows`), the
 //! egui `draw_failed_menu`: Resend and Delete, no
-//! reaction strip and no other rows.
+//! reaction strip and no other rows. A system row (an
+//! official notice or the unsupported line) carries no
+//! menu at all: the egui stream intercepts both before
+//! the bubble path, no selection, no reply and no
+//! context menu, the native treatment, so this seam
+//! answers no rows, no strip and no delete forms for
+//! them however the menu was opened.
 //!
 //! The shell paints these rows and runs the picks; this
 //! module only decides, so the menu order per context is
@@ -125,9 +131,20 @@ pub struct MessageMenuContext {
     pub editable: bool,
 }
 
+/// A system row, never a participant bubble: an
+/// official notice or the unsupported line. The egui
+/// stream paints both as centered rows and continues
+/// before the bubble path, so neither carries a menu,
+/// a reaction strip or a delete form, the native
+/// treatment whole.
+fn system_row(message: &Message) -> bool {
+    matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported)
+}
+
 /// The rows for one message, top to bottom, the egui
-/// draw order. A deleted tombstone keeps only the rows
-/// that still mean something on it (react and the delete
+/// draw order. A system row carries none. A deleted
+/// tombstone keeps only the rows that still mean
+/// something on it (react and the delete
 /// forms leave with the content: the native tombstone
 /// menu offers neither, and quoting, copying or
 /// forwarding a placeholder would relay nothing).
@@ -140,6 +157,9 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
         MessageKind::Image | MessageKind::Video | MessageKind::Voice | MessageKind::Document
     );
     let mut rows = Vec::new();
+    if system_row(message) {
+        return rows;
+    }
     if message.deleted {
         // The tombstone: delete-for-me clears it locally;
         // an admin may still clear a member's tombstone
@@ -214,11 +234,11 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
 }
 
 /// Whether the quick-reaction strip may stand over one
-/// message: a tombstone carries no react affordance, the
-/// same rule its row set states.
+/// message: a tombstone and a system row carry no react
+/// affordance, the same rule their row sets state.
 #[must_use]
 pub fn reaction_strip_allowed(message: &Message) -> bool {
-    !message.deleted
+    !message.deleted && !system_row(message)
 }
 
 /// The failed disc menu's rows, the egui
@@ -232,7 +252,11 @@ pub fn reaction_strip_allowed(message: &Message) -> bool {
 /// settled or the message left opens nothing.
 #[must_use]
 pub fn failed_menu_rows(message: &Message) -> Vec<MessageMenuRow> {
-    if message.sender == Sender::Me && message.status == MessageStatus::Failed && !message.deleted {
+    if message.sender == Sender::Me
+        && message.status == MessageStatus::Failed
+        && !message.deleted
+        && !system_row(message)
+    {
         vec![MessageMenuRow::Resend, MessageMenuRow::Delete]
     } else {
         Vec::new()
@@ -281,9 +305,13 @@ pub fn stepped_highlight(current: Option<usize>, delta: i32, len: usize) -> Opti
 /// The delete forms the follow-up dialog stacks for one
 /// message, in dialog order: everyone first, then for
 /// me, the egui alert. Empty when neither form stands
-/// (a channel post that is not mine).
+/// (a channel post that is not mine, or a system row,
+/// which no delete form names).
 #[must_use]
 pub fn delete_forms(message: &Message, context: MessageMenuContext) -> (bool, bool) {
+    if system_row(message) {
+        return (false, false);
+    }
     let mine = message.sender == Sender::Me;
     (mine || context.admin_can_delete, !context.in_channel)
 }
@@ -496,6 +524,40 @@ mod tests {
         assert!(reaction_strip_allowed(&message));
         message.deleted = true;
         assert!(!reaction_strip_allowed(&message));
+    }
+
+    #[test]
+    fn system_rows_carry_no_menu_strip_or_delete_forms() {
+        // The egui stream intercepts the official notice
+        // and the unsupported line before the bubble path:
+        // no context menu, no reply, no reaction strip and
+        // no delete form, in any chat context, whoever
+        // the row is stamped from. A participant bubble
+        // beside them keeps its rows.
+        let contexts = [
+            MessageMenuContext::default(),
+            MessageMenuContext {
+                live: true,
+                admin_can_delete: true,
+                admin_reports_allowed: true,
+                editable: true,
+                ..Default::default()
+            },
+            MessageMenuContext { in_channel: true, live: true, ..Default::default() },
+        ];
+        for kind in [MessageKind::Notice, MessageKind::Unsupported] {
+            for mine in [false, true] {
+                let mut row = message(mine, kind);
+                row.status = MessageStatus::Failed;
+                for context in contexts {
+                    assert!(message_menu_rows(&row, context).is_empty(), "{kind:?} mine={mine}");
+                    assert_eq!(delete_forms(&row, context), (false, false));
+                }
+                assert!(!reaction_strip_allowed(&row));
+                assert!(failed_menu_rows(&row).is_empty());
+            }
+        }
+        assert!(!message_menu_rows(&message(false, MessageKind::Text), contexts[0]).is_empty());
     }
 
     #[test]

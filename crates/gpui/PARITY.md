@@ -19179,3 +19179,40 @@ report at `missing_tiles=0` in both. A fourth fix
   linkify, stands as the batch 29 entry records;
   the latex path is not a WA native surface and
   no parity is claimed for it here.
+- Conversation round message menu lane (branch
+  `feat/gpui-conv-msgmenu` over the home round
+  integration `b2f0bd9b`), auditing the menu seam
+  against the egui stream. The seam answered a full
+  participant row set for a system row: an official
+  notice or the unsupported line carried Reply, React,
+  Forward, Star, Pin, Report and a delete form, the
+  quick-reaction strip stood over it, and the delete
+  forms named it, even though the egui stream
+  intercepts both kinds before the bubble path, the
+  notice with no selection, no reply and no context
+  menu, exactly the native treatment, and the
+  unsupported payload as one quiet centered system
+  line, never a participant bubble. One `system_row`
+  rule in `msgmenu.rs` now carries that interception
+  at the seam itself: no menu rows, no reaction strip,
+  no failed-disc rows and no delete forms for either
+  kind, in any chat context, however the menu was
+  opened, so the shell paint, the keyboard strip walk
+  and the delete revalidation all refuse together.
+  One new test locks both kinds from either sender
+  across the plain, live admin and channel contexts,
+  with a participant text bubble beside them keeping
+  its rows. No i18n string changed and no lookup site
+  was added or removed, so the pin delta is zero and
+  the pins stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate once on
+  the lane box (folk-shell51, generous-hyena-99932,
+  https clone reset to the pushed branch at
+  `d7e39865`): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1075 gpui-app tests passed, 0 failed, 2 ignored
+  doc tests (1074 at the base, 1 new). Still
+  UNVERIFIED: a notice or unsupported row met live in
+  a real window, native-reference pixel pairs for the
+  menu, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
