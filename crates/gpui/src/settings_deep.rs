@@ -5161,21 +5161,11 @@ fn privacy_body<T: 'static>(
             cx,
             on_action,
         ),
-        // The egui row's green Learn more link, its own
-        // row here so the tap opens the Help Center and
-        // never toggles the switch above it.
-        row(
-            props,
-            "settings-privacy-link-previews-learn".into(),
-            None,
-            label("privacy.learn_more", "Learn more", props.locale).to_string(),
-            String::new(),
-            Trailing::None,
-            false,
-            SettingsAction::OpenHelpCenter,
-            cx,
-            on_action,
-        ),
+        // The egui row's green Learn more link under
+        // the switch row, its own tap target so it
+        // opens the Help Center and never toggles the
+        // switch above it.
+        learn_more_link(props, cx, on_action),
         prose(
             theme,
             label("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
@@ -5187,6 +5177,60 @@ fn privacy_body<T: 'static>(
         // phone-managed security rows standing as dead
         // ends a linked device cannot answer.
     ])
+}
+
+/// The Learn more link's hit height under the link
+/// previews switch row, the blocked header button's
+/// measure; the link text itself stands at the
+/// description's body2 rung.
+const LEARN_MORE_HIT: f32 = 28.0;
+
+/// The link previews Learn more link, the egui
+/// anatomy as close as a separate tap target gets:
+/// the accent link at the description's size and
+/// inset, never a full primary-ink nav row. The
+/// egui link rides inline at the description's end;
+/// here it stands under the switch row so its tap
+/// opens the Help Center and never toggles.
+fn learn_more_link<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let text = label("privacy.learn_more", "Learn more", props.locale);
+    register_button_stop(
+        "settings-privacy-link-previews-learn",
+        text.to_string(),
+        SettingsAction::OpenHelpCenter,
+    );
+    let focused = stop_focused(props, "settings-privacy-link-previews-learn");
+    a11y::button(text.to_string())
+        .apply(div().id("settings-privacy-link-previews-learn"))
+        .min_h(px(LEARN_MORE_HIT))
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .text_color(theme.colors.accent.gpui())
+        .text_size(px(theme.type_scale.body2))
+        .line_height(px(theme.type_scale.leading_body2))
+        .when(focused, |link| {
+            link.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .child(text)
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, SettingsAction::OpenHelpCenter, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, SettingsAction::OpenHelpCenter, cx);
+            }
+        }))
+        .into_any_element()
 }
 
 /// The status audience row's height, the egui native
@@ -9659,6 +9703,43 @@ mod tests {
         assert!(!body.contains("nav_row("), "no nav row on the page");
         assert!(body.contains("blocked_empty_state(props)"), "the composed empty state");
         assert!(body.contains("if index > 0"), "dividers between rows only");
+    }
+
+    #[test]
+    fn learn_more_link_matches_the_egui_anatomy() {
+        // The egui link previews row carries Learn
+        // more as the accent link at the description's
+        // size; this page painted it as a full
+        // primary-ink nav row instead. The link now
+        // stands under the switch row in that anatomy,
+        // keeping its stop, label and Help Center
+        // action whole.
+        assert_eq!(LEARN_MORE_HIT, 28.0);
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let privacy_start = src.find("fn privacy_body").expect("privacy body");
+        let privacy_end =
+            privacy_start + src[privacy_start..].find("fn learn_more_link").expect("link");
+        let privacy = &src[privacy_start..privacy_end];
+        assert!(
+            privacy.contains("learn_more_link(props, cx, on_action)"),
+            "the link stands under the switch row"
+        );
+        assert!(
+            privacy.find("settings-privacy-link-previews\"").expect("switch row")
+                < privacy.find("learn_more_link(props").expect("link call"),
+            "the switch row stands first"
+        );
+        let link_end =
+            privacy_end + src[privacy_end..].find("const STATUS_AUDIENCE_ROW_H").expect("status");
+        let link = &src[privacy_end..link_end];
+        assert!(link.contains("colors.accent"), "the accent ink");
+        assert!(link.contains("type_scale.body2"), "the description rung");
+        assert!(link.contains("LEARN_MORE_HIT"), "the compact hit height");
+        assert!(link.contains("register_button_stop"), "the registry stop stands");
+        assert!(link.contains("settings-privacy-link-previews-learn"), "the standing stop id");
+        assert!(link.contains(concat!("privacy", ".learn_more")), "the spoken label");
+        assert!(link.contains("SettingsAction::OpenHelpCenter"), "the standing action");
+        assert!(!link.contains("Trailing::"), "never a nav row again");
     }
 
     #[test]
