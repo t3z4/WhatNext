@@ -13967,8 +13967,16 @@ impl Shell {
             business::FieldId::CatalogSearch => edit(&mut state.catalog_query),
             business::FieldId::OrdersSearch => edit(&mut state.orders_query),
             business::FieldId::CartNote => edit(&mut state.cart.note),
-            business::FieldId::AwayMessage => edit(&mut state.away.message),
-            business::FieldId::GreetingMessage => edit(&mut state.greeting.message),
+            // The automatic message sections rest while
+            // their send switch is off, so a typing edit
+            // that still arrives for the faint field
+            // settles unmoved, the schedule and recipients
+            // picks' rule in the module.
+            business::FieldId::AwayMessage if state.away.enabled => edit(&mut state.away.message),
+            business::FieldId::GreetingMessage if state.greeting.enabled => {
+                edit(&mut state.greeting.message)
+            }
+            business::FieldId::AwayMessage | business::FieldId::GreetingMessage => {}
             business::FieldId::QuickReplyMessage => edit(&mut state.quick_reply_draft.message),
             business::FieldId::QuickReplyShortcut => edit(&mut state.quick_reply_draft.shortcut),
             business::FieldId::QuickReplyKeywords => edit(&mut state.quick_reply_draft.keywords),
@@ -14295,6 +14303,28 @@ impl Shell {
                 self.text_target = TextTarget::Business(*field);
                 self.business_state.apply(action);
                 self.pending_focus = PendingFocus::Shell;
+                cx.notify();
+                return;
+            }
+            BusinessAction::ToggleAutoMessage(kind) => {
+                let kind = *kind;
+                self.business_state.apply(BusinessAction::ToggleAutoMessage(kind));
+                // Switching off rests the message section:
+                // the module drops the painted focus, and
+                // the shell drops its typing target with
+                // it, so typing cannot keep editing the
+                // faint field. Switching back on does not
+                // resurrect the target; the field takes a
+                // fresh tap, the native focus rule.
+                if !self.business_state.auto_message(kind).enabled {
+                    let field = match kind {
+                        business::AutoKind::Away => business::FieldId::AwayMessage,
+                        business::AutoKind::Greeting => business::FieldId::GreetingMessage,
+                    };
+                    if self.text_target == TextTarget::Business(field) {
+                        self.text_target = TextTarget::None;
+                    }
+                }
                 cx.notify();
                 return;
             }
@@ -34942,6 +34972,65 @@ mod tests {
             assert_eq!(shell.new_chat_state.contact.first_name, chat.name.trim());
             assert!(shell.new_chat_state.contact.phone_national.is_empty());
             assert!(!shell.new_chat_state.contact.saving);
+        });
+    }
+
+    /// Switching an automatic message off ends its
+    /// typing whole: the shell drops the typing target
+    /// with the painted focus, typing after the switch
+    /// leaves the faint message and its save gate
+    /// unmoved, and even a typing target left standing
+    /// on the resting field edits nothing. Switching
+    /// back on does not resurrect the target; a fresh
+    /// focus types again. Away and greeting answer the
+    /// same.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn auto_message_switch_off_ends_typing() {
+        with_headless_shell(|shell, cx| {
+            shell.go(Destination::Business, cx);
+            for (kind, field) in [
+                (business::AutoKind::Away, business::FieldId::AwayMessage),
+                (business::AutoKind::Greeting, business::FieldId::GreetingMessage),
+            ] {
+                // Switch on, focus the message, type.
+                shell.on_business_action(BusinessAction::ToggleAutoMessage(kind), cx);
+                assert!(shell.business_state.auto_message(kind).enabled);
+                shell.on_business_action(BusinessAction::FocusField(field), cx);
+                assert_eq!(shell.text_target, TextTarget::Business(field));
+                shell.edit_text_target(|text| text.push_str("Hello"));
+                assert_eq!(shell.business_state.auto_message(kind).message, "Hello");
+                assert!(shell.business_state.auto_message(kind).can_save());
+                // Switch off: the typing target drops with
+                // the focus, and typing settles unmoved.
+                shell.on_business_action(BusinessAction::ToggleAutoMessage(kind), cx);
+                assert!(!shell.business_state.auto_message(kind).enabled);
+                assert_eq!(shell.text_target, TextTarget::None);
+                assert_eq!(shell.business_state.focused, None);
+                shell.edit_text_target(|text| text.clear());
+                assert_eq!(shell.business_state.auto_message(kind).message, "Hello");
+                // A target left standing on the resting
+                // field still edits nothing.
+                shell.text_target = TextTarget::Business(field);
+                shell.edit_text_target(|text| text.clear());
+                assert_eq!(shell.business_state.auto_message(kind).message, "Hello");
+                assert!(shell.business_state.auto_message(kind).can_save());
+                // Switch back on: no target resurrects,
+                // and a fresh focus types again.
+                shell.text_target = TextTarget::None;
+                shell.on_business_action(BusinessAction::ToggleAutoMessage(kind), cx);
+                assert!(shell.business_state.auto_message(kind).enabled);
+                assert_eq!(shell.text_target, TextTarget::None);
+                shell.edit_text_target(|text| text.push_str(" again"));
+                assert_eq!(shell.business_state.auto_message(kind).message, "Hello");
+                shell.on_business_action(BusinessAction::FocusField(field), cx);
+                shell.edit_text_target(|text| text.push_str(" again"));
+                assert_eq!(shell.business_state.auto_message(kind).message, "Hello again");
+                // Leave the switch off and unfocused for
+                // the next kind.
+                shell.on_business_action(BusinessAction::ToggleAutoMessage(kind), cx);
+                assert_eq!(shell.text_target, TextTarget::None);
+            }
         });
     }
 

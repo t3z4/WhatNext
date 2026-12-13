@@ -21921,7 +21921,20 @@ unavailable, and a schedule or recipients pick that
 still arrives under a resting switch settles unmoved
 instead of changing the page or asking for a picker.
 Switching off also drops the message field focus, so
-typing cannot keep editing the faint field.
+typing cannot keep editing the faint field. That last
+claim first stood on the module focus alone, which
+only paints the border: the shell kept its typing
+target on the field, so typing still edited the faint
+message. The shell now drops its typing target when
+the switch turns off, switching back on does not
+resurrect it, and the shell typing edit itself
+settles unmoved while the switch is off, so even a
+target left standing on the resting field edits
+nothing. One headless shell test pins the typing
+behavior for away and greeting alike:
+`auto_message_switch_off_ends_typing`. No i18n
+string or lookup site was added, so the pin delta is
+zero.
 Opening hours and quick replies audited against the
 egui shell in the same pass: interval validation,
 overnight open status, the schedule template summary,
