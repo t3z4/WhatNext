@@ -3428,12 +3428,8 @@ fn join_sheet<T: 'static>(
     if let Some(error) = &state.join_error {
         body = body.child(error_line(theme, locale, error));
     }
-    let mut footer = div()
-        .pt(px(theme.spacing.s2))
-        .flex()
-        .items_center()
-        .justify_between()
-        .child(pill_button(
+    let mut footer =
+        div().pt(px(theme.spacing.s2)).flex().items_center().justify_between().child(pill_button(
             theme,
             "communities-join-cancel",
             s("common.cancel", locale).to_owned(),

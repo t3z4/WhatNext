@@ -90,9 +90,7 @@
 //! UNVERIFIED against a native snackbar capture, as
 //! `primitives` already records.
 
-use gpui::{
-    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ObjectFit, Stateful,
-};
+use gpui::{div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ObjectFit, Stateful};
 
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
