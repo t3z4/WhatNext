@@ -693,8 +693,7 @@ where
             // egui rule; the press is consumed here so
             // the viewer's own arrow handling never
             // also fires. Other keys pass through.
-            if let Some(target) =
-                seek_key_target(event.keystroke.key.as_str(), position, duration)
+            if let Some(target) = seek_key_target(event.keystroke.key.as_str(), position, duration)
             {
                 cx.stop_propagation();
                 key_action(this, TransportAction::Seek(target), cx);

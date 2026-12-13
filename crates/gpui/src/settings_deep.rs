@@ -6680,11 +6680,7 @@ fn help_link_row<T: 'static>(
         None,
         title.to_string(),
         String::new(),
-        if github_mark {
-            Trailing::GitHubLink(address)
-        } else {
-            Trailing::Link(address)
-        },
+        if github_mark { Trailing::GitHubLink(address) } else { Trailing::Link(address) },
         false,
         action,
         cx,
@@ -9100,11 +9096,8 @@ mod tests {
         // The marked repository link speaks its
         // address the same way; the mark beside it
         // adds no words.
-        let marked = row_a11y(
-            "GitHub",
-            "",
-            &Trailing::GitHubLink(["github", "com/example"].join(".")),
-        );
+        let marked =
+            row_a11y("GitHub", "", &Trailing::GitHubLink(["github", "com/example"].join(".")));
         assert_eq!(marked.role, Some(Role::Button));
         assert_eq!(marked.label.as_deref(), Some("GitHub"));
         assert_eq!(
@@ -9433,18 +9426,12 @@ mod tests {
         assert_eq!(body.matches("nav_row(").count(), 1, "only the updates row drills");
         assert_eq!(body.matches("help_link_row(").count(), 4, "four link rows");
         assert!(body.contains(concat!("Trailing::", "Link")), "the link trailing");
-        assert!(
-            body.contains(concat!("Trailing::", "GitHubLink")),
-            "the marked link trailing"
-        );
+        assert!(body.contains(concat!("Trailing::", "GitHubLink")), "the marked link trailing");
         // The identity block paints the app's own
         // raster mark at the egui seat, never an
         // initial disc standing in for it.
         assert!(body.contains(concat!("brand_", "mark(theme)")), "the brand mark stands");
-        assert!(
-            !body.contains(concat!("avatar_", "disc")),
-            "no initial disc on the Help identity"
-        );
+        assert!(!body.contains(concat!("avatar_", "disc")), "no initial disc on the Help identity");
         assert!(
             body.contains(concat!("Trailing::", "SecondaryButton")),
             "the filled button trailing"

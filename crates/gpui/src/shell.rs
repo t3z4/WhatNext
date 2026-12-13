@@ -30640,11 +30640,7 @@ impl Shell {
         // A ring on a choice or the filter returns to
         // the banner door that opened the screen, never
         // strands on a stop that just unpainted.
-        if self
-            .focus_stop
-            .as_deref()
-            .is_some_and(|stop| stop.starts_with("debug-log-"))
-        {
+        if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("debug-log-")) {
             self.focus_stop = Some("debug-banner-inspector".to_owned());
         }
     }
@@ -30653,11 +30649,7 @@ impl Shell {
     /// pair back to the banner door that raised it.
     fn close_debug_export(&mut self) {
         self.debug_export_open = false;
-        if self
-            .focus_stop
-            .as_deref()
-            .is_some_and(|stop| stop.starts_with("debug-export-"))
-        {
+        if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("debug-export-")) {
             self.focus_stop = Some("debug-banner-export".to_owned());
         }
     }
@@ -31047,10 +31039,9 @@ impl Shell {
                     .px(px(theme.spacing.s2))
                     .py(px(theme.spacing.half))
                     .rounded(px(6.0))
-                    .when(
-                        self.focus_stop.as_deref() == Some(debug_severity_stop_id(label)),
-                        |el| el.border_2().border_color(colors.focus_ring.gpui()),
-                    )
+                    .when(self.focus_stop.as_deref() == Some(debug_severity_stop_id(label)), |el| {
+                        el.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .cursor_pointer()
                     .text_size(px(theme.type_scale.caption))
                     .when(selected, |el| {
