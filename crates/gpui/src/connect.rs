@@ -74,22 +74,25 @@
 //! meta) ride in the view values.
 //!
 //! Honesty notes: icons paint through the vector
-//! [`crate::icons`] facade; the brand disc carries the WDS
-//! chat mark because no WhatsApp logo asset ships in the
-//! facade, and the banner warning carries the info mark
+//! [`crate::icons`] facade; the brand bar and the QR centre
+//! paint the app's own packaged brand raster, the black mark
+//! on light grounds and its white twin on dark, never a drawn
+//! stand-in, and the banner warning carries the info mark
 //! because the bundled Material subset has no warning glyph.
 //! Account avatars paint through the shared facade as the
 //! own-account silhouette (no profile photo source stands
-//! yet); the QR centre carries a plain disc where the egui shell paints the brand texture; font
-//! weights need the bundled families registered before the
-//! medium and semibold steps paint as measured; the loading
+//! yet); font weights need the bundled families registered
+//! before the medium and semibold steps paint as measured;
+//! the loading
 //! screen's wording and the offline banner's title have no
 //! egui counterpart and are UNVERIFIED against a native
 //! capture; the toast wears the primitives popup fill,
 //! UNVERIFIED against a native snackbar capture, as
 //! `primitives` already records.
 
-use gpui::{div, prelude::*, px, Context, Div, FontWeight, Stateful};
+use gpui::{
+    div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ObjectFit, Stateful,
+};
 
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
@@ -129,6 +132,9 @@ pub const ACCOUNT_MENU_W: f32 = 320.0;
 pub const ACCOUNT_ROW_H: f32 = 44.0;
 /// Brand bar height over the connect wash.
 pub const BRAND_BAR_H: f32 = 64.0;
+/// The brand mark's seat on the brand bar, the egui
+/// `brand_row` square.
+pub const BRAND_MARK: f32 = 30.0;
 
 /// The card's width for a window: the max sheet, or the window
 /// minus a page margin on each side when narrower.
@@ -1838,6 +1844,42 @@ fn avatar_disc(theme: Theme, diameter: f32, label: &str) -> gpui::AnyElement {
     crate::avatar::element(theme, label, crate::avatar::AvatarKind::Own, None, diameter)
 }
 
+/// Which packaged brand raster a ground calls for: the
+/// black mark on light, its white twin on dark, the ui-kit
+/// brand rule both shells paint from.
+fn brand_bytes(dark: bool) -> &'static [u8] {
+    if dark {
+        include_bytes!("../../../packaging/icons/whatNext-white-256.png")
+    } else {
+        include_bytes!("../../../packaging/icons/whatNext-256.png")
+    }
+}
+
+/// The app's own brand mark at one square seat, the egui
+/// `brand_texture` paint: the packaged raster itself, never
+/// a drawn stand-in; a sniff failure keeps the empty seat
+/// rather than improvising a glyph, the egui decode-failure
+/// rule.
+fn brand_mark(dark: bool, size: f32) -> AnyElement {
+    match crate::avatar::photo_source(brand_bytes(dark)) {
+        Some(source) => img(source)
+            .w(px(size))
+            .h(px(size))
+            .flex_none()
+            .object_fit(ObjectFit::Contain)
+            .into_any_element(),
+        None => div().size(px(size)).flex_none().into_any_element(),
+    }
+}
+
+/// The QR centre's measures for one slot side: the white
+/// disc's diameter and the brand mark's square inside it,
+/// the egui `paint_qr_center` proportions (disc about 27
+/// percent of the code, mark about 21 percent).
+fn qr_center_geometry(side: f32) -> (f32, f32) {
+    (side * 0.27, side * 0.21)
+}
+
 /// The eight code tiles in two rows of four: 52 pt tiles at
 /// the small radius on the panel-alt rung, 2 pt between tiles,
 /// 8 pt between rows, 23 pt characters. Empty tiles stay
@@ -1872,9 +1914,11 @@ fn code_tiles(theme: Theme, tiles: [Option<char>; 8]) -> Div {
 
 /// The QR matrix in its slot: white ground in both schemes
 /// (the code must scan), module ink from the palette, runs
-/// merged per row, and the centre disc where the brand mark
-/// rides. The caller guarantees the gate; this paints what it
-/// is handed and nothing code-shaped otherwise.
+/// merged per row, and the white centre disc carrying the
+/// app's own brand mark in its black variant, the egui
+/// `paint_qr_center` seat on the white disc in both schemes.
+/// The caller guarantees the gate; this paints what it is
+/// handed and nothing code-shaped otherwise.
 fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
     let cell = side / matrix.width.max(1) as f32;
     let mut rows = div().flex().flex_col().size(px(side));
@@ -1893,6 +1937,7 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
         }
         rows = rows.child(line);
     }
+    let (disc, mark) = qr_center_geometry(side);
     div()
         .size(px(side))
         .relative()
@@ -1902,15 +1947,15 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
         .child(
             div()
                 .absolute()
-                .left(px(side / 2.0 - 22.0))
-                .top(px(side / 2.0 - 22.0))
-                .size(px(44.0))
+                .left(px(side / 2.0 - disc / 2.0))
+                .top(px(side / 2.0 - disc / 2.0))
+                .size(px(disc))
                 .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .bg(Color::opaque(0xffffff).gpui())
-                .child(icons::element_resting(Icon::ChatLines, icons::SIZE_MENU, pal.button_green)),
+                .child(brand_mark(false, mark)),
         )
 }
 
@@ -1995,20 +2040,7 @@ fn brand_bar<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s2))
-                .child(
-                    div()
-                        .size(px(30.0))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(pal.button_green.gpui())
-                        .child(icons::element_resting(
-                            Icon::ChatLines,
-                            icons::SIZE_ROW,
-                            Color::opaque(0xffffff),
-                        )),
-                )
+                .child(brand_mark(pal.dark, BRAND_MARK))
                 .child(
                     div()
                         .text_color(pal.ink.gpui())
@@ -4722,6 +4754,25 @@ mod tests {
         assert!(!two_column(879.0));
         assert_eq!(account_menu_height(true, 12, true, true, 480.0), 464.0);
         assert_eq!(account_menu_height(false, 1, false, false, 900.0), 384.0);
+    }
+
+    #[test]
+    fn brand_seats_paint_the_packaged_raster_at_the_egui_measures() {
+        // The brand bar seat is the egui 30 pt square, and
+        // the QR centre keeps the egui proportions of the
+        // 264 pt slot: a disc near 27 percent of the code
+        // with the mark near 21 percent inside it.
+        assert_eq!(BRAND_MARK, 30.0);
+        let (disc, mark) = qr_center_geometry(QR_SLOT);
+        assert!((disc - 71.28).abs() < 0.01, "{disc}");
+        assert!((mark - 55.44).abs() < 0.01, "{mark}");
+        assert!(mark < disc);
+        // Both grounds name a packaged raster the paint can
+        // sniff, and the two variants are not one file
+        // standing in for both.
+        assert!(crate::avatar::photo_source(brand_bytes(false)).is_some());
+        assert!(crate::avatar::photo_source(brand_bytes(true)).is_some());
+        assert_ne!(brand_bytes(false), brand_bytes(true));
     }
 
     #[test]
