@@ -20237,3 +20237,54 @@ window paint, Windows and macOS.
   in each face from a live account, and live QR
   pairing. The parity map section 7 composer item
   stands unchecked.
+
+- Status round privacy lane (branch
+  `feat/gpui-status-privacy` over drawer round
+  integration `d406195d`), auditing the audience
+  record in `crates/gpui/src/status.rs` against the
+  egui audience arithmetic in
+  `crates/app/src/panels/status.rs`. The four modes,
+  wire spellings, recipient computation, pill and
+  summary wording already match the egui rule whole.
+  The gap was the count the labels read: the pill, the
+  summary, the except row subline and the Settings
+  privacy audience count counted raw list entries,
+  while the recipient list drops a repeated person
+  for the
+  share and close-friends audiences and excludes them
+  once for the except audience. A standing list can
+  name one person twice, because adoption resolves
+  each recorded form to the canonical contact, so an
+  old form and a new form land on the same entry, the
+  case the egui heal names each person once for. The
+  labels claimed two excluded, shared or included
+  for the one person a post would reach once.
+  `AudienceRecord::list_count` now counts the people
+  the list names, and every audience count surface
+  reads it: the pill and summary labels, the except
+  row subline through `excluded_short_label`, and the
+  Settings privacy audience count the shell feeds
+  from the status record. The extended
+  `audience_arithmetic_and_labels` test locks a
+  doubled list to one person in the except,
+  share-with and close-friends labels, the except
+  subline, the model record count the shell reads
+  and the Settings privacy value composed from
+  `list_count`, beside the recipient list each
+  mode computes, the plain contacts labels
+  unchanged. No i18n string changed and no lookup
+  site was added or removed, so the pin delta is
+  zero and the pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only. The
+  lane gate on box folk-chatlist49 passed
+  test -p gpui-app at 1092 tests, and the follow-up
+  count fix passed fmt, clippy -p gpui-app
+  --all-targets with warnings denied and
+  test -p gpui-app at 1092 tests on the same box.
+  Still UNVERIFIED: a doubled list
+  arriving from a real account record, the labels
+  painted in a real GPU window, native-reference
+  pixel pairs for the status privacy page and sheet,
+  live QR pairing, Windows and macOS. The parity
+  map section 7 status privacy item stands
+  unchecked.

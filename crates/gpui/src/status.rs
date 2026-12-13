@@ -819,11 +819,25 @@ impl AudienceRecord {
         recipients_for(self.mode, &self.list, contacts)
     }
 
+    /// How many people the list names. The standing list
+    /// can carry one person twice: adoption resolves each
+    /// recorded form to the canonical contact, so the old
+    /// form and the new one land on the same entry, the
+    /// case the egui heal names each person once for. The
+    /// recipient list already drops the repeat for the
+    /// share and close-friends audiences, so every count
+    /// the surfaces read counts people, never entries.
+    #[must_use]
+    pub fn list_count(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        self.list.iter().filter(|id| seen.insert(id.as_str())).count()
+    }
+
     /// The audience pill and privacy row summary: the mode's
     /// own name, with the list size for a list audience.
     #[must_use]
     pub fn pill_label(&self, locale: Locale) -> String {
-        let count = self.list.len();
+        let count = self.list_count();
         match self.mode {
             AudienceMode::Except | AudienceMode::ShareWith => {
                 format!("{} ({count})", s(self.mode.label_key(), locale))
@@ -837,7 +851,7 @@ impl AudienceRecord {
     /// shared counts, the contacts name otherwise.
     #[must_use]
     pub fn summary_label(&self, locale: Locale) -> String {
-        let count = self.list.len().to_string();
+        let count = self.list_count().to_string();
         match self.mode {
             AudienceMode::Except => sf("privacy.status_excluded_count", locale, "count", &count),
             AudienceMode::ShareWith => sf("privacy.status_shared_count", locale, "count", &count),
@@ -846,6 +860,14 @@ impl AudienceRecord {
             }
             AudienceMode::Contacts => s("privacy.status_contacts", locale).to_owned(),
         }
+    }
+
+    /// The except row subline on the privacy page: the
+    /// excluded count in its short form, counting people
+    /// the way [`Self::list_count`] does.
+    #[must_use]
+    pub fn excluded_short_label(&self, locale: Locale) -> String {
+        sf("privacy.status_excluded_short", locale, "count", &self.list_count().to_string())
     }
 }
 
@@ -3590,12 +3612,7 @@ fn audience_row<T: 'static>(
     }
     let subline: Option<String> = match mode {
         AudienceMode::Contacts => None,
-        AudienceMode::Except => Some(sf(
-            "privacy.status_excluded_short",
-            props.locale,
-            "count",
-            &props.audience.list.len().to_string(),
-        )),
+        AudienceMode::Except => Some(props.audience.excluded_short_label(props.locale)),
         AudienceMode::ShareWith => Some(props.audience.summary_label(props.locale)),
         AudienceMode::CloseFriends => {
             Some(s("privacy.status_close_friends_include", props.locale).to_owned())
@@ -6449,6 +6466,60 @@ mod tests {
         assert_eq!(record.pill_label(Locale::En), "My contacts except (1)");
         assert_eq!(record.summary_label(Locale::En), "1 contacts excluded");
         assert_eq!(AudienceRecord::default().pill_label(Locale::En), "My contacts");
+        // A list naming one person twice, the shape form
+        // resolution at adoption leaves behind, counts that
+        // person once in every label, the way the recipient
+        // list already sends to them once.
+        let doubled = |mode: AudienceMode, list: &[&str]| AudienceRecord {
+            mode,
+            list: list.iter().map(|id| (*id).to_owned()).collect(),
+            ..AudienceRecord::default()
+        };
+        let except = doubled(AudienceMode::Except, &["b", "b"]);
+        assert_eq!(except.list_count(), 1);
+        assert_eq!(except.pill_label(Locale::En), "My contacts except (1)");
+        assert_eq!(except.summary_label(Locale::En), "1 contacts excluded");
+        // The except row subline and the Settings privacy
+        // value the shell feeds from `list_count` read the
+        // same people count, never the raw entry count.
+        assert_eq!(except.excluded_short_label(Locale::En), "1 excluded");
+        // The shell feeds that Settings count from the
+        // model record, whose own count drops the repeat.
+        let model_record = crate::model::StatusAudience {
+            list: vec!["b".to_owned(), "b".to_owned()],
+            ..crate::model::StatusAudience::default()
+        };
+        assert_eq!(model_record.list_count(), 1);
+        assert_eq!(
+            crate::settings_deep::status_audience_value(
+                crate::settings_deep::Audience::MyContactsExcept,
+                except.list_count(),
+                Locale::En,
+            ),
+            "1 contacts excluded"
+        );
+        assert_eq!(except.recipients(&contacts), vec!["a".to_owned(), "c".to_owned()]);
+        let share = doubled(AudienceMode::ShareWith, &["c", "a", "c"]);
+        assert_eq!(share.list_count(), 2);
+        assert_eq!(share.pill_label(Locale::En), "Only share with (2)");
+        assert_eq!(share.summary_label(Locale::En), "Only share with 2 contacts");
+        assert_eq!(
+            crate::settings_deep::status_audience_value(
+                crate::settings_deep::Audience::OnlyShareWith,
+                share.list_count(),
+                Locale::En,
+            ),
+            "Only share with 2 contacts"
+        );
+        assert_eq!(share.recipients(&contacts), vec!["c".to_owned(), "a".to_owned()]);
+        let close = doubled(AudienceMode::CloseFriends, &["b", "b"]);
+        assert_eq!(close.list_count(), 1);
+        assert_eq!(close.pill_label(Locale::En), "Close friends");
+        assert_eq!(close.summary_label(Locale::En), "1 included");
+        assert_eq!(close.recipients(&contacts), vec!["b".to_owned()]);
+        let plain = doubled(AudienceMode::Contacts, &["b", "b"]);
+        assert_eq!(plain.pill_label(Locale::En), "My contacts");
+        assert_eq!(plain.summary_label(Locale::En), "My contacts");
     }
 
     #[test]
