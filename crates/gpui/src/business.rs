@@ -1433,6 +1433,21 @@ pub fn label_error_text(key: &str, locale: Locale) -> &'static str {
     }
 }
 
+/// The editor swatch node for palette `index`: a radio
+/// in the twenty-color set carrying its checked state,
+/// the egui `draw_label_color_grid` node and the general
+/// label editor's construction, so assistive technology
+/// hears which color stands instead of twenty unnamed
+/// buttons.
+fn label_color_a11y(index: i32, selected: bool, locale: Locale) -> crate::a11y::A11y {
+    crate::a11y::radio(
+        i18n::tf("labels.color_number", locale, &[("number", &(index + 1).to_string())]),
+        selected,
+        (index + 1) as usize,
+        LABEL_PALETTE.len(),
+    )
+}
+
 /// One business validation key in `locale`;
 /// the drafts answer catalog keys, the label editor's
 /// discipline, so the refusal paints in the shell
@@ -6484,7 +6499,7 @@ fn label_row<T: 'static>(
     label: &Label,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Stateful<Div> {
+) -> Div {
     let colors = theme.colors;
     let color = label_color(label.color);
     let seat = colors.bg_panel.mix(color, 0.22);
@@ -6497,49 +6512,69 @@ fn label_row<T: 'static>(
     };
     let row_label = format!("{}, {}", label.name, count_text);
     let edit_label = format!("{}: {}", text("labels.edit", locale, "Edit label"), label.name);
+    // The filter click takes the row body left of the edit
+    // button, the egui row's split: the edit control stands
+    // as a sibling, never nested inside the filter click,
+    // so opening the editor cannot also filter the chat
+    // list and leave the page.
     div()
-        .id(("business-label", index))
-        .role(Role::Button)
-        .aria_label(row_label)
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2_5))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s4))
-        .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(
             div()
-                .size(px(28.0))
-                .flex_none()
-                .rounded_full()
-                .bg(seat.gpui())
+                .id(("business-label", index))
+                .role(Role::Button)
+                .aria_label(row_label)
+                .flex_1()
+                .min_w(px(0.0))
+                .py(px(theme.spacing.s2_5))
                 .flex()
                 .items_center()
-                .justify_center()
-                .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
-        )
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap(px(theme.spacing.half))
+                .gap(px(theme.spacing.s4))
+                .cursor_pointer()
                 .child(
                     div()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.body))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(label.name.clone()),
+                        .size(px(28.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(seat.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
                 )
                 .child(
                     div()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(count_text),
-                ),
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(theme.spacing.half))
+                        .child(
+                            div()
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(theme.type_scale.body))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(label.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(count_text),
+                        ),
+                )
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    BusinessAction::FilterByLabel(filter_id),
+                    false,
+                )),
         )
         .child(
             icon_button(
@@ -6553,12 +6588,6 @@ fn label_row<T: 'static>(
             )
             .aria_label(edit_label),
         )
-        .on_click(crate::r#virtual::dispatch(
-            weak,
-            on_action,
-            BusinessAction::FilterByLabel(filter_id),
-            false,
-        ))
 }
 
 /// The labels content revision: label identities,
@@ -6669,14 +6698,8 @@ fn label_editor_body<T: 'static>(
             .map(|(column, hex)| {
                 let index = (row_index * 5 + column) as i32;
                 let selected = draft.color.rem_euclid(20) == index;
-                div()
-                    .id(("business-label-color", index as usize))
-                    .role(Role::Button)
-                    .aria_label(i18n::tf(
-                        "labels.color_number",
-                        props.locale,
-                        &[("number", &(index + 1).to_string())],
-                    ))
+                label_color_a11y(index, selected, props.locale)
+                    .apply(div().id(("business-label-color", index as usize)))
                     .size(px(44.0))
                     .flex_none()
                     .rounded_full()
@@ -7927,6 +7950,17 @@ mod tests {
         ];
         sort_labels_by_name(&mut labels);
         assert_eq!(labels[0].name, "apple");
+        // The editor swatch is a checked radio in the
+        // twenty-color set, not a plain button: the
+        // standing color is announced, with its place.
+        let picked = label_color_a11y(5, true, Locale::En);
+        assert_eq!(picked.role, Some(Role::RadioButton));
+        assert_eq!(picked.toggled, Some(crate::a11y::TriState::On));
+        assert_eq!(picked.position_in_set, Some(6));
+        assert_eq!(picked.size_of_set, Some(LABEL_PALETTE.len()));
+        let resting = label_color_a11y(0, false, Locale::En);
+        assert_eq!(resting.toggled, Some(crate::a11y::TriState::Off));
+        assert_ne!(picked.label, resting.label);
     }
 
     #[test]
