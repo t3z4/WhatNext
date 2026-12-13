@@ -258,11 +258,8 @@ pub struct ComposerFontPreview {
 /// wraps with [`composer_font_value`].
 #[must_use]
 pub fn composer_font_preview(index: usize) -> ComposerFontPreview {
-    let mut preview = ComposerFontPreview {
-        weight: FontWeight::NORMAL,
-        italic: false,
-        monospace: false,
-    };
+    let mut preview =
+        ComposerFontPreview { weight: FontWeight::NORMAL, italic: false, monospace: false };
     match composer_font_value(index) {
         3 => preview.weight = FontWeight::SEMIBOLD,
         2 => preview.italic = true,
@@ -6175,34 +6172,22 @@ mod tests {
 
     #[test]
     fn composer_font_preview_stands_in_each_aa_face() {
-        let plain = ComposerFontPreview {
-            weight: FontWeight::NORMAL,
-            italic: false,
-            monospace: false,
-        };
+        let plain =
+            ComposerFontPreview { weight: FontWeight::NORMAL, italic: false, monospace: false };
         assert_eq!(composer_font_preview(0), plain, "system stands plain");
         assert_eq!(
             composer_font_preview(1),
-            ComposerFontPreview {
-                weight: FontWeight::SEMIBOLD,
-                ..plain
-            },
+            ComposerFontPreview { weight: FontWeight::SEMIBOLD, ..plain },
             "system bold stands semibold"
         );
         assert_eq!(
             composer_font_preview(2),
-            ComposerFontPreview {
-                italic: true,
-                ..plain
-            },
+            ComposerFontPreview { italic: true, ..plain },
             "the script stands oblique"
         );
         assert_eq!(
             composer_font_preview(3),
-            ComposerFontPreview {
-                monospace: true,
-                ..plain
-            },
+            ComposerFontPreview { monospace: true, ..plain },
             "the courier stands monospace"
         );
         assert_eq!(
