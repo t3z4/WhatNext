@@ -17330,3 +17330,48 @@ report at `missing_tiles=0` in both. A fourth fix
   keyboard steps and focus ring the egui bar carries,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 54 shell lane (branch `feat/gpui-shell49` over
+  batch 53 integration `79a6062`), auditing the settings
+  shell and navigation against the egui panel. The Help
+  project and WhatsApp sub-pages painted their five
+  doors as drills: an icon seat and a chevron promised a
+  page behind the repository, releases, contact, Help
+  Center and privacy policy rows, with the address or
+  the Report a bug words stacked under the title as a
+  subtitle, where the egui rows carry no icon and no
+  chevron, only the title beside its accent link address
+  or beside the filled secondary Report a bug button,
+  each leaving the app at once. The four link rows now
+  paint that anatomy whole through a link trailing on
+  the shared row grammar: the title at the page inset
+  and the address medium in the accent at the 15 pt row
+  step inside its 28 pt seat on the right edge, the egui
+  link action; the contact row paints the filled
+  secondary pill, 40 pt tall with 16 pt of side padding
+  on the search rung with no ring, the egui
+  `Btn::Secondary`, beside the quiet outline pill the
+  notifications test row already wore. The whole row
+  stays the click target on all five, and its button
+  role, focus stop and action stand unchanged; a row
+  whose trailing control carries its own words and
+  paints no subtitle now speaks those words as the a11y
+  description, so the address and the button label are
+  no longer hidden behind the title. The standing help
+  anatomy test grows the link and filled-button
+  trailings with only the updates row drilling and the
+  retired door icons gone, and the row a11y seams test
+  grows the link and filled-button descriptions beside
+  the quiet button one. No i18n string changed, so the
+  pins stand unchanged at 3080 checked and 7364 dotted,
+  1829 central keys and 574 GPUI-only, no catalog row
+  added or removed. No gate ran on this lane by the
+  batch rule; the gate runs once at batch integration.
+  Still UNVERIFIED: the extended tests and the pin
+  counts unexecuted, the link and filled pill painted
+  live and at narrow widths where the egui row stacks
+  its control under the title and this row truncates
+  the address instead, the GitHub mark the egui
+  repository row paints beside its link that this row
+  still does not, native-reference pixel pairs, GPU
+  window paint and frame time, live QR pairing,
+  Windows and macOS.

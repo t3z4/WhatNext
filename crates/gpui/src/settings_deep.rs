@@ -6653,9 +6653,41 @@ fn help_about_body<T: 'static>(
     ])
 }
 
+/// One external-link row on a Help sub-page: the
+/// title at the page inset and the address as the
+/// accent link on the right edge, no icon seat and
+/// no chevron, the egui link row. The whole row
+/// stays the click target and its button role,
+/// focus stop and action stand unchanged.
+fn help_link_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    title: &'static str,
+    address: String,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    row(
+        props,
+        id.into(),
+        None,
+        title.to_string(),
+        String::new(),
+        Trailing::Link(address),
+        false,
+        action,
+        cx,
+        on_action,
+    )
+}
+
 /// The project sub-page: this project's own doors, the
-/// repository, its releases, and the bug report under
-/// the contact title, the egui rows.
+/// repository and its releases as link rows, and the
+/// bug report as the filled secondary button beside
+/// the contact title, the egui rows. None of them
+/// drills, so none paints an icon seat or a chevron
+/// promising a page behind it.
 fn help_project_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6663,32 +6695,36 @@ fn help_project_body<T: 'static>(
 ) -> Div {
     let repo = core::crash::GITHUB_REPO;
     div().flex().flex_col().children(vec![
-        nav_row(
+        help_link_row(
             props,
             "settings-help-repository",
-            Icon::Document,
             "GitHub",
             format!("github.com/{repo}"),
             SettingsAction::OpenRepository,
             cx,
             on_action,
         ),
-        nav_row(
+        help_link_row(
             props,
             "settings-help-releases",
-            Icon::Document,
             label("help_page.releases", "Releases", props.locale),
             format!("github.com/{repo}/releases"),
             SettingsAction::OpenReleases,
             cx,
             on_action,
         ),
-        nav_row(
+        row(
             props,
-            "settings-help-report",
-            Icon::BugReport,
-            label("help_page.contact_us", "Contact us", props.locale),
-            label("about_page.report_bug", "Report a bug", props.locale).to_string(),
+            "settings-help-report".into(),
+            None,
+            label("help_page.contact_us", "Contact us", props.locale).to_string(),
+            String::new(),
+            Trailing::SecondaryButton(label(
+                "about_page.report_bug",
+                "Report a bug",
+                props.locale,
+            )),
+            false,
             SettingsAction::ReportBug,
             cx,
             on_action,
@@ -6700,7 +6736,8 @@ fn help_project_body<T: 'static>(
 /// under the note that keeps the two owners apart.
 /// No terms row and no contact row stand here; the
 /// egui page carries the Help Center and the Privacy
-/// Policy only, each with its address as the value.
+/// Policy only, each a link row with its address on
+/// the right edge, no icon seat and no chevron.
 fn help_whatsapp_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6717,20 +6754,18 @@ fn help_whatsapp_body<T: 'static>(
             ),
         )
         .into_any_element(),
-        nav_row(
+        help_link_row(
             props,
             "settings-help-center",
-            "?",
             label("help_page.help_center", "Help Center", props.locale),
             ["faq", "whatsapp", "com"].join("."),
             SettingsAction::OpenHelpCenter,
             cx,
             on_action,
         ),
-        nav_row(
+        help_link_row(
             props,
             "settings-help-privacy-policy",
-            Icon::Shield,
             label("help_page.privacy_policy", "Privacy Policy", props.locale),
             ["whatsapp", "com/legal/privacy-policy"].join("."),
             SettingsAction::OpenPrivacyPolicy,
@@ -7926,7 +7961,11 @@ pub fn parse_spell_personal(text: &str) -> Vec<String> {
 /// a switch row is a switch with its toggled state,
 /// a radio row a radio with its checked state, any
 /// other row a button; the subtitle rides as the
-/// description, never spelled into the label.
+/// description, never spelled into the label. A row
+/// whose trailing control carries its own words (the
+/// link address, the button label) and paints no
+/// subtitle speaks those words as the description,
+/// so the whole-row target never hides them.
 fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
     let node = match trailing {
         Trailing::Switch(on) => a11y::switch(title.to_owned(), *on),
@@ -7935,12 +7974,24 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
             node.toggled = Some(a11y::TriState::from_bool(*selected));
             node
         }
-        Trailing::Chevron | Trailing::Button(_) | Trailing::None => a11y::button(title.to_owned()),
+        Trailing::Chevron
+        | Trailing::Button(_)
+        | Trailing::SecondaryButton(_)
+        | Trailing::Link(_)
+        | Trailing::None => a11y::button(title.to_owned()),
     };
-    if subtitle.is_empty() || subtitle == title {
-        node
-    } else {
+    let trailing_words = match trailing {
+        Trailing::Button(label) | Trailing::SecondaryButton(label) => Some(*label),
+        Trailing::Link(address) => Some(address.as_str()),
+        _ => None,
+    };
+    if !subtitle.is_empty() && subtitle != title {
         node.with_description(subtitle.to_owned())
+    } else if let Some(words) = trailing_words.filter(|words| !words.is_empty() && *words != title)
+    {
+        node.with_description(words.to_owned())
+    } else {
+        node
     }
 }
 
@@ -8008,6 +8059,16 @@ enum Trailing {
     /// instead of a chevron, the egui button beside its
     /// title; the whole row stays the click target.
     Button(&'static str),
+    /// The filled secondary button an action row
+    /// carries instead of a chevron, the egui
+    /// `Btn::Secondary` pill beside its title; the
+    /// whole row stays the click target.
+    SecondaryButton(&'static str),
+    /// The external-link address an action row carries
+    /// instead of a chevron, the egui link action
+    /// beside its title; the whole row stays the
+    /// click target.
+    Link(String),
     None,
 }
 
@@ -8104,7 +8165,9 @@ fn row<T: 'static>(
         Trailing::Chevron => el.child(chevron(theme)),
         Trailing::Switch(on) => el.child(switch(theme, on)),
         Trailing::Radio(selected) => el.child(radio(theme, selected)),
-        Trailing::Button(label) => el.child(quiet_button(theme, label)),
+        Trailing::Button(label) => el.child(row_button(theme, label, false)),
+        Trailing::SecondaryButton(label) => el.child(row_button(theme, label, true)),
+        Trailing::Link(address) => el.child(link_action(theme, address)),
         Trailing::None => el,
     };
     let el = match id {
@@ -8584,27 +8647,54 @@ fn chevron(theme: Theme) -> Div {
     ))
 }
 
-/// The quiet outline button on an action row's right
-/// edge: the egui `Btn::Quiet` pill whole, 40 pt tall
-/// with 16 pt of side padding, no fill of its own, a
-/// hairline ring and the label medium at the body2
+/// The button pill on an action row's right edge:
+/// the egui button whole, 40 pt tall with 16 pt of
+/// side padding and the label medium at the body2
 /// step, so the row reads as an action to run rather
-/// than a page to drill into.
-fn quiet_button(theme: Theme, label: &'static str) -> Div {
-    div()
+/// than a page to drill into. The quiet kind carries
+/// no fill of its own and a hairline ring, the egui
+/// `Btn::Quiet`; the secondary kind rests filled on
+/// the search rung with no ring, the egui
+/// `Btn::Secondary`.
+fn row_button(theme: Theme, label: &'static str, secondary: bool) -> Div {
+    let pill = div()
         .flex_none()
         .h(px(40.0))
         .px(px(16.0))
         .rounded_full()
-        .border_1()
-        .border_color(theme.colors.hairline.gpui())
         .flex()
         .items_center()
         .justify_center()
         .text_color(theme.colors.text_primary.gpui())
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(label)
+        .child(label);
+    if secondary {
+        pill.bg(theme.colors.bg_search.gpui())
+    } else {
+        pill.border_1().border_color(theme.colors.hairline.gpui())
+    }
+}
+
+/// The external-link address on an action row's
+/// right edge: the egui link action whole, accent
+/// text medium at the 15 pt row step inside its
+/// 28 pt hit seat with 8 pt of side padding, so the
+/// row reads as a door out of the app rather than a
+/// page to drill into. The address truncates before
+/// it can paint over the title at narrow widths;
+/// the egui row stacks it under the title there.
+fn link_action(theme: Theme, address: String) -> Div {
+    div()
+        .min_w(px(0.0))
+        .h(px(28.0))
+        .px(px(8.0))
+        .flex()
+        .items_center()
+        .text_color(theme.colors.accent.gpui())
+        .text_size(px(15.0))
+        .font_weight(FontWeight::MEDIUM)
+        .child(div().overflow_hidden().truncate().child(address))
 }
 
 /// The native switch: a 46 by 26 capsule, accent track
@@ -8935,7 +9025,28 @@ mod tests {
         let action = row_a11y("Send a test notification", "", &Trailing::Button("Send"));
         assert_eq!(action.role, Some(Role::Button));
         assert_eq!(action.label.as_deref(), Some("Send a test notification"));
+        assert_eq!(action.description.as_deref(), Some("Send"));
         assert!(action.validate().is_empty());
+        // A link row speaks its address and a filled
+        // button row its button label, the words the
+        // trailing control paints beside the title.
+        let link = row_a11y(
+            "Help Center",
+            "",
+            &Trailing::Link(["faq", "whatsapp", "com"].join(".")),
+        );
+        assert_eq!(link.role, Some(Role::Button));
+        assert_eq!(link.label.as_deref(), Some("Help Center"));
+        assert_eq!(
+            link.description.as_deref(),
+            Some(["faq", "whatsapp", "com"].join(".").as_str())
+        );
+        assert!(link.validate().is_empty());
+        let filled = row_a11y("Contact us", "", &Trailing::SecondaryButton("Report a bug"));
+        assert_eq!(filled.role, Some(Role::Button));
+        assert_eq!(filled.label.as_deref(), Some("Contact us"));
+        assert_eq!(filled.description.as_deref(), Some("Report a bug"));
+        assert!(filled.validate().is_empty());
         assert!(row_key_activates("enter"));
         assert!(row_key_activates("space"));
         assert!(!row_key_activates("tab"));
@@ -9247,6 +9358,27 @@ mod tests {
         // while the Advanced renderer row states GPUI.
         assert!(body.contains(concat!("GPUI for the ", "interface")));
         assert!(!body.contains(concat!("egui and ", "eframe")));
+        // The project and WhatsApp doors leave the app,
+        // they drill nowhere: the egui rows paint the
+        // title beside its accent link address, and the
+        // contact title beside the filled Report a bug
+        // button, with no icon seat and no chevron
+        // promising a page behind them. Only the About
+        // updates row above them is a nav row.
+        assert_eq!(body.matches("nav_row(").count(), 1, "only the updates row drills");
+        assert_eq!(body.matches("help_link_row(").count(), 5, "four link rows and the helper");
+        assert!(body.contains(concat!("Trailing::", "Link")), "the link trailing");
+        assert!(
+            body.contains(concat!("Trailing::", "SecondaryButton")),
+            "the filled button trailing"
+        );
+        for gone in [
+            concat!("Icon::", "Document"),
+            concat!("Icon::", "BugReport"),
+            concat!("Icon::", "Shield"),
+        ] {
+            assert!(!body.contains(gone), "{gone} stays off the Help doors");
+        }
     }
 
     #[test]
