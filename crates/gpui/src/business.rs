@@ -5887,6 +5887,63 @@ fn hours_summary(hours: &[DayHours], locale: Locale) -> String {
     }
 }
 
+/// The failure detail the profile page paints under its
+/// title: the fetch's own user-words message, trimmed, or
+/// `None` when it carries nothing worth painting. The
+/// egui own section paints this message under its failed
+/// line and the info dock paints it for another business;
+/// dropping it here left only the generic connection line
+/// for a failure the caller had already worded.
+fn profile_failure_detail(message: &str) -> Option<String> {
+    let message = message.trim();
+    (!message.is_empty()).then(|| message.to_owned())
+}
+
+/// The profile fetch's failed state: the failed line, the
+/// fetch's own message when it carries one, then the
+/// retry, the egui own section's order.
+fn profile_failed_body<T: 'static>(
+    props: &BusinessProps<'_>,
+    message: &str,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let title = if props.own {
+        text("business.own_failed", props.locale, "Your business profile could not be loaded.")
+    } else {
+        text("business.profile_failed", props.locale, "Business information could not be loaded.")
+    };
+    let mut body = div().flex().flex_col().child(empty_state(
+        theme,
+        Icon::Storefront,
+        title,
+        text("business.check_connection", props.locale, "Check your connection and try again."),
+    ));
+    if let Some(detail) = profile_failure_detail(message) {
+        body = body.child(
+            div()
+                .px(px(theme.spacing.s6))
+                .pb(px(theme.spacing.s4))
+                .flex()
+                .justify_center()
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(theme.colors.text_secondary.gpui())
+                .child(detail),
+        );
+    }
+    body.child(div().flex().justify_center().pb(px(theme.spacing.s6)).child(pill_button(
+        theme,
+        "business-profile-retry",
+        text("business.retry", props.locale, "Retry").to_owned(),
+        true,
+        BusinessAction::RetryProfile,
+        weak,
+        on_action,
+    )))
+}
+
 /// The profile page: the own editor or another business's
 /// section, over the fetch's honest states. A failed fetch
 /// says so in place instead of presenting the contact as a
@@ -5899,27 +5956,7 @@ fn profile_body<T: 'static>(
     let theme = props.theme;
     match props.profile {
         ProfileLoad::Loading => div().flex().flex_col().child(loading_rows(theme, 3)),
-        ProfileLoad::Failed(_) => div().flex().flex_col().child(failed_state(
-            theme,
-            props.locale,
-            Icon::Storefront,
-            if props.own {
-                text(
-                    "business.own_failed",
-                    props.locale,
-                    "Your business profile could not be loaded.",
-                )
-            } else {
-                text(
-                    "business.profile_failed",
-                    props.locale,
-                    "Business information could not be loaded.",
-                )
-            },
-            BusinessAction::RetryProfile,
-            weak,
-            on_action,
-        )),
+        ProfileLoad::Failed(message) => profile_failed_body(props, message, weak, on_action),
         ProfileLoad::NotBusiness => div().flex().flex_col().child(empty_state(
             theme,
             Icon::Storefront,
@@ -7713,6 +7750,19 @@ mod tests {
         assert_eq!(draft.websites, profile.websites[..MAX_WEBSITES]);
         assert_eq!(draft.categories, profile.categories[..MAX_CATEGORIES]);
         assert_eq!(draft.validation_error(), None);
+    }
+
+    #[test]
+    fn profile_failure_detail_keeps_the_fetch_message() {
+        // The failed profile page paints the fetch's own
+        // message under its title, the egui own section;
+        // a blank message paints nothing extra.
+        assert_eq!(
+            profile_failure_detail("  The server refused the request.  ").as_deref(),
+            Some("The server refused the request.")
+        );
+        assert_eq!(profile_failure_detail(""), None);
+        assert_eq!(profile_failure_detail("   "), None);
     }
 
     #[test]

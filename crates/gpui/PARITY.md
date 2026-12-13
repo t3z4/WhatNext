@@ -21788,3 +21788,25 @@ window paint, Windows and macOS.
   number, Windows and macOS. The parity map
   archive, search, media and live roster items
   stand unchecked until that evidence lands.
+
+## Business tools and profile lane (section 13)
+
+- The business profile page now paints the profile
+  fetch's own failure message under its failed line,
+  before the retry, the egui own section's order. The
+  page previously dropped `ProfileLoad::Failed`'s
+  message and painted only the generic connection line,
+  while the egui own section and the GPUI info dock
+  both paint the message. A blank message paints
+  nothing extra. Gate once on the Upstash box
+  `electric-skunk-49928` (https clone of the `gpui`
+  head `e99eedbb` with this lane's patch applied):
+  `cargo fmt --all --check` exit 0, `cargo clippy
+  -p gpui-app --all-targets -- -D warnings` exit 0,
+  `cargo test -p gpui-app business` 34 passed and
+  0 failed (1103 filtered out), the new
+  `profile_failure_detail_keeps_the_fetch_message`
+  test included. Still UNVERIFIED: the failed profile
+  page in a real GPU window against native, a live
+  profile fetch failure, Windows and macOS. The parity
+  map business items stand unchecked.
