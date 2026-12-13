@@ -28,7 +28,8 @@
 //! preview paints its embed card above the body, and official
 //! notices paint their own rows, all the egui stream's shapes.
 //! Colors come only from [`Theme`], so light and dark are the same
-//! tree painted with the other table.
+//! tree painted with the other table, except the group sender-name
+//! palette, which ports the egui identity colors whole.
 //!
 //! Body and caption text paints through `rich_text`: the
 //! WhatsApp markers, mentions and links of the egui bubble,
@@ -602,6 +603,12 @@ pub struct Quote {
     /// loaded window carry none, so no sealed or stale
     /// pixels ever ride the card.
     pub media: Option<QuoteMedia>,
+    /// The quoted member's sender-name color slot in a
+    /// group, so the card's bar and name wear the
+    /// author's color, the egui quote block. `None`
+    /// paints the accent: my own quoted message and
+    /// every direct-chat quote, the native standing.
+    pub color_slot: Option<usize>,
 }
 
 /// A quoted photo or video as the quote card paints
@@ -650,6 +657,11 @@ pub struct MessageRow {
     /// Group sender name line, shown on the first incoming bubble
     /// of a run in a group chat.
     pub sender_name: Option<String>,
+    /// The sender's name color slot in the group
+    /// palette, assigned per conversation without
+    /// replacement in first-appearance order, the egui
+    /// stream rule. Stands only beside `sender_name`.
+    pub sender_color_slot: Option<usize>,
     /// Group chat, incoming message: reserve the sender-avatar
     /// column at the bubble's left, so every bubble of a run
     /// aligns on the same edge (the egui stream's
@@ -822,6 +834,82 @@ impl ConversationRow {
     }
 }
 
+/// The group sender-name palette, the egui
+/// `sender_palette` whole: identity colors tuned for
+/// contrast on the bubble, one register per scheme, so
+/// a member keeps their slot across light and dark.
+const SENDER_NAME_COLORS_LIGHT: [u32; 6] =
+    [0xd9_2b2b, 0x00_8069, 0x7b_3fb5, 0xc7_5103, 0x1d_6fb8, 0xa8_1c6b];
+const SENDER_NAME_COLORS_DARK: [u32; 6] =
+    [0xff_8a80, 0x82_b1ff, 0xea_80fc, 0xff_d180, 0xa7_ffeb, 0xcc_ff90];
+
+/// The ink one sender-name slot paints in this scheme;
+/// no slot paints the accent, the standing for my own
+/// name and for direct chats, where WhatsApp colors no
+/// member name.
+fn sender_name_color(theme: Theme, slot: Option<usize>) -> crate::theme::Color {
+    let palette =
+        if theme.scheme.is_dark() { SENDER_NAME_COLORS_DARK } else { SENDER_NAME_COLORS_LIGHT };
+    slot.map_or(theme.colors.accent, |slot| {
+        crate::theme::Color::opaque(palette[slot % palette.len()])
+    })
+}
+
+/// The identity a quote's color keys on: the loaded
+/// original's author when another member wrote it, the
+/// wire excerpt's sender when the original stands
+/// outside the loaded window, and nothing for my own
+/// quoted message, whose bar and name keep the accent.
+/// Outside the window my own message arrives under the
+/// you label the reply path stamps, in either locale,
+/// so that label keys no slot either and shifts no
+/// member's color.
+fn quoted_color_key(messages: &[&Message], message: &Message) -> Option<String> {
+    let id = message.reply_to?;
+    match messages.iter().find(|candidate| candidate.id == id) {
+        Some(quoted) => match &quoted.sender {
+            Sender::Other(name) => Some(name.clone()),
+            Sender::Me => None,
+        },
+        None => message
+            .quoted_sender
+            .clone()
+            .filter(|name| !name.is_empty() && name != "You" && name != "Anda"),
+    }
+}
+
+/// Sender-name color slots for one conversation, the
+/// egui `assign_sender_colors` rule: distinct members
+/// take the palette in first-appearance order without
+/// replacement, a quoted member counts at the quote
+/// that first names them, and a member past the
+/// palette falls back to the egui name-hash slot, so
+/// two members whose names hash alike still differ
+/// while the palette lasts. Identity is the display
+/// name, the only author key this model carries.
+fn assign_sender_color_slots(messages: &[&Message]) -> Vec<(String, usize)> {
+    let mut slots: Vec<(String, usize)> = Vec::new();
+    let mut assign = |name: &str| {
+        if !slots.iter().any(|(held, _)| held == name) {
+            let slot = if slots.len() < SENDER_NAME_COLORS_LIGHT.len() {
+                slots.len()
+            } else {
+                name.bytes().map(usize::from).sum::<usize>() % SENDER_NAME_COLORS_LIGHT.len()
+            };
+            slots.push((name.to_owned(), slot));
+        }
+    };
+    for message in messages {
+        if let Sender::Other(name) = &message.sender {
+            assign(name);
+        }
+        if let Some(name) = quoted_color_key(messages, message) {
+            assign(&name);
+        }
+    }
+    slots
+}
+
 /// Builds the row snapshot for one chat: a date chip whenever the
 /// day changes, the encryption notice under the first chip, bubbles
 /// with run context, and the typing bubble last. Pure, so the
@@ -864,6 +952,13 @@ pub fn build_rows_localized(
     // stream rule.
     let stored_e2e_notice =
         messages.iter().any(|message| message.notice == Some(NoticeKind::Encryption));
+    // Member name colors for the whole snapshot,
+    // assigned once in stream order so a member keeps
+    // one color on every run and quote, the egui
+    // prepass rule.
+    let color_slots = assign_sender_color_slots(messages);
+    let slot_of =
+        |name: &str| color_slots.iter().find(|(held, _)| held == name).map(|(_, slot)| *slot);
 
     // One message's row snapshot with its run context:
     // a notice is not a participant message, so it
@@ -899,11 +994,18 @@ pub fn build_rows_localized(
                 || next.sent_at.div_euclid(24 * 60) != day
                 || divider.is_some_and(|divider| divider.first_unread_id == next.id)
         });
-        let quote = message.reply_to.map(|id| resolve_quote(messages, message, id, locale));
+        let sender_color_slot = sender_name.as_deref().and_then(slot_of);
+        let mut quote = message.reply_to.map(|id| resolve_quote(messages, message, id, locale));
+        if chat.is_group() {
+            if let Some(quote) = &mut quote {
+                quote.color_slot = quoted_color_key(messages, message).as_deref().and_then(slot_of);
+            }
+        }
         MessageRow {
             message: message.clone(),
             first_in_run,
             sender_name,
+            sender_color_slot,
             avatar_column,
             show_avatar: avatar_column && last_in_run,
             quote,
@@ -1252,6 +1354,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                         _ => None,
                     }
                 },
+                // Stamped by the row snapshot, which
+                // owns the conversation's slot assignment.
+                color_slot: None,
             }
         }
         // The original is outside the loaded window: the
@@ -1272,6 +1377,7 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
             // excerpt alone paints until the archive
             // row lands in the window.
             media: None,
+            color_slot: None,
         },
     }
 }
@@ -3112,7 +3218,7 @@ fn bubble<T: 'static>(
         bubble = bubble.child(
             div()
                 .pb(px(theme.spacing.half))
-                .text_color(colors.accent.gpui())
+                .text_color(sender_name_color(theme, row.sender_color_slot).gpui())
                 .text_size(px(theme.type_scale.caption))
                 .child(name.clone()),
         );
@@ -3362,8 +3468,9 @@ fn link_preview_card<T: 'static>(
     })
 }
 
-/// Reply quote: inner card at the bubble radius, accent bar,
-/// sender line over a one-line preview, and a quoted photo
+/// Reply quote: inner card at the bubble radius, the quoted
+/// member's color bar and sender line over a one-line preview,
+/// and a quoted photo
 /// or video as a thumbnail square as tall as the card at
 /// its right edge, the egui quote block.
 fn quote_card<T: 'static>(
@@ -3388,7 +3495,12 @@ fn quote_card<T: 'static>(
         .bg(fill.mix(colors.bg_chat, 0.45).gpui())
         .flex()
         .overflow_hidden()
-        .child(div().w(px(3.0)).flex_none().bg(colors.accent.gpui()))
+        .child(
+            div()
+                .w(px(3.0))
+                .flex_none()
+                .bg(sender_name_color(theme, quote.color_slot).gpui()),
+        )
         .child(
             div()
                 .flex_1()
@@ -3400,7 +3512,7 @@ fn quote_card<T: 'static>(
                 .when(!quote.sender.is_empty(), |card| {
                     card.child(
                         div()
-                            .text_color(colors.accent.gpui())
+                            .text_color(sender_name_color(theme, quote.color_slot).gpui())
                             .text_size(px(theme.type_scale.caption))
                             .line_height(px(theme.type_scale.leading_caption))
                             .truncate()
@@ -5780,6 +5892,7 @@ mod tests {
                 message,
                 first_in_run: true,
                 sender_name: None,
+                sender_color_slot: None,
                 avatar_column: false,
                 show_avatar: false,
                 quote: None,
@@ -6240,6 +6353,101 @@ mod tests {
             })
             .collect();
         assert_eq!(seats, vec![(true, false), (true, true), (false, false), (true, true)]);
+    }
+
+    #[test]
+    fn group_sender_names_take_palette_slots_without_replacement() {
+        // Mike and Emma hash to one slot under the
+        // name-hash fallback, the egui collision pair:
+        // assigned per conversation they still differ,
+        // a repeat keeps its slot, and the seventh
+        // member falls back to the hash slot.
+        let model = DemoModel::demo();
+        let group = model.chat(ChatId(2)).unwrap().clone();
+        let from = |id: u64, name: &str, sent_at: i64| {
+            let mut message = Message::outgoing(id, 2, "hello", sent_at);
+            message.sender = Sender::Other(name.to_owned());
+            message
+        };
+        let mut mine = Message::outgoing(5, 2, "agreed", 104);
+        mine.reply_to = Some(MessageId(2));
+        let mut quoting_mine = from(6, "Emma", 105);
+        quoting_mine.reply_to = Some(MessageId(5));
+        // Quotes of my own messages whose originals stand
+        // outside the loaded window, under the you label
+        // in each locale: neither keys a slot, so Mike
+        // still opens the palette below.
+        let mut quoting_own_outside = Message::outgoing(11, 2, "again", 98);
+        quoting_own_outside.reply_to = Some(MessageId(99));
+        quoting_own_outside.quoted_sender = Some("You".to_owned());
+        let mut quoting_own_outside_id = Message::outgoing(12, 2, "once more", 99);
+        quoting_own_outside_id.reply_to = Some(MessageId(98));
+        quoting_own_outside_id.quoted_sender = Some("Anda".to_owned());
+        let messages = [
+            quoting_own_outside,
+            quoting_own_outside_id,
+            from(1, "Mike", 100),
+            from(2, "Emma", 101),
+            from(3, "Sarah", 102),
+            from(4, "Mike", 103),
+            mine,
+            quoting_mine,
+            from(7, "Ana", 106),
+            from(8, "Ben", 107),
+            from(9, "Cid", 108),
+            from(10, "Zoe", 109),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&group, &refs, 200, None);
+        let named: Vec<(&str, Option<usize>)> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => {
+                    row.sender_name.as_deref().map(|name| (name, row.sender_color_slot))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("Mike", Some(0)),
+                ("Emma", Some(1)),
+                ("Sarah", Some(2)),
+                ("Mike", Some(0)),
+                ("Emma", Some(1)),
+                ("Ana", Some(3)),
+                ("Ben", Some(4)),
+                ("Cid", Some(5)),
+                // Past the palette, the name-hash slot.
+                ("Zoe", Some(2)),
+            ]
+        );
+        // My quotes of my own outside-window messages
+        // keep the accent in either locale, my quote of
+        // Emma wears Emma's slot, and Emma's quote of me
+        // keeps the accent.
+        let quote_slots: Vec<Option<usize>> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => row.quote.as_ref().map(|quote| quote.color_slot),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(quote_slots, [None, None, Some(1), None]);
+        // The slot paints the egui palette in each
+        // scheme, and no slot the accent.
+        assert_eq!(sender_name_color(Theme::dark(), Some(0)).hex, 0xff_8a80);
+        assert_eq!(sender_name_color(Theme::light(), Some(0)).hex, 0xd9_2b2b);
+        assert_eq!(sender_name_color(Theme::dark(), None).hex, Theme::dark().colors.accent.hex);
+        // A direct chat colors no name and no quote.
+        let direct = model.chat(ChatId(1)).unwrap().clone();
+        let rows = build_rows(&direct, &refs[3..8], 200, None);
+        assert!(rows.iter().all(|row| match row {
+            ConversationRow::Message(row) => row.sender_color_slot.is_none()
+                && row.quote.as_ref().is_none_or(|quote| quote.color_slot.is_none()),
+            _ => true,
+        }));
     }
 
     #[test]

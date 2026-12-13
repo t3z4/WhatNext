@@ -18591,3 +18591,58 @@ report at `missing_tiles=0` in both. A fourth fix
   the builder, native-reference pixel pairs, GPU
   window paint and frame time, live QR pairing,
   Windows and macOS.
+- Batch 57 conversation lane (branch
+  `feat/gpui-conv50` over batch 56 integration
+  `bd2de33`), auditing the group sender name and
+  the reply quote against the egui stream. Every
+  member name painted the accent, and so did the
+  quote bar and quoted name, so two members in one
+  group were told apart by text alone, where the
+  egui stream assigns the six-color sender palette
+  per conversation without replacement in
+  first-appearance order (`assign_sender_colors`
+  in `crates/app/src/conversation/stream.rs`, the
+  palette in `crates/ui-kit/src/widgets/avatars.rs`
+  `sender_palette`), a quoted member counting at
+  the quote that first names them, and the quote
+  block wears its author's color on bar and name
+  alike, the native group standing. The row
+  snapshot now assigns the same slots once in
+  stream order, the member past the palette
+  falling back to the egui name-hash slot, and
+  stamps them beside the sender name and on the
+  quote; the bubble name, quote bar and quoted
+  name paint the slot in the scheme's palette
+  register. My own quoted message and every
+  direct-chat quote keep the accent, the native
+  standing, where the egui assignment would slot
+  the quoted You label like a member; the same
+  holds when my quoted original stands outside
+  the loaded window and the wire excerpt names it
+  under the you label in either locale, which
+  keys no slot and shifts no member. Identity is
+  the display name, the only author key this model
+  carries, so two members sharing one name share
+  a slot until the model carries an author key.
+  One new test locks the assignment: the egui
+  Mike and Emma hash-collision pair taking
+  distinct slots, a repeat keeping its slot, the
+  seventh member on the hash fallback, my quote
+  of a member wearing her slot, her quote of me,
+  my quotes of my own outside-window messages
+  under the you label in either locale opening
+  the stream without taking a slot, and the
+  direct chat keeping the accent, and
+  both palette registers. No i18n string changed,
+  so the pin delta is zero and the pins stand at
+  3082 checked and 7367 dotted, 1829 central keys
+  and 574 GPUI-only, unrecounted here. No lane
+  gate ran by the batch rule; the gate runs once
+  at batch integration. Still UNVERIFIED:
+  compilation, the new test and the pin recount
+  unexecuted, member names and quote bars painted
+  live in light and dark over a real group,
+  same-name members, a quoted member named only
+  by the wire excerpt, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
