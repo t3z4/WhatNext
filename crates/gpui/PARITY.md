@@ -22150,3 +22150,38 @@ the combobox, keyboard traversal in a real GPU window,
 OS reduced-motion and high-contrast detection, Windows
 and macOS. The parity map accessibility item stands
 unchecked.
+## I18n lane: locale.conf message category resolves before LANG
+
+The Linux platform fallback read only the `LANG` line of
+`locale.conf`, so a file stating the interface language in
+its message category, the documented shape with `LANG` in
+one language and `LC_MESSAGES` in another, resolved to the
+`LANG` language or to English when the session variables
+stood unset. A single-quoted value also failed to parse,
+and a repeated key kept its first shipped assignment
+instead of the last one a sourced file would leave. The
+parser now collects `LC_MESSAGES`, `LC_CTYPE` and `LANG`,
+resolves them in the egui shell's variable order minus
+`LC_ALL`, which may not stand in the file, skips a key
+naming an unshipped language for the next one like the
+session variables, ignores comments, accepts single or
+double quotes, and lets a repeated key's last assignment
+win. The extended locale test locks the category override
+both ways round, the character category order, the
+unshipped skip, single quotes, the comment line, and
+last assignment wins both ways round. No catalog row or
+lookup site was added, so the i18n pin delta is zero and
+the pins stand at 3094 checked and 7376 dotted. Lane gate
+once on the Upstash box `complete-raptor-23949`
+(folk-upstash-63, https clone of the pushed branch at
+`c0db804f`): fmt `--all --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0, and
+`cargo test -p gpui-app` 1141 passed and 0 failed after
+installing the missing `libxkbcommon-x11-dev` link package
+on the box, the first test run having failed only at link
+time on that library. Still UNVERIFIED: a real Linux
+desktop session whose variables stand unset over a
+category-split `locale.conf`, the per-user
+`~/.config/locale.conf` override, Windows and macOS
+platform locale reads, and any native screenshot diff. The
+parity map i18n item stands unchecked.

@@ -120,13 +120,38 @@ impl Locale {
     }
 }
 
-/// The `LANG` value a `locale.conf` text states, the
-/// Linux system locale behind the session variables.
+/// The locale a `locale.conf` text states, the Linux
+/// system locale behind the session variables. The file
+/// may carry the message and character categories beside
+/// `LANG` (`LC_ALL` may not stand in it), and a category
+/// line overrides `LANG` for its category, so the keys
+/// resolve in the egui shell's variable order minus
+/// `LC_ALL`: `LC_MESSAGES`, then `LC_CTYPE`, then `LANG`.
+/// A key naming a language with no shipped catalog is
+/// skipped, the same contract as the session variables.
+/// Assignments are shell-compatible: comments and empty
+/// lines stand ignored, a value may stand single or
+/// double quoted, and a repeated key's last assignment
+/// wins, as it does when the file is sourced.
 fn locale_from_conf(text: &str) -> Option<Locale> {
-    text.lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
-        (key.trim() == "LANG").then(|| Locale::from_code(value.trim().trim_matches('"'))).flatten()
-    })
+    let mut values: [Option<&str>; 3] = [None; 3];
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let slot = match key.trim() {
+            "LC_MESSAGES" => 0,
+            "LC_CTYPE" => 1,
+            "LANG" => 2,
+            _ => continue,
+        };
+        values[slot] = Some(value.trim().trim_matches(['"', '\'']));
+    }
+    values.into_iter().flatten().find_map(Locale::from_code)
 }
 
 #[cfg(target_os = "linux")]
@@ -4188,6 +4213,32 @@ mod tests {
             Some(Locale::Id)
         );
         assert_eq!(locale_from_conf("LANG=C.UTF-8\n"), None);
+        // The message category in the file overrides LANG
+        // for the interface language, either way round, and
+        // the character category stands between them in the
+        // egui shell's variable order.
+        assert_eq!(
+            locale_from_conf("LANG=en_US.UTF-8\nLC_MESSAGES=id_ID.UTF-8\n"),
+            Some(Locale::Id)
+        );
+        assert_eq!(
+            locale_from_conf("LANG=id_ID.UTF-8\nLC_MESSAGES=en_US.UTF-8\n"),
+            Some(Locale::En)
+        );
+        assert_eq!(locale_from_conf("LANG=en_US.UTF-8\nLC_CTYPE=id_ID.UTF-8\n"), Some(Locale::Id));
+        // A category naming an unshipped language is
+        // skipped for LANG, like the session variables.
+        assert_eq!(
+            locale_from_conf("LC_MESSAGES=fr_FR.UTF-8\nLANG=id_ID.UTF-8\n"),
+            Some(Locale::Id)
+        );
+        // Shell-compatible assignments: single quotes
+        // stand, a comment names nothing, and a repeated
+        // key's last assignment wins.
+        assert_eq!(locale_from_conf("LANG='id_ID.UTF-8'\n"), Some(Locale::Id));
+        assert_eq!(locale_from_conf("#LANG=id_ID.UTF-8\nLANG=en_US.UTF-8\n"), Some(Locale::En));
+        assert_eq!(locale_from_conf("LANG=en_US.UTF-8\nLANG=id_ID.UTF-8\n"), Some(Locale::Id));
+        assert_eq!(locale_from_conf("LANG=id_ID.UTF-8\nLANG=en_US.UTF-8\n"), Some(Locale::En));
         assert_eq!(Locale::from_code("C.UTF-8"), None);
         assert_eq!(Locale::from_code(""), None);
         for locale in Locale::ALL {
