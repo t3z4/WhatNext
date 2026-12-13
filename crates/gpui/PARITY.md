@@ -19864,3 +19864,46 @@ report at `missing_tiles=0` in both. A fourth fix
   window paint and frame time, Windows and macOS. The
   GPUI client is still a wired demo, not a usable
   WhatsApp client.
+- Status round list lane (branch
+  `feat/gpui-status-list` over drawer round
+  integration `d406195d`), auditing the feed
+  grouping against the egui panel in
+  `crates/app/src/panels/status.rs`. Sections,
+  ordering, open index, age labels and the My
+  Status subtitle already match. The gap was the
+  unnamed author: the live adapter files the raw
+  address as the name when the wire carries none,
+  and `feed_rows` painted that full JID as the row
+  label, where the egui feed resolves
+  `fallback_person_label`, the full number for a
+  plausible phone-number address and the masked
+  identifier for a LID or system address. The row
+  label now resolves the same way through
+  `author_label`, reusing the module's
+  `masked_identifier` for the masked arm, a device
+  suffix never reaching the label, and a real name
+  on any item in the run standing over a fallback
+  from the newest item. The portrait card and the
+  row accessibility label read the same row name,
+  so they follow; the viewer header still reads
+  the item name directly and stays with the viewer
+  lane. One new test,
+  `unnamed_authors_read_as_number_or_masked_never_a_jid`,
+  locks the phone, device, LID, system and
+  named-older arms. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only. Lane gate once on the Upstash box
+  folk-conv49 (intimate-poodle-81498, https fetch
+  reset to the pushed branch at `b357816b`, box
+  paused after): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1093 passed
+  and 0 failed (2 ignored doc tests), the new test
+  named ok in the log. Still UNVERIFIED: an unnamed
+  author arriving over a live session, the row in a
+  real GPU window, native-reference pixel pairs for
+  the status list, live QR pairing, Windows and
+  macOS. The parity map section 7 status list item
+  stands unchecked.
