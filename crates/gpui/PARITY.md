@@ -20640,3 +20640,43 @@ window paint, Windows and macOS.
   from the shell, Windows and macOS. The parity map
   live items stand unchecked until the live evidence
   lands.
+- Live roster flag write-through follow-up (same
+  branch, critic blocking on PR #659): flag, mute,
+  timer and read changes that landed without a
+  roster upsert of their own only moved the mirror,
+  so an archive, unpin, lock, mute or read followed
+  by a restart before the next upsert seeded the
+  old standing back from the archive. Every such
+  path now queues the resolved row, the egui
+  `persist_chat_row` rule: the authoritative
+  adopters, the local verbs, the failure restores,
+  the timed-mute expiry, the read-self receipt,
+  channel and community read, the incoming-message
+  unarchive and the media send echo. The entry now
+  carries the exact activity stamp in seconds
+  beside the display minutes, the egui
+  `session.times` standing, raised by seed, roster
+  upsert, filed message and own send and never
+  lowered, and a flag row writes that stamp whole:
+  it is never older than the stored row, so the
+  store guard admits the resolved preview and
+  unread, and it never moves the stored stamp, so
+  the chat keeps its place instead of jumping to
+  the top on a wall-clock write. Two tests lock it:
+  every adopt, local and restore path writes a row
+  carrying the odd-seconds seed stamp whole and the
+  restart seed keeps the settled standings, and a
+  real in-memory store restart proves the guard
+  admits the exact-stamp row where a
+  minutes-truncated row would resurrect the badge.
+  No i18n string changed, pins stand. Lane gate on
+  the Upstash box folk-upstash-84
+  (adapted-snail-30226, https fetch of the pushed
+  branch at `2a80c82`): fmt `--all --check`,
+  clippy `-p gpui-app --all-targets -- -D
+  warnings`, `cargo test -p gpui-app` 1107 passed
+  and 0 failed, `cargo check -p gpui-app
+  --features whatsapp,archive`, and the archive
+  feature store-restart test 1 passed, all exit 0.
+  Still UNVERIFIED: the flag standings across a
+  real restart in a GPU window, Windows and macOS.
