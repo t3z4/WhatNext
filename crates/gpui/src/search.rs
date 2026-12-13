@@ -2800,6 +2800,26 @@ fn page_pill<T: 'static>(
     ))
 }
 
+/// The sender prefix on a starred card's body line, the
+/// chat list preview's own grammar ("Liam: ..."): the
+/// sender names who wrote the body, so it stands with the
+/// body, never trailing the date on the title line.
+fn starred_sender_prefix(item: &StarredItem) -> Option<String> {
+    item.sender_label.as_ref().map(|sender| format!("{sender}:"))
+}
+
+/// The starred card's spoken label: chat, then the body
+/// line as painted, sender prefix included. An empty body
+/// leaves no trailing separator behind.
+fn starred_row_label(item: &StarredItem) -> String {
+    match (&item.sender_label, item.body.is_empty()) {
+        (Some(sender), false) => format!("{}, {sender}: {}", item.chat_name, item.body),
+        (Some(sender), true) => format!("{}, {sender}", item.chat_name),
+        (None, false) => format!("{}, {}", item.chat_name, item.body),
+        (None, true) => item.chat_name.clone(),
+    }
+}
+
 /// Starred messages: search pill, then the starred cards.
 /// The card rests on the bubble rung of its direction, the
 /// chat name and date on its title line, the body under it
@@ -2863,8 +2883,8 @@ fn starred_rows_body<T: 'static>(
         .iter()
         .enumerate()
         .map(|(index, item)| {
-            let label = format!("{}, {}", item.chat_name, item.body);
-            let mut title_row = div()
+            let label = starred_row_label(item);
+            let title_row = div()
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s2))
@@ -2886,21 +2906,22 @@ fn starred_rows_body<T: 'static>(
                         .text_color(colors.text_faint.gpui())
                         .child(item.date_label.clone()),
                 );
-            if let Some(sender) = &item.sender_label {
-                title_row = title_row.child(
-                    div()
-                        .flex_none()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(sender.clone()),
-                );
-            }
             let mut body_row = div()
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s1_5))
                 .text_size(px(theme.type_scale.body))
                 .text_color(colors.text_primary.gpui());
+            if let Some(prefix) = starred_sender_prefix(item) {
+                body_row = body_row.child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_color(colors.text_secondary.gpui())
+                        .child(prefix),
+                );
+            }
             if let Some(icon) = item.kind.icon() {
                 body_row = body_row.child(icons::element_resting(
                     icon,
@@ -4991,6 +5012,33 @@ mod tests {
         assert_eq!(state.visible_archived(&props).len(), 1, "name plus preview word");
         state.archived_query = "studio".to_owned();
         assert_eq!(state.visible_archived(&props).len(), 1, "preview alone matches");
+    }
+
+    #[test]
+    fn starred_sender_prefixes_the_body_line() {
+        // The group sender stands with the body it wrote,
+        // in the chat list preview's grammar, and the
+        // spoken label reads the same line; the date keeps
+        // the title line's right edge to itself.
+        let group = StarredItem {
+            chat_id: ChatId(2),
+            message_id: MessageId(2),
+            chat_name: "Studio".to_owned(),
+            sender_label: Some("Liam".to_owned()),
+            body: "menu primitive".to_owned(),
+            date_label: "Today".to_owned(),
+            kind: HitKind::Text,
+            outgoing: false,
+        };
+        assert_eq!(starred_sender_prefix(&group).as_deref(), Some("Liam:"));
+        assert_eq!(starred_row_label(&group), "Studio, Liam: menu primitive");
+        let direct = StarredItem { sender_label: None, ..group.clone() };
+        assert_eq!(starred_sender_prefix(&direct), None);
+        assert_eq!(starred_row_label(&direct), "Studio, menu primitive");
+        let captionless = StarredItem { body: String::new(), ..group.clone() };
+        assert_eq!(starred_row_label(&captionless), "Studio, Liam");
+        let bare = StarredItem { sender_label: None, body: String::new(), ..group };
+        assert_eq!(starred_row_label(&bare), "Studio");
     }
 
     #[test]
