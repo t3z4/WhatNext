@@ -8299,8 +8299,7 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
         | Trailing::Button(_)
         | Trailing::SecondaryButton(_)
         | Trailing::Link(_)
-        | Trailing::GitHubLink(_)
-        | Trailing::None => a11y::button(title.to_owned()),
+        | Trailing::GitHubLink(_) => a11y::button(title.to_owned()),
     };
     let trailing_words = match trailing {
         Trailing::Button(label) | Trailing::SecondaryButton(label) => Some(*label),
@@ -8396,7 +8395,6 @@ enum Trailing {
     /// control; the whole row stays the click
     /// target.
     GitHubLink(String),
-    None,
 }
 
 /// What marks a row's icon seat: a vector icon from the
@@ -8504,7 +8502,6 @@ fn row<T: 'static>(
                 .child(github_mark(theme))
                 .child(link_action(theme, address)),
         ),
-        Trailing::None => el,
     };
     let el = match id {
         RowId::Named(name) => el.id(name),
@@ -9732,8 +9729,8 @@ mod tests {
         let link_end =
             privacy_end + src[privacy_end..].find("const STATUS_AUDIENCE_ROW_H").expect("status");
         let link = &src[privacy_end..link_end];
-        assert!(link.contains("colors.accent"), "the accent ink");
-        assert!(link.contains("type_scale.body2"), "the description rung");
+        assert!(link.contains(concat!("colors", ".accent")), "the accent ink");
+        assert!(link.contains(concat!("type_scale", ".body2")), "the description rung");
         assert!(link.contains("LEARN_MORE_HIT"), "the compact hit height");
         assert!(link.contains("register_button_stop"), "the registry stop stands");
         assert!(link.contains("settings-privacy-link-previews-learn"), "the standing stop id");
