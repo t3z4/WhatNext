@@ -19048,3 +19048,43 @@ report at `missing_tiles=0` in both. A fourth fix
   QR pairing, Windows and macOS, and the header
   rule, hairline and hover wash painted live in
   a real window.
+- Conversation round media lane (branch
+  `feat/gpui-conv-media` over gpui `b2f0bd9b`),
+  auditing the gallery search against the view-once
+  sealing every other gallery surface already keeps.
+  The tile paints a placeholder, the viewer withholds
+  the caption, `link_payload` surfaces no link and the
+  core counts keep view-once content out of the
+  gallery links, yet `matches_query` searched the
+  sealed caption and the carried link whole, so a
+  search word could probe content the gallery must
+  never surface and surface the tile by it. A
+  view-once item now answers only on the lines its
+  tile and row paint, sender, chat and a document
+  name; caption and link text answer only unsealed,
+  exactly as they paint. One new test,
+  `view_once_caption_and_link_stay_out_of_gallery_search`,
+  locks the sealed caption and link answering nothing,
+  sender and chat still answering, the empty query
+  narrowing nothing, the unsealed item answering
+  whole, and a view-once document answering on its
+  painted name alone. No i18n string changed and no
+  lookup site was added or removed, so the pin delta
+  is zero and the pins stand at 3084 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only, the
+  pin tests in the lane gate recounting them green.
+  Gate once on the lane box (folk-media49,
+  just-swift-23827, https clone reset to the pushed
+  head `37fbf202`, paused after): fmt `--all --check`
+  clean, clippy `-p gpui-app --all-targets
+  -- -D warnings` clean, and 1075 gpui-app tests
+  passed, 0 failed, 2 ignored doc tests, the one new
+  test over the 1074 at the base; this entry lands
+  after that gate and changes no code. Still
+  UNVERIFIED: a sealed caption searched live in the
+  gallery in light and dark, a real view-once photo,
+  video and document end to end from the second
+  number, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS. The parity map section 3 media and album
+  items stand unchecked.
