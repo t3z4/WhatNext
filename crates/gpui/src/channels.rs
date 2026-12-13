@@ -582,6 +582,11 @@ pub struct ChannelEntry {
     pub favorite: bool,
     /// The channel sits in the blocked set.
     pub blocked: bool,
+    /// The channel's roster chat sits in the archive.
+    /// The egui panel and portrait section both leave
+    /// archived channels off the followed list: the
+    /// archive folder is where they stand.
+    pub archived: bool,
     /// Directory category in the caller's words, when the
     /// directory groups by one.
     pub category: Option<String>,
@@ -1354,13 +1359,17 @@ pub const fn guest_notice_stacks(pane_width: f32) -> bool {
 
 /// The followed rows a query leaves standing: title match
 /// over the account's own channels, newest first as the
-/// caller ordered them. A blank query leaves the list
-/// whole; the answer is never a directory suggestion.
+/// caller ordered them. Archived channels never stand
+/// here, the egui panel and portrait rule: the archive
+/// folder carries them. A blank query leaves the rest of
+/// the list whole; the answer is never a directory
+/// suggestion.
 #[must_use]
 pub fn filter_followed<'a>(entries: &'a [ChannelEntry], query: &str) -> Vec<&'a ChannelEntry> {
     let query = query.trim().to_lowercase();
     entries
         .iter()
+        .filter(|entry| !entry.archived)
         .filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query))
         .collect()
 }
@@ -1385,11 +1394,17 @@ pub fn filter_directory<'a>(
         .collect()
 }
 
-/// Unread updates across the followed rows, muted
-/// channels silent: the rail badge's count.
+/// Unread updates across the followed rows, muted and
+/// archived channels silent: the rail badge's count, the
+/// core `channels_have_unread` quiet rule. Each count is
+/// adopted from the wire, so the total saturates instead
+/// of overflowing, the core `total_unread` rule.
 #[must_use]
 pub fn unread_total(entries: &[ChannelEntry]) -> u32 {
-    entries.iter().filter(|entry| !entry.muted).map(|entry| entry.unread).sum()
+    entries
+        .iter()
+        .filter(|entry| !entry.muted && !entry.archived)
+        .fold(0u32, |total, entry| total.saturating_add(entry.unread))
 }
 
 // ----------------------------------------------------------------
@@ -5645,6 +5660,7 @@ mod tests {
             photo: None,
             favorite: false,
             blocked: false,
+            archived: false,
             category: None,
         }
     }
@@ -5762,15 +5778,22 @@ mod tests {
 
     #[test]
     fn followed_filter_matches_titles_only() {
+        let mut archived = entry("3@newsletter", "Rust Archive", Role::Follower);
+        archived.archived = true;
         let entries = vec![
             entry("1@newsletter", "whatNext Updates", Role::Owner),
             entry("2@newsletter", "Rust Weekly", Role::Follower),
+            archived,
         ];
         assert_eq!(filter_followed(&entries, "").len(), 2);
         assert_eq!(filter_followed(&entries, "  ").len(), 2);
         assert_eq!(filter_followed(&entries, "rust").len(), 1);
         assert_eq!(filter_followed(&entries, "RUST")[0].name, "Rust Weekly");
         assert!(filter_followed(&entries, "missing").is_empty());
+        // An archived channel stays off the list even
+        // when its title is the whole query, the egui
+        // panel rule: the archive folder carries it.
+        assert!(filter_followed(&entries, "Rust Archive").is_empty());
     }
 
     #[test]
@@ -5794,8 +5817,18 @@ mod tests {
         let mut quiet = entry("2@newsletter", "Quiet", Role::Follower);
         quiet.unread = 5;
         quiet.muted = true;
-        assert_eq!(unread_total(&[loud, quiet]), 3);
+        let mut archived = entry("3@newsletter", "Archived", Role::Follower);
+        archived.unread = 7;
+        archived.archived = true;
+        assert_eq!(unread_total(&[loud, quiet, archived]), 3);
         assert_eq!(unread_total(&[]), 0);
+        // Wire counts saturate the total instead of
+        // overflowing it, the core total rule.
+        let mut huge = entry("4@newsletter", "Huge", Role::Follower);
+        huge.unread = u32::MAX;
+        let mut one = entry("5@newsletter", "One", Role::Follower);
+        one.unread = 1;
+        assert_eq!(unread_total(&[huge, one]), u32::MAX);
     }
 
     #[test]
