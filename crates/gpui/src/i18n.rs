@@ -5112,8 +5112,12 @@ mod tests {
         // already carried, the channels edited meta,
         // the settings audience edit label and the
         // labels group admin wording among them, no
-        // catalog row added.
-        assert_eq!(checked, 3090, "statically named lookup keys scanned");
+        // catalog row added. 3086 at the channels
+        // report lane over 579a56fb: the retired channel
+        // mute duration sheet named its title key at its
+        // helper site and the three duration label
+        // keys at theirs (-4), no catalog row added.
+        assert_eq!(checked, 3086, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17563,8 +17567,12 @@ mod tests {
         // the twelve lanes name three net key-shaped
         // literals more than they retire, the status
         // fixture file name among them, no central
-        // catalog row added.
-        assert_eq!(checked, 7370, "key-shaped literal sites scanned");
+        // catalog row added. 7366 at the channels
+        // report lane over 579a56fb: the retired channel
+        // mute duration sheet and its duration label keys
+        // retire four key-shaped literals, no catalog
+        // row added.
+        assert_eq!(checked, 7366, "key-shaped literal sites scanned");
     }
 
     #[test]
