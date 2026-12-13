@@ -596,7 +596,7 @@ impl UniformList {
     #[must_use]
     pub fn window(&self, scroll_top: f64, viewport_height: f64, overscan_px: f64) -> Window {
         let total = self.total_height();
-        if self.count == 0 || !(viewport_height > 0.0) {
+        if self.count == 0 || viewport_height.is_nan() || viewport_height <= 0.0 {
             return Window::empty(total);
         }
         let row = f64::from(self.row_height);
@@ -740,7 +740,7 @@ impl VariableList {
     /// regardless of bubble height.
     pub fn window(&mut self, scroll_top: f64, viewport_height: f64, overscan_px: f64) -> Window {
         let total = self.total_height();
-        if self.heights.is_empty() || !(viewport_height > 0.0) {
+        if self.heights.is_empty() || viewport_height.is_nan() || viewport_height <= 0.0 {
             return Window::empty(total);
         }
         let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
