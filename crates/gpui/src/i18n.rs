@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1829 keys) and the module tables in
+//! this central catalog (1830 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (227
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 574 keys only
+//! keys resolves in both locales, plus 575 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -3967,7 +3967,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1829, "central catalog key count");
+            assert_eq!(table.len(), 1830, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4001,7 +4001,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2056, "1482 egui keys plus 574 GPUI-only");
+        assert_eq!(seen.len(), 2057, "1482 egui keys plus 575 GPUI-only");
     }
 
     #[test]
@@ -5119,7 +5119,10 @@ mod tests {
         // mute duration sheet named its title key at its
         // helper site and the three duration label
         // keys at theirs (-4), no catalog row added.
-        assert_eq!(checked, 3086, "statically named lookup keys scanned");
+        // 3090 at the live-gaps lane: the video note
+        // label key is named at its preview, quote and
+        // tile sites (+4) and one catalog row added.
+        assert_eq!(checked, 3090, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17573,8 +17576,10 @@ mod tests {
         // report lane over 579a56fb: the retired channel
         // mute duration sheet and its duration label keys
         // retire four key-shaped literals, no catalog
-        // row added.
-        assert_eq!(checked, 7366, "key-shaped literal sites scanned");
+        // row added. 7372 at the live-gaps lane: the
+        // video note key literals at their lookup and
+        // table sites (+6), one catalog row added.
+        assert_eq!(checked, 7372, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18188,7 +18193,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 574 GPUI-only keys have no file to lock
+        // keys; the 575 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18212,6 +18217,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x4603_f4a0_1cd2_0b7f, "a table value changed; see the test note");
+        assert_eq!(hash, 0x4b9d_c655_ff86_5c88, "a table value changed; see the test note");
     }
 }
