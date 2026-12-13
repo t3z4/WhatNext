@@ -8,7 +8,8 @@
 //! filter-chip row (All, Unread, Favorites, Groups, counted
 //! labels), the 44 pt Archived entry row on the plain list only,
 //! then the rows. Filter `Archived` is a destination, not a chip:
-//! the header swaps to a back chevron plus title, the search pill
+//! the header swaps to the filtered back row (28 pt back disc,
+//! medium 15 title, the egui back-row measures), the search pill
 //! and chip row leave, and the archived explainer stands above
 //! the rows, exactly the egui filtered construction.
 //!
@@ -95,6 +96,11 @@ pub const CHIP_H: f32 = 28.0;
 pub const BADGE_H: f32 = 20.0;
 /// Header action disc diameter (new chat, kebab).
 const HEADER_DISC: f32 = 40.0;
+/// Archived back disc diameter: the egui filtered back
+/// row's 28 pt icon button, smaller than the plain
+/// header's action discs because the destination header
+/// carries no actions of its own.
+const BACK_DISC: f32 = 28.0;
 /// Text column offset from the row's left edge (ui-kit `TEXT_X`):
 /// the 49 pt avatar ends at 56.5, the text starts at 68.
 const TEXT_X: f32 = 68.0;
@@ -470,17 +476,35 @@ fn header<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
+    let (title_size, title_weight) = header_title(theme, archived);
     let title = div()
-        .text_size(px(theme.type_scale.heading))
-        .font_weight(FontWeight::SEMIBOLD)
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .text_size(px(title_size))
+        .font_weight(title_weight)
         .child(if archived { i18n::t("chats.filter_archived", locale) } else { "whatNext" });
-    let row = div().h(px(HEADER_DISC)).flex().items_center().gap(px(theme.spacing.s1));
     if archived {
-        return row
+        // The filtered back row whole, the egui
+        // construction: the 28 pt back disc with its
+        // row-size glyph, one 8 pt item gap, then the
+        // medium 15 destination title, centred in the
+        // plain header's 40 pt row so the explainer
+        // below stands where it stood. Painting the
+        // destination at the brand title's 22 semibold
+        // over a 40 pt disc made Archived read as a
+        // second brand header instead of a sub-page.
+        return div()
+            .h(px(HEADER_DISC))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
             .child(icon_disc(
                 theme,
                 FOCUS_BACK,
                 Icon::ChevronLeft,
+                BACK_DISC,
+                icons::SIZE_ROW,
                 i18n::t("common.back", locale).to_owned(),
                 theme.colors.text_secondary,
                 None,
@@ -491,11 +515,18 @@ fn header<T: 'static>(
             ))
             .child(title);
     }
-    row.child(div().flex_1().min_w(px(0.0)).child(title))
+    div()
+        .h(px(HEADER_DISC))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s1))
+        .child(div().flex_1().min_w(px(0.0)).child(title))
         .child(icon_disc(
             theme,
             FOCUS_KEBAB,
             Icon::MoreVert,
+            HEADER_DISC,
+            icons::SIZE_MENU,
             i18n::t("conversation.more_options", locale).to_owned(),
             theme.colors.text_secondary,
             None,
@@ -508,6 +539,8 @@ fn header<T: 'static>(
             theme,
             FOCUS_NEW_CHAT,
             Icon::ChatPlus,
+            HEADER_DISC,
+            icons::SIZE_MENU,
             i18n::t("chats.new_chat", locale).to_owned(),
             theme.colors.on_accent,
             Some(theme.colors.accent),
@@ -518,13 +551,34 @@ fn header<T: 'static>(
         ))
 }
 
-/// One 40 pt header disc. `fill` is the green new-chat disc;
-/// without it the disc is flat on the panel with a hover wash.
+/// The header title's size and weight: the brand title
+/// at the heading step semibold on the plain list, the
+/// destination title at the dialog-body step medium in
+/// Archived, the egui filtered title measure
+/// (`FILTERED_TITLE_SIZE`, medium) beside the plain
+/// panel title's heading semibold. One seam, so the
+/// painted title and its test read the same rule.
+fn header_title(theme: Theme, archived: bool) -> (f32, FontWeight) {
+    if archived {
+        (theme.type_scale.dialog_body, FontWeight::MEDIUM)
+    } else {
+        (theme.type_scale.heading, FontWeight::SEMIBOLD)
+    }
+}
+
+/// One header disc at its stated diameter and glyph
+/// size: 40 pt with the menu glyph for the plain
+/// header's actions, 28 pt with the row glyph for the
+/// Archived back disc. `fill` is the green new-chat
+/// disc; without it the disc is flat on the panel with
+/// a hover wash.
 #[allow(clippy::too_many_arguments)]
 fn icon_disc<T: 'static>(
     theme: Theme,
     id: &'static str,
     icon: Icon,
+    disc: f32,
+    glyph: f32,
     label: String,
     ink: Color,
     fill: Option<Color>,
@@ -540,7 +594,7 @@ fn icon_disc<T: 'static>(
         .apply(
             div()
                 .id(id)
-                .size(px(HEADER_DISC))
+                .size(px(disc))
                 .flex_none()
                 .rounded_full()
                 .flex()
@@ -550,7 +604,7 @@ fn icon_disc<T: 'static>(
                 .when(focused, |disc| disc.border_2().border_color(theme.colors.focus_ring.gpui()))
                 .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
                 .hover(move |style| style.bg(hover.gpui()))
-                .child(icons::element_resting(icon, icons::SIZE_MENU, ink)),
+                .child(icons::element_resting(icon, glyph, ink)),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action, cx)))
 }
@@ -2328,6 +2382,22 @@ mod tests {
         assert_eq!(search_escape(true, false), Some(SearchEscape::ClearQuery));
         assert_eq!(search_escape(false, true), Some(SearchEscape::SurrenderEdit));
         assert_eq!(search_escape(false, false), None);
+    }
+
+    #[test]
+    fn archived_header_keeps_the_filtered_back_row_measures() {
+        // The egui filtered back row whole: the
+        // destination title at the medium 15 filtered
+        // measure over a 28 pt back disc, never the
+        // brand title's 22 semibold over a 40 pt action
+        // disc, in either scheme. The plain header
+        // keeps the brand measures it always painted.
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(header_title(theme, true), (15.0, FontWeight::MEDIUM));
+            assert_eq!(header_title(theme, false), (22.0, FontWeight::SEMIBOLD));
+        }
+        assert_eq!(BACK_DISC, 28.0);
+        assert_eq!(HEADER_DISC, 40.0);
     }
 
     #[test]

@@ -18688,6 +18688,143 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Home row lane (branch `feat/gpui-home-row` over
+  batch 57 integration `e0c7c55c`), the chat list
+  header audited against the egui header and parity
+  map section 2, whose header item stands BELUM. The
+  Archived destination painted its title at the brand
+  title's 22 pt semibold over a 40 pt back disc with
+  a menu-size glyph and a 4 pt gap, so the sub-page
+  read as a second brand header, where the egui
+  filtered back row (`draw_chat_list_back_row`)
+  stands a 28 pt icon button, one 8 pt item gap and
+  the destination title at the medium 15 pt filtered
+  measure (`FILTERED_TITLE_SIZE`), the plain header
+  keeping its 22 pt semibold panel title and 40 pt
+  action discs. The Archived header now paints that
+  back row whole: the 28 pt disc with the row-size
+  glyph the egui button snaps to, the 8 pt gap and
+  the medium 15 title truncating into the panel,
+  centred in the plain header's 40 pt row so the
+  explainer below stands where it stood; the title
+  size and weight read one seam the paint and the
+  test share, and the disc diameter and glyph size
+  stand stated at each header call. One new chat
+  list test,
+  `archived_header_keeps_the_filtered_back_row_measures`,
+  locks the archived and plain title measures in
+  both schemes and the two disc diameters. No i18n
+  string changed and no keyed lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only, the pin tests in
+  the lane gate recounting them green. Gate on the
+  lane box (folk-chatlist49, direct-goshawk-46484,
+  https clone reset to the pushed head `3756085a`,
+  paused after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  1070 gpui-app tests passed in the default
+  configuration (1069 before, 1 new; 0 failed, 2
+  ignored doc tests). Still UNVERIFIED: the back
+  row painted live in light and dark and at narrow
+  widths in a real GPU window, the named group
+  typing line the egui row paints, which needs a
+  typing name on the shared model this lane may not
+  touch, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows
+  and macOS.
+- Home round avatar lane (branch
+  `feat/gpui-home-avatar` over batch 57 integration
+  `e0c7c55c`), auditing the avatar facade against the
+  egui painter in `crates/ui-kit/src/widgets/avatars.rs`.
+  One real gap settled: the facade carried only an
+  `Option` photo, so a caller whose picture fetch was
+  still in flight had no state to pass and `None`
+  painted the default initial, silhouette or glyph
+  standing in for a picture that might still arrive,
+  where the egui three-state rule (`AvatarPhoto`,
+  `paint_chat_avatar_state`) paints the plain tile
+  disc for every kind while loading and reserves the
+  default forms, the Meta AI flower included, for an
+  identity known to have no picture. The facade now
+  carries that rule whole: `AvatarPhoto::{Photo,
+  Loading, Absent}` and `seeded_state`, the loading
+  paint the plain tile tone in the kind's shape (the
+  community rounded square, a disc for the rest, no
+  skeleton), the older `Option` seats reading `None`
+  as known-absent exactly as before, so no painted
+  surface changes until a caller with a fetch behind
+  it passes the state; the live adapter already marks
+  its avatar fetches, and carrying that mark through
+  the model to the chat row is the wiring that
+  remains. One new test locks the dispatch for all
+  six kinds: loading never resolves to the default
+  form, absent never to the tile disc, a landed photo
+  paints itself, and the loading shape follows the
+  kind. No i18n string changed and no lookup site was
+  added or removed, so the pin delta is zero and the
+  pins stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Gate on the lane
+  box (folk-media49, just-swift-23827, https clone
+  reset to the pushed branch head): fmt `--all
+  --check` clean after one format fix, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean
+  after dropping a `Debug` derive the image source
+  cannot carry, and `cargo test -p gpui-app` 1070
+  passed, 0 failed (1069 at batch 57, the one new
+  test the difference; 2 ignored doc tests). Still
+  UNVERIFIED: the loading disc painted live on a chat
+  row whose fetch is in flight in light and dark, the
+  fetch mark carried through the model, a contact
+  with and without a real photo end to end,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
+- Home round virtual lane (branch
+  `feat/gpui-home-virtual` over batch 57 integration
+  `e0c7c55c`), auditing the chat list virtualization
+  window against the egui list. A scroll left past the
+  end by a list that shrank under it, a filter
+  narrowing 10,000 chats or rows archived away while
+  scrolled deep, painted an empty uniform window and
+  only the overscan slice of the variable window,
+  where the egui row strip rests on the clamped offset
+  (`clamped_offset` in
+  `crates/app/src/chatlist/list_body_rows.rs`) and the
+  standing tail paints whole. The contradiction stood
+  in one test: the scroll clamped to the last
+  viewportful while the window at that same scroll
+  stood empty past the rows. Both windows now clamp
+  the scroll through the `clamp_scroll` rule they
+  already carried before slicing, a non-finite
+  viewport paints nothing on either list, and a
+  non-finite overscan drops on the uniform window as
+  it already did on the variable one. One new test,
+  `window_clamps_a_scroll_left_past_a_shrunk_list`,
+  locks the deep scroll over a list shrunk from
+  10,000 rows to ten and to a hundred, the variable
+  tail at the same measures, the bottom spacer
+  accounting whole, and the non-finite viewport; the
+  standing clamp test now expects the last
+  viewportful where it expected the empty range. No
+  i18n string changed and no dotted literal was
+  added, so the pin delta is zero and the pins stand
+  at 3084 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate on the pushed head
+  `8e2115b7` (box folk-bugbundle51,
+  closing-bison-57027, https clone reset to the
+  branch): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean
+  after one fix naming the non-finite viewport guard
+  for the negated comparison lint, and 1070 gpui-app
+  tests passed, 0 failed, 2 ignored doc tests, the
+  one new test over the batch 57 count of 1069.
+  Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time over a real 10,000-row scroll, live QR
+  pairing, Windows and macOS. The parity map item
+  for 10,000-row virtualization on GPU stands
+  unchecked: this lane proves the window geometry
+  seam only, no frame time was measured.
 - Home round rowmenu lane (branch
   `feat/gpui-home-rowmenu` over batch 57 integration
   `e0c7c55c`), auditing the chat-list kebab against
