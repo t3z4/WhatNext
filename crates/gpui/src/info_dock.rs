@@ -1296,6 +1296,20 @@ enum RootItem {
     MemberLabelEditor,
 }
 
+/// Whether the members empty state may stand: only a
+/// loaded list the caller counted at zero, with no
+/// search standing, is known empty. A list not yet
+/// loaded and a search that filtered every row out
+/// paint no empty claim, the egui members section,
+/// which stands no section at all before its live
+/// list lands and no row under a fruitless search.
+fn members_empty_stands(props: &InfoDockProps<'_>) -> bool {
+    props.members.is_empty()
+        && props.group.is_some_and(|group| {
+            group.members_loaded && group.member_count == 0 && group.member_search.trim().is_empty()
+        })
+}
+
 fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
     let mut items = vec![
         RootItem::Identity,
@@ -1371,7 +1385,7 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
             InfoSubpage::AddParticipants,
         )));
     }
-    if props.members.is_empty() {
+    if members_empty_stands(props) {
         items.push(RootItem::EmptyMembers);
     }
     for member in props.members {
@@ -2693,7 +2707,7 @@ fn members_section<T: 'static>(
             on_action,
         ));
     }
-    if props.members.is_empty() {
+    if members_empty_stands(props) {
         block = block.child(empty_state(theme, tr(props, "profile.members_empty"), ""));
     }
     for member in props.members {
@@ -4844,6 +4858,58 @@ mod tests {
         assert_eq!(row.label, "Add member");
         assert_eq!(row.action, InfoAction::OpenSubpage(InfoSubpage::AddParticipants));
         assert!(!row.danger);
+    }
+
+    /// The members empty state stands only for a list
+    /// known empty: loaded, counted at zero, and no
+    /// search standing. Before the caller loads the
+    /// list, under a search that filtered every row
+    /// out, and with no group record at all, the root
+    /// paints no empty claim, the egui section.
+    #[test]
+    fn members_empty_state_stands_for_a_known_empty_list_alone() {
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group");
+        let mut props = InfoDockProps::new(Theme::dark(), chat);
+        let empty_stands = |props: &InfoDockProps<'_>| {
+            root_items(props).iter().any(|item| matches!(item, RootItem::EmptyMembers))
+        };
+        assert!(!empty_stands(&props), "no group record paints no claim");
+        props.group = Some(GroupDock {
+            own_admin: false,
+            members_loaded: false,
+            member_count: 0,
+            invite_link: None,
+            permissions: GroupPermissions::default(),
+            subject: "",
+            description_draft: "",
+            focused_field: None,
+            add_candidates: &[],
+            has_photo: false,
+            member_search_open: false,
+            member_search: "",
+            see_all_more: None,
+            share_history: false,
+            history_retry: false,
+            member_label_draft: "",
+            own_label: None,
+            member_label_open: false,
+            member_label_pending: false,
+            join_requests: None,
+            reported: None,
+            reported_error: None,
+        });
+        assert!(!empty_stands(&props), "an unloaded list paints no claim");
+        let group = props.group.as_mut().expect("group record");
+        group.members_loaded = true;
+        assert!(empty_stands(&props), "a loaded empty list stands the state");
+        let group = props.group.as_mut().expect("group record");
+        group.member_search = "sara";
+        assert!(!empty_stands(&props), "a fruitless search paints no claim");
+        let group = props.group.as_mut().expect("group record");
+        group.member_search = "  ";
+        group.member_count = 3;
+        assert!(!empty_stands(&props), "a counted list paints no claim");
     }
 
     /// The member row's admin pill paints the egui

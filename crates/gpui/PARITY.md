@@ -19659,3 +19659,36 @@ report at `missing_tiles=0` in both. A fourth fix
   contact drawer, live QR pairing, Windows and
   macOS. The parity map section 5 contact info
   item stands unchecked.
+- Drawer round group lane (branch
+  `feat/gpui-drawer-group` over gpui `b736cefd`),
+  auditing the group members block against the egui
+  members section. The empty state stood whenever
+  the painted member rows were empty, so a group
+  whose member list the caller had not loaded yet
+  and a member search that filtered every row out
+  both claimed the members would appear here, where
+  the egui section stands nothing before its live
+  list lands and no row under a fruitless search.
+  The state now stands for a known empty list alone,
+  loaded, counted at zero, and with no search
+  standing, in the painted body and past the
+  virtualization line alike. One new test locks the
+  unloaded, fruitless-search, counted, and
+  no-record cases against the loaded empty list. No
+  i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on the
+  Upstash box folk-shell51 (generous-hyena-99932,
+  https fetch reset to the pushed branch at
+  `22cc3c98`, box paused after): fmt `--all --check`
+  exit 0 after one format fix on the first head,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1088 passed
+  and 0 failed (2 ignored doc tests), the new test
+  named ok in the log. Still UNVERIFIED: the members
+  block in a real GPU window, a live group member
+  list loading and searching end to end,
+  native-reference pixel pairs, live QR pairing,
+  Windows and macOS. The parity map section 5 group
+  items stand unchecked.
