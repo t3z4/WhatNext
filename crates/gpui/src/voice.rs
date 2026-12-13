@@ -251,21 +251,26 @@ pub fn recording_timer_label(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-/// Resamples level taps to exactly `bars` values in
-/// 0.0-1.0, the egui waveform resample.
+/// Resamples level taps to exactly `bars` values, the
+/// egui waveform resample whole: a take with no more
+/// taps than bars stands as it is, padded with empty
+/// bars on the right, so the live bar grows left to
+/// right as the take lands and a short note's shape
+/// never stretches across the whole strip. Only a
+/// longer take folds down, each bar the peak of its
+/// slice.
 #[must_use]
 pub fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
-    if bars == 0 {
-        return Vec::new();
-    }
-    if levels.is_empty() {
-        return vec![0.0; bars];
+    if levels.len() <= bars {
+        let mut out = levels.to_vec();
+        out.resize(bars, 0.0);
+        return out;
     }
     (0..bars)
         .map(|bar| {
             let start = bar * levels.len() / bars;
-            let end = ((bar + 1) * levels.len() / bars).max(start + 1).min(levels.len());
-            levels[start..end].iter().copied().fold(0.0_f32, f32::max).clamp(0.0, 1.0)
+            let end = ((bar + 1) * levels.len() / bars).max(start + 1);
+            levels[start..end].iter().copied().fold(0.0_f32, f32::max)
         })
         .collect()
 }
@@ -1314,6 +1319,31 @@ mod tests {
         assert_eq!(*bytes.last().unwrap(), 255, "the loud tail is the peak bar");
         assert!(bytes[0] >= 15, "quiet bars keep the floor");
         assert_eq!(waveform_bytes(&[]).len(), WAVEFORM_BARS);
+    }
+
+    #[test]
+    fn short_takes_pad_empty_bars_instead_of_stretching() {
+        // The egui resample: no more taps than bars
+        // stands as it is, empty bars on the right, so
+        // the live bar grows left to right and a short
+        // note never stretches its opening taps across
+        // the whole strip.
+        assert_eq!(resample_bars(&[0.5, 0.25], 4), vec![0.5, 0.25, 0.0, 0.0]);
+        assert_eq!(resample_bars(&[0.5], 1), vec![0.5]);
+        assert_eq!(resample_bars(&[], 3), vec![0.0, 0.0, 0.0]);
+        assert!(resample_bars(&[0.5], 0).is_empty());
+        // A longer take still folds down by slice peak,
+        // the egui fold.
+        let levels: Vec<f32> = (0..280).map(|i| i as f32 / 280.0).collect();
+        let bars = resample_bars(&levels, WAVEFORM_BARS);
+        assert_eq!(bars.len(), WAVEFORM_BARS);
+        assert!((bars[0] - 9.0 / 280.0).abs() < 1e-6);
+        assert!((bars[27] - 279.0 / 280.0).abs() < 1e-6);
+        // One loud tap is one peak bar over the floor,
+        // not a full strip of peak bars.
+        let bytes = waveform_bytes(&[1.0]);
+        assert_eq!(bytes[0], 255);
+        assert!(bytes[1..].iter().all(|byte| *byte == 15), "the rest stands at the floor");
     }
 
     #[test]
