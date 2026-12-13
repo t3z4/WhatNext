@@ -1771,7 +1771,7 @@ fn unread_badge(theme: Theme, unread: u32, muted: bool) -> Div {
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink.gpui())
-        .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() })
+        .child(crate::platform::format_count(u64::from(unread)))
 }
 
 /// The Archived tag a result row wears when its chat lives
@@ -2348,6 +2348,20 @@ fn message_row<T: 'static>(
 // Global search page
 // ----------------------------------------------------------------
 
+/// One counted filter chip's painted label: the filter
+/// name, counted beside it for every chip but All while
+/// the count stands, in the egui `format_count` form the
+/// chat list chips paint, exact below a thousand and
+/// floored above.
+fn filter_chip_label(filter: SearchFilter, count: usize, locale: Locale) -> String {
+    let name = i18n::t(filter.label_key(), locale);
+    if filter != SearchFilter::All && count > 0 {
+        format!("{name} {}", crate::platform::format_count(count as u64))
+    } else {
+        name.to_owned()
+    }
+}
+
 /// The chip rows under the global pill: the counted filter
 /// chips, then the kind chips and the date chip. Counts
 /// rest on the caller hits before narrowing, so a chip
@@ -2366,12 +2380,7 @@ fn global_chips<T: 'static>(
         .enumerate()
         .map(|(index, filter)| {
             let count = props.chat_hits.iter().filter(|hit| filter.matches(hit)).count();
-            let name = i18n::t(filter.label_key(), locale);
-            let label = if *filter != SearchFilter::All && count > 0 {
-                format!("{name} {count}")
-            } else {
-                name.to_owned()
-            };
+            let label = filter_chip_label(*filter, count, locale);
             chip(
                 theme,
                 ("search-filter", index),
@@ -4349,6 +4358,17 @@ mod tests {
         assert!(state.label_chats_scroll.reset_for(("label-b", "")));
         assert!(state.label_chats_scroll.reset_for(("label-b", "aly")));
         assert!(!state.label_chats_scroll.reset_for(("label-b", "aly")));
+    }
+
+    #[test]
+    fn counted_filter_chip_label_floors_like_the_chat_list() {
+        // The egui count form whole: exact below a
+        // thousand, floored above, and no count on All
+        // or on an empty chip.
+        assert_eq!(filter_chip_label(SearchFilter::Unread, 999, Locale::En), "Unread 999");
+        assert_eq!(filter_chip_label(SearchFilter::Unread, 2_075, Locale::En), "Unread 2K+");
+        assert_eq!(filter_chip_label(SearchFilter::Unread, 0, Locale::En), "Unread");
+        assert_eq!(filter_chip_label(SearchFilter::All, 2_075, Locale::En), "All");
     }
 
     #[test]

@@ -16189,3 +16189,57 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, the status row painted live through a
   real check, download and failure in a real window,
   live QR pairing, Windows and macOS.
+- Batch 51 chat list lane (branch
+  `feat/gpui-chatlist49` over batch 50 integration
+  `9160e2c`), the chat list and search counts audited
+  against the egui rows, chips and Archived entry.
+  The unread pill capped at `99+` on the list and on
+  search result rows, while the counted filter chips,
+  the Archived entry count and its accessible label
+  painted the raw integer however wide it grew, and
+  the global search filter chips painted theirs raw
+  too, where every egui badge and count chip formats
+  through the one `format_count` rule: exact below a
+  thousand, then a floored `K+` or `M+` form. All of
+  those counts now read that rule whole through the
+  shared platform formatter the rail already reads,
+  the list through one `count_label` its pill, chips
+  and Archived entry share, the search pill and its
+  counted chips through the same formatter, the
+  chips through one `filter_chip_label` rule. The
+  sentence counts stand raw as egui paints them: the
+  selected count and the blocked count keep their
+  exact figure. The standing badge test grows the
+  exact-hundreds, floored thousands and millions and
+  the Archived label over a floored count, and one
+  new search test locks the counted chip label over
+  the exact, floored, empty and All cases. No i18n
+  string changed, so the pins stand at 3061 checked
+  and 7354 dotted, 1829 central keys and 574
+  GPUI-only, recounted by the pin tests in the gate
+  below. Gate on a fresh lane box (folk-chatlist51,
+  charmed-cowbird-94075, rust large aarch64, https
+  clone reset to `9160e2c` plus the lane patch with
+  sha256
+  86c1c9473c02b6b65c29fbc47bee5b9fadec33ce8d482ccecce0d5c3ef6aed06
+  identical local and box before this entry; the
+  assigned box and four other paused boxes answered
+  resume with a provider 500, so the fresh box was
+  created and its system link libraries, cmake,
+  libdbus and libxkbcommon-x11 installed before the
+  gate, the first test run failing only at link for
+  that last library and both test configurations
+  re-run whole after it landed, paused after): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and without
+  `headless-shots`, 1029 gpui-app tests passed in
+  the default configuration and 1082 with
+  `headless-shots` (0 failed in both, 1 new test,
+  the standing badge test extended; 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). No capture run: the demo counts paint
+  under a hundred, so no standing shot changes.
+  Still UNVERIFIED: a floored count painted over a
+  real account in a real GPU window, native-reference
+  pixel pairs, GPU window paint and frame time, live
+  QR pairing, Windows and macOS.
