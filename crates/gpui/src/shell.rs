@@ -25746,7 +25746,7 @@ impl Shell {
             match key {
                 "escape" => self.escape(cx),
                 "enter" if answers => {
-                    self.text_target_enter(cx);
+                    self.text_target_enter(event.keystroke.modifiers.shift, cx);
                     cx.stop_propagation();
                 }
                 "backspace" if answers => {
@@ -25932,7 +25932,7 @@ impl Shell {
                     cx.stop_propagation();
                 }
                 SpellEditorKey::Submit => {
-                    self.text_target_enter(cx);
+                    self.text_target_enter(event.keystroke.modifiers.shift, cx);
                     cx.stop_propagation();
                 }
                 SpellEditorKey::Escape => self.escape(cx),
@@ -25943,7 +25943,7 @@ impl Shell {
         }
         match event.keystroke.key.as_str() {
             "enter" => {
-                self.text_target_enter(cx);
+                self.text_target_enter(event.keystroke.modifiers.shift, cx);
                 cx.stop_propagation();
             }
             "backspace" => {
@@ -26096,15 +26096,22 @@ impl Shell {
     }
 
     /// Enter in a painted field: the standing module's
-    /// submit for that field, where it has one.
-    fn text_target_enter(&mut self, cx: &mut Context<Self>) {
+    /// submit for that field, where it has one. The
+    /// in-chat search field alone reads the shift: its
+    /// plain Enter steps to the older match and
+    /// Shift+Enter back to the newer, the egui strip's
+    /// rule, where every other field's Enter is the
+    /// same submit shifted or not.
+    fn text_target_enter(&mut self, shift: bool, cx: &mut Context<Self>) {
         match self.text_target {
             TextTarget::SearchPage if self.search_state.page == search::SearchPage::Global => {
                 let query = self.search_state.global_query.clone();
                 self.search_state.push_recent(&query);
                 cx.notify();
             }
-            TextTarget::InChatSearch => self.on_search_action(SearchAction::InChatNext, cx),
+            TextTarget::InChatSearch => {
+                self.on_search_action(search::in_chat_enter_action(shift), cx)
+            }
             TextTarget::GroupInfo(GroupField::MemberLabel) => {
                 self.on_info_action(InfoAction::SaveMemberLabel, cx)
             }

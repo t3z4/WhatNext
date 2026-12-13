@@ -16363,3 +16363,48 @@ report at `missing_tiles=0` in both. A fourth fix
   real account in a real GPU window, native-reference
   pixel pairs, GPU window paint and frame time, live
   QR pairing, Windows and macOS.
+- Batch 51 conversation lane (branch
+  `feat/gpui-conv49` over batch 50 integration
+  `9160e2c`), auditing search in chat against the
+  egui strip. Enter in the in-chat field stepped to
+  the newer match, and Shift+Enter did the same, so
+  the key rested dead exactly where typing lands:
+  a fresh query stands on the newest match, and
+  plain Enter could never walk into history from
+  there, where the egui strip's `enter_step` walks
+  plain Enter to the older match, the direction the
+  up arrow walks, and Shift+Enter back to the
+  newer. The step now stands as one
+  `in_chat_enter_action` rule beside the strip's
+  actions, and both shell key paths hand it the
+  press's shift, the in-chat field alone reading
+  it while every other field's Enter stays the same
+  submit shifted or not. One new test locks both
+  directions over a standing match list, plain
+  Enter leaving the newest typing landed on and
+  Shift+Enter returning to it. No i18n string
+  changed, so the pins stand at 3061 checked and
+  7354 dotted, 1829 central keys and 574 GPUI-only,
+  recounted by the pin tests in the gate below.
+  Gate on the lane box (folk-conv49,
+  intimate-poodle-81498, rust large aarch64, https
+  clone reset to `0ea5061` on origin/gpui plus the
+  patch carrying the batch 50 integration and the
+  lane over it with sha256
+  9c05f2563cc9198ad8b65ec26b6678b1f4ee47118ef99909e9c6e3bc982fad16
+  identical local and box before this entry, system
+  link libraries, cmake and libdbus already on the
+  box, paused after): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -D warnings`
+  clean with and without `headless-shots`, 1029
+  gpui-app tests passed in the default
+  configuration (1028 before, 1 new) and 1082 with
+  `headless-shots` (1081 before, 1 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). No capture run: the
+  slice moves no paint, only which match Enter
+  steps to. Still UNVERIFIED: Enter and
+  Shift+Enter stepping over a real account's
+  archive in a real window, native-reference pixel
+  pairs, GPU window paint and frame time, live QR
+  pairing, Windows and macOS.
