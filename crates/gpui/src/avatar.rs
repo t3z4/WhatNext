@@ -38,12 +38,15 @@
 //! [`seed_for`] stays only for surfaces whose row type has
 //! no seed yet.
 //!
-//! Photo states follow the egui three-state rule as far as
-//! the GPUI model can express it: a photo source paints the
-//! photo (cover-cropped into the disc), its loading state
-//! paints the plain tile disc with no mark standing in, and
-//! a failed load or no source paints the default form, which
-//! is only honest for an identity known to have no picture.
+//! Photo states follow the egui three-state rule
+//! (`AvatarPhoto` in ui-kit): a photo source paints the
+//! photo (cover-cropped into the disc), a fetch still in
+//! flight paints the plain tile disc with no mark standing
+//! in, and only an identity known to have no picture, or a
+//! photo that failed to decode, paints the default form.
+//! [`seeded_state`] carries that rule whole; the older
+//! `Option` seats read `None` as known-absent, which is
+//! honest only where no fetch stands behind the row.
 
 use std::sync::Arc;
 
@@ -154,8 +157,35 @@ pub fn element(
     seeded(theme, name, kind, photo, size, seed_for(name))
 }
 
+/// What an identity's profile picture is doing right now,
+/// the egui `AvatarPhoto` three states every avatar
+/// surface must tell apart. `Photo` paints the picture.
+/// `Loading` paints the plain tile disc: the fetch is in
+/// flight and whether a picture exists is not known yet,
+/// so no initial, silhouette or glyph may stand in for
+/// it. `Absent` paints the native default form: the
+/// identity is known to have no picture, and only then
+/// is the default honest.
+#[derive(Clone, Copy)]
+pub enum AvatarPhoto<'a> {
+    /// Encoded photo bytes landed and sniffed as an image.
+    Photo(&'a ImageSource),
+    /// The picture fetch is still in flight.
+    Loading,
+    /// Known to have no picture.
+    Absent,
+}
+
+impl<'a> From<Option<&'a ImageSource>> for AvatarPhoto<'a> {
+    fn from(photo: Option<&'a ImageSource>) -> Self {
+        photo.map_or(Self::Absent, Self::Photo)
+    }
+}
+
 /// [`element`] with an explicit identity seed, for callers
 /// whose model already carries the backend `avatar_seed`.
+/// `None` reads as known-absent; a caller whose fetch may
+/// still be in flight owes [`seeded_state`] instead.
 #[must_use]
 pub fn seeded(
     theme: Theme,
@@ -165,12 +195,30 @@ pub fn seeded(
     size: f32,
     seed: u8,
 ) -> AnyElement {
+    seeded_state(theme, name, kind, photo.into(), size, seed)
+}
+
+/// [`seeded`] with the picture state whole, the egui
+/// `paint_chat_avatar_state` dispatch: while the picture
+/// loads, every kind (contact, group, channel, community,
+/// Meta AI, own account) paints the plain tile disc in
+/// the kind's shape; the default forms, the Meta AI
+/// flower included, are only for a chat known to have
+/// no picture.
+#[must_use]
+pub fn seeded_state(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: AvatarPhoto<'_>,
+    size: f32,
+    seed: u8,
+) -> AnyElement {
     let size = if size.is_finite() && size > 0.0 { size } else { theme.layout.avatar_list };
-    match photo {
-        Some(source) => {
+    match paint_of(photo) {
+        Paint::Photo(source) => {
             crate::asset_cache::touch(source, crate::asset_cache::ImageClass::Avatar);
             let radius = kind.radius(size);
-            let loading = theme;
             let fallback_name = name.to_owned();
             img(source.clone())
                 .w(px(size))
@@ -178,21 +226,42 @@ pub fn seeded(
                 .flex_none()
                 .rounded(px(radius))
                 .object_fit(ObjectFit::Cover)
-                .with_loading(move || {
-                    div()
-                        .size(px(size))
-                        .flex_none()
-                        .rounded(px(radius))
-                        .bg(loading.colors.bg_tile.gpui())
-                        .into_any_element()
-                })
+                .with_loading(move || loading_disc(theme, kind, size).into_any_element())
                 .with_fallback(move || {
                     default_mark(theme, &fallback_name, kind, size, seed).into_any_element()
                 })
                 .into_any_element()
         }
-        None => default_mark(theme, name, kind, size, seed).into_any_element(),
+        Paint::Loading => loading_disc(theme, kind, size).into_any_element(),
+        Paint::Default => default_mark(theme, name, kind, size, seed).into_any_element(),
     }
+}
+
+/// Which of the three paints a picture state resolves to,
+/// kept pure so the dispatch is testable without a window:
+/// loading never resolves to the default form, whatever
+/// the kind, and absent never resolves to the tile disc.
+#[derive(Clone, Copy)]
+enum Paint<'a> {
+    Photo(&'a ImageSource),
+    Loading,
+    Default,
+}
+
+fn paint_of(photo: AvatarPhoto<'_>) -> Paint<'_> {
+    match photo {
+        AvatarPhoto::Photo(source) => Paint::Photo(source),
+        AvatarPhoto::Loading => Paint::Loading,
+        AvatarPhoto::Absent => Paint::Default,
+    }
+}
+
+/// The loading disc: the plain tile tone in the kind's
+/// shape, no mark standing in, the egui
+/// `paint_loading_disc` (its fill is the same tile tone).
+/// Native shows no skeleton here and neither does this.
+fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
+    div().size(px(size)).flex_none().rounded(px(kind.radius(size))).bg(theme.colors.bg_tile.gpui())
 }
 
 /// An [`ImageSource`] for encoded profile photo bytes, the
@@ -525,6 +594,35 @@ mod tests {
         let mut own = model.chat(crate::model::ChatId(1)).unwrap().clone();
         own.own = true;
         assert_eq!(AvatarKind::for_chat(&own), AvatarKind::Own);
+    }
+
+    #[test]
+    fn loading_never_paints_the_default_form() {
+        // The egui three-state rule: a fetch in flight
+        // paints the plain tile disc for every kind, the
+        // default initial, silhouette and glyph forms
+        // only for an identity known to have no picture,
+        // and a landed photo paints itself. The older
+        // Option seat keeps reading None as known-absent.
+        let source = photo_source(crate::model::DEMO_PHOTO_PNG).unwrap();
+        for kind in [
+            AvatarKind::Person,
+            AvatarKind::Group,
+            AvatarKind::Channel,
+            AvatarKind::Community,
+            AvatarKind::Own,
+            AvatarKind::MetaAi,
+        ] {
+            assert!(matches!(paint_of(AvatarPhoto::Loading), Paint::Loading));
+            assert!(matches!(paint_of(AvatarPhoto::Absent), Paint::Default));
+            assert!(matches!(paint_of(AvatarPhoto::Photo(&source)), Paint::Photo(_)));
+            // The loading disc keeps the kind's shape: the
+            // community rounded square, a disc for the rest.
+            let want = if kind == AvatarKind::Community { 11.0 } else { 24.5 };
+            assert_eq!(kind.radius(49.0), want);
+        }
+        assert!(matches!(paint_of(AvatarPhoto::from(None::<&ImageSource>)), Paint::Default));
+        assert!(matches!(paint_of(AvatarPhoto::from(Some(&source))), Paint::Photo(_)));
     }
 
     #[test]
