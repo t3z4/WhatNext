@@ -17,6 +17,45 @@ pub(in crate::whatsapp) type ProtoCache = std::sync::Arc<
     )>,
 >;
 
+/// Records one message proto in the session cache, evicting the
+/// oldest entries first once the cache passes its cap. Every
+/// message this session sees goes through here: received
+/// messages from the message pump and own sends from their send
+/// results, so forwarding and media download cover both, as
+/// their session-scoped error wording promises.
+pub(in crate::whatsapp) fn cache_proto(
+    cache: &ProtoCache,
+    chat_jid: &str,
+    message_id: &str,
+    proto: std::sync::Arc<whatsapp_rust::prelude::wa::Message>,
+) {
+    let key = (chat_jid.to_owned(), message_id.to_owned());
+    let mut guard = lock_cache(cache);
+    // True FIFO eviction: the order queue tracks insertion, so
+    // the cap drops the OLDEST entries, never the recent ones.
+    if guard.0.len() > 1000 {
+        for _ in 0..100 {
+            if let Some(old) = guard.1.pop_front() {
+                guard.0.remove(&old);
+            }
+        }
+    }
+    if !guard.0.contains_key(&key) {
+        guard.1.push_back(key.clone());
+    }
+    guard.0.insert(key, proto);
+}
+
+/// The cached proto for one message, when this session received
+/// or sent it: the lookup forwarding and media download share.
+pub(in crate::whatsapp) fn cached_proto(
+    cache: &ProtoCache,
+    chat_jid: &str,
+    message_id: &str,
+) -> Option<std::sync::Arc<whatsapp_rust::prelude::wa::Message>> {
+    lock_cache(cache).0.get(&(chat_jid.to_owned(), message_id.to_owned())).cloned()
+}
+
 /// Session-scoped poll secrets, keyed by (chat JID, message ID):
 /// voting needs the creation secret, and so does decrypting
 /// other people's votes. The backend caches it when this session

@@ -11,7 +11,7 @@ use whatsapp_rust::prelude::*;
 use crate::{BackendEvent, EventSink};
 
 use super::send::spawn_cache_warm;
-use super::util::send_failure;
+use super::util::{cache_proto, send_failure, ProtoCache};
 
 /// Sends one text comment on a community announcement group
 /// post through the library's comments facade: the body is
@@ -109,6 +109,7 @@ pub(super) struct CommentSend {
 pub(super) async fn execute_send_comment(
     client: &Arc<whatsapp_rust::Client>,
     events: &EventSink,
+    proto_cache: &ProtoCache,
     send: CommentSend,
 ) {
     let CommentSend { chat_jid, send_id, parent_id, parent_sender_jid, parent_from_me, body } =
@@ -144,12 +145,20 @@ pub(super) async fn execute_send_comment(
                 });
                 match parent {
                     Ok(parent) => match send_comment_text(client, &parent, &body).await {
-                        Ok(sent) => events.emit(BackendEvent::MessageSent {
-                            chat_jid: chat_jid.clone(),
-                            message_id: sent.message_id.to_string(),
-                            echo_id: Some(send_id.clone()),
-                            link_preview: None,
-                        }),
+                        Ok(sent) => {
+                            cache_proto(
+                                proto_cache,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                sent.message.clone(),
+                            );
+                            events.emit(BackendEvent::MessageSent {
+                                chat_jid: chat_jid.clone(),
+                                message_id: sent.message_id.to_string(),
+                                echo_id: Some(send_id.clone()),
+                                link_preview: None,
+                            });
+                        }
                         Err(e) => fail(send_failure(&e, true)),
                     },
                     Err(e) => {
