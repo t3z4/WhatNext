@@ -2166,10 +2166,7 @@ pub fn header_seats(chat: &Chat) -> Vec<Option<ConversationAction>> {
     for action in header_actions(chat) {
         if action == ConversationAction::Search
             && seats.iter().any(|seat| {
-                matches!(
-                    seat,
-                    Some(ConversationAction::VideoCall | ConversationAction::VoiceCall)
-                )
+                matches!(seat, Some(ConversationAction::VideoCall | ConversationAction::VoiceCall))
             })
         {
             seats.push(None);
@@ -6100,10 +6097,7 @@ mod tests {
             chat.kind = kind;
             assert_eq!(
                 header_seats(&chat),
-                vec![
-                    Some(ConversationAction::Search),
-                    Some(ConversationAction::More)
-                ],
+                vec![Some(ConversationAction::Search), Some(ConversationAction::More)],
                 "{kind:?} carries no rule"
             );
         }
