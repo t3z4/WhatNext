@@ -1180,6 +1180,21 @@ impl RowData {
         self.hovered && !self.selecting && !self.channel
     }
 
+    /// The label tags the snippet line paints: they
+    /// lead the preview whenever no transient state
+    /// replaces it, Select chats included, because
+    /// the egui selection overlay only adds the check
+    /// disc and the picked wash over the painted row.
+    /// Typing and a standing draft replace the whole
+    /// snippet, tags with it, the egui row-state rule.
+    fn snippet_tags(&self) -> &[(String, i32)] {
+        if self.typing || self.draft.is_some() {
+            &[]
+        } else {
+            &self.tags
+        }
+    }
+
     /// The row's painted height: the parent-line row stands
     /// taller by the egui step, every other row plain. The
     /// list sync and the row painter read this one rule, so
@@ -1364,6 +1379,48 @@ fn row_description<'a>(row: &'a RowData, locale: Locale) -> std::borrow::Cow<'a,
     }
 }
 
+/// The row's assistive node. While Select chats stands
+/// the row is a checkable pick, not an opener, so its
+/// node carries the picked state the check disc paints;
+/// the snippet description stands either way, because
+/// the egui row keeps its accessible snippet label
+/// under the selection overlay, which only adds the
+/// disc and the picked wash. An empty description
+/// stands on neither node, the plain row's rule.
+fn row_node(row: &RowData, locale: Locale, index: usize, count: usize) -> a11y::A11y {
+    let description = row_description(row, locale);
+    if row.pickable() {
+        let node = a11y::checkbox(
+            a11y::chat_row_label(
+                &row.name,
+                row.unread,
+                row.mentioned,
+                row.muted,
+                row.pinned,
+                locale,
+            ),
+            if row.picked { a11y::TriState::On } else { a11y::TriState::Off },
+        );
+        match description.trim() {
+            "" => node,
+            trimmed => node.with_description(trimmed.to_owned()),
+        }
+    } else {
+        a11y::chat_row(
+            &row.name,
+            Some(&description),
+            row.unread,
+            row.mentioned,
+            row.muted,
+            row.pinned,
+            row.selected,
+            index + 1,
+            count,
+            locale,
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn chat_row<T: 'static>(
     theme: Theme,
@@ -1384,36 +1441,7 @@ fn chat_row<T: 'static>(
     let pickable = row.pickable();
     let channel = row.channel;
     let selected = row.selected;
-    let description = row_description(row, locale);
-    // While Select chats stands the row is a checkable
-    // pick, not an opener: its node carries the picked
-    // state the check disc paints.
-    let node = if pickable {
-        a11y::checkbox(
-            a11y::chat_row_label(
-                &row.name,
-                row.unread,
-                row.mentioned,
-                row.muted,
-                row.pinned,
-                locale,
-            ),
-            if row.picked { a11y::TriState::On } else { a11y::TriState::Off },
-        )
-    } else {
-        a11y::chat_row(
-            &row.name,
-            Some(&description),
-            row.unread,
-            row.mentioned,
-            row.muted,
-            row.pinned,
-            row.selected,
-            index + 1,
-            count,
-            locale,
-        )
-    };
+    let node = row_node(row, locale, index, count);
     // The surface the row stands on, for the composite
     // avatar's ring and the hover chevron's seat: the
     // picked wash over the selected fill, the hover wash
@@ -1747,12 +1775,11 @@ fn snippet_line<T: 'static>(
         }
         // Label tags lead the snippet line (up to two, in
         // name order), ahead of the preview, which
-        // truncates into what is left; Select chats stands
-        // no tags, the egui row rule.
-        if !row.selecting {
-            for (name, color_index) in &row.tags {
-                line = line.child(label_tag_pill(theme, name, *color_index));
-            }
+        // truncates into what is left, Select chats
+        // included: the egui selection overlay paints
+        // over the row, it never strips the snippet.
+        for (name, color_index) in row.snippet_tags() {
+            line = line.child(label_tag_pill(theme, name, *color_index));
         }
         line = line.child(preview_text(theme, row.preview.clone(), query));
     }
@@ -2543,6 +2570,61 @@ mod tests {
         let picking =
             RowData::from_chat(&model, &model.chats()[0], Locale::En, Some(&selection), None, None);
         assert!(picking.pickable());
+    }
+
+    #[test]
+    fn select_chats_row_keeps_its_tags_and_snippet_description() {
+        // The egui selection overlay only adds the check
+        // disc and the picked wash over the painted row:
+        // the label tags still lead the snippet and the
+        // row still speaks its snippet while Select
+        // chats stands, where this row dropped both.
+        let model = DemoModel::demo();
+        let mut selection = ChatSelection::new();
+        selection.toggle(ChatId(3));
+        let mut row = RowData::from_chat(
+            &model,
+            model.chat(ChatId(3)).unwrap(),
+            Locale::En,
+            Some(&selection),
+            None,
+            None,
+        );
+        assert!(row.pickable() && row.picked);
+        row.tags = vec![("Work".to_owned(), 2)];
+        assert_eq!(row.snippet_tags(), [("Work".to_owned(), 2)].as_slice());
+        let node = row_node(&row, Locale::En, 0, 7);
+        assert_eq!(node.toggled, Some(a11y::TriState::On));
+        assert_eq!(
+            node.description.as_deref(),
+            Some(format!("Labels: Work. {}", row.preview).as_str())
+        );
+        // Off the mode the same row speaks the same
+        // snippet and paints the same tags; only the
+        // node shape changes.
+        let mut plain = row.clone();
+        plain.selecting = false;
+        plain.picked = false;
+        assert_eq!(plain.snippet_tags(), row.snippet_tags());
+        assert_eq!(row_node(&plain, Locale::En, 0, 7).description, node.description);
+        // A transient state still replaces the whole
+        // snippet, tags with it, picked or not.
+        let mut draft = row.clone();
+        draft.draft = Some("half typed".to_owned());
+        assert!(draft.snippet_tags().is_empty());
+        assert_eq!(
+            row_node(&draft, Locale::En, 0, 7).description.as_deref(),
+            Some("Draft: half typed")
+        );
+        let mut typing = row.clone();
+        typing.typing = true;
+        assert!(typing.snippet_tags().is_empty());
+        // An empty snippet stands as no description on
+        // the checkbox node, the plain row's rule.
+        let mut bare = row;
+        bare.tags.clear();
+        bare.preview = "  ".to_owned();
+        assert_eq!(row_node(&bare, Locale::En, 0, 7).description, None);
     }
 
     #[test]
