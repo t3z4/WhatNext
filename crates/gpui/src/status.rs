@@ -226,6 +226,49 @@ pub fn composer_font_value(index: usize) -> u8 {
     COMPOSER_FONTS[index % COMPOSER_FONTS.len()]
 }
 
+/// The platform monospace family the courier preview names.
+/// GPUI does not resolve the generic `monospace` name, so
+/// the preview names the family each platform ships, the
+/// same rule the rich text monospace run follows; a
+/// missing family falls back to the inherited face.
+#[cfg(target_os = "macos")]
+const COMPOSER_MONO_FAMILY: &str = "Menlo";
+#[cfg(target_os = "windows")]
+const COMPOSER_MONO_FAMILY: &str = "Consolas";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const COMPOSER_MONO_FAMILY: &str = "DejaVu Sans Mono";
+
+/// How one Aa index previews on the stage, ported from the
+/// egui composer's `composer_font_id`: system bold stands
+/// semibold, the script stands oblique, the courier stands
+/// monospace, and the system face stands plain. The Aa
+/// glyph and the centred stage text preview alike, so the
+/// face the user cycles is the face that posts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ComposerFontPreview {
+    /// The preview weight.
+    pub weight: FontWeight,
+    /// The script preview stands oblique.
+    pub italic: bool,
+    /// The courier preview stands monospace.
+    pub monospace: bool,
+}
+
+/// The stage preview one Aa index stands in; the cycle
+/// wraps with [`composer_font_value`].
+#[must_use]
+pub fn composer_font_preview(index: usize) -> ComposerFontPreview {
+    let mut preview =
+        ComposerFontPreview { weight: FontWeight::NORMAL, italic: false, monospace: false };
+    match composer_font_value(index) {
+        3 => preview.weight = FontWeight::SEMIBOLD,
+        2 => preview.italic = true,
+        7 => preview.monospace = true,
+        _ => {}
+    }
+    preview
+}
+
 /// A wire ARGB word as a paint color. Alpha is dropped:
 /// stage backgrounds post opaque.
 #[must_use]
@@ -5501,6 +5544,7 @@ fn composer_top_bar<T: 'static>(
         ));
     if !media {
         let font_node = a11y::button(s("updates.font_style", props.locale).to_owned());
+        let preview = composer_font_preview(composer.font);
         let font_button = div()
             .id("status-composer-font")
             .size(px(44.0))
@@ -5512,10 +5556,9 @@ fn composer_top_bar<T: 'static>(
             .cursor_pointer()
             .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
             .text_size(px(19.0))
-            .font_weight(match composer_font_value(composer.font) {
-                3 => FontWeight::SEMIBOLD,
-                _ => FontWeight::NORMAL,
-            })
+            .font_weight(preview.weight)
+            .when(preview.italic, |button| button.italic())
+            .when(preview.monospace, |button| button.font_family(COMPOSER_MONO_FAMILY))
             .child("Aa")
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, StatusAction::CycleFont, cx);
@@ -5564,6 +5607,7 @@ fn composer_text_field<T: 'static>(
     let hint = s("updates.composer_hint", props.locale).to_owned();
     let node = a11y::multiline_input(hint.clone(), composer.draft.clone(), hint.clone());
     let empty = composer.draft.is_empty();
+    let preview = composer_font_preview(composer.font);
     let field = div()
         .id("status-composer-text")
         .flex_1()
@@ -5578,10 +5622,9 @@ fn composer_text_field<T: 'static>(
                 .justify_center()
                 .text_size(px(32.0))
                 .line_height(px(40.0))
-                .font_weight(match composer_font_value(composer.font) {
-                    3 => FontWeight::SEMIBOLD,
-                    _ => FontWeight::NORMAL,
-                })
+                .font_weight(preview.weight)
+                .when(preview.italic, |text| text.italic())
+                .when(preview.monospace, |text| text.font_family(COMPOSER_MONO_FAMILY))
                 .text_color(if empty { COMPOSER_HINT.gpui() } else { STAGE_INK.gpui() })
                 .child(if empty { hint } else { composer.draft.clone() }),
         )
@@ -6204,6 +6247,33 @@ mod tests {
         let fonts: Vec<u8> = (0..COMPOSER_FONTS.len()).map(composer_font_value).collect();
         assert_eq!(fonts, vec![0, 3, 2, 7]);
         assert_eq!(argb_color(0xFF00_A884).hex, 0x00_A884);
+    }
+
+    #[test]
+    fn composer_font_preview_stands_in_each_aa_face() {
+        let plain =
+            ComposerFontPreview { weight: FontWeight::NORMAL, italic: false, monospace: false };
+        assert_eq!(composer_font_preview(0), plain, "system stands plain");
+        assert_eq!(
+            composer_font_preview(1),
+            ComposerFontPreview { weight: FontWeight::SEMIBOLD, ..plain },
+            "system bold stands semibold"
+        );
+        assert_eq!(
+            composer_font_preview(2),
+            ComposerFontPreview { italic: true, ..plain },
+            "the script stands oblique"
+        );
+        assert_eq!(
+            composer_font_preview(3),
+            ComposerFontPreview { monospace: true, ..plain },
+            "the courier stands monospace"
+        );
+        assert_eq!(
+            composer_font_preview(COMPOSER_FONTS.len()),
+            plain,
+            "the preview wraps with the cycle"
+        );
     }
 
     #[test]
