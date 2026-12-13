@@ -20905,6 +20905,40 @@ window paint, Windows and macOS.
   behaviour against a real account, GPU window paint
   and frame time, Windows and macOS.
 
+- Calls link and invite lane (branch
+  `feat/gpui-calls-link` over `57382f9a`), auditing
+  the link and invite region against the egui call
+  panel. The in-call add-people picker drew its rows
+  from the shared picker targets, which drop channels
+  but keep group chats, so a group row stood in the
+  picker and picking it would invite the group itself.
+  The egui candidates are people only, DM chats for a
+  call with no roster and the group members for a
+  group call. The picker now takes its rows from
+  `invite_targets`, the shared targets minus group
+  chats and minus whoever already stands in the call.
+  One new test,
+  `invite_targets_are_people_not_group_chats`, pins
+  the group, channel and standing-participant
+  exclusions and the search narrowing. No catalog
+  lookup site stands new or retired, so the i18n pins
+  settle unchanged at 3090 checked and 7372 dotted,
+  1830 central keys and 575 GPUI-only, pin delta
+  zero. Gate once thin on the lane box
+  (folk-upstash-72, actual-mako-84535, fresh clone
+  reset to the lane head, apt deps installed on the
+  box): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings` exit 0,
+  and the gpui-app tests 1112 passed and 0 failed
+  (2 ignored doc tests), the one new test included.
+  Still UNVERIFIED: the invite picker painted in a
+  real call in light and dark, the group-member
+  roster source the egui picker reads for a group
+  call (this picker still lists contacts only),
+  native reference pixel pairs for the link and
+  invite sheets, live call link create, join and
+  send against a real account, GPU window paint and
+  frame time, Windows and macOS. No parity map item
 - Calls list and favorites lane (branch
   `feat/gpui-calls-list` over `57382f9a`), auditing
   the list page region against the egui panel. On
