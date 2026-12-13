@@ -6304,6 +6304,13 @@ mod tests {
         // value the shell feeds from `list_count` read the
         // same people count, never the raw entry count.
         assert_eq!(except.excluded_short_label(Locale::En), "1 excluded");
+        // The shell feeds that Settings count from the
+        // model record, whose own count drops the repeat.
+        let model_record = crate::model::StatusAudience {
+            list: vec!["b".to_owned(), "b".to_owned()],
+            ..crate::model::StatusAudience::default()
+        };
+        assert_eq!(model_record.list_count(), 1);
         assert_eq!(
             crate::settings_deep::status_audience_value(
                 crate::settings_deep::Audience::MyContactsExcept,

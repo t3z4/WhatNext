@@ -19894,8 +19894,9 @@ report at `missing_tiles=0` in both. A fourth fix
   `audience_arithmetic_and_labels` test locks a
   doubled list to one person in the except,
   share-with and close-friends labels, the except
-  subline and the Settings privacy value composed
-  from `list_count`, beside the recipient list each
+  subline, the model record count the shell reads
+  and the Settings privacy value composed from
+  `list_count`, beside the recipient list each
   mode computes, the plain contacts labels
   unchanged. No i18n string changed and no lookup
   site was added or removed, so the pin delta is
