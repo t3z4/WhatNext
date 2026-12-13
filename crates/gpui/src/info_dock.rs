@@ -79,6 +79,14 @@ const ROW_ICON_SEAT: f32 = 22.0;
 /// (the egui row paints a circle of radius 15 on the
 /// icon axis), wider than the seat it centres in.
 const ADD_MEMBER_DISC: f32 = 30.0;
+/// Height of the member row's filled admin pill (the
+/// egui row allocates the pill 18 pt tall and rounds it
+/// by half that, fully rounded).
+const ADMIN_PILL_H: f32 = 18.0;
+/// Text size inside the admin pill (the egui row paints
+/// it medium at the micro step, under the caption step
+/// the type ladder carries).
+const ADMIN_PILL_TEXT: f32 = 10.0;
 
 /// One media grid tile's side: three square tiles across
 /// the drawer between its insets, gaps included. Fixed,
@@ -1051,7 +1059,7 @@ fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y 
     }
     if admin {
         label.push_str(", ");
-        label.push_str(i18n::t("profile.admin_badge", locale));
+        label.push_str(admin_pill_label(locale));
     }
     a11y::button(label)
 }
@@ -2839,6 +2847,34 @@ fn member_label_editor_weak<T: 'static>(
         .child(save)
 }
 
+/// The admin pill's wording, the egui row's own: the
+/// key lives in the communities table, the one table
+/// that copied it, so the pill and the row's accessible
+/// name resolve through it and never paint the raw key.
+fn admin_pill_label(locale: Locale) -> &'static str {
+    crate::communities::s("profile.group_admin", locale)
+}
+
+/// The member row's admin pill, the egui anatomy whole:
+/// a filled accent pill, fully rounded at half its
+/// height, the label medium at the micro step in the
+/// on-accent ink, its side padding the 9 pt the egui
+/// row adds past the measured text.
+fn admin_pill(theme: Theme, locale: Locale) -> Div {
+    div()
+        .flex_none()
+        .h(px(ADMIN_PILL_H))
+        .px(px(ADMIN_PILL_H / 2.0))
+        .rounded(px(ADMIN_PILL_H / 2.0))
+        .bg(theme.colors.accent.gpui())
+        .flex()
+        .items_center()
+        .text_color(theme.colors.on_accent.gpui())
+        .text_size(px(ADMIN_PILL_TEXT))
+        .font_weight(FontWeight::MEDIUM)
+        .child(admin_pill_label(locale))
+}
+
 fn member_row<T: 'static>(
     props: &InfoDockProps<'_>,
     member: &Member<'_>,
@@ -2929,18 +2965,7 @@ fn member_row_weak<T: 'static>(
                 ),
             )
         })
-        .when(member.admin, |row_el| {
-            row_el.child(
-                div()
-                    .px(px(theme.spacing.s2))
-                    .py(px(theme.spacing.half))
-                    .rounded(px(theme.radius.tiny))
-                    .bg(theme.colors.chip_active.gpui())
-                    .text_color(theme.colors.accent.gpui())
-                    .text_size(px(theme.type_scale.caption))
-                    .child(i18n::t("profile.admin_badge", locale)),
-            )
-        })
+        .when(member.admin, |row_el| row_el.child(admin_pill(theme, locale)))
         .when(own_admin && !member.is_self, |row_el| {
             row_el
                 .child(member_control_weak(
@@ -4758,6 +4783,27 @@ mod tests {
         assert!(!row.danger);
     }
 
+    /// The member row's admin pill paints the egui
+    /// anatomy, not a tinted chip: the filled accent
+    /// pill at its 18 pt height, fully rounded, the
+    /// micro text step, and the egui wording in both
+    /// locales, which the row's accessible name repeats
+    /// whole. The painted body and the virtual root
+    /// share the one member row, so the pill stands the
+    /// same past the virtualization line.
+    #[test]
+    fn admin_pill_carries_the_egui_anatomy() {
+        assert_eq!(ADMIN_PILL_H, 18.0, "the egui pill height");
+        assert_eq!(ADMIN_PILL_H / 2.0, 9.0, "fully rounded, the egui chip radius");
+        assert_eq!(ADMIN_PILL_TEXT, 10.0, "the egui micro text step");
+        assert_eq!(admin_pill_label(Locale::En), "Group admin");
+        assert_eq!(admin_pill_label(Locale::Id), "Admin grup");
+        let node = member_a11y(Locale::En, "Sara", "", true);
+        assert_eq!(node.label.as_deref(), Some("Sara, Group admin"));
+        let plain = member_a11y(Locale::En, "Sara", "", false);
+        assert_eq!(plain.label.as_deref(), Some("Sara"), "no pill, no badge word");
+    }
+
     /// The community standing resolves from the model
     /// the backend holds: the demo group in Computer Science 26
     /// 26 names it with no sibling beside it, a sibling
@@ -5268,7 +5314,7 @@ mod tests {
                 "{node:?} has no accessible name"
             );
         }
-        assert_eq!(nodes[4].label.as_deref(), Some("Sara, Admin"));
+        assert_eq!(nodes[4].label.as_deref(), Some("Sara, Admin grup"));
         assert_eq!(nodes[14].label.as_deref(), Some("Setujui: Sara"));
         assert_eq!(nodes[15].label.as_deref(), Some("Tambah peserta: Liam"));
         assert_eq!(nodes[10].value.as_deref(), Some("sar"));

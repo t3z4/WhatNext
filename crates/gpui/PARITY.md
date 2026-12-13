@@ -18192,3 +18192,38 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 57 labels lane (branch `feat/gpui-labels50`
+  over `bd2de33`), auditing the labels and info dock
+  surfaces against the egui panel. The group member
+  row's admin mark painted a tinted chip, the
+  chip-active wash under accent caption text reading
+  Admin at the tiny radius, where the egui member row
+  paints the native filled pill: accent fill, the
+  on-accent ink, medium micro text reading Group
+  admin, 18 pt tall and fully rounded. The row now
+  paints that pill whole in the painted body and past
+  the virtualization line alike, the one member row
+  both paths share: an 18 pt accent pill rounded by
+  half its height, 9 pt of side padding past the
+  text, the label medium at the 10 pt micro step in
+  the on-accent ink, resolving through the
+  communities table that copied the egui key, and the
+  row's accessible name repeats the painted wording
+  in both locales. One new info dock test locks the
+  pill height, its full rounding and the micro step,
+  the wording in both locales and the accessible
+  name with and without the pill; the standing a11y
+  expectation now reads the painted wording whole.
+  No catalog row added or removed, the retired badge
+  key standing in the central catalog for the
+  integration to retire; the dotted literal delta is
+  minus one by construction, two badge literals
+  leaving and one group-admin literal arriving, so
+  the dotted pin stands unrecounted here. No gate
+  ran on this lane by the batch rule; the gate runs
+  once at batch integration. Still UNVERIFIED: the
+  gate itself, the new test unexecuted, the pill
+  painted live in light and dark and at narrow
+  widths beside the own-admin controls,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.
