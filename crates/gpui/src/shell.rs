@@ -1623,6 +1623,36 @@ fn gif_viewer_loop(gif_playback: bool, view_once: bool, autoplay: bool) -> bool 
     gif_playback && !view_once && autoplay
 }
 
+/// Land the shared picker state on a fresh opening of
+/// `tab`, the egui picker's opening rule: the search
+/// starts empty and the emoji category back at Recent,
+/// so last time's query never greets the user as an
+/// empty sticker or GIF grid. The chosen pack and skin
+/// tone stand, as they do in egui. Every picker surface
+/// shares this one state (composer, channel create,
+/// list create), so a fresh opening also re-homes the
+/// tab: a create-name picker opened after the composer
+/// picker stood on Stickers paints emoji, never the
+/// sticker empty state its empty pack list would show.
+fn picker_fresh_opening(state: &mut PickerState, tab: PickerTab) {
+    state.query.clear();
+    state.category = media::EmojiCategory::Recent;
+    state.tab = tab;
+}
+
+/// Switch the standing picker to `tab`. The egui picker
+/// keeps a search per tab (emoji and stickers search
+/// apart), so a query typed on one tab never filters
+/// the next tab's grid; picking the standing tab again
+/// keeps its query. The emoji category stands across
+/// the switch, as it does in egui.
+fn picker_tab_switch(state: &mut PickerState, tab: PickerTab) {
+    if state.tab != tab {
+        state.query.clear();
+    }
+    state.tab = tab;
+}
+
 /// What one key asks of the open media viewer. Arrows
 /// step and then resync the player, Activate toggles
 /// the real player (or fetches the shown video), and
@@ -14643,6 +14673,14 @@ impl Shell {
             BusinessAction::CreateList => self.submit_lists_create(cx),
             BusinessAction::PickListsEmoji => {
                 self.lists_emoji_open = !self.lists_emoji_open;
+                if self.lists_emoji_open {
+                    // The create-name picker shares the
+                    // composer picker's state: a fresh
+                    // opening lands unfiltered on Emoji,
+                    // never on a standing Stickers or
+                    // GIFs tab over an empty pack list.
+                    picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
+                }
                 cx.notify();
             }
             BusinessAction::SaveLabel => {
@@ -16534,6 +16572,14 @@ impl Shell {
             },
             ChannelsAction::PickCreateEmoji => {
                 self.channels_emoji_open = !self.channels_emoji_open;
+                if self.channels_emoji_open {
+                    // The create-name picker shares the
+                    // composer picker's state: a fresh
+                    // opening lands unfiltered on Emoji,
+                    // never on a standing Stickers or
+                    // GIFs tab over an empty pack list.
+                    picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
+                }
                 cx.notify();
             }
             ChannelsAction::VotePoll { post_id, option } => match self.open_channel_id() {
@@ -19195,7 +19241,7 @@ impl Shell {
                 if tab == PickerTab::Gifs && self.picker_state.tab != PickerTab::Gifs {
                     self.refresh_local_gifs();
                 }
-                self.picker_state.tab = tab;
+                picker_tab_switch(&mut self.picker_state, tab);
                 cx.notify();
             }
             MediaAction::SelectEmojiCategory(category) => {
@@ -23463,7 +23509,15 @@ impl Shell {
             self.refresh_sticker_packs();
             self.refresh_local_gifs();
         }
-        self.picker_state.tab = tab;
+        // A fresh opening starts unfiltered, the egui
+        // rule; a door that only moves the standing
+        // picker to another tab clears the query the
+        // same way a tab pick does.
+        if self.emoji_open {
+            picker_tab_switch(&mut self.picker_state, tab);
+        } else {
+            picker_fresh_opening(&mut self.picker_state, tab);
+        }
         self.emoji_open = true;
         cx.notify();
     }
@@ -42680,6 +42734,42 @@ mod tests {
         latch_gif_fetch(&mut attempted, MessageId(9999));
         assert_eq!(attempted.len(), 1);
         assert!(attempted.contains(&MessageId(9999)));
+    }
+
+    #[test]
+    fn picker_openings_and_tab_switches_never_carry_a_stale_search() {
+        // The shared picker state a sticker search left
+        // behind: query standing, a non-Recent category,
+        // a chosen pack and skin tone.
+        let mut state = PickerState {
+            tab: PickerTab::Stickers,
+            category: media::EmojiCategory::AnimalsNature,
+            query: "cat".to_owned(),
+            skin_tone: media::SkinTone::Medium,
+            pack: Some(1),
+        };
+        // A tab switch drops the query (egui searches
+        // per tab) and keeps category, pack and tone.
+        picker_tab_switch(&mut state, PickerTab::Gifs);
+        assert_eq!(state.tab, PickerTab::Gifs);
+        assert!(state.query.is_empty(), "the sticker query never filters the GIF grid");
+        assert_eq!(state.category, media::EmojiCategory::AnimalsNature);
+        assert_eq!(state.pack, Some(1));
+        assert_eq!(state.skin_tone, media::SkinTone::Medium);
+        // Picking the standing tab again keeps its query.
+        state.query = "dog".to_owned();
+        picker_tab_switch(&mut state, PickerTab::Gifs);
+        assert_eq!(state.query, "dog");
+        // A fresh opening, the create-name picker's
+        // included, lands unfiltered on its tab with
+        // the category back at Recent; pack and tone
+        // still stand.
+        picker_fresh_opening(&mut state, PickerTab::Emoji);
+        assert_eq!(state.tab, PickerTab::Emoji);
+        assert!(state.query.is_empty(), "a fresh opening starts unfiltered");
+        assert_eq!(state.category, media::EmojiCategory::Recent);
+        assert_eq!(state.pack, Some(1));
+        assert_eq!(state.skin_tone, media::SkinTone::Medium);
     }
 
     #[test]
