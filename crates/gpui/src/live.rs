@@ -23597,8 +23597,8 @@ mod tests {
         // write in order.
         let flags: Arc<Mutex<Vec<(String, i64, bool)>>> = Arc::new(Mutex::new(Vec::new()));
         let bodies: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
-        let reactions: Arc<Mutex<Vec<(String, Vec<(String, u32)>, Option<String>)>>> =
-            Arc::new(Mutex::new(Vec::new()));
+        type ReactionWrites = Vec<(String, Vec<(String, u32)>, Option<String>)>;
+        let reactions: Arc<Mutex<ReactionWrites>> = Arc::new(Mutex::new(Vec::new()));
         let flag_sink = flags.clone();
         let body_sink = bodies.clone();
         let reaction_sink = reactions.clone();
