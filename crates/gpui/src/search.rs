@@ -919,9 +919,9 @@ pub fn contains_folded(text: &str, query: &str) -> bool {
 /// inside one field. A blank query carries everything, the
 /// resting list.
 fn matches_fields(fields: &[Option<&str>], query: &str) -> bool {
-    query.split_whitespace().all(|token| {
-        fields.iter().flatten().any(|field| !phrase_ranges(field, token).is_empty())
-    })
+    query
+        .split_whitespace()
+        .all(|token| fields.iter().flatten().any(|field| !phrase_ranges(field, token).is_empty()))
 }
 
 /// `text` split into `(segment, is_match)` runs for
