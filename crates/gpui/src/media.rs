@@ -4921,6 +4921,38 @@ fn media_cell<T: 'static>(
     with_tile_keyboard(tile, id, state, cx, on_action)
 }
 
+/// One tap on a gallery row: the action it fires and
+/// whether the tap stops there instead of bubbling to
+/// the row under it.
+#[derive(Debug, Clone, PartialEq)]
+struct GalleryRowTap {
+    /// The action the tap fires.
+    action: MediaAction,
+    /// The tap stops at its control, never reaching
+    /// the row's own tap handler.
+    stop_propagation: bool,
+}
+
+/// Which tap one press on a gallery row stands as. The
+/// trailing menu control stands inside the row, so its
+/// tap must stop there: bubbling into the row also
+/// fired the row's own tap, and asking for a document
+/// or link row's menu downloaded the document or
+/// opened the link beside the menu (in selection mode
+/// it toggled the pick instead), where the egui docs
+/// row's context menu never runs the row's download.
+/// A tap on the row itself opens the item, or toggles
+/// the pick while selecting, and bubbles on.
+fn gallery_row_tap(id: MediaId, selecting: bool, on_menu: bool) -> GalleryRowTap {
+    if on_menu {
+        GalleryRowTap { action: MediaAction::OpenItemMenu(id), stop_propagation: true }
+    } else if selecting {
+        GalleryRowTap { action: MediaAction::ToggleSelect(id), stop_propagation: false }
+    } else {
+        GalleryRowTap { action: MediaAction::OpenItem(id), stop_propagation: false }
+    }
+}
+
 /// Document and link rows: icon disc, title over subtitle,
 /// menu control at the trailing edge.
 fn gallery_row<T: 'static>(
@@ -4972,6 +5004,8 @@ fn gallery_row<T: 'static>(
     let id = item.id;
     let selecting = state.selecting;
     let selected = state.selection.contains(&item.id);
+    let menu_tap = gallery_row_tap(id, selecting, true);
+    let row_tap = gallery_row_tap(id, selecting, false);
     let row = div()
         .id(("media-row", index))
         .role(Role::Button)
@@ -5048,15 +5082,15 @@ fn gallery_row<T: 'static>(
                 .on_click(crate::r#virtual::dispatch(
                     weak,
                     on_action,
-                    MediaAction::OpenItemMenu(id),
-                    false,
+                    menu_tap.action,
+                    menu_tap.stop_propagation,
                 )),
         )
         .on_click(crate::r#virtual::dispatch(
             weak,
             on_action,
-            if selecting { MediaAction::ToggleSelect(id) } else { MediaAction::OpenItem(id) },
-            false,
+            row_tap.action,
+            row_tap.stop_propagation,
         ));
     with_tile_keyboard_weak(row, id, state, weak, on_action)
 }
@@ -8466,6 +8500,26 @@ mod tests {
                 assert_ne!(anchor, other_anchor, "{disc:?} and {other:?} never collide");
             }
         }
+    }
+
+    #[test]
+    fn gallery_row_menu_tap_stops_before_the_row_tap() {
+        // The menu control stands inside the row: its tap
+        // opens the menu and stops, in selection mode as
+        // out of it, so it never also downloads the
+        // document, opens the link or toggles the pick
+        // the row tap stands for.
+        for selecting in [false, true] {
+            let tap = gallery_row_tap(MediaId(7), selecting, true);
+            assert_eq!(tap.action, MediaAction::OpenItemMenu(MediaId(7)));
+            assert!(tap.stop_propagation, "the menu tap never reaches the row");
+        }
+        let open = gallery_row_tap(MediaId(7), false, false);
+        assert_eq!(open.action, MediaAction::OpenItem(MediaId(7)));
+        assert!(!open.stop_propagation);
+        let pick = gallery_row_tap(MediaId(7), true, false);
+        assert_eq!(pick.action, MediaAction::ToggleSelect(MediaId(7)));
+        assert!(!pick.stop_propagation);
     }
 
     #[test]

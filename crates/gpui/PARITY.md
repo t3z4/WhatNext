@@ -21550,3 +21550,41 @@ window paint, Windows and macOS.
   -p gpui-app` 1128 passed and 0 failed. Still
   UNVERIFIED: the picker in a real GPU window, a live
   account sticker or GIF send, Windows and macOS.
+- Media gallery lane (branch `feat/gpui-media-gallery`
+  over gpui `23a9b67`, parity map section 12, gallery
+  global and per chat only). The document and link
+  rows carry their menu control inside the row, and
+  its tap dispatched with propagation left open, so
+  the tap bubbled into the row and also fired the
+  row tap: asking for a document row's menu started
+  its download and asking for a link row's menu
+  opened the link beside the menu, and in selection
+  mode the menu tap toggled the pick instead, where
+  the egui docs row's context menu never runs the
+  row's download. The row tap now resolves through
+  one `gallery_row_tap` decision both dispatch sites
+  read: the menu tap opens the item menu and stops
+  propagation in and out of selection mode, the row
+  tap opens the item or toggles the pick and bubbles
+  on, the nested-control rule the viewer overflow
+  rows and play disc already keep. One new test,
+  `gallery_row_menu_tap_stops_before_the_row_tap`,
+  locks all three standings. No i18n string changed
+  and no lookup site was added or removed, so the
+  pin delta is zero and the pins stand at 3086
+  checked and 7366 dotted, 1829 central keys and
+  574 GPUI-only. Gate once thin on the lane box
+  folk-gpui-gallery15 (meet-tortoise-66374, rust
+  large aarch64, https clone at the base plus the
+  lane patch with sha256 identical local and box,
+  system link libraries installed on the box, paused
+  after): fmt `--all --check` exit 0, clippy `-p
+  gpui-app --all-targets -- -D warnings` clean, and
+  `cargo test -p gpui-app` 1128 passed and 0 failed
+  (2 ignored doc tests), the one new test included.
+  No capture run: no paint changed, only which
+  action a tap fires. Still UNVERIFIED: the menu
+  tap live in a real GPU window against a native
+  gallery reference, live media download and link
+  opening from the rows, Windows and macOS. The
+  parity map section 12 items stand unchecked.
