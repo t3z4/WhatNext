@@ -487,7 +487,7 @@ pub(super) async fn try_handle_messages(
                             // holds. A server echo of the same
                             // reaction arriving as a message is
                             // idempotent against this one.
-                            Ok(()) => ctx.events.emit(BackendEvent::ReactionUpdate {
+                            Ok(_) => ctx.events.emit(BackendEvent::ReactionUpdate {
                                 chat_jid: chat_jid.clone(),
                                 message_id: message_id.clone(),
                                 actor: "Me".to_owned(),
