@@ -398,6 +398,32 @@ pub fn video_clock(secs: f64) -> String {
     }
 }
 
+/// The seek track's width inside a transport bar of
+/// `width`: what the play slot, the clock, the mute
+/// slot and the fullscreen slot leave. The clock's
+/// reserve grows with the clock it paints, at a
+/// generous share of the caption size a character
+/// plus its horizontal padding both sides, the egui
+/// bar's measured-clock rule: a fixed reserve fits a
+/// short clip's clock and a ten-minute or hour-plus
+/// clock then paints past it, pushing the fullscreen
+/// slot off the bar's right edge. Overcounting only
+/// shortens the track a little; undercounting clips
+/// a control. The floor keeps a seekable track on a
+/// narrow stage, the egui bar's floor whole.
+#[must_use]
+pub fn transport_track_width(
+    width: f32,
+    clock: &str,
+    caption: f32,
+    clock_pad: f32,
+    muted: bool,
+) -> f32 {
+    let clock_w = clock.chars().count() as f32 * caption * 0.62 + clock_pad;
+    let mute_w = if muted { SLOT } else { 0.0 };
+    (width - SLOT - clock_w - mute_w - SLOT).max(40.0)
+}
+
 /// The seek fraction a pointer at `pointer_x` asks for
 /// on a track starting at `track_left` spanning
 /// `track_width`, clamped to the track.
@@ -480,9 +506,15 @@ where
     // The seek track takes what the play slot, the clock,
     // the mute slot and the fullscreen slot leave of the
     // stage width, so the filled part and knob measure in
-    // exact points.
-    let mute_w = if state.muted.is_some() { SLOT } else { 0.0 };
-    let track_w = (width - SLOT - 88.0 - mute_w - SLOT).max(40.0);
+    // exact points. The clock reserve follows the clock
+    // painted, never a fixed slot a long clock outgrows.
+    let track_w = transport_track_width(
+        width,
+        &clock,
+        theme.type_scale.caption,
+        theme.spacing.s2 * 2.0,
+        state.muted.is_some(),
+    );
     let filled_w = track_w * fraction as f32;
 
     let play_label =
@@ -690,6 +722,22 @@ mod tests {
         assert_eq!(video_clock(3661.0), "1:01:01");
         assert_eq!(video_clock(-3.0), "0:00");
         assert_eq!(video_clock(f64::NAN), "0:00");
+        // The track gives up the clock's own width: a
+        // ten-minute and an hour-plus clock each take
+        // more of the bar than a short clip's, so the
+        // fullscreen slot stays on the bar, the mute
+        // slot takes its measure beside them, and a
+        // narrow stage keeps the floor.
+        let short = transport_track_width(800.0, "0:42 / 0:48", 12.0, 16.0, false);
+        let ten_minute = transport_track_width(800.0, "10:42 / 12:05", 12.0, 16.0, false);
+        let hour = transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, 16.0, false);
+        assert!(ten_minute < short, "{ten_minute} !< {short}");
+        assert!(hour < ten_minute, "{hour} !< {ten_minute}");
+        assert_eq!(
+            transport_track_width(800.0, "1:01:01 / 2:02:02", 12.0, 16.0, true),
+            hour - SLOT
+        );
+        assert_eq!(transport_track_width(200.0, "1:01:01 / 2:02:02", 12.0, 16.0, true), 40.0);
     }
 
     #[test]
