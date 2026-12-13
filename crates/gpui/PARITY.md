@@ -19622,6 +19622,307 @@ report at `missing_tiles=0` in both. A fourth fix
   live composer behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+
+Settings root and profile lane (feat/gpui-settings-root,
+base f24f4ce4): the Edit profile avatar now branches the
+egui way. A standing decodable photo paints under the
+28 pt camera badge at the lower right; with no photo (or
+bytes that sniff as no image) the disc is the native
+camera-plus placeholder whole, dark teal #092D2F with
+the #42C7B8 glyph at 0.95 radii, no badge and no own
+silhouette, where GPUI before painted the silhouette
+under a 36 pt badge over nothing. One test pins the
+branch, the pair and the badge measure. Gate once on
+folk-conv49 (intimate-poodle-81498, patch applied clean
+over the then-current gpui head 024eab57): fmt clean,
+clippy gpui-app all-targets -D warnings clean, 1090
+gpui-app tests passed, 0 failed. Still UNVERIFIED: no
+numeric visual diff against the native client ran, no
+parity map item rises to checked, live pairing, GPU
+window paint, Windows and macOS.
+
+- Drawer round contact lane (branch
+  `feat/gpui-drawer-contact` over gpui `b736cefd`),
+  auditing the contact identity block against the
+  egui profile header. The drawer painted the name
+  alone: a verified contact, business, group or
+  channel carried no badge beside its identity name,
+  where the egui header centres the name and its
+  verified badge as one unit, the 16 pt check disc
+  one item gap past the name. The identity name now
+  stands in that row whole, the badge in the badge
+  fill from the chat record's own verified standing
+  alone, and the name truncates into the width the
+  badge leaves instead of painting past the drawer
+  edges. One new test,
+  `identity_badge_stands_from_the_chat_verified_standing`,
+  locks the verified and unverified cases across
+  direct, group, channel and broadcast kinds. No
+  i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on the
+  Upstash box folk-conv49 (intimate-poodle-81498,
+  https fetch reset to the pushed branch at
+  `0784f827`, box paused after; the first gate run
+  finished in the box but its output was lost to
+  the client read timeout, so the gate was rerun
+  detached to a box log and read from there): fmt
+  `--all --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0, and
+  `cargo test -p gpui-app` 1088 passed, 0 failed
+  (2 ignored doc tests), the new test named ok in
+  the log. Still UNVERIFIED: the badge beside a
+  verified name in a real GPU window over a real
+  account, native-reference pixel pairs for the
+  contact drawer, live QR pairing, Windows and
+  macOS. The parity map section 5 contact info
+  item stands unchecked.
+- Drawer round group lane (branch
+  `feat/gpui-drawer-group` over gpui `b736cefd`),
+  auditing the group members block against the egui
+  members section. The empty state stood whenever
+  the painted member rows were empty, so a group
+  whose member list the caller had not loaded yet
+  and a member search that filtered every row out
+  both claimed the members would appear here, where
+  the egui section stands nothing before its live
+  list lands and no row under a fruitless search.
+  The state now stands for a known empty list alone,
+  loaded, counted at zero, and with no search
+  standing, in the painted body and past the
+  virtualization line alike. One new test locks the
+  unloaded, fruitless-search, counted, and
+  no-record cases against the loaded empty list. No
+  i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on the
+  Upstash box folk-shell51 (generous-hyena-99932,
+  https fetch reset to the pushed branch at
+  `22cc3c98`, box paused after): fmt `--all --check`
+  exit 0 after one format fix on the first head,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1088 passed
+  and 0 failed (2 ignored doc tests), the new test
+  named ok in the log. Still UNVERIFIED: the members
+  block in a real GPU window, a live group member
+  list loading and searching end to end,
+  native-reference pixel pairs, live QR pairing,
+  Windows and macOS. The parity map section 5 group
+  items stand unchecked.
+- Drawer round subpage lane (branch
+  `feat/gpui-drawer-subpage` over drawer round base
+  `b736cefd`), auditing the drilled sub-pages against
+  the egui dock. The media gallery tabs painted as
+  invented chip pills carrying their counts, active in
+  accent ink on the chip fill, where the native strip
+  the egui gallery paints is three equal-width labels
+  over a hairline, the active one in primary ink under
+  a 2 pt accent underline and the rest secondary, with
+  no counts on the strip; the counts stand on the root
+  entry row. The strip now paints that anatomy at the
+  egui 34 pt height, the accessible tab name is the
+  painted label alone as in egui, and the drill stays
+  inside the dock. One new test locks the strip
+  height, underline, ink pair in both schemes, the
+  English Media Docs Links order and the label-only
+  tab nodes. No i18n string changed and no lookup site
+  was added or removed, so the pin delta is zero and
+  the pins stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate once on
+  the lane box (folk-labels49, immense-warthog-00547,
+  https fetch reset to the pushed branch at
+  `e183abb6`, box paused after; the first gate run
+  finished in the box but its output was lost to the
+  client timeout, so the gate was rerun once to a log
+  file on the warm cache, the PARITY hunk excluded,
+  docs only): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1088 gpui-app tests passed, 0 failed, the new
+  test named ok in the log (2 ignored doc tests).
+  Still UNVERIFIED: the tab strip in a real GPU
+  window, native-reference pixel pairs for the
+  gallery sub-page, live QR pairing, Windows and
+  macOS. The parity map section 5 subpage item stands
+  unchecked.
+- Drawer round gallery lane (branch
+  `feat/gpui-drawer-gallery` over gpui `b736cefd`),
+  auditing the gallery grid measure against the egui
+  profile gallery. The shell and the proof shots hand
+  the gallery the full panel width, 440 at the panel
+  measure, and the grid rows stand inside the s4 side
+  inset on both edges, yet the columns and cell sized
+  off the full panel width: the row painted one inset
+  pair, 32 pt, wider than the panel and the last
+  column cut at the panel edge. The egui gallery
+  sizes its three columns off the width its layout
+  leaves inside the drawer, and every picker panel
+  here already subtracts both insets from its panel
+  width. `grid_geometry` now sizes the grid off the
+  panel less both insets, the standing grid test
+  locks the row spanning the panel exactly at panel,
+  drawer and global widths, and the props default
+  reads as the 408 drawer panel width its width
+  field always carried in the shell. No i18n string
+  changed and no lookup site was added or removed,
+  so the pin delta is zero and the pins stand at
+  3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the Upstash
+  box folk-chatlist49 (direct-goshawk-46484, https
+  fetch reset to the pushed branch at `1a7efece`,
+  box paused after): fmt `--all --check` exit 0,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1087 passed
+  and 0 failed (2 ignored doc tests), the grid
+  geometry test named ok in the log. Still
+  UNVERIFIED: the grid row inside the panel edge in
+  a real GPU window, native-reference pixel pairs
+  for the drawer gallery, live QR pairing, Windows
+  and macOS. The parity map section 5 drawer item
+  and section 12 gallery item stand unchecked.
+- Drawer round avatar lane (branch
+  `feat/gpui-drawer-avatar` over composer round
+  integration `b736cefd`), auditing the avatar facade
+  against the egui painter in
+  `crates/ui-kit/src/widgets/avatars.rs`. The tint
+  pairs, silhouette and glyph proportions, initial
+  rule and slot order already match the egui table
+  whole. The gap was the picture state at the drawer
+  seats: the identity hero reads photo bytes through
+  `seeded_bytes` and the member, request and add rows
+  read a name through `element`, and both seats read
+  no photo as known-absent, so a fetch still in flight
+  painted the initial, silhouette or glyph standing
+  in, where the egui profile header
+  (`paint_chat_avatar_state`) and member row
+  (`paint_person_avatar_state`) paint the plain tile
+  disc until the picture lands or is known absent.
+  Both seats now carry the state whole:
+  `AvatarPhotoBytes` with `seeded_bytes_state` for
+  the bytes seat and `element_state` for the name
+  seat, the older `Option` seats routing through them
+  with their reading unchanged, and bytes no format
+  claims still painting the default form. One new
+  test, `drawer_seats_carry_the_loading_state_whole`,
+  locks loading to the tile disc, absent to the
+  default form and landed bytes to the photo at the
+  bytes seat, the `Option` reading unchanged. No i18n
+  string changed and no lookup site was added or
+  removed, so the pin delta is zero and the pins stand
+  at 3090 checked and 7370 dotted, 1829 central keys
+  and 574 GPUI-only. Lane gate once on the lane box
+  (folk-bugbundle51, closing-bison-57027, https fetch
+  reset to the pushed branch at `595d6d58`, box paused
+  after): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1088 gpui-app tests passed, 0 failed, the new
+  test named ok in the log; the first gate run's
+  output was lost to the box client read timeout, so
+  the exits were captured from cached reruns at the
+  same head. Still UNVERIFIED: the drawer seats
+  passing a real fetch state once the model carries
+  one (the info dock lanes own that wiring, so no
+  painted pixel changes until then), the loading disc
+  in a real GPU window, native-reference pixel pairs,
+  live QR pairing, Windows and macOS. The parity map
+  section 5 drawer items and the section 15 avatar
+  facade item stand unchecked.
+- Drawer info round integration (the five lanes
+  merged in conflict map order through small pull
+  requests against the gpui trunk: contact #644,
+  group #645, subpage #646, gallery #647 and avatar
+  #648, over composer round integration `f24f4ce4`,
+  landing at `4bac0c66`). Every lane passed the one
+  independent drawer surface critic before merging,
+  five of five, the avatar lane passing for merge
+  with its info dock wiring still not one to one.
+  The gaps settled, one per lane: the identity name
+  stands in one row with the verified badge from the
+  chat record's own standing, the name truncating
+  into the width the badge leaves; the group members
+  empty state stands for a known empty list alone,
+  never before the list loads or under a fruitless
+  search; the media gallery tab strip paints the
+  native equal-width labels over a hairline with the
+  accent underline and no counts, the drill staying
+  inside the dock; the gallery grid sizes its columns
+  off the panel less both side insets, so the last
+  column no longer cuts at the panel edge; and the
+  avatar seats carry the loading state whole, the
+  plain tile disc standing until the picture lands or
+  is known absent. The avatar wiring into the info
+  dock is not one to one yet: the dock seats do not
+  pass a real fetch state until the model carries
+  one, so no painted pixel changes from that lane
+  until then. The pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only, zero
+  delta across the round, the pin asserts in
+  `i18n.rs` in the gate below recounting them green.
+  Gate once whole on the integration box
+  (folk-integrate49, https clone reset to the
+  integration head `4bac0c66`): fmt `--all --check`
+  exit 0, clippy `-p gpui-app --all-targets -- -D
+  warnings` exit 0 in the default configuration and
+  with `headless-shots`, `cargo check -p gpui-app
+  --features whatsapp` exit 0, 1092 gpui-app tests
+  passed in the default configuration (0 failed, 2
+  ignored doc tests; 1088 at the composer round
+  base, 4 new across the five lanes) and 1146 with
+  `headless-shots` (0 failed, 1 ignored). The capture
+  run painted 310 PNG shots, every shot at
+  `missing_tiles=0`, 310 of 310, and passed on the
+  same head. Still UNVERIFIED: everything the lane
+  entries above name, none of it re-proven by this
+  gate, which proves the seams only; no curated
+  native WhatsApp reference corpus stands in the
+  workspace, so no numeric visual diff against the
+  native client ran and no parity map item rises to
+  checked on this round; native-reference pixel
+  pairs, live pairing and live drawer behaviour, GPU
+  window paint and frame time, Windows and macOS. The
+  GPUI client is still a wired demo, not a usable
+  WhatsApp client.
+
+- Settings round privacy lane (branch
+  `feat/gpui-settings-privacy` over composer round
+  integration `f24f4ce4`), auditing the Privacy page
+  against the egui page. The link previews Learn
+  more painted as a full primary-ink nav row at the
+  body rung, where the egui row carries it as the
+  accent link at the description's body2 size. The
+  link now stands under the switch row in that
+  anatomy: accent ink, description rung and inset,
+  a compact 28 pt hit height, keeping its focus
+  stop, spoken label and Help Center action whole,
+  so its tap still never toggles the switch above
+  it. The egui link rides inline at the
+  description's end; the separate tap target under
+  the row is the remaining distance, recorded not
+  claimed away. The dead trailing-none row variant
+  the old nav row alone used is gone with it. One
+  new test, `learn_more_link_matches_the_egui_anatomy`,
+  locks the link's place under the switch row, its
+  accent ink, rung, hit height, stop, label and
+  action, and that it never paints as a nav row
+  again. No i18n string changed and no lookup site
+  was added or removed, the one Learn more key only
+  moving into the link, so the pin delta is zero
+  and the pins stand at 3090 checked and 7370
+  dotted, 1829 central keys and 574 GPUI-only.
+  Lane gate once on the Upstash box folk-shell51
+  (generous-hyena-99932, https fetch reset to the
+  pushed branch at `27762715`, box paused after):
+  fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -- -D warnings` clean,
+  and 1089 gpui-app tests passed, 0 failed (1088
+  at the base, 1 new; 2 ignored doc tests). Still
+  UNVERIFIED: the link painted live in light and
+  dark and at narrow widths, native-reference
+  pixel pairs for the Privacy page, live QR
+  pairing, Windows and macOS. No parity map item
+  rises to checked on this lane.
+
 - Settings prefs lane (chats, notifications, appearance,
   storage, shortcuts and help region of
   `settings_deep.rs`, over composer round integration
