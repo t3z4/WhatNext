@@ -21206,6 +21206,39 @@ window paint, Windows and macOS.
   and dark, no numeric visual diff against the
   native client ran for this surface, native
   reference pixel pairs, live search behaviour
+- Archive list lane (branch
+  `feat/gpui-archive-list` over `282ed1be`),
+  auditing the archived page against the egui
+  archived panel. The explainer note on where the
+  keep-archived choice lives stood only over the
+  rows: an empty archive and a query with no hits
+  returned their states before it painted, where
+  the egui panel draws the explainer on the
+  Archived screen unconditionally, above the rows
+  and the empty state alike. The content under the
+  explainer now reads through one helper,
+  `archived_content`, so the empty state, the
+  no-match state and the rows all stand under it.
+  One new test,
+  `archived_content_keeps_the_explainer_over_every_state`,
+  pins the empty, no-match and rows shapes. No
+  catalog lookup site stands new or retired, so
+  the i18n pins settle unchanged at 3090 checked
+  and 7372 dotted, 1830 central keys and 575
+  GPUI-only, pin delta zero. Gate once thin on
+  the lane box (folk-upstash-78, usable-clam-96331,
+  fresh clone reset to the lane code head
+  `fe9790b9`, apt deps installed on the box): fmt
+  `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1118 passed and 0
+  failed (2 ignored doc tests), the one new test
+  included. Still UNVERIFIED: the archived page
+  painted against a real account in light and
+  dark, the empty and no-match states under the
+  explainer on a real window, native reference
+  pixel pairs and numeric visual diff for this
+  surface, live archive and unarchive behaviour
   against a real account, GPU window paint and
   frame time, Windows and macOS. No parity map
   item rises to checked on this lane.

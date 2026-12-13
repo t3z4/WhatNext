@@ -3505,21 +3505,8 @@ fn archived_body<T: 'static>(
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
-    if props.archived.is_empty() {
-        return empty_state(
-            theme,
-            Icon::Archive,
-            strings.archived_empty,
-            None,
-            None,
-            cx,
-            on_action,
-        );
-    }
     let visible = state.visible_archived(props);
-    if visible.is_empty() {
-        return no_match_state(theme, locale, cx, on_action);
-    }
+    let content = archived_content(props.archived.len(), visible.len());
     let size = visible.len();
     let snapshot: Rc<[ArchivedItem]> = visible.into_iter().cloned().collect::<Vec<_>>().into();
     let (query, selecting, selected) =
@@ -3534,8 +3521,12 @@ fn archived_body<T: 'static>(
             .text_color(colors.text_secondary.gpui())
             .child(i18n::t("chats.archived_explainer", locale).to_owned()),
     );
-    body = body.child(
-        div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s4)).child(
+    body = body.child(match content {
+        ArchivedContent::Empty => {
+            empty_state(theme, Icon::Archive, strings.archived_empty, None, None, cx, on_action)
+        }
+        ArchivedContent::NoMatch => no_match_state(theme, locale, cx, on_action),
+        ArchivedContent::Rows => div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s4)).child(
             uniform_list(
                 "search-archived-scroll",
                 size,
@@ -3562,7 +3553,7 @@ fn archived_body<T: 'static>(
             .track_scroll(state.archived_scroll.handle())
             .size_full(),
         ),
-    );
+    });
     if state.archived_selecting {
         let count = state.archived_selected.len();
         body = body.child(
@@ -3607,6 +3598,29 @@ fn archived_body<T: 'static>(
         );
     }
     body
+}
+
+/// What stands under the archived explainer: the true
+/// empty state, the query's no-match state, or the rows.
+/// The explainer itself stands over all three, the egui
+/// archived panel rule, so an empty archive and a query
+/// with no hits keep the note on where the keep-archived
+/// choice lives instead of dropping it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ArchivedContent {
+    Empty,
+    NoMatch,
+    Rows,
+}
+
+fn archived_content(archived: usize, visible: usize) -> ArchivedContent {
+    if archived == 0 {
+        ArchivedContent::Empty
+    } else if visible == 0 {
+        ArchivedContent::NoMatch
+    } else {
+        ArchivedContent::Rows
+    }
 }
 
 /// One archived row: selection disc while selecting,
@@ -4832,6 +4846,16 @@ mod tests {
         assert!(in_chat_term_ranges("hello", "").is_empty(), "a blank term marks nothing");
         assert!(in_chat_term_ranges("hello", "  ").is_empty());
         assert!(in_chat_term_ranges("hello", "bye").is_empty());
+    }
+
+    #[test]
+    fn archived_content_keeps_the_explainer_over_every_state() {
+        // The egui archived panel paints its explainer over
+        // the rows, the empty state and a query with no hits
+        // alike; only the content under it changes.
+        assert_eq!(archived_content(0, 0), ArchivedContent::Empty);
+        assert_eq!(archived_content(3, 0), ArchivedContent::NoMatch);
+        assert_eq!(archived_content(3, 2), ArchivedContent::Rows);
     }
 
     #[test]
