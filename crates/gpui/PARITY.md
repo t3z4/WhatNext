@@ -19336,3 +19336,40 @@ report at `missing_tiles=0` in both. A fourth fix
   live conversation behaviour, GPU window paint and
   frame time, Windows and macOS. The GPUI client is
   still a wired demo, not a usable WhatsApp client.
+- Composer round view lane (branch
+  `feat/gpui-composer-view` over the conversation
+  round integration `3b105267`), auditing the
+  fragment popups against the egui choosers. Both
+  the mention popup and the quick reply popup
+  floated at a fixed one-line offset above the
+  composer root, so over a multiline draft they
+  painted across the field's upper lines instead
+  of above the composer, where the egui choosers
+  anchor above the whole composer stack height
+  plus the one gap. The popup bottom now reads
+  the field's standing height, a leading per line
+  between the one-line seat and the five-seat cap
+  plus the same gap, so one line keeps the old
+  seat, three lines lift the popup to 104, and
+  past the cap it stops rising with the scrolling
+  field. One new composer test locks the offsets
+  at zero, one, three, five and twenty lines in
+  both schemes. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090
+  checked and 7370 dotted, 1829 central keys and
+  574 GPUI-only. Lane gate once on the lane box
+  (folk-shell51, generous-hyena-99932, https clone
+  at the pushed head `3d23c837`): fmt `--all
+  --check` exit 0, clippy `-p gpui-app
+  --all-targets -D warnings` exit 0, and 1081
+  gpui-app tests passed, 0 failed (1080 at the
+  base, 1 new; the first test run died on a full
+  box disk in an unrelated C++ build step, stale
+  targets were cleaned, and the rerun finished
+  green). Still UNVERIFIED: native-reference
+  pixel pairs for the mention and quick reply
+  popups over a multiline draft, a live group
+  roster and synced quick replies from a paired
+  session, GPU window paint and frame time,
+  Windows and macOS.
