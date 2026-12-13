@@ -21944,3 +21944,40 @@ unchanged. Still UNVERIFIED: the resting sections in a
 real GPU window against native reference shots, and
 any live away or greeting save, which no linked-device
 command backs yet.
+
+## Update plan lane: an unsized asset refuses before downloading
+
+The update state model was audited against the egui
+updater in the same repo: the offered version comparison
+(newer only, an unparseable own version offers nothing),
+the byte progress counter and its clamped fraction, the
+download plan selection order (platform asset, checksums,
+signature), and the typed failure wording (nothing claims
+an install before the swap or the installer staging, and
+the installer launch failure says nothing was installed)
+all already match, so they stand unchanged. One gap
+stood: an asset with no declared size passed the download
+plan, so the shell entered the downloading phase and the
+worker fetched the checksums and their signature before
+refusing a download it could never check safely. The plan
+now refuses it typed with the same size kind and the egui
+size-unknown wording, after the checksums and signature
+so the preflight order stands, and the worker keeps its
+own guard. The plan test pins both the refusal and the
+unsigned-first order. No i18n string or lookup site was
+added, so the pin delta is zero. Lane gate once on the
+Upstash box `pretty-ringtail-10415` (folk-upstash-38,
+https clone of the pushed branch, system link libraries
+installed on the box): clippy `-p gpui-app --all-targets
+-- -D warnings` finished clean, `cargo test -p gpui-app`
+1138 passed and 2 failed, the two failures being the
+standing i18n pin counts on this base (actual 3094 and
+7376 against pins 3092 and 7374, the repin in PR #697 not
+yet merged), and `cargo check -p gpui-app --features
+whatsapp` finished clean. The first fmt check named one
+test formatting hunk; after that whitespace-only fix,
+`cargo fmt --all -- --check` exits 0 at the lane head.
+Still UNVERIFIED: a real download from a published
+release, the swap over a real installed binary, the
+Windows installer launch, and macOS. The parity map
+update item stands unchecked.
