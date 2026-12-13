@@ -718,6 +718,18 @@ pub fn status_audience_value(audience: Audience, count: usize, locale: Locale) -
     }
 }
 
+/// The Privacy row value for one audience, the egui
+/// `audience_label` whole: the fetched value's plain
+/// name, or the unknown mark while the category stands
+/// unfetched, never a guessed audience.
+#[must_use]
+pub fn audience_value(audience: Option<Audience>, locale: Locale) -> String {
+    match audience {
+        Some(audience) => label(audience.label_key(), audience.label(), locale).to_string(),
+        None => "-".to_string(),
+    }
+}
+
 /// Who can see when I am online, the second radio group on
 /// the last seen page. Native offers exactly these two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -1708,21 +1720,26 @@ impl ProfileField {
 pub struct SettingsDeepState {
     /// The page standing open.
     pub page: SettingsPage,
-    /// Privacy: last seen audience.
-    pub last_seen: Audience,
+    /// Privacy: last seen audience, `None` until the
+    /// account record lands. The egui rows paint the
+    /// unknown mark for a category the session has not
+    /// fetched yet, never a guessed audience, and its
+    /// picker checks no radio.
+    pub last_seen: Option<Audience>,
     /// Privacy: online audience (its own group on the
-    /// last seen page).
-    pub online: OnlineAudience,
-    /// Privacy: profile photo audience.
-    pub profile_photo: Audience,
-    /// Privacy: About audience.
-    pub about_audience: Audience,
+    /// last seen page), `None` until fetched.
+    pub online: Option<OnlineAudience>,
+    /// Privacy: profile photo audience, `None` until
+    /// fetched.
+    pub profile_photo: Option<Audience>,
+    /// Privacy: About audience, `None` until fetched.
+    pub about_audience: Option<Audience>,
     /// Privacy: status audience.
     pub status_audience: Audience,
-    /// Privacy: groups audience.
-    pub groups_audience: Audience,
-    /// Privacy: calls audience.
-    pub calls_audience: Audience,
+    /// Privacy: groups audience, `None` until fetched.
+    pub groups_audience: Option<Audience>,
+    /// Privacy: calls audience, `None` until fetched.
+    pub calls_audience: Option<Audience>,
     /// Privacy: read receipts switch.
     pub read_receipts: bool,
     /// Privacy advanced: disable link previews switch.
@@ -1834,13 +1851,13 @@ impl Default for SettingsDeepState {
     fn default() -> Self {
         Self {
             page: SettingsPage::Root,
-            last_seen: Audience::Everyone,
-            online: OnlineAudience::Everyone,
-            profile_photo: Audience::Everyone,
-            about_audience: Audience::Everyone,
+            last_seen: None,
+            online: None,
+            profile_photo: None,
+            about_audience: None,
             status_audience: Audience::MyContacts,
-            groups_audience: Audience::Everyone,
-            calls_audience: Audience::Everyone,
+            groups_audience: None,
+            calls_audience: None,
             read_receipts: true,
             disable_link_previews: false,
             default_timer: TimerChoice::Off,
@@ -1899,14 +1916,18 @@ impl Default for SettingsDeepState {
 
 impl SettingsDeepState {
     /// The standing audience for a kind, for the Privacy row
-    /// value and the picker check.
+    /// value and the picker check. `None` while the
+    /// account record has not landed, so no radio checks
+    /// and the row reads the unknown mark; the status
+    /// audience always stands, its record defaulting to
+    /// my contacts the egui way.
     #[must_use]
-    pub const fn audience(&self, kind: AudienceKind) -> Audience {
+    pub const fn audience(&self, kind: AudienceKind) -> Option<Audience> {
         match kind {
             AudienceKind::LastSeen => self.last_seen,
             AudienceKind::ProfilePhoto => self.profile_photo,
             AudienceKind::About => self.about_audience,
-            AudienceKind::Status => self.status_audience,
+            AudienceKind::Status => Some(self.status_audience),
             AudienceKind::Groups => self.groups_audience,
             AudienceKind::Calls => self.calls_audience,
         }
@@ -2066,17 +2087,17 @@ impl SettingsDeepState {
             }
             SettingsAction::SetAudience { kind, audience } => {
                 match kind {
-                    AudienceKind::LastSeen => self.last_seen = audience,
-                    AudienceKind::ProfilePhoto => self.profile_photo = audience,
-                    AudienceKind::About => self.about_audience = audience,
+                    AudienceKind::LastSeen => self.last_seen = Some(audience),
+                    AudienceKind::ProfilePhoto => self.profile_photo = Some(audience),
+                    AudienceKind::About => self.about_audience = Some(audience),
                     AudienceKind::Status => self.status_audience = audience,
-                    AudienceKind::Groups => self.groups_audience = audience,
-                    AudienceKind::Calls => self.calls_audience = audience,
+                    AudienceKind::Groups => self.groups_audience = Some(audience),
+                    AudienceKind::Calls => self.calls_audience = Some(audience),
                 }
                 true
             }
             SettingsAction::SetOnlineAudience(audience) => {
-                self.online = audience;
+                self.online = Some(audience);
                 true
             }
             SettingsAction::SetDefaultTimer(timer) => {
@@ -4873,19 +4894,26 @@ fn privacy_body<T: 'static>(
         audience_row(
             AudienceKind::LastSeen,
             "settings-privacy-last-seen",
-            format!("{}, {}", label(state.last_seen.label_key(), state.last_seen.label(), props.locale), label(state.online.label_key(), state.online.label(), props.locale)),
+            format!(
+                "{}, {}",
+                audience_value(state.last_seen, props.locale),
+                state.online.map_or_else(
+                    || "-".to_string(),
+                    |online| label(online.label_key(), online.label(), props.locale).to_string(),
+                )
+            ),
             cx,
         ),
         audience_row(
             AudienceKind::ProfilePhoto,
             "settings-privacy-profile-photo",
-            label(state.profile_photo.label_key(), state.profile_photo.label(), props.locale).to_string(),
+            audience_value(state.profile_photo, props.locale),
             cx,
         ),
         audience_row(
             AudienceKind::About,
             "settings-privacy-about",
-            label(state.about_audience.label_key(), state.about_audience.label(), props.locale).to_string(),
+            audience_value(state.about_audience, props.locale),
             cx,
         ),
         audience_row(
@@ -4918,13 +4946,13 @@ fn privacy_body<T: 'static>(
         audience_row(
             AudienceKind::Groups,
             "settings-privacy-groups",
-            label(state.groups_audience.label_key(), state.groups_audience.label(), props.locale).to_string(),
+            audience_value(state.groups_audience, props.locale),
             cx,
         ),
         audience_row(
             AudienceKind::Calls,
             "settings-privacy-calls",
-            label(state.calls_audience.label_key(), state.calls_audience.label(), props.locale).to_string(),
+            audience_value(state.calls_audience, props.locale),
             cx,
         ),
         nav_row(
@@ -5048,7 +5076,7 @@ fn audience_body<T: 'static>(
             ("settings-audience", index),
             label(audience.label_key(), audience.label(), props.locale),
             subtitle,
-            state.audience(kind) == audience,
+            state.audience(kind) == Some(audience),
             SettingsAction::SetAudience { kind, audience },
             cx,
             on_action,
@@ -5056,7 +5084,7 @@ fn audience_body<T: 'static>(
     }
     // A standing exception audience reads its list size
     // under the radios, the egui audience page line.
-    if kind != AudienceKind::Status && state.audience(kind) == Audience::MyContactsExcept {
+    if kind != AudienceKind::Status && state.audience(kind) == Some(Audience::MyContactsExcept) {
         children.push(
             prose(
                 theme,
@@ -5081,7 +5109,7 @@ fn audience_body<T: 'static>(
                 ("settings-online", index),
                 label(online.label_key(), online.label(), props.locale),
                 String::new(),
-                state.online == online,
+                state.online == Some(online),
                 SettingsAction::SetOnlineAudience(online),
                 cx,
                 on_action,
@@ -5172,10 +5200,10 @@ fn privacy_contacts_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let caption = match (kind, props.state.audience(kind)) {
-        (AudienceKind::Status, Audience::OnlyShareWith) => {
+        (AudienceKind::Status, Some(Audience::OnlyShareWith)) => {
             label("privacy.only_share_caption", "Only the people you pick here can see your status updates.", props.locale)
         }
-        (AudienceKind::Status, Audience::CloseFriends) => {
+        (AudienceKind::Status, Some(Audience::CloseFriends)) => {
             label("privacy.close_friends_caption", "Only your close friends can see status updates you share with them.", props.locale)
         }
         (AudienceKind::Status, _) => {
@@ -8642,6 +8670,39 @@ mod tests {
         // The cross-post tap is the caller's to write.
         let mut state = SettingsDeepState::default();
         assert!(!state.apply(SettingsAction::ToggleStatusCrossPost { facebook: true }));
+    }
+
+    #[test]
+    fn unfetched_audiences_read_the_unknown_mark() {
+        // The egui privacy rows paint "-" for a category
+        // the session has not fetched yet and its picker
+        // checks no radio; the default state here claimed
+        // Everyone on every row instead. The status
+        // audience keeps its my-contacts standing, the
+        // egui status default whole.
+        let mut state = SettingsDeepState::default();
+        for kind in [
+            AudienceKind::LastSeen,
+            AudienceKind::ProfilePhoto,
+            AudienceKind::About,
+            AudienceKind::Groups,
+            AudienceKind::Calls,
+        ] {
+            assert_eq!(state.audience(kind), None, "{kind:?} stands unfetched");
+            assert_eq!(audience_value(state.audience(kind), Locale::En), "-");
+        }
+        assert_eq!(state.online, None);
+        assert_eq!(state.audience(AudienceKind::Status), Some(Audience::MyContacts));
+        assert_eq!(audience_value(Some(Audience::Nobody), Locale::En), "Nobody");
+        // A pick lands as the known audience the row and
+        // the picker then read.
+        assert!(state.apply(SettingsAction::SetAudience {
+            kind: AudienceKind::ProfilePhoto,
+            audience: Audience::MyContacts,
+        }));
+        assert_eq!(state.audience(AudienceKind::ProfilePhoto), Some(Audience::MyContacts));
+        assert!(state.apply(SettingsAction::SetOnlineAudience(OnlineAudience::SameAsLastSeen)));
+        assert_eq!(state.online, Some(OnlineAudience::SameAsLastSeen));
     }
 
     #[test]

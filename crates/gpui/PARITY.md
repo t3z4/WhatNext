@@ -16189,3 +16189,54 @@ report at `missing_tiles=0` in both. A fourth fix
   frame time, the status row painted live through a
   real check, download and failure in a real window,
   live QR pairing, Windows and macOS.
+- Batch 51 shell lane (branch `feat/gpui-shell49` over
+  batch 50 integration `9160e2c`), auditing the settings
+  shell and navigation against the egui panel. The
+  Privacy audience rows claimed a fetched audience
+  before any account record landed: the default state
+  stood Everyone for last seen, online, profile photo,
+  About, groups and calls, the seed painted the local
+  document's last seen privacy as the account value,
+  and each picker checked the Everyone radio, where
+  the egui rows paint the unknown mark for a category
+  the session has not fetched yet and its picker
+  checks no radio. The six audiences now stand
+  unfetched until the privacy records fold in or a
+  pick lands, the rows read the unknown mark through
+  one value helper whole, no radio checks, an
+  unfetched last seen writes nothing back to the
+  document, and the status audience keeps its
+  my-contacts standing, the egui status default whole.
+  One new settings test locks the unknown mark on
+  every unfetched row, the status standing and a pick
+  landing as the known audience. The i18n pins move
+  to 3070 checked (+9 over batch 50 integration 3061)
+  for the audience and online label tables the value
+  helper names whole over keys the catalog already
+  carried, 7354 dotted unchanged, 1829 central keys
+  and 574 GPUI-only unchanged, no catalog row added.
+  Gate on a fresh lane box (folk-shell51,
+  generous-hyena-99932, rust large aarch64, created
+  after the assigned relieved-firefly-01536 and five
+  other paused boxes refused resume with a 500, https
+  clone reset to `9160e2c` plus the lane patch with
+  sha256
+  088d32875165fa97f1972723a2ebe47313a98da14b258cd5a6385a0746269779
+  identical local and box before this entry, system
+  link libraries installed on the fresh box, paused
+  after): fmt `--all --check` clean, clippy
+  `-p gpui-app --all-targets -D warnings` clean with
+  and without `headless-shots`, 1029 gpui-app tests
+  passed in the default configuration (1028 at batch
+  50 integration, 1 new) and 1082 with `headless-shots`
+  (1081 before, 1 new; 0 failed in both, 1 ignored
+  capture with the feature, 2 ignored doc tests in
+  both). Capture run on the same box: 310
+  shots, the settings-privacy dark shot read with the
+  unknown mark on the last seen and online, profile
+  photo, About, groups and calls rows and My contacts
+  standing on the status row. Still UNVERIFIED:
+  native-reference pixel pairs, GPU window paint and
+  frame time, the unknown mark painted live before
+  the privacy records land on a real account, live QR
+  pairing, Windows and macOS.

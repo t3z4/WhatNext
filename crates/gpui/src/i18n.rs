@@ -5068,8 +5068,13 @@ mod tests {
         // status row names the status title key at
         // its row site and the nine phase keys (+10)
         // the catalog already carried, no catalog
-        // row added.
-        assert_eq!(checked, 3061, "statically named lookup keys scanned");
+        // row added. 3070 at batch 51 shell lane:
+        // the privacy row value helper names the
+        // audience and online label tables whole
+        // (+9) over the row sites that named them
+        // through the state fields, no catalog row
+        // added.
+        assert_eq!(checked, 3070, "statically named lookup keys scanned");
     }
 
     #[test]
