@@ -5276,13 +5276,8 @@ fn status_audience_row<T: 'static>(
                 .child(icons::element(Icon::Check, 11.0, colors.bg_search, false)),
         );
     }
-    let mut text = div()
-        .flex_1()
-        .min_w(px(0.0))
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.half))
-        .child(
+    let mut text =
+        div().flex_1().min_w(px(0.0)).flex().flex_col().gap(px(theme.spacing.half)).child(
             div()
                 .overflow_hidden()
                 .truncate()
@@ -5307,9 +5302,7 @@ fn status_audience_row<T: 'static>(
             .text_size(px(13.0))
             .text_color(colors.accent.gpui())
             .when(edit_focused, |edit| {
-                edit.bg(colors.bg_search.gpui())
-                    .border_1()
-                    .border_color(colors.focus_ring.gpui())
+                edit.bg(colors.bg_search.gpui()).border_1().border_color(colors.focus_ring.gpui())
             })
             .child(format!("{subtitle} · {edit_word}"))
             .child(icons::element(Icon::ChevronRight, icons::SIZE_BADGE, colors.accent, false))
@@ -5336,9 +5329,7 @@ fn status_audience_row<T: 'static>(
             .gap(px(theme.spacing.s3))
             .cursor_pointer()
             .when(focused, |row| {
-                row.bg(colors.bg_search.gpui())
-                    .border_1()
-                    .border_color(colors.focus_ring.gpui())
+                row.bg(colors.bg_search.gpui()).border_1().border_color(colors.focus_ring.gpui())
             })
             .hover(|style| style.bg(colors.bg_search.gpui()))
             .child(disc)

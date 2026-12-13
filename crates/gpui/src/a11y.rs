@@ -1814,10 +1814,7 @@ mod tests {
             NumericValue { value: 10.0, min: 0.0, max: 0.0, step: Some(1.0) },
             Axis::Horizontal,
         );
-        assert_eq!(
-            node.numeric,
-            Some(NumericValue { value: 0.0, min: 0.0, max: 0.0, step: None })
-        );
+        assert_eq!(node.numeric, Some(NumericValue { value: 0.0, min: 0.0, max: 0.0, step: None }));
         assert_eq!(node.disabled, Some(true));
         assert!(node.validate().is_empty());
 

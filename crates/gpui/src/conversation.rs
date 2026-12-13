@@ -3495,12 +3495,7 @@ fn quote_card<T: 'static>(
         .bg(fill.mix(colors.bg_chat, 0.45).gpui())
         .flex()
         .overflow_hidden()
-        .child(
-            div()
-                .w(px(3.0))
-                .flex_none()
-                .bg(sender_name_color(theme, quote.color_slot).gpui()),
-        )
+        .child(div().w(px(3.0)).flex_none().bg(sender_name_color(theme, quote.color_slot).gpui()))
         .child(
             div()
                 .flex_1()
@@ -6444,8 +6439,9 @@ mod tests {
         let direct = model.chat(ChatId(1)).unwrap().clone();
         let rows = build_rows(&direct, &refs[3..8], 200, None);
         assert!(rows.iter().all(|row| match row {
-            ConversationRow::Message(row) => row.sender_color_slot.is_none()
-                && row.quote.as_ref().is_none_or(|quote| quote.color_slot.is_none()),
+            ConversationRow::Message(row) =>
+                row.sender_color_slot.is_none()
+                    && row.quote.as_ref().is_none_or(|quote| quote.color_slot.is_none()),
             _ => true,
         }));
     }

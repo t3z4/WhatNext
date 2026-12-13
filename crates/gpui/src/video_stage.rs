@@ -504,11 +504,7 @@ pub fn seek_knob(filled_w: f32, duration: f64, hovered: bool) -> Option<(f32, f3
         return None;
     }
     let diameter = if hovered { KNOB_HOVER } else { KNOB };
-    Some((
-        knob_left(filled_w) - (diameter - KNOB) / 2.0,
-        (SLOT - diameter) / 2.0,
-        diameter,
-    ))
+    Some((knob_left(filled_w) - (diameter - KNOB) / 2.0, (SLOT - diameter) / 2.0, diameter))
 }
 
 /// The seek fraction a pointer at `pointer_x` asks for

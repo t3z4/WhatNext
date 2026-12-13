@@ -656,7 +656,10 @@ pub fn description_needs_toggle(description: &str) -> bool {
 /// returned byte range marks exactly that label for the
 /// accent run. No toggle, no range, the text stands
 /// alone.
-fn description_paint(shown: &str, toggle: Option<&str>) -> (String, Option<std::ops::Range<usize>>) {
+fn description_paint(
+    shown: &str,
+    toggle: Option<&str>,
+) -> (String, Option<std::ops::Range<usize>>) {
     match toggle {
         Some(label) => {
             let start = shown.len() + 1;
@@ -2732,15 +2735,14 @@ fn home_item<T: 'static>(
             match label {
                 Some(label) => {
                     let node = a11y::disclosure_button(label, *expanded);
-                    let block = block
-                        .id("communities-desc-toggle")
-                        .cursor_pointer()
-                        .on_click(crate::r#virtual::dispatch(
+                    let block = block.id("communities-desc-toggle").cursor_pointer().on_click(
+                        crate::r#virtual::dispatch(
                             weak,
                             on_action,
                             CommunitiesAction::ToggleDescription,
                             false,
-                        ));
+                        ),
+                    );
                     node.apply(block).into_any_element()
                 }
                 None => block.into_any_element(),
