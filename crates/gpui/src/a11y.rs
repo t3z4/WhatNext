@@ -442,6 +442,8 @@ impl A11y {
                 || numeric.value < numeric.min
                 || numeric.value > numeric.max
                 || !numeric.value.is_finite()
+                || !numeric.min.is_finite()
+                || !numeric.max.is_finite()
             {
                 issues.push(A11yIssue::NumericOutOfRange);
             }
@@ -772,21 +774,56 @@ pub fn search_input(
     input_node(Role::SearchInput, label, value, placeholder)
 }
 
+/// One numeric value held inside its own range, the egui
+/// seek rule: `seek_widget_info` clamps the position into
+/// the media and a duration-less slider reports disabled
+/// at zero with no step declared, where stamping the raw
+/// numbers announced a position past the end and a step
+/// over an empty range. A finite value clamps to the
+/// range the caller named, an inverted range rests at its
+/// low end, and a step over an empty range, or one that
+/// is not positive and finite, is dropped rather than
+/// announced. Non-finite bounds or value stand as given
+/// for [`A11y::validate`] to flag, never silently
+/// rewritten into a number nothing measured.
+fn numeric_in_range(numeric: NumericValue) -> NumericValue {
+    if !numeric.min.is_finite() || !numeric.max.is_finite() {
+        return numeric;
+    }
+    let max = numeric.max.max(numeric.min);
+    let value = if numeric.value.is_finite() {
+        numeric.value.clamp(numeric.min, max)
+    } else {
+        numeric.value
+    };
+    let step = numeric.step.filter(|step| max > numeric.min && *step > 0.0 && step.is_finite());
+    NumericValue { value, min: numeric.min, max, step }
+}
+
 /// A slider with its full range, so the value announces as a
-/// proportion, not a bare number.
+/// proportion, not a bare number. The value stands inside
+/// the range, and an empty range (a seek track before its
+/// duration lands) reads disabled at the low end with no
+/// step, the egui seek slider whole.
 #[must_use]
 pub fn slider(label: impl Into<String>, numeric: NumericValue, axis: Axis) -> A11y {
+    let numeric = numeric_in_range(numeric);
     let mut node = A11y::new(Role::Slider, label);
+    if numeric.max <= numeric.min {
+        node.disabled = Some(true);
+    }
     node.numeric = Some(numeric);
     node.orientation = Some(axis);
     node
 }
 
 /// A progress indicator. `None` numeric is indeterminate.
+/// A standing value reads inside its range, never past
+/// the whole it is a share of.
 #[must_use]
 pub fn progress(label: impl Into<String>, numeric: Option<NumericValue>) -> A11y {
     let mut node = A11y::new(Role::ProgressIndicator, label);
-    node.numeric = numeric;
+    node.numeric = numeric.map(numeric_in_range);
     node
 }
 
@@ -1727,16 +1764,86 @@ mod tests {
         node = tab("Calls", false, 5, 4);
         assert_eq!(node.validate(), vec![A11yIssue::PositionOutOfSet { position: 5, size: 4 }]);
 
+        // The constructors hold a value inside its range
+        // (the slider test below), so only a hand-built
+        // node still carries an out-of-range or
+        // non-finite numeric into the audit.
         node = slider(
             "Volume",
-            NumericValue { value: 11.0, min: 0.0, max: 10.0, step: Some(1.0) },
+            NumericValue { value: 5.0, min: 0.0, max: 10.0, step: Some(1.0) },
             Axis::Horizontal,
         );
+        node.numeric = Some(NumericValue { value: 11.0, min: 0.0, max: 10.0, step: Some(1.0) });
+        assert_eq!(node.validate(), vec![A11yIssue::NumericOutOfRange]);
+        node.numeric = Some(NumericValue { value: 5.0, min: f64::NAN, max: 10.0, step: None });
         assert_eq!(node.validate(), vec![A11yIssue::NumericOutOfRange]);
 
         node = A11y::new(Role::Label, "Chats");
         node.toggled = Some(TriState::On);
         assert_eq!(node.validate(), vec![A11yIssue::ToggledOnWrongRole]);
+    }
+
+    #[test]
+    fn slider_and_progress_announce_inside_their_range() {
+        // A position past either end reads at the end it
+        // passed, the egui seek clamp, its step standing
+        // while the range does.
+        let node = slider(
+            "Seek",
+            NumericValue { value: 90.0, min: 0.0, max: 60.0, step: Some(3.0) },
+            Axis::Horizontal,
+        );
+        assert_eq!(
+            node.numeric,
+            Some(NumericValue { value: 60.0, min: 0.0, max: 60.0, step: Some(3.0) })
+        );
+        assert_eq!(node.disabled, None);
+        assert!(node.validate().is_empty());
+        let node = slider(
+            "Seek",
+            NumericValue { value: -5.0, min: 0.0, max: 60.0, step: Some(3.0) },
+            Axis::Horizontal,
+        );
+        assert_eq!(node.numeric.map(|numeric| numeric.value), Some(0.0));
+
+        // A duration-less seek track reads disabled at
+        // zero with no step over its empty range, never
+        // an enabled slider stepping nowhere.
+        let node = slider(
+            "Seek",
+            NumericValue { value: 10.0, min: 0.0, max: 0.0, step: Some(1.0) },
+            Axis::Horizontal,
+        );
+        assert_eq!(
+            node.numeric,
+            Some(NumericValue { value: 0.0, min: 0.0, max: 0.0, step: None })
+        );
+        assert_eq!(node.disabled, Some(true));
+        assert!(node.validate().is_empty());
+
+        // An inverted range rests at its low end and an
+        // invalid step drops instead of announcing.
+        let node = slider(
+            "Volume",
+            NumericValue { value: 5.0, min: 10.0, max: 0.0, step: Some(0.0) },
+            Axis::Horizontal,
+        );
+        assert_eq!(
+            node.numeric,
+            Some(NumericValue { value: 10.0, min: 10.0, max: 10.0, step: None })
+        );
+        assert_eq!(node.disabled, Some(true));
+
+        // Progress reads as a share of its whole, and
+        // indeterminate stays indeterminate.
+        let node = progress(
+            "1 of 3",
+            Some(NumericValue { value: 140.0, min: 0.0, max: 100.0, step: None }),
+        );
+        assert_eq!(node.numeric.map(|numeric| numeric.value), Some(100.0));
+        assert_eq!(node.disabled, None);
+        assert!(node.validate().is_empty());
+        assert_eq!(progress("Loading", None).numeric, None);
     }
 
     #[test]
