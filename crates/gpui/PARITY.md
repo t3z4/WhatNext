@@ -17715,3 +17715,39 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 56 settings lane (branch `feat/gpui-settings49`
+  over batch 55 integration `3044768`), auditing the
+  blocked contacts page against the egui page. The add
+  action painted as a nav row over the list, where the
+  egui page carries it as the header's trailing icon
+  button; the empty state painted the shared plain
+  title and caption, where the egui page composes its
+  own disc anatomy; and a divider stood over the first
+  row under the add row, where the egui card divides
+  rows from each other only. The add action now stands
+  at the header's right edge as a 28 pt person-add icon
+  button, glyph at row size, keeping its focus stop,
+  its block-contact action and its spoken label whole,
+  and the nav row is gone. The empty state now paints
+  the block glyph at tab size in a 72 pt panel-alt
+  disc over the semibold title and the caption, centred
+  under the two stacked header spaces the egui page
+  leaves. Named rows keep their unblock action whole
+  and carry a divider between them, never over the
+  first. One new test, `blocked_page_matches_the_egui_anatomy`,
+  locks the page title, key and parent, the two
+  measures, the header stop and glyph, the disc anatomy
+  and the divider rule. No i18n string changed, the
+  three keys the page speaks already standing, so the
+  pin delta is zero by construction; the asserted pins
+  in `i18n.rs` read 3082 checked and 7366 dotted as
+  read on this lane, where the batch 55 prose above
+  names 3081 and 7365, and that difference of one each
+  is recorded as read, not recounted or explained here.
+  No gate ran on this lane by the batch rule; the gate
+  runs once at batch integration. Still UNVERIFIED:
+  compilation, the new test and the pin recount
+  unexecuted, the header button and the empty disc
+  painted live in light and dark and at narrow widths,
+  native-reference pixel pairs, GPU window paint and
+  frame time, live QR pairing, Windows and macOS.

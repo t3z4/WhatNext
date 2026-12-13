@@ -3311,7 +3311,10 @@ const ROOT_BUBBLE_H: f32 = 34.0;
 /// Page header: back arrow left of the title on drilled
 /// pages, and at the root the account name as the title,
 /// the egui panel head; an unnamed account keeps the
-/// Settings title rather than an invented name.
+/// Settings title rather than an invented name. The
+/// blocked page alone carries a trailing header action,
+/// the egui add-contact icon button at the header's
+/// right edge opening the contact list to block from.
 fn header<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -3326,8 +3329,17 @@ fn header<T: 'static>(
             SettingsAction::Back,
         );
     }
+    let add_label = label("privacy.block_contact", "Block a contact", props.locale);
+    if page == SettingsPage::BlockedContacts {
+        register_button_stop(
+            "settings-blocked-add",
+            add_label.to_string(),
+            SettingsAction::BlockContact,
+        );
+    }
     let back_focused = stop_focused(props, "settings-deep-back");
-    div()
+    let add_focused = stop_focused(props, "settings-blocked-add");
+    let mut bar = div()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s4))
         .flex()
@@ -3375,7 +3387,41 @@ fn header<T: 'static>(
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(root_title(props)),
-        )
+        );
+    if page == SettingsPage::BlockedContacts {
+        bar = bar.child(
+            a11y::button(add_label.to_string())
+                .apply(div().id("settings-blocked-add"))
+                .size(px(BLOCKED_ADD_HIT))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(add_focused, |el| {
+                    el.bg(theme.colors.bg_search.gpui())
+                        .border_1()
+                        .border_color(theme.colors.focus_ring.gpui())
+                })
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(icons::element_resting(
+                    Icon::PersonAdd,
+                    icons::SIZE_ROW,
+                    theme.colors.text_secondary,
+                ))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, SettingsAction::BlockContact, cx);
+                }))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                    if row_key_activates(event.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        on_action(this, SettingsAction::BlockContact, cx);
+                    }
+                })),
+        );
+    }
+    bar
 }
 
 /// One root menu entry before search filtering. The
@@ -5402,38 +5448,86 @@ fn privacy_contacts_body<T: 'static>(
     div().flex().flex_col().children(children)
 }
 
+/// The blocked header add button's hit square, the
+/// egui icon button size; its glyph snaps to the row
+/// size inside it.
+const BLOCKED_ADD_HIT: f32 = 28.0;
+/// The blocked empty state's disc diameter, the egui
+/// composed anatomy.
+const BLOCKED_EMPTY_DISC: f32 = 72.0;
+
+/// The blocked page's empty state, the egui composed
+/// anatomy whole: the block glyph at tab size in a
+/// panel-alt disc, the semibold title under it and
+/// the caption under that, centred, the two 16 pt
+/// spaces the egui page stacks over it (one under
+/// the header, one over the disc).
+fn blocked_empty_state(props: &SettingsDeepProps<'_>) -> Div {
+    let theme = props.theme;
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .px(px(theme.spacing.s4))
+        .pt(px(theme.spacing.s4 * 2.0))
+        .child(
+            div()
+                .size(px(BLOCKED_EMPTY_DISC))
+                .flex_none()
+                .rounded_full()
+                .bg(theme.colors.bg_panel_alt.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::Block,
+                    icons::SIZE_TAB,
+                    theme.colors.text_secondary,
+                )),
+        )
+        .child(
+            div()
+                .mt(px(theme.spacing.s2))
+                .max_w_full()
+                .text_center()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label("privacy.blocked_none", "No blocked contacts", props.locale)),
+        )
+        .child(
+            div()
+                .mt(px(theme.spacing.s1))
+                .max_w_full()
+                .text_center()
+                .text_color(theme.colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(label(
+                    "privacy.blocked_none_caption",
+                    "When you block someone, they will appear here.",
+                    props.locale,
+                )),
+        )
+}
+
+/// The blocked contacts page: the named rows with a
+/// divider between them, never over the first, the
+/// egui card order; the add action stands in the
+/// header, not as a row over the list.
 fn blocked_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let mut children: Vec<AnyElement> = vec![nav_row(
-        props,
-        "settings-blocked-add",
-        Icon::Plus,
-        label("privacy.block_contact", "Block a contact", props.locale),
-        String::new(),
-        SettingsAction::BlockContact,
-        cx,
-        on_action,
-    )];
+    let mut children: Vec<AnyElement> = Vec::new();
     if props.blocked.is_empty() {
-        children.push(
-            empty_state(
-                theme,
-                label("privacy.blocked_none", "No blocked contacts", props.locale),
-                label(
-                    "privacy.blocked_none_caption",
-                    "When you block someone, they will appear here.",
-                    props.locale,
-                ),
-            )
-            .into_any_element(),
-        );
+        children.push(blocked_empty_state(props).into_any_element());
     } else {
-        children.push(divider(theme).into_any_element());
         for (index, person) in props.blocked.iter().enumerate() {
+            if index > 0 {
+                children.push(divider(theme).into_any_element());
+            }
             children.push(person_row(
                 props,
                 ("settings-blocked", index),
@@ -9349,6 +9443,45 @@ mod tests {
         // Storage keeps its drill: manage stands under
         // Storage and data, never at the root.
         assert_eq!(SettingsPage::ManageStorage.parent(), Some(SettingsPage::Storage));
+    }
+
+    #[test]
+    fn blocked_page_matches_the_egui_anatomy() {
+        // The egui blocked page whole: the add action
+        // is the header's trailing person-add icon
+        // button, never a nav row over the list, and
+        // the empty state is the block glyph in its
+        // disc over the title and caption. Rows carry
+        // a divider between them, never over the
+        // first.
+        assert_eq!(SettingsPage::BlockedContacts.title(), "Blocked contacts");
+        assert_eq!(SettingsPage::BlockedContacts.title_key(), concat!("privacy", ".blocked"));
+        assert_eq!(SettingsPage::BlockedContacts.parent(), Some(SettingsPage::Privacy));
+        assert_eq!(BLOCKED_ADD_HIT, 28.0);
+        assert_eq!(BLOCKED_EMPTY_DISC, 72.0);
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let header_start = src.find("fn header<T").expect("header");
+        let header_end =
+            header_start + src[header_start..].find("struct RootEntry").expect("root entry");
+        let header = &src[header_start..header_end];
+        assert!(header.contains("settings-blocked-add"), "the add stop stands in the header");
+        assert!(header.contains("Icon::PersonAdd"), "the egui add-contact glyph");
+        assert!(header.contains("SettingsAction::BlockContact"), "the standing action");
+        assert!(header.contains(concat!("privacy", ".block_contact")), "the spoken label");
+        let empty_start = src.find("fn blocked_empty_state").expect("empty state");
+        let body_start = src.find("fn blocked_body").expect("blocked body");
+        let empty = &src[empty_start..body_start];
+        assert!(empty.contains("BLOCKED_EMPTY_DISC"), "the disc measure");
+        assert!(empty.contains("Icon::Block"), "the block glyph");
+        assert!(empty.contains("icons::SIZE_TAB"), "the glyph at tab size");
+        assert!(empty.contains("bg_panel_alt"), "the disc fill");
+        assert!(empty.contains(concat!("privacy", ".blocked_none")), "the empty title");
+        let body_end = body_start + src[body_start..].find("fn locked_body").expect("locked body");
+        let body = &src[body_start..body_end];
+        assert!(!body.contains("settings-blocked-add"), "no add row over the list");
+        assert!(!body.contains("nav_row("), "no nav row on the page");
+        assert!(body.contains("blocked_empty_state(props)"), "the composed empty state");
+        assert!(body.contains("if index > 0"), "dividers between rows only");
     }
 
     #[test]
