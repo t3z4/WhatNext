@@ -22185,3 +22185,52 @@ category-split `locale.conf`, the per-user
 `~/.config/locale.conf` override, Windows and macOS
 platform locale reads, and any native screenshot diff. The
 parity map i18n item stands unchecked.
+## Theme lane: light ground and panel step fills derived
+
+The theme tables were audited against the egui tables in
+the same repo (`crates/core/src/theme.rs` and the ui-kit
+derivations). The measured dark core stands unchanged
+(panel #161717, rail #1D1F1F, accent #21C063, outgoing
+bubble #144D37, active chip #103529), the light search
+and tile rungs keep the egui family tone #F0F2F5 with no
+WDS counterpart and no native light measurement
+(UNVERIFIED, now pinned so they cannot drift silently),
+the doodle tiles are the same vendored ui-kit files both
+shells paint, and the font weight register stands as
+scattered medium and semibold literals with no weight
+token yet (the egui register brackets the native
+emphasis weight 545 from above at semibold 600;
+UNVERIFIED in a GPU window). One gap stood: the egui
+derivations that keep a filled shape visible on the
+light ground were missing, so a disc wearing the light
+search or tile rung vanishes into the cream app ground
+(#F7F5F3, the same luminance) and a disc wearing the
+light alt panel rung vanishes into the white panel.
+`Colors::ground_step` and `Colors::panel_step` now
+mirror ui-kit `ground_step_fill` and `panel_step_rgb`
+on `Color::hover_step`, the core 12 percent luminance
+step. The pin test proves the dark steps land on the
+measured rungs exactly (ground 0.045 is the tile tone
+#262828, its full hover the second tile tone #343636,
+ground 0.08 the search tone #2E2F2F, panel step within
+one unit per channel of the alt rung #242626) while
+the light steps separate from their grounds by
+construction (#ECEAE9 and #E4E2E0 on the cream ground,
+#F0F0F0 on the white panel). Call sites still wearing
+the raw rungs were not migrated in this lane, whose
+scope was `theme.rs` alone. No i18n string or lookup
+site was added, so the pin delta is zero. Lane gate
+once on a fresh Upstash box (folk-gpui-theme15,
+proven-goat-76445, rust large aarch64, https clone of
+the pushed branch, system link libraries and cmake
+installed on the box, paused after; the assigned box
+folk-upstash-62, faithful-pegasus-43500, refused to
+resume with a 500 three times): fmt `--all --check`
+exit 0, clippy `-p gpui-app --all-targets -- -D
+warnings` exit 0, `cargo test -p gpui-app` 1142 passed
+and 0 failed. Still UNVERIFIED: the light step fills
+and the light search and tile rungs against a native
+light frame, font weights painted in a real GPU
+window, the doodle against native light and dark, and
+Windows and macOS. The parity map theme items stand
+unchecked.

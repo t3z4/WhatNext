@@ -19,8 +19,13 @@
 //!
 //! Honesty notes carried over from the source tables: light
 //! `bg_search`, `bg_tile` and `bg_tile_alt` have no WDS counterpart
-//! and no native light measurement (UNVERIFIED), the dark muted
-//! text ramp is stepped up for WCAG AA (UNVERIFIED against the
+//! and no native light measurement (UNVERIFIED), so a filled
+//! shape resting on the app ground or the panel derives its
+//! fill with [`Colors::ground_step`] / [`Colors::panel_step`]
+//! (the ui-kit derivations) instead of wearing those rungs
+//! raw, which vanish on the light cream ground and the white
+//! panel. The dark muted text ramp is stepped up for WCAG AA
+//! (UNVERIFIED against the
 //! native app), and the light accent steps down from the WDS
 //! `#1DAA61` to `#16814A` for AA on white while the badge keeps
 //! the native bright green. Do not "fix" these back to raw WDS
@@ -107,6 +112,34 @@ impl Color {
         let alpha = (f32::from(self.alpha) + (f32::from(other.alpha) - f32::from(self.alpha)) * t)
             .round() as u8;
         Self { hex: channel(16) | channel(8) | channel(0), alpha }
+    }
+
+    /// WCAG relative luminance, the core derivation anchor:
+    /// linearize each sRGB channel, then weight. Alpha is
+    /// ignored, as in `core::theme::relative_luminance`.
+    fn relative_luminance(self) -> f32 {
+        let linear = |shift: u32| {
+            let channel = ((self.hex >> shift) & 0xff) as f32 / 255.0;
+            if channel <= 0.039_28 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+    }
+
+    /// The hover step for a filled control: 12 percent toward
+    /// white when the fill is dark, 12 percent toward black
+    /// when it is light (`core::theme::hover_step`). One
+    /// derivation for every scheme, not a token.
+    #[must_use]
+    pub fn hover_step(self) -> Self {
+        if self.relative_luminance() < 0.35 {
+            self.mix(Self::opaque(0xff_ffff), 0.12)
+        } else {
+            self.mix(Self::opaque(0x00_0000), 0.12)
+        }
     }
 }
 
@@ -297,6 +330,44 @@ impl Colors {
             Color::opaque(0xffffff)
         };
         self.context_menu.mix(target, 0.14)
+    }
+
+    /// A filled action shape resting on the app ground (the
+    /// empty-state shortcut discs, the status share ovals, the
+    /// calls tiles): the ground stepped toward the ink by
+    /// `step`, then toward the ink again by the hover factor
+    /// (ui-kit `ground_step_fill`). Derived from the ground it
+    /// sits on, not from the search rung: in the light scheme
+    /// the search rung (#F0F2F5) and the cream ground
+    /// (#F7F5F3) are the same luminance, so a disc wearing the
+    /// search or tile rung vanishes into the pane and only its
+    /// glyph shows. The dark steps land on the measured rungs
+    /// (0.045 is the tile tone, its full hover the second tile
+    /// tone, 0.08 the search tone), so the dark scheme keeps
+    /// its measured fills while the light fill separates from
+    /// the ground by construction. The light result stays
+    /// UNVERIFIED against a native light frame, like the rungs
+    /// it replaces.
+    #[must_use]
+    pub fn ground_step(self, step: f32, hover: f32) -> Color {
+        let base = self.bg_app.mix(self.text_primary, step);
+        base.mix(self.text_primary, 0.07 * hover)
+    }
+
+    /// A filled shape resting on the panel itself (action
+    /// discs, media placeholder tiles, hover discs on panel
+    /// rows): the panel tone stepped halfway toward its hover
+    /// tone (ui-kit `panel_step_rgb`). The alt panel rung
+    /// cannot carry these in the light scheme, where it equals
+    /// the panel (both #FFFFFF), so a disc or hover wearing it
+    /// vanishes and only its glyph shows. The dark step lands
+    /// on the measured alt rung (#242626) within one unit per
+    /// channel, so the dark scheme keeps its fills; the light
+    /// step separates from the white panel by construction
+    /// and stays UNVERIFIED against a native light frame.
+    #[must_use]
+    pub fn panel_step(self) -> Color {
+        self.bg_panel.mix(self.bg_panel.hover_step(), 0.5)
     }
 }
 
@@ -871,6 +942,12 @@ mod tests {
         assert_eq!(t.colors.bg_chat.hex, 0xf5_f1eb);
         assert_eq!(t.colors.bubble_out.hex, 0xd9_fdd3);
         assert_eq!(t.colors.badge_bg.hex, 0x25_d366);
+        // The search and tile rungs keep the egui family tone,
+        // UNVERIFIED: no WDS counterpart, no native light
+        // measurement, so they must not drift silently.
+        assert_eq!(t.colors.bg_search.hex, 0xf0_f2f5);
+        assert_eq!(t.colors.bg_tile.hex, 0xf0_f2f5);
+        assert_eq!(t.colors.bg_tile_alt.hex, 0xf0_f2f5);
         assert_eq!(t.colors.danger.hex, 0xea_0038);
         assert_eq!(t.colors.modal_backdrop.alpha, 128);
     }
@@ -928,6 +1005,39 @@ mod tests {
         }
         // Light rests the thumb on the white shell surface.
         assert_eq!(Theme::light().switch_off_thumb(), Theme::light().colors.bg_panel);
+    }
+
+    #[test]
+    fn ground_and_panel_steps_keep_dark_rungs_and_separate_in_light() {
+        let dark = Theme::dark().colors;
+        // The dark steps land on the measured rungs exactly:
+        // the tile tone, its full hover the second tile tone,
+        // and the search tone.
+        assert_eq!(dark.ground_step(0.045, 0.0), dark.bg_tile);
+        assert_eq!(dark.ground_step(0.045, 1.0), dark.bg_tile_alt);
+        assert_eq!(dark.ground_step(0.08, 0.0), dark.bg_search);
+        // The dark panel step lands on the measured alt rung
+        // within one unit per channel.
+        let dark_step = dark.panel_step().hex;
+        for shift in [16, 8, 0] {
+            let stepped = (dark_step >> shift) & 0xff;
+            let measured = (dark.bg_panel_alt.hex >> shift) & 0xff;
+            assert!(stepped.abs_diff(measured) <= 1);
+        }
+        let light = Theme::light().colors;
+        // The unverified light search and tile rungs rest at
+        // the ground luminance; the derived fills separate
+        // from the cream ground and the white panel instead,
+        // and hover moves each one further from its ground.
+        assert_eq!(light.ground_step(0.045, 0.0).hex, 0xec_eae9);
+        assert_eq!(light.ground_step(0.08, 0.0).hex, 0xe4_e2e0);
+        assert_ne!(light.ground_step(0.045, 0.0), light.bg_app);
+        assert_ne!(light.ground_step(0.045, 1.0), light.ground_step(0.045, 0.0));
+        assert_eq!(light.panel_step().hex, 0xf0_f0f0);
+        assert_ne!(light.panel_step(), light.bg_panel);
+        assert_ne!(light.panel_step(), light.bg_panel_alt);
+        // A non-finite step rests on the ground, never black.
+        assert_eq!(light.ground_step(f32::NAN, 0.0), light.bg_app);
     }
 
     #[test]
