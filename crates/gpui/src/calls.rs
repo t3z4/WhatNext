@@ -3340,6 +3340,23 @@ pub fn render<T: 'static>(
     panel
 }
 
+/// The history detail header title: the contact name,
+/// else the history peer name, else the no-caller-ID
+/// wording. A blank name is no name, the same rule
+/// `HistoryEntry::display_name` reads by, so a blank
+/// contact name falls through to the peer name and a
+/// blank pair never paints an empty title.
+fn history_detail_header_title(
+    contact_name: Option<&str>,
+    peer_name: Option<&str>,
+    locale: Locale,
+) -> String {
+    match [contact_name, peer_name].into_iter().flatten().find(|name| !name.trim().is_empty()) {
+        Some(name) => name.to_owned(),
+        None => s("call.unknown_caller", locale).to_owned(),
+    }
+}
+
 /// Panel header. Wide: title, kebab, green new-call
 /// circle, search pill under. Portrait: big title, search
 /// icon and New call pill at the right, the pill unfolding
@@ -3359,18 +3376,13 @@ fn panel_header<T: 'static>(
         CallsPage::List => (s("nav.calls", locale).to_owned(), false),
         CallsPage::FavoritesAll => (s("calls.favorites", locale).to_owned(), true),
         CallsPage::HistoryDetail { peer_id } => {
-            let name = props
-                .contact(peer_id)
-                .map(|c| c.name.clone())
-                .or_else(|| {
-                    props
-                        .history
-                        .iter()
-                        .find(|e| &e.peer_id == peer_id)
-                        .and_then(|e| e.peer_name.clone())
-                })
-                .unwrap_or_else(|| s("call.unknown_caller", locale).to_owned());
-            (name, true)
+            let contact_name = props.contact(peer_id).map(|c| c.name.as_str());
+            let peer_name = props
+                .history
+                .iter()
+                .find(|e| &e.peer_id == peer_id)
+                .and_then(|e| e.peer_name.as_deref());
+            (history_detail_header_title(contact_name, peer_name, locale), true)
         }
     };
     let mut row = div()
@@ -6681,6 +6693,14 @@ mod tests {
         assert_eq!(link_creator_name(Some("Emma"), Locale::En), "Emma");
         assert_eq!(link_creator_name(Some("62812@s.whatsapp.net"), Locale::En), "Unknown");
         assert_eq!(link_creator_name(None, Locale::Id), "Tidak dikenal");
+    }
+
+    #[test]
+    fn history_detail_header_title_never_paints_a_blank_name() {
+        assert_eq!(history_detail_header_title(Some(""), Some("   "), Locale::En), "No caller ID");
+        assert_eq!(history_detail_header_title(Some("  "), Some("Emma"), Locale::En), "Emma");
+        assert_eq!(history_detail_header_title(Some("Emma"), Some("Sofia"), Locale::En), "Emma");
+        assert_eq!(history_detail_header_title(None, None, Locale::En), "No caller ID");
     }
 
     #[test]
