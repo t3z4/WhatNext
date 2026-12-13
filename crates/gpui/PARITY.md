@@ -21944,3 +21944,23 @@ unchanged. Still UNVERIFIED: the resting sections in a
 real GPU window against native reference shots, and
 any live away or greeting save, which no linked-device
 command backs yet.
+
+## Connect account state lane: ban code named as a reason
+
+The account status line read the temporary ban payload
+as seconds remaining, so a server reason code such as
+401 painted as a 401 second duration in the account
+header subtitle and the other phase label seats. The
+egui status line names that payload as the reason code
+in both locales, and the phase label now paints that
+same wording with the code filled in. The existing
+phase label test pins the exact English and Indonesian
+lines for code 401 instead of the old duration claim.
+No i18n lookup site was added, so the pin delta is
+zero. Account switcher rows, loading and sync captions,
+and the offline and reconnecting banner audited against
+the egui shell in the same pass stand unchanged. Still
+UNVERIFIED: a live temporary ban, live pairing, the
+account switcher and banner in a real GPU window
+against native, Windows and macOS. The parity map
+connect item stands unchecked.
