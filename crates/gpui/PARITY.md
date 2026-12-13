@@ -21347,3 +21347,107 @@ window paint, Windows and macOS.
   on that box needed a `libxkbcommon-x11.so`
   symlink to the runtime library before it ran.
   The UNVERIFIED list above stands unchanged.
+- Live roster persistence lane (branch
+  `feat/gpui-live-roster` over gpui `348c203`), from
+  the first live pairing on 13 Dec 2026: the history
+  sync delivered 193 conversations and the send path
+  worked, but the archive held zero chats and zero
+  messages afterwards, and a reconnect restored the
+  session to an empty roster (`chats=0`). The archive
+  attach was read-only (search, starred, history
+  page); nothing wrote the roster or the messages the
+  wire delivered, and nothing seeded the roster at
+  launch, although the roster crosses the wire only
+  inside the pairing history sync. `ArchiveAccess`
+  now also carries the roster read and the chat,
+  message, delete and rename writes, bound to the
+  real store in `store_archive`. Chat and message
+  upserts queue during a poll drain and flush as one
+  batch each at its end, roster rows first; the chat
+  row written resolves from the mirror, and the
+  mirror merge now keeps a known pin, archive, lock,
+  timer and unread count against an arrival upsert
+  that reports them false or unreported, the egui
+  `apply_chat_upsert` rule, so the phantom-row test
+  unarchives through `ArchiveChanged`, the
+  authoritative path. The roster seeds from the
+  archive at attach, before the writers stand, so the
+  seed does not rewrite what it read. Opening a chat
+  pages its archived history in before the unread
+  divider and the mark-read. An own text send files
+  its compose echo into the archive as Sending with
+  the roster row settled beside it, and the wire
+  confirmation or failure settles the archived
+  delivery rung, because no wire upsert echoes an
+  own send back; a live run proved that gap when a
+  confirmed send left the archive empty. Three new
+  tests lock the seed, the write-through with its
+  flag merge, the delete and rename settlements, and
+  the own-send echo. No i18n string changed and no
+  lookup site was added or removed, so the pin delta
+  is zero and the pins stand at 3086 checked and
+  7366 dotted, 1829 central keys and 574 GPUI-only.
+  Lane gate on the Upstash box folk-gpui-live
+  (healthy-mammoth-32181, https fetch of the pushed
+  branch): fmt `--all --check`, clippy `-p gpui-app
+  --all-targets -- -D warnings`, `cargo test -p
+  gpui-app` 1106 passed and 0 failed, and `cargo
+  check -p gpui-app --features whatsapp,archive`,
+  all exit 0. Live recovery on the restored gpui
+  slot, one text to the second number and an
+  older-page fetch anchored at it: the archive went
+  from zero chats to one chat holding ten messages,
+  four of them from the other side, and the headless
+  chat-list capture seeded from that archive painted
+  the one recovered row. The full 193-conversation
+  roster from the pairing sync is not recoverable
+  by reconnect and stands to be refiled at the next
+  pairing. Still UNVERIFIED: a fresh pairing history
+  burst filing through the batch writes, the seeded
+  roster and a paged conversation in a real GPU
+  window, a reply received from the second number,
+  title protection against a raw-identifier arrival
+  title in the mirror, on-demand older-page fetch
+  from the shell, Windows and macOS. The parity map
+  live items stand unchecked until the live evidence
+  lands.
+- Live roster flag write-through follow-up (same
+  branch, critic blocking on PR #659): flag, mute,
+  timer and read changes that landed without a
+  roster upsert of their own only moved the mirror,
+  so an archive, unpin, lock, mute or read followed
+  by a restart before the next upsert seeded the
+  old standing back from the archive. Every such
+  path now queues the resolved row, the egui
+  `persist_chat_row` rule: the authoritative
+  adopters, the local verbs, the failure restores,
+  the timed-mute expiry, the read-self receipt,
+  channel and community read, the incoming-message
+  unarchive and the media send echo. The entry now
+  carries the exact activity stamp in seconds
+  beside the display minutes, the egui
+  `session.times` standing, raised by seed, roster
+  upsert, filed message and own send and never
+  lowered, and a flag row writes that stamp whole:
+  it is never older than the stored row, so the
+  store guard admits the resolved preview and
+  unread, and it never moves the stored stamp, so
+  the chat keeps its place instead of jumping to
+  the top on a wall-clock write. Two tests lock it:
+  every adopt, local and restore path writes a row
+  carrying the odd-seconds seed stamp whole and the
+  restart seed keeps the settled standings, and a
+  real in-memory store restart proves the guard
+  admits the exact-stamp row where a
+  minutes-truncated row would resurrect the badge.
+  No i18n string changed, pins stand. Lane gate on
+  the Upstash box folk-upstash-84
+  (adapted-snail-30226, https fetch of the pushed
+  branch at `2a80c82`): fmt `--all --check`,
+  clippy `-p gpui-app --all-targets -- -D
+  warnings`, `cargo test -p gpui-app` 1107 passed
+  and 0 failed, `cargo check -p gpui-app
+  --features whatsapp,archive`, and the archive
+  feature store-restart test 1 passed, all exit 0.
+  Still UNVERIFIED: the flag standings across a
+  real restart in a GPU window, Windows and macOS.

@@ -148,6 +148,14 @@
 //! the shell can label the narrower scope. An archive read
 //! that fails answers empty and records its reason for
 //! `search_failure`, never painting as no results.
+//!
+//! The same attach carries the roster's persistence: the
+//! chat list crosses the wire only inside the pairing
+//! history sync, so chat and message upserts write through
+//! to the archive as they land and the roster seeds from
+//! it at launch. Without that pair a restart reconnects to
+//! an empty chat list and empty conversations, however
+//! complete the pairing sync was.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -207,13 +215,66 @@ pub type ArchivePage = Arc<
 /// the chat paged to its start.
 const ARCHIVE_PAGE: usize = 200;
 
-/// The archive reads together, as one host attach.
+/// The archived roster as the adapter consumes it: every
+/// chat row the archive holds, most recent first,
+/// mirroring `Store::chats`. The roster only crosses the
+/// wire inside the pairing history sync, so a restart
+/// stands on this read alone; without it the chat list
+/// comes back empty until live traffic recreates rows.
+pub type ArchiveRoster = Arc<dyn Fn() -> Result<Vec<backend::LiveChat>, String> + Send + Sync>;
+
+/// Roster rows into the archive in one batch, mirroring
+/// `Store::upsert_chats`: the pairing history sync lands
+/// as a burst, and one commit per row was the slowest
+/// part of linking in the egui profile. The adapter
+/// hands over each row as its mirror resolved it, never
+/// the raw wire row: an arrival upsert reports the flag
+/// fields it does not learn as false, and writing those
+/// would revert the pin, archive, lock, timer and mute
+/// the archive holds.
+pub type ArchiveChatWriter = Arc<dyn Fn(&[backend::LiveChat]) + Send + Sync>;
+
+/// Wire messages into the archive in one batch,
+/// mirroring `Store::upsert_messages` with the flag word
+/// each wire row itself states (starred, pinned); the
+/// store keeps the stored word as the floor, so
+/// archive-only bits survive the rewrite.
+pub type ArchiveMessageWriter = Arc<dyn Fn(&[backend::LiveMessage]) + Send + Sync>;
+
+/// One outgoing message's delivery rung into the
+/// archive, mirroring `Store::set_message_delivery`:
+/// the monotonic advance a send confirmation or failure
+/// settles, so a pending echo restored at launch reads
+/// as it settled, never as still sending.
+pub type ArchiveDeliveryWriter = Arc<dyn Fn(&str, &str, backend::DeliveryState) + Send + Sync>;
+
+/// One chat and its messages out of the archive,
+/// mirroring `Store::delete_chat`, so a deleted chat
+/// does not resurrect from the roster seed at restart.
+pub type ArchiveChatDeleter = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// One resolved chat title into the archive: the chat
+/// JID, the title, and whether the rename is
+/// authoritative (a saved contact renamed on a device)
+/// or a heal of a raw identifier, mirroring
+/// `Store::rename_chat_authoritative` and
+/// `Store::rename_chat`.
+pub type ArchiveChatRenamer = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
+
+/// The archive reads and writes together, as one host
+/// attach.
 #[derive(Clone)]
 pub struct ArchiveAccess {
     pub search: ArchiveSearch,
     pub day: ArchiveDaySearch,
     pub starred: ArchiveStarred,
     pub page: ArchivePage,
+    pub roster: ArchiveRoster,
+    pub save_chat: ArchiveChatWriter,
+    pub save_message: ArchiveMessageWriter,
+    pub save_delivery: ArchiveDeliveryWriter,
+    pub delete_chat: ArchiveChatDeleter,
+    pub rename_chat: ArchiveChatRenamer,
 }
 
 /// The account sets as the encrypted archive holds
@@ -444,19 +505,29 @@ fn archive_hit(hit: store::SearchHit) -> ArchiveHit {
     }
 }
 
-/// Binds the archive reads to one real
+/// Binds the archive reads and writes to one real
 /// [`store::Store`]: global search, jump to date, the
-/// starred rows, and the history page a jump outside
-/// the loaded rows pages in, sharing the one mutex the
-/// host opened.
+/// starred rows, the history page a jump outside the
+/// loaded rows pages in, the roster seed a restart
+/// stands on, and the chat and message writes that keep
+/// the archive the record of the roster, sharing the one
+/// mutex the host opened. A failed write is logged,
+/// never swallowed: a silently dropped roster write is
+/// a chat list that comes back empty at the next launch
+/// with no trace of why.
 #[cfg(feature = "archive")]
 #[must_use]
 pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAccess {
     let day_store = store.clone();
     let starred_store = store.clone();
     let page_store = store.clone();
+    let roster_store = store.clone();
+    let chat_store = store.clone();
+    let message_store = store.clone();
+    let delivery_store = store.clone();
+    let delete_store = store.clone();
     ArchiveAccess {
-        search: store_search(store),
+        search: store_search(store.clone()),
         day: Arc::new(move |start, end, limit| {
             day_store
                 .lock()
@@ -478,6 +549,61 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .messages_before(chat_jid, before_ts, before_id, limit)
                 .map_err(|error| error.to_string())
+        }),
+        roster: Arc::new(move || {
+            roster_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .chats()
+                .map_err(|error| error.to_string())
+        }),
+        save_chat: Arc::new(move |chats| {
+            let store = chat_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Err(error) = store.upsert_chats(chats) {
+                eprintln!("whatNext-gpui: archive chat write failed: {error}");
+            }
+        }),
+        save_message: Arc::new(move |messages| {
+            let rows: Vec<(backend::LiveMessage, i64)> = messages
+                .iter()
+                .map(|message| {
+                    let mut flags = 0;
+                    if message.starred {
+                        flags |= store::FLAG_STARRED;
+                    }
+                    if message.pinned {
+                        flags |= store::FLAG_PINNED_MESSAGE;
+                    }
+                    (message.clone(), flags)
+                })
+                .collect();
+            let store = message_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Err(error) = store.upsert_messages(&rows) {
+                eprintln!("whatNext-gpui: archive message write failed: {error}");
+            }
+        }),
+        save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+            let store = delivery_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Err(error) = store.set_message_delivery(chat_jid, message_id, delivery) {
+                eprintln!("whatNext-gpui: archive delivery write failed: {error}");
+            }
+        }),
+        delete_chat: Arc::new(move |chat_jid| {
+            let store = delete_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Err(error) = store.delete_chat(chat_jid) {
+                eprintln!("whatNext-gpui: archive chat delete failed: {error}");
+            }
+        }),
+        rename_chat: Arc::new(move |chat_jid, title, authoritative| {
+            let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let renamed = if authoritative {
+                store.rename_chat_authoritative(chat_jid, title)
+            } else {
+                store.rename_chat(chat_jid, title)
+            };
+            if let Err(error) = renamed {
+                eprintln!("whatNext-gpui: archive chat rename failed: {error}");
+            }
         }),
     }
 }
@@ -1124,6 +1250,19 @@ struct ChatEntry {
     /// when a timed mute simply runs out, so the poll
     /// lifts it locally at the end, the egui tick rule.
     mute_until: i64,
+    /// Newest activity in unix seconds, the exact stamp
+    /// behind `chat.last_activity`'s whole minutes: the
+    /// seed row's own timestamp, raised by every roster
+    /// upsert, filed message and own send to the newest
+    /// stamp the mirror has resolved, the egui
+    /// `session.times` standing. A flag-only archive
+    /// write carries it whole, so the store's preview
+    /// and unread guard (`excluded.timestamp >=
+    /// chats.timestamp`) admits the resolved row
+    /// without moving the stored stamp, and a restart
+    /// seed can neither resurrect the old flag or badge
+    /// nor jump the chat to the top of the list.
+    timestamp: i64,
     /// Presence line from the last presence event, empty until
     /// one arrives. The roster row carries no presence.
     presence: String,
@@ -2263,6 +2402,34 @@ pub struct LiveBackend {
     /// History-page archive read, attached with `search`:
     /// the page a jump outside the loaded rows files in.
     page_search: Option<ArchivePage>,
+    /// Roster-row archive write, attached with `search`:
+    /// every chat upsert the mirror resolves files here,
+    /// so the next launch seeds the roster the pairing
+    /// history sync delivered once and never repeats.
+    archive_save_chat: Option<ArchiveChatWriter>,
+    /// Wire-message archive write, attached with
+    /// `search`: history and live arrivals file here, so
+    /// opening a chat after a restart pages its real
+    /// history in instead of an empty stream.
+    archive_save_message: Option<ArchiveMessageWriter>,
+    /// Delivery-rung archive write, attached with
+    /// `search`.
+    archive_save_delivery: Option<ArchiveDeliveryWriter>,
+    /// Chat archive delete, attached with `search`.
+    archive_delete_chat: Option<ArchiveChatDeleter>,
+    /// Chat-title archive rename, attached with `search`.
+    archive_rename_chat: Option<ArchiveChatRenamer>,
+    /// Roster rows queued for the next archive batch:
+    /// one poll drains the pairing history burst whole,
+    /// and the batch flushes as one commit at its end.
+    archive_pending_chats: Vec<LiveChat>,
+    /// Wire messages queued for the next archive batch,
+    /// flushed with the roster rows.
+    archive_pending_messages: Vec<LiveMessage>,
+    /// Whether a poll drain is standing: writes queue
+    /// while it stands and flush when it ends; an upsert
+    /// outside a drain writes through at once.
+    archive_batching: bool,
     /// Chats whose archive a page read already exhausted,
     /// by JID: the egui `paged_to_start` latch, so a jump
     /// target the archive does not hold costs one latched
@@ -2430,6 +2597,14 @@ impl LiveBackend {
             day_search: None,
             starred_search: None,
             page_search: None,
+            archive_save_chat: None,
+            archive_save_message: None,
+            archive_save_delivery: None,
+            archive_delete_chat: None,
+            archive_rename_chat: None,
+            archive_pending_chats: Vec::new(),
+            archive_pending_messages: Vec::new(),
+            archive_batching: false,
             archive_paged_to_start: HashSet::new(),
             search_failure: Mutex::new(None),
             archive_star_targets: Mutex::new(HashMap::new()),
@@ -2465,16 +2640,36 @@ impl LiveBackend {
         self
     }
 
-    /// Attaches the archive reads (see
+    /// Attaches the archive reads and writes (see
     /// [`store_archive`]): global search, jump to date,
     /// the starred rows, and the history page stand on
-    /// the archive whole.
+    /// the archive whole, the roster seeds from it, and
+    /// chat and message upserts write through to it.
+    /// The seed runs before the writers attach, so
+    /// filing the archived rows back into the mirror
+    /// does not rewrite the archive it just read; a row
+    /// the session already holds stands over the seed.
+    /// A failed roster read records its reason like a
+    /// failed search read, never painting as an empty
+    /// account.
     #[must_use]
     pub fn with_archive(mut self, access: ArchiveAccess) -> Self {
         self.search = Some(access.search);
         self.day_search = Some(access.day);
         self.starred_search = Some(access.starred);
         self.page_search = Some(access.page);
+        if let Some(roster) = self.archive_read((access.roster)()) {
+            for chat in roster {
+                if !self.chats.contains_key(&chat.jid) {
+                    self.upsert_chat(chat);
+                }
+            }
+        }
+        self.archive_save_chat = Some(access.save_chat);
+        self.archive_save_message = Some(access.save_message);
+        self.archive_save_delivery = Some(access.save_delivery);
+        self.archive_delete_chat = Some(access.delete_chat);
+        self.archive_rename_chat = Some(access.rename_chat);
         self
     }
 
@@ -3034,6 +3229,25 @@ impl LiveBackend {
         }
     }
 
+    /// Flushes the queued archive writes as one batch
+    /// each: roster rows first, then messages, the order
+    /// the immediate writes produced before batching, so
+    /// a message row never lands ahead of its chat row.
+    fn flush_archive_writes(&mut self) {
+        if !self.archive_pending_chats.is_empty() {
+            let chats = std::mem::take(&mut self.archive_pending_chats);
+            if let Some(save_chat) = &self.archive_save_chat {
+                save_chat(&chats);
+            }
+        }
+        if !self.archive_pending_messages.is_empty() {
+            let messages = std::mem::take(&mut self.archive_pending_messages);
+            if let Some(save_message) = &self.archive_save_message {
+                save_message(&messages);
+            }
+        }
+    }
+
     /// Archive hits as port hits, oldest first (the archive
     /// answers newest first). Identities intern through the
     /// same table wire messages use, so a hit and its cached
@@ -3150,6 +3364,7 @@ impl LiveBackend {
                 entry.mute_until = 0;
             }
             self.push_chat_upsert(&jid);
+            self.queue_resolved_chat_row(&jid);
         }
         // A typing mark past its freshness window lifts
         // locally, the egui six-second rule: the stop
@@ -3172,6 +3387,7 @@ impl LiveBackend {
             self.push_chat_upsert(&jid);
         }
         let mut applied = 0;
+        self.archive_batching = true;
         loop {
             match self.events_rx.try_recv() {
                 Ok(event) => {
@@ -3189,6 +3405,8 @@ impl LiveBackend {
                 }
             }
         }
+        self.archive_batching = false;
+        self.flush_archive_writes();
         // The egui frame rule: a handover that failed
         // to leave retries on the next poll, marker
         // unset until it actually goes.
@@ -3541,12 +3759,16 @@ impl LiveBackend {
                     self.settle_community(CommunityActionKind::JoinByLink, None, true, None);
                 }
             }
-            WireEvent::ChatRenamed { chat_jid, title, .. } => {
+            WireEvent::ChatRenamed { chat_jid, title, authoritative } => {
                 // A direct chat's title is the contact's
                 // name and joins the directory; a channel
                 // or group title is not a person.
                 if chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid") {
                     self.learn_name(&chat_jid, &title);
+                }
+                self.flush_archive_writes();
+                if let Some(rename_chat) = &self.archive_rename_chat {
+                    rename_chat(&chat_jid, &title, authoritative);
                 }
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.name = title;
@@ -3572,6 +3794,13 @@ impl LiveBackend {
                     self.persist_drafts();
                 }
                 self.pending_leave.remove(&chat_jid);
+                // The archive row and its messages leave
+                // with the chat, or the roster seed would
+                // resurrect a deleted chat at restart.
+                self.flush_archive_writes();
+                if let Some(delete_chat) = &self.archive_delete_chat {
+                    delete_chat(&chat_jid);
+                }
                 self.chats.remove(&chat_jid);
                 // The chat's messages leave the mirror
                 // whole, receipt histories with them, the
@@ -3711,6 +3940,15 @@ impl LiveBackend {
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
             WireEvent::MessageSent { chat_jid, message_id, link_preview, .. } => {
                 let id = self.ids().message(&chat_jid, &message_id);
+                // The confirmation settles the archived
+                // echo's delivery rung, so a restart reads
+                // it as sent, never as still sending. Queued
+                // writes flush first: the echo row must stand
+                // before its rung advances.
+                self.flush_archive_writes();
+                if let Some(save_delivery) = &self.archive_save_delivery {
+                    save_delivery(&chat_jid, &message_id, DeliveryState::Sent);
+                }
                 if let Some(message) = self.messages.get_mut(&(chat_jid.clone(), message_id)) {
                     if matches!(message.status, MessageStatus::Sending | MessageStatus::Failed) {
                         message.status = MessageStatus::Sent;
@@ -3727,6 +3965,10 @@ impl LiveBackend {
                 self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
             }
             WireEvent::MessageSendFailed { chat_jid, message_id, failure } => {
+                self.flush_archive_writes();
+                if let Some(save_delivery) = &self.archive_save_delivery {
+                    save_delivery(&chat_jid, &message_id, DeliveryState::Failed);
+                }
                 if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
                     message.status = MessageStatus::Failed;
                 }
@@ -4188,11 +4430,13 @@ impl LiveBackend {
                 let painted = standing.unwrap_or(unread_count);
                 self.update_chat(&chat_jid, |chat| chat.set_unread_count(painted));
                 self.refresh_mention_count(&chat_jid);
+                self.queue_resolved_chat_row(&chat_jid);
             }
             WireEvent::MarkUnreadFailed { chat_jid, message } => {
                 if let Some(previous) = queue_fail(&mut self.pending_reads, &chat_jid) {
                     self.update_chat(&chat_jid, |chat| chat.set_unread_count(previous));
                     self.refresh_mention_count(&chat_jid);
+                    self.queue_resolved_chat_row(&chat_jid);
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -4298,6 +4542,7 @@ impl LiveBackend {
                     entry.ephemeral_secs = painted;
                 }
                 self.update_chat(&chat_jid, |chat| chat.disappearing_secs = painted);
+                self.queue_resolved_chat_row(&chat_jid);
             }
             WireEvent::DisappearingTimerFailed { chat_jid, message } => {
                 if let Some(previous) = queue_fail(&mut self.pending_timers, &chat_jid) {
@@ -4305,6 +4550,7 @@ impl LiveBackend {
                         entry.ephemeral_secs = previous;
                     }
                     self.update_chat(&chat_jid, |chat| chat.disappearing_secs = previous);
+                    self.queue_resolved_chat_row(&chat_jid);
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
@@ -6948,6 +7194,7 @@ impl LiveBackend {
             ChatFlag::Pinned => chat.pinned = painted,
             ChatFlag::Locked => chat.locked = painted,
         });
+        self.queue_resolved_chat_row(chat_jid);
     }
 
     /// Restores a chat flag after its write failed,
@@ -6961,6 +7208,7 @@ impl LiveBackend {
                 ChatFlag::Pinned => chat.pinned = previous,
                 ChatFlag::Locked => chat.locked = previous,
             });
+            self.queue_resolved_chat_row(chat_jid);
         }
     }
 
@@ -6977,6 +7225,7 @@ impl LiveBackend {
             entry.mute_until = until;
         }
         self.push_chat_upsert(chat_jid);
+        self.queue_resolved_chat_row(chat_jid);
     }
 
     /// Restores the mute standing after its write
@@ -6990,6 +7239,7 @@ impl LiveBackend {
                 entry.mute_until = until;
             }
             self.push_chat_upsert(chat_jid);
+            self.queue_resolved_chat_row(chat_jid);
         }
     }
 
@@ -7209,14 +7459,23 @@ impl LiveBackend {
         let id = self.ids().chat(&live.jid);
         let previous = self.chats.get(&live.jid);
         let favorite = previous.is_some_and(|entry| entry.chat.favorite);
+        // An unreported unread count reports zero without
+        // knowing it: the known count survives, the
+        // contract's merge rule, because read changes
+        // arrive as their own event. A history row carries
+        // the payload's own count whole.
+        let unread = if live.unread_reported || live.from_history {
+            live.unread
+        } else {
+            previous.map_or(live.unread, |entry| entry.chat.unread_count)
+        };
         // The roster row carries no mention count: the
         // badge derives from the filed unread tail, and
         // a tail that cannot be derived yet keeps the
         // standing count capped at the reported unread.
-        let mention_count =
-            self.derive_mention_count(&live.jid, live.unread).unwrap_or_else(|| {
-                previous.map_or(0, |entry| entry.chat.mention_count.min(live.unread))
-            });
+        let mention_count = self
+            .derive_mention_count(&live.jid, unread)
+            .unwrap_or_else(|| previous.map_or(0, |entry| entry.chat.mention_count.min(unread)));
         let presence = previous.map_or_else(String::new, |entry| entry.presence.clone());
         let typing = previous.is_some_and(|entry| entry.typing);
         let typing_until = previous.and_then(|entry| entry.typing_until);
@@ -7231,11 +7490,40 @@ impl LiveBackend {
         let avatar_asked = previous.is_some_and(|entry| entry.avatar_asked);
         let avatar_missing = previous.is_some_and(|entry| entry.avatar_missing);
         let picture_id = previous.and_then(|entry| entry.picture_id.clone());
+        // The exact activity stamp never moves
+        // backwards: a stale upsert keeps the newest
+        // stamp the mirror resolved, the egui times
+        // merge, so a later flag write still passes
+        // the store guard whole.
+        let timestamp =
+            previous.map_or(live.timestamp, |entry| entry.timestamp.max(live.timestamp));
         let (muted, mute_until) = Self::protect_mute(
             (live.muted, live.mute_until),
             previous.map(|entry| (entry.chat.muted, entry.mute_until)),
             now_unix_seconds(),
         );
+        // The flag fields an arrival upsert does not learn
+        // from the wire report false, and the timer and an
+        // unreported unread count report zero: the known
+        // standing survives those, the contract's merge
+        // rule, because pin, archive, lock, timer and read
+        // changes arrive as their own events. A history
+        // row carries the payload's own standings whole.
+        let keep = |reported: bool, known: Option<bool>| {
+            if reported || live.from_history {
+                reported
+            } else {
+                known.unwrap_or(reported)
+            }
+        };
+        let pinned = keep(live.pinned, previous.map(|entry| entry.chat.pinned));
+        let archived = keep(live.archived, previous.map(|entry| entry.chat.archived));
+        let locked = keep(live.locked, previous.map(|entry| entry.chat.locked));
+        let ephemeral_secs = if live.ephemeral_secs != 0 || live.from_history {
+            live.ephemeral_secs
+        } else {
+            previous.map_or(0, |entry| entry.ephemeral_secs)
+        };
         // The preview fields name the chat's newest
         // activity: a stale upsert (an older page, a
         // replayed chunk) carries the preview of its
@@ -7278,24 +7566,25 @@ impl LiveBackend {
                 // number), never the display name.
                 meta_ai: is_meta_ai_jid(&live.jid),
                 verified: self.chat_verified(&live.jid, live.kind),
-                unread_count: live.unread,
+                unread_count: unread,
                 mention_count,
-                pinned: live.pinned,
-                archived: live.archived,
+                pinned,
+                archived,
                 muted,
                 favorite,
-                locked: live.locked,
+                locked,
                 blocked: self.blocked_jids.contains(&live.jid),
                 saved: self.chat_saved(&live.jid),
                 own: self.chat_own(&live.jid, live.kind),
-                disappearing_secs: live.ephemeral_secs,
+                disappearing_secs: ephemeral_secs,
                 last_activity: minutes(live.timestamp),
             },
             wire_kind: live.kind,
-            parent_jid: live.parent_jid,
+            parent_jid: live.parent_jid.clone(),
             is_parent: live.is_parent,
-            ephemeral_secs: live.ephemeral_secs,
+            ephemeral_secs,
             mute_until,
+            timestamp,
             presence,
             typing,
             typing_until,
@@ -7307,8 +7596,70 @@ impl LiveBackend {
         };
         entry.refresh_subtitle();
         let snapshot = entry.chat.clone();
+        let jid = live.jid.clone();
         self.chats.insert(live.jid, entry);
+        self.queue_archive_chat_row(&jid, live.timestamp, live.from_history);
         self.pending.push(PortEvent::ChatUpserted(snapshot));
+    }
+
+    /// Queues one chat's archive row as the mirror
+    /// resolved it, the egui flush rule: the flag fields,
+    /// preview and unread the mirror settled stand over
+    /// any raw wire row, whose unlearned fields report
+    /// false and would revert the archive's standings.
+    /// The caller's timestamp stands whole; the store's
+    /// own stamp guard keeps a stale row from moving the
+    /// preview backwards.
+    fn queue_archive_chat_row(&mut self, jid: &str, timestamp: i64, from_history: bool) {
+        if self.archive_save_chat.is_none() {
+            return;
+        }
+        let Some(entry) = self.chats.get(jid) else {
+            return;
+        };
+        self.archive_pending_chats.push(LiveChat {
+            jid: jid.to_owned(),
+            title: entry.chat.name.clone(),
+            kind: entry.wire_kind,
+            preview: entry.chat.preview.clone(),
+            preview_sender: entry.chat.preview_sender.clone(),
+            timestamp,
+            unread: entry.chat.unread_count,
+            unread_reported: true,
+            archived: entry.chat.archived,
+            locked: entry.chat.locked,
+            pinned: entry.chat.pinned,
+            ephemeral_secs: entry.ephemeral_secs,
+            muted: entry.chat.muted,
+            mute_until: entry.mute_until,
+            parent_jid: entry.parent_jid.clone(),
+            is_parent: entry.is_parent,
+            from_history,
+        });
+        if !self.archive_batching {
+            self.flush_archive_writes();
+        }
+    }
+
+    /// Queues one chat's archive row after a change
+    /// that arrived without a roster upsert of its own
+    /// (a flag, mute, timer or read change, local or
+    /// reported, and each one's failure restore): the
+    /// egui `persist_chat_row` write-through, without
+    /// which a restart seed resurrects the standing
+    /// the archive still holds. The row carries the
+    /// entry's exact activity stamp in seconds, never
+    /// the display minutes and never the wall clock:
+    /// the stamp is the newest the mirror resolved for
+    /// the chat, so it is never older than the stored
+    /// row and the store guard admits the resolved
+    /// preview and unread, while the stored stamp
+    /// itself stands and the chat keeps its place.
+    fn queue_resolved_chat_row(&mut self, jid: &str) {
+        let Some(timestamp) = self.chats.get(jid).map(|entry| entry.timestamp) else {
+            return;
+        };
+        self.queue_archive_chat_row(jid, timestamp, false);
     }
 
     fn upsert_message(&mut self, live: LiveMessage) {
@@ -7325,6 +7676,17 @@ impl LiveBackend {
     fn upsert_message_inner(&mut self, live: LiveMessage, archive_flags: Option<i64>) {
         if live.chat_jid == STATUS_BROADCAST_JID {
             return;
+        }
+        // A wire arrival files into the archive whole, so
+        // the history the pairing sync delivered and every
+        // message since survive the restart that never
+        // replays them. A row paged in from the archive
+        // already stands there and writes nothing back.
+        if archive_flags.is_none() && self.archive_save_message.is_some() {
+            self.archive_pending_messages.push(live.clone());
+            if !self.archive_batching {
+                self.flush_archive_writes();
+            }
         }
         self.record_verified_assertion(&live);
         let chat_id = self.ids().chat(&live.chat_jid);
@@ -7377,6 +7739,7 @@ impl LiveBackend {
                 is_parent: false,
                 ephemeral_secs: 0,
                 mute_until: 0,
+                timestamp: live.timestamp,
                 presence: String::new(),
                 typing: false,
                 typing_until: None,
@@ -7859,6 +8222,7 @@ impl LiveBackend {
             if activity > entry.chat.last_activity {
                 entry.chat.last_activity = activity;
             }
+            entry.timestamp = entry.timestamp.max(live.timestamp);
         }
         // Keep chats archived off: a new incoming
         // message brings an archived chat back to the
@@ -7874,6 +8238,7 @@ impl LiveBackend {
             && self.chats.get(&live.chat_jid).is_some_and(|entry| entry.chat.archived)
         {
             self.update_chat(&live.chat_jid, |chat| chat.archived = false);
+            self.queue_resolved_chat_row(&live.chat_jid);
         }
     }
 
@@ -8421,6 +8786,7 @@ impl LiveBackend {
             // Read on another of the account's own devices: the
             // chat's unread state follows.
             self.update_chat(chat_jid, |chat| chat.set_unread_count(0));
+            self.queue_resolved_chat_row(chat_jid);
         }
     }
 
@@ -10002,7 +10368,13 @@ impl LiveBackend {
             entry.chat.archived = false;
             entry.chat.preview = preview;
             entry.chat.preview_sender = None;
+            entry.timestamp = entry.timestamp.max(now);
         }
+        // The roster row settles in the archive with
+        // the send, the text send's rule: the echo
+        // unarchives and clears the badge, and a
+        // restart must not resurrect either.
+        self.queue_archive_chat_row(jid, now, false);
         self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(jid);
         id
@@ -10225,6 +10597,7 @@ impl BackendPort for LiveBackend {
             }
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10240,6 +10613,7 @@ impl BackendPort for LiveBackend {
             entry.chat.set_unread_count(entry.chat.unread_count.max(1));
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10259,6 +10633,7 @@ impl BackendPort for LiveBackend {
             entry.chat.archived = archived;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10281,6 +10656,7 @@ impl BackendPort for LiveBackend {
             entry.mute_until = 0;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10316,6 +10692,7 @@ impl BackendPort for LiveBackend {
             entry.mute_until = until.unwrap_or(0);
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10340,6 +10717,7 @@ impl BackendPort for LiveBackend {
             entry.chat.pinned = pinned;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10375,6 +10753,7 @@ impl BackendPort for LiveBackend {
             entry.chat.locked = locked;
         }
         self.push_chat_upsert(&jid);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10488,6 +10867,7 @@ impl BackendPort for LiveBackend {
             entry.ephemeral_secs = secs;
         }
         self.update_chat(&jid, |chat| chat.disappearing_secs = secs);
+        self.queue_resolved_chat_row(&jid);
         Ok(())
     }
 
@@ -10890,7 +11270,29 @@ impl BackendPort for LiveBackend {
                 location_coords: None,
             },
         );
-        self.messages.insert(key, message);
+        self.messages.insert(key.clone(), message);
+        // The pending echo files into the archive before
+        // the send can resolve, the egui rule: no wire
+        // upsert echoes an own send back, so without this
+        // write the message exists only in memory and
+        // vanishes on restart. It stands as Sending until
+        // the confirmation settles its delivery rung.
+        if self.archive_save_message.is_some() {
+            let mut archived =
+                LiveMessage::text(key.1.clone(), jid.clone(), None, body.to_owned(), now, true);
+            archived.delivery = Some(DeliveryState::Sending);
+            archived.mentions = mentions.to_vec();
+            archived.quoted_sender = quote.as_ref().map(|(_, sender, _, _)| sender.clone());
+            archived.quoted_body = quote.as_ref().map(|(_, _, _, excerpt)| excerpt.clone());
+            archived.quoted_id = quote.as_ref().map(|(_, _, quoted, _)| quoted.message_id.clone());
+            if ephemeral_secs > 0 {
+                archived.expires_at = now + i64::from(ephemeral_secs);
+            }
+            self.archive_pending_messages.push(archived);
+            if !self.archive_batching {
+                self.flush_archive_writes();
+            }
+        }
         // The sent draft leaves the persisted set with
         // the send, restored copy included, or a restart
         // would resurrect it, the egui rule.
@@ -10906,7 +11308,13 @@ impl BackendPort for LiveBackend {
             entry.chat.archived = false;
             entry.chat.preview = body.to_owned();
             entry.chat.preview_sender = None;
+            entry.timestamp = entry.timestamp.max(now);
         }
+        // The roster row settles in the archive with the
+        // send, so a restart restores this chat at the top
+        // with its own preview, not wherever the last wire
+        // upsert left it.
+        self.queue_archive_chat_row(&jid, now, false);
         self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(&jid);
         Ok(id)
@@ -12899,6 +13307,7 @@ impl BackendPort for LiveBackend {
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.set_unread_count(0);
         }
+        self.queue_resolved_chat_row(&jid);
         if let Some(entry) = self.channels.get_mut(&jid) {
             entry.channel.unread_count = 0;
         }
@@ -13924,6 +14333,7 @@ impl BackendPort for LiveBackend {
             if let Some(entry) = self.chats.get_mut(subgroup) {
                 entry.chat.set_unread_count(0);
             }
+            self.queue_resolved_chat_row(subgroup);
         }
         if let Some(snapshot) = self.community_snapshot(&jid) {
             self.pending.push(PortEvent::CommunityUpdated(snapshot));
@@ -15330,6 +15740,7 @@ impl BackendPort for LiveBackend {
                 is_parent: false,
                 ephemeral_secs: 0,
                 mute_until: 0,
+                timestamp: 0,
                 presence: String::new(),
                 typing: false,
                 typing_until: None,
@@ -15371,6 +15782,23 @@ mod tests {
         let (cmd_tx, cmd_rx) = channel();
         let (_evt_tx, evt_rx) = channel();
         (LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx }), cmd_rx)
+    }
+
+    /// An archive that holds nothing and files nothing:
+    /// the base a test overrides one closure of.
+    fn archive_access() -> ArchiveAccess {
+        ArchiveAccess {
+            search: Arc::new(|_query, _limit| Ok(Vec::new())),
+            day: Arc::new(|_start, _end, _limit| Ok(Vec::new())),
+            starred: Arc::new(|| Ok(Vec::new())),
+            page: Arc::new(|_chat_jid, _before_ts, _before_id, _limit| Ok(Vec::new())),
+            roster: Arc::new(|| Ok(Vec::new())),
+            save_chat: Arc::new(|_chats| {}),
+            save_message: Arc::new(|_messages| {}),
+            save_delivery: Arc::new(|_chat_jid, _message_id, _delivery| {}),
+            delete_chat: Arc::new(|_chat_jid| {}),
+            rename_chat: Arc::new(|_chat_jid, _title, _authoritative| {}),
+        }
     }
 
     fn live_chat(jid: &str, title: &str, kind: LiveChatKind, timestamp: i64) -> LiveChat {
@@ -17141,9 +17569,14 @@ mod tests {
         live.apply_wire_event(WireEvent::ChatUpsert(phantom));
         assert_eq!(live.chats(ChatFilter::Archived, "").len(), 1);
         assert_eq!(live.chats(ChatFilter::All, "never").len(), 1);
-        let mut unarchived = live_chat(DM, "Never Messaged", LiveChatKind::Dm, 1_700_000_400);
-        unarchived.preview = "Messages and calls are now end-to-end encrypted.".to_owned();
-        live.apply_wire_event(WireEvent::ChatUpsert(unarchived));
+        // Unarchiving arrives as its own authoritative
+        // event: an arrival upsert reports archived false
+        // without knowing it and must not unarchive, the
+        // egui merge rule.
+        live.apply_wire_event(WireEvent::ArchiveChanged {
+            chat_jid: DM.to_owned(),
+            archived: false,
+        });
         assert!(live.chats(ChatFilter::All, "").is_empty());
         live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
             "m1",
@@ -20201,11 +20634,14 @@ mod tests {
         live.apply_wire_event(WireEvent::ChatUpsert(archived_roster));
         assert!(live.channels()[0].archived);
         assert_eq!(live.channel_unread_count(), 0);
-        let mut restored_roster =
-            live_chat(CHANNEL, "City News", LiveChatKind::Channel, 1_700_000_100);
-        restored_roster.unread = 4;
-        restored_roster.preview = "Announcement".to_owned();
-        live.apply_wire_event(WireEvent::ChatUpsert(restored_roster));
+        // Restoring arrives as its own authoritative
+        // event: an arrival upsert reports archived
+        // false without knowing it and must not
+        // unarchive, the egui merge rule.
+        live.apply_wire_event(WireEvent::ArchiveChanged {
+            chat_jid: CHANNEL.to_owned(),
+            archived: false,
+        });
         assert!(!live.channels()[0].archived);
         assert_eq!(live.channel_unread_count(), 4);
         live.set_channel_muted(channels[0].id, true).unwrap();
@@ -22243,6 +22679,7 @@ mod tests {
                 )])
             }),
             page: Arc::new(|_chat_jid, _before_ts, _before_id, _limit| Ok(Vec::new())),
+            ..archive_access()
         };
         let mut live = live.with_archive(access);
         let starred = live.starred_messages();
@@ -22319,6 +22756,7 @@ mod tests {
                 }
                 Ok(page)
             }),
+            ..archive_access()
         };
         let mut live = live.with_archive(access);
         assert!(live.page_chat_fully(chat_id), "the archive rows file in");
@@ -22362,6 +22800,7 @@ mod tests {
                     )])
                 }
             }),
+            ..archive_access()
         };
         let mut live = live.with_archive(access);
         assert!(!live.page_chat_fully(chat_id), "the failed page files nothing");
@@ -22369,6 +22808,337 @@ mod tests {
         assert!(live.page_chat_fully(chat_id), "the next jump retries the page");
         assert_eq!(live.search_failure(), None, "success clears the failure");
         assert_eq!(live.messages(chat_id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_roster_seeds_from_the_archive_and_upserts_write_through() {
+        // The restart shape: no history sync replays, so
+        // the chat list stands on the archive seed alone,
+        // and filing the seed does not rewrite the rows it
+        // just read.
+        let saved_chats = Arc::new(Mutex::new(Vec::new()));
+        let saved_messages = Arc::new(Mutex::new(Vec::new()));
+        let chat_sink = saved_chats.clone();
+        let message_sink = saved_messages.clone();
+        let mut archived = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
+        archived.unread = 2;
+        archived.pinned = true;
+        let access = ArchiveAccess {
+            roster: Arc::new(move || Ok(vec![archived.clone()])),
+            save_chat: Arc::new(move |chats| {
+                chat_sink.lock().unwrap().extend(chats.iter().cloned());
+            }),
+            save_message: Arc::new(move |messages| {
+                message_sink.lock().unwrap().extend(messages.iter().cloned());
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        let snapshot = live.snapshot();
+        assert_eq!(snapshot.chats().len(), 1, "the archived roster paints at launch");
+        assert_eq!(snapshot.chats()[0].name, "Sarah Miller");
+        assert_eq!(snapshot.chats()[0].unread_count, 2);
+        assert!(snapshot.chats()[0].pinned);
+        assert!(
+            saved_chats.lock().unwrap().is_empty(),
+            "the seed does not rewrite the archive it read"
+        );
+        // A live arrival upsert reports the flags it does
+        // not learn as false and the unread as unreported:
+        // the seeded standings survive in the mirror and
+        // in the row written back.
+        let mut arrival = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_600);
+        arrival.preview = "new words".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(arrival));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "new words",
+            1_700_000_600,
+            false,
+        )));
+        let snapshot = live.snapshot();
+        let chat = &snapshot.chats()[0];
+        assert!(chat.pinned, "an arrival upsert never unpins");
+        assert_eq!(chat.unread_count, 2, "an unreported count never clears the badge");
+        let rows = saved_chats.lock().unwrap();
+        assert_eq!(rows.len(), 1, "the arrival row writes through once");
+        assert!(rows[0].pinned, "the archive row resolves from the mirror");
+        assert_eq!(rows[0].unread, 2);
+        assert_eq!(rows[0].preview, "new words");
+        let messages = saved_messages.lock().unwrap();
+        assert_eq!(messages.len(), 1, "the wire message files into the archive");
+        assert_eq!(messages[0].id, "m2");
+    }
+
+    #[test]
+    fn flag_changes_write_through_and_the_restart_seed_keeps_them() {
+        // Every flag, mute, timer and read change that
+        // lands without a roster upsert of its own, local
+        // or reported and each failure restore beside it,
+        // writes the resolved row through: a restart
+        // before any new upsert must seed the standing
+        // the mirror settled, never the one the archive
+        // still held. The seed stamp carries odd seconds
+        // inside its minute, so a row written from the
+        // display minutes would read older than the
+        // stored row and the store guard would refuse
+        // its unread; every written row must carry the
+        // exact stamp whole, and never the wall clock,
+        // which would jump the chat to the top.
+        const STAMP: i64 = 1_700_000_345;
+        let saved_chats: Arc<Mutex<Vec<LiveChat>>> = Arc::new(Mutex::new(Vec::new()));
+        let chat_sink = saved_chats.clone();
+        let mut seed = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, STAMP);
+        seed.unread = 2;
+        seed.pinned = true;
+        seed.archived = true;
+        seed.locked = true;
+        seed.muted = true;
+        seed.mute_until = STAMP + 3_600;
+        seed.ephemeral_secs = 86_400;
+        let access = ArchiveAccess {
+            roster: Arc::new(move || Ok(vec![seed.clone()])),
+            save_chat: Arc::new(move |chats| {
+                chat_sink.lock().unwrap().extend(chats.iter().cloned());
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        assert!(saved_chats.lock().unwrap().is_empty(), "the seed writes nothing back");
+        // The authoritative reports settle each standing.
+        live.apply_wire_event(WireEvent::ArchiveChanged {
+            chat_jid: DM.to_owned(),
+            archived: false,
+        });
+        live.apply_wire_event(WireEvent::PinChanged { chat_jid: DM.to_owned(), pinned: false });
+        live.apply_wire_event(WireEvent::LockChanged { chat_jid: DM.to_owned(), locked: false });
+        live.apply_wire_event(WireEvent::MuteChanged {
+            chat_jid: DM.to_owned(),
+            muted: false,
+            mute_until: 0,
+        });
+        live.apply_wire_event(WireEvent::ChatReadChanged {
+            chat_jid: DM.to_owned(),
+            read: true,
+            unread_count: 0,
+        });
+        live.apply_wire_event(WireEvent::DisappearingChanged {
+            chat_jid: DM.to_owned(),
+            duration_secs: 3_600,
+        });
+        {
+            let rows = saved_chats.lock().unwrap();
+            assert_eq!(rows.len(), 6, "each report writes its row through");
+            let last = rows.last().unwrap();
+            assert!(!last.archived && !last.pinned && !last.locked && !last.muted);
+            assert_eq!(last.mute_until, 0);
+            assert_eq!(last.unread, 0, "the read badge settles in the archive");
+            assert_eq!(last.ephemeral_secs, 3_600);
+        }
+        // The local verbs settle theirs, and the failure
+        // restores settle back.
+        live.mark_unread(chat_id).unwrap();
+        live.apply_wire_event(WireEvent::MarkUnreadFailed {
+            chat_jid: DM.to_owned(),
+            message: "refused".to_owned(),
+        });
+        assert_eq!(saved_chats.lock().unwrap().last().unwrap().unread, 0, "the restore writes");
+        live.mark_unread(chat_id).unwrap();
+        live.mark_read(chat_id).unwrap();
+        live.set_pinned(chat_id, true).unwrap();
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Pin,
+            message: "refused".to_owned(),
+        });
+        assert!(!saved_chats.lock().unwrap().last().unwrap().pinned, "the unpin restore writes");
+        live.set_muted(chat_id, true).unwrap();
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Mute,
+            message: "refused".to_owned(),
+        });
+        assert!(!saved_chats.lock().unwrap().last().unwrap().muted, "the unmute restore writes");
+        live.set_archived(chat_id, true).unwrap();
+        live.set_locked(chat_id, true).unwrap();
+        live.set_disappearing_timer(chat_id, 7_200).unwrap();
+        let rows = saved_chats.lock().unwrap().clone();
+        assert!(
+            rows.iter().all(|row| row.timestamp == STAMP),
+            "every flag row carries the exact activity stamp, never minutes or the wall clock"
+        );
+        assert!(
+            rows.iter().all(|row| row.preview == "recent words"),
+            "the preview stands through every flag write"
+        );
+        // The restart: the seed stands on the last
+        // written row alone, no upsert replayed.
+        let last = rows.last().unwrap().clone();
+        assert!(last.archived && last.locked && !last.pinned && !last.muted);
+        assert_eq!(last.unread, 0);
+        assert_eq!(last.ephemeral_secs, 7_200);
+        let access =
+            ArchiveAccess { roster: Arc::new(move || Ok(vec![last.clone()])), ..archive_access() };
+        let (live, _cmd_rx) = manual();
+        let live = live.with_archive(access);
+        let chat = live.chat(live.chat_id_for_jid(DM).unwrap()).unwrap();
+        assert!(chat.archived && chat.locked, "the seed keeps the settled flags");
+        assert!(!chat.pinned && !chat.muted, "no settled flag resurrects");
+        assert_eq!(chat.unread_count, 0, "the cleared badge stays cleared");
+        assert_eq!(chat.disappearing_secs, 7_200);
+        assert_eq!(chat.last_activity, minutes(STAMP), "the chat keeps its place");
+    }
+
+    #[cfg(feature = "archive")]
+    #[test]
+    fn flag_write_through_survives_a_real_store_restart() {
+        // The store guard whole: the stored row's stamp
+        // carries odd seconds, so a flag row written
+        // from the display minutes would be refused its
+        // unread and the seed would resurrect the badge.
+        const STAMP: i64 = 1_700_000_345;
+        let store = Arc::new(Mutex::new(store::Store::open_in_memory().unwrap()));
+        let mut seed = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, STAMP);
+        seed.unread = 2;
+        seed.pinned = true;
+        seed.archived = true;
+        seed.muted = true;
+        store.lock().unwrap().upsert_chat(&seed).unwrap();
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(store_archive(store.clone()));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        live.apply_wire_event(WireEvent::ArchiveChanged {
+            chat_jid: DM.to_owned(),
+            archived: false,
+        });
+        live.apply_wire_event(WireEvent::PinChanged { chat_jid: DM.to_owned(), pinned: false });
+        live.apply_wire_event(WireEvent::MuteChanged {
+            chat_jid: DM.to_owned(),
+            muted: false,
+            mute_until: 0,
+        });
+        live.apply_wire_event(WireEvent::ChatReadChanged {
+            chat_jid: DM.to_owned(),
+            read: true,
+            unread_count: 0,
+        });
+        live.set_locked(chat_id, true).unwrap();
+        drop(live);
+        // The restart seeds from the same store alone.
+        let (live, _cmd_rx) = manual();
+        let live = live.with_archive(store_archive(store));
+        let chat = live.chat(live.chat_id_for_jid(DM).unwrap()).unwrap();
+        assert!(!chat.archived && !chat.pinned && !chat.muted, "no settled flag resurrects");
+        assert!(chat.locked, "the local lock settles in the archive");
+        assert_eq!(chat.unread_count, 0, "the guard admits the exact-stamp row's unread");
+        assert_eq!(chat.preview, "recent words", "the preview stands");
+        assert_eq!(chat.last_activity, minutes(STAMP), "the chat keeps its place");
+    }
+
+    #[test]
+    fn an_own_send_echo_files_into_the_archive_and_settles() {
+        // No wire upsert echoes an own send back, so the
+        // compose echo itself files into the archive as
+        // Sending and the confirmation settles its rung;
+        // without this the sent message vanished on
+        // restart even with the archive attached.
+        let saved_messages: Arc<Mutex<Vec<LiveMessage>>> = Arc::new(Mutex::new(Vec::new()));
+        let saved_chats: Arc<Mutex<Vec<LiveChat>>> = Arc::new(Mutex::new(Vec::new()));
+        let deliveries = Arc::new(Mutex::new(Vec::new()));
+        let message_sink = saved_messages.clone();
+        let chat_sink = saved_chats.clone();
+        let delivery_sink = deliveries.clone();
+        let access = ArchiveAccess {
+            save_chat: Arc::new(move |chats| {
+                chat_sink.lock().unwrap().extend(chats.iter().cloned());
+            }),
+            save_message: Arc::new(move |messages| {
+                message_sink.lock().unwrap().extend(messages.iter().cloned());
+            }),
+            save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+                delivery_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    delivery,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, cmd_rx, chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        live.send_message(chat_id, "on my way", None, &[]).unwrap();
+        let wire_id = match cmd_rx.try_recv().unwrap() {
+            WireCommand::SendText { send_id, .. } => send_id.unwrap(),
+            other => panic!("expected a text send, got {other:?}"),
+        };
+        {
+            let messages = saved_messages.lock().unwrap();
+            assert_eq!(messages.len(), 1, "the echo files at compose time");
+            assert_eq!(messages[0].id, wire_id);
+            assert!(messages[0].from_me);
+            assert_eq!(messages[0].delivery, Some(DeliveryState::Sending));
+        }
+        {
+            let chats = saved_chats.lock().unwrap();
+            assert_eq!(chats.len(), 1, "the roster row settles with the send");
+            assert_eq!(chats[0].preview, "on my way");
+            assert_eq!(chats[0].unread, 0);
+        }
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: wire_id.clone(),
+            echo_id: None,
+            link_preview: None,
+        });
+        assert_eq!(
+            *deliveries.lock().unwrap(),
+            vec![(DM.to_owned(), wire_id, DeliveryState::Sent)],
+            "the confirmation settles the archived rung"
+        );
+    }
+
+    #[test]
+    fn a_deleted_or_renamed_chat_settles_in_the_archive() {
+        let deleted = Arc::new(Mutex::new(Vec::new()));
+        let renamed = Arc::new(Mutex::new(Vec::new()));
+        let delete_sink = deleted.clone();
+        let rename_sink = renamed.clone();
+        let access = ArchiveAccess {
+            delete_chat: Arc::new(move |chat_jid| {
+                delete_sink.lock().unwrap().push(chat_jid.to_owned());
+            }),
+            rename_chat: Arc::new(move |chat_jid, title, authoritative| {
+                rename_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    title.to_owned(),
+                    authoritative,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: DM.to_owned(),
+            title: "Sarah M".to_owned(),
+            authoritative: true,
+        });
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [(DM.to_owned(), "Sarah M".to_owned(), true)],
+            "the rename reaches the archive with its standing"
+        );
+        assert_eq!(
+            deleted.lock().unwrap().as_slice(),
+            [DM.to_owned()],
+            "the delete reaches the archive, so the seed cannot resurrect the chat"
+        );
     }
 
     #[test]
