@@ -19531,6 +19531,167 @@ report at `missing_tiles=0` in both. A fourth fix
   UNVERIFIED: the continuous quote bar in a real GPU
   window, native-reference pixel pairs for the quote
   passage, live QR pairing, Windows and macOS.
+- Composer round a11y lane (branch
+  `feat/gpui-composer-a11y` over conversation round
+  integration `3b105267`), auditing the composer
+  field's accessible name against its placeholder.
+  The empty draft's name already ends with the
+  painted hint ("Message composer, empty. Type a
+  message", the composer state's own label), and
+  the field node stamped the same words again as
+  `aria_placeholder`, so assistive technology read
+  the hint twice over the empty field; the earlier
+  placeholder rule only refused a placeholder equal
+  to the whole name. `input_node` now drops a
+  placeholder the label already speaks whole, as
+  the whole name or as its closing clause after a
+  full stop or comma, and an empty placeholder with
+  it, while a placeholder saying more than the name
+  (the standing draft's hint, a word inside a
+  longer name) keeps its place; `A11y::validate`
+  flags the same repeated clause on a hand-built
+  node, so the audit and the constructors agree.
+  One new test,
+  `composer_empty_field_speaks_its_placeholder_once`,
+  locks the empty and standing composer, the
+  trailing full stop, the comma clause, the
+  longer-name word, the empty placeholder, and the
+  hand-built repeat. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3090 checked
+  and 7370 dotted, 1829 central keys and 574
+  GPUI-only. Lane gate once on the Upstash box
+  folk-media49 (just-swift-23827, https clone reset
+  to the pushed branch at `4a268136`): fmt `--all
+  --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean, and 1081
+  gpui-app tests passed, 0 failed, 2 ignored doc
+  tests (1080 at the base, 1 new). Still
+  UNVERIFIED: no curated native WhatsApp reference
+  corpus stands in the workspace, so no numeric
+  visual diff against the native client ran; the
+  placeholder announcement in a real screen reader,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS.
+- Composer round integration (the six lanes merged
+  in conflict map order through small pull requests
+  against the gpui trunk: pill #638, view #639,
+  emoji #640, voice #641, rich #642 and a11y #643,
+  over conversation round integration `3b105267`,
+  landing at `53e1125a`). Every lane passed the one
+  independent composer surface critic before
+  merging, six of six. The gaps settled, one per
+  lane: the emoticon conversion maps a caret inside
+  a converted spelling onto a grapheme boundary
+  after the emoji, never inside its bytes; the
+  mention and quick reply popups anchor above the
+  standing multiline field height instead of a
+  fixed one-line seat; the device emoji family
+  registration reaches the fallback list, so a
+  color face outside the three known families is
+  named instead of painting tofu; the recording
+  waveform counts the standing partial chunk as
+  the newest tap in both the live bar and the sent
+  bytes; consecutive quote lines paint one passage
+  under one continuous bar; and the empty composer
+  placeholder is spoken once, not twice, by
+  assistive technology. The pins stand at 3090
+  checked and 7370 dotted, 1829 central keys and
+  574 GPUI-only, zero delta across the round, the
+  pin asserts in `i18n.rs` in the gate below
+  recounting them green. Gate once whole on the
+  integration box (folk-integrate49, https clone
+  reset to the integration head `53e1125a`): fmt
+  clean, clippy clean in the default configuration
+  and with `headless-shots`, `cargo check -p
+  gpui-app --features whatsapp` clean, 1088
+  gpui-app tests passed in the default
+  configuration (0 failed, 2 ignored doc tests;
+  1080 at the base, 8 new across the six lanes)
+  and 1142 with `headless-shots` (0 failed, 1
+  ignored). The capture run painted 310 PNG shots,
+  every shot at `missing_tiles=0`, 310 of 310, and
+  passed on the same head. Still UNVERIFIED:
+  everything the lane entries above name, none of
+  it re-proven by this gate, which proves the seams
+  only; no curated native WhatsApp reference corpus
+  stands in the workspace, so no numeric visual
+  diff against the native client ran and no parity
+  map item rises to checked on this round;
+  native-reference pixel pairs, live pairing and
+  live composer behaviour, GPU window paint and
+  frame time, Windows and macOS. The GPUI client is
+  still a wired demo, not a usable WhatsApp client.
+- Drawer round contact lane (branch
+  `feat/gpui-drawer-contact` over gpui `b736cefd`),
+  auditing the contact identity block against the
+  egui profile header. The drawer painted the name
+  alone: a verified contact, business, group or
+  channel carried no badge beside its identity name,
+  where the egui header centres the name and its
+  verified badge as one unit, the 16 pt check disc
+  one item gap past the name. The identity name now
+  stands in that row whole, the badge in the badge
+  fill from the chat record's own verified standing
+  alone, and the name truncates into the width the
+  badge leaves instead of painting past the drawer
+  edges. One new test,
+  `identity_badge_stands_from_the_chat_verified_standing`,
+  locks the verified and unverified cases across
+  direct, group, channel and broadcast kinds. No
+  i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on the
+  Upstash box folk-conv49 (intimate-poodle-81498,
+  https fetch reset to the pushed branch at
+  `0784f827`, box paused after; the first gate run
+  finished in the box but its output was lost to
+  the client read timeout, so the gate was rerun
+  detached to a box log and read from there): fmt
+  `--all --check` exit 0, clippy `-p gpui-app
+  --all-targets -- -D warnings` exit 0, and
+  `cargo test -p gpui-app` 1088 passed, 0 failed
+  (2 ignored doc tests), the new test named ok in
+  the log. Still UNVERIFIED: the badge beside a
+  verified name in a real GPU window over a real
+  account, native-reference pixel pairs for the
+  contact drawer, live QR pairing, Windows and
+  macOS. The parity map section 5 contact info
+  item stands unchecked.
+- Drawer round group lane (branch
+  `feat/gpui-drawer-group` over gpui `b736cefd`),
+  auditing the group members block against the egui
+  members section. The empty state stood whenever
+  the painted member rows were empty, so a group
+  whose member list the caller had not loaded yet
+  and a member search that filtered every row out
+  both claimed the members would appear here, where
+  the egui section stands nothing before its live
+  list lands and no row under a fruitless search.
+  The state now stands for a known empty list alone,
+  loaded, counted at zero, and with no search
+  standing, in the painted body and past the
+  virtualization line alike. One new test locks the
+  unloaded, fruitless-search, counted, and
+  no-record cases against the loaded empty list. No
+  i18n string changed and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3090 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only. Lane gate on the
+  Upstash box folk-shell51 (generous-hyena-99932,
+  https fetch reset to the pushed branch at
+  `22cc3c98`, box paused after): fmt `--all --check`
+  exit 0 after one format fix on the first head,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  exit 0, and `cargo test -p gpui-app` 1088 passed
+  and 0 failed (2 ignored doc tests), the new test
+  named ok in the log. Still UNVERIFIED: the members
+  block in a real GPU window, a live group member
+  list loading and searching end to end,
+  native-reference pixel pairs, live QR pairing,
+  Windows and macOS. The parity map section 5 group
+  items stand unchecked.
 - Drawer round subpage lane (branch
   `feat/gpui-drawer-subpage` over drawer round base
   `b736cefd`), auditing the drilled sub-pages against

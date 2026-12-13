@@ -1316,6 +1316,20 @@ enum RootItem {
     MemberLabelEditor,
 }
 
+/// Whether the members empty state may stand: only a
+/// loaded list the caller counted at zero, with no
+/// search standing, is known empty. A list not yet
+/// loaded and a search that filtered every row out
+/// paint no empty claim, the egui members section,
+/// which stands no section at all before its live
+/// list lands and no row under a fruitless search.
+fn members_empty_stands(props: &InfoDockProps<'_>) -> bool {
+    props.members.is_empty()
+        && props.group.is_some_and(|group| {
+            group.members_loaded && group.member_count == 0 && group.member_search.trim().is_empty()
+        })
+}
+
 fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
     let mut items = vec![
         RootItem::Identity,
@@ -1391,7 +1405,7 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
             InfoSubpage::AddParticipants,
         )));
     }
-    if props.members.is_empty() {
+    if members_empty_stands(props) {
         items.push(RootItem::EmptyMembers);
     }
     for member in props.members {
@@ -1675,6 +1689,14 @@ fn username_line(chat: &Chat) -> Option<String> {
         .map(|name| format!("@{name}"))
 }
 
+/// Whether the verified badge stands beside the identity
+/// name: the chat record's own verified standing whole,
+/// the egui profile header read, which badges every kind
+/// that carries the standing and no other.
+fn identity_badge_stands(chat: &Chat) -> bool {
+    chat.verified
+}
+
 /// Centred identity block: avatar, name, subtitle, then the
 /// Audio / Video / Search action circles.
 fn identity<T: 'static>(
@@ -1716,7 +1738,35 @@ fn identity_weak<T: 'static>(
             AVATAR,
             chat.avatar_seed,
         ))
-        .child(div().pt(px(theme.spacing.s2)).text_size(px(theme.type_scale.heading)).child(title))
+        // The name and its verified badge centre as one
+        // unit, the egui title group whole: the badge is
+        // the 16 pt check disc in the badge fill one item
+        // gap past the name, and the name truncates into
+        // the width the badge leaves instead of painting
+        // past the drawer edges.
+        .child(
+            div()
+                .pt(px(theme.spacing.s2))
+                .max_w_full()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .truncate()
+                        .text_size(px(theme.type_scale.heading))
+                        .child(title),
+                )
+                .when(identity_badge_stands(chat), |row| {
+                    row.child(div().flex_none().child(icons::element(
+                        Icon::Verified,
+                        16.0,
+                        theme.colors.badge_bg,
+                        true,
+                    )))
+                }),
+        )
         .when(!chat.subtitle.is_empty(), |block| {
             block.child(
                 div()
@@ -2677,7 +2727,7 @@ fn members_section<T: 'static>(
             on_action,
         ));
     }
-    if props.members.is_empty() {
+    if members_empty_stands(props) {
         block = block.child(empty_state(theme, tr(props, "profile.members_empty"), ""));
     }
     for member in props.members {
@@ -4583,6 +4633,33 @@ mod tests {
         assert_eq!(username_line(&chat), None, "a group dock carries no line");
     }
 
+    /// The verified badge stands beside the identity
+    /// name from the chat's own verified standing alone,
+    /// on every kind that carries it, the egui profile
+    /// header whole: a verified contact, group or
+    /// channel badges, an unverified one never does.
+    #[test]
+    fn identity_badge_stands_from_the_chat_verified_standing() {
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct)
+            .expect("demo model carries a direct chat")
+            .clone();
+        chat.verified = true;
+        assert!(identity_badge_stands(&chat), "a verified contact badges");
+        chat.verified = false;
+        assert!(!identity_badge_stands(&chat), "an unverified contact paints no badge");
+        for kind in [ChatKind::Group, ChatKind::Channel, ChatKind::Broadcast] {
+            chat.kind = kind;
+            chat.verified = true;
+            assert!(identity_badge_stands(&chat), "a verified {kind:?} badges");
+            chat.verified = false;
+            assert!(!identity_badge_stands(&chat), "an unverified {kind:?} paints no badge");
+        }
+    }
+
     #[test]
     fn remove_contact_stands_for_saved_direct_contacts_alone() {
         let model = crate::model::DemoModel::demo();
@@ -4809,6 +4886,58 @@ mod tests {
         assert_eq!(row.label, "Add member");
         assert_eq!(row.action, InfoAction::OpenSubpage(InfoSubpage::AddParticipants));
         assert!(!row.danger);
+    }
+
+    /// The members empty state stands only for a list
+    /// known empty: loaded, counted at zero, and no
+    /// search standing. Before the caller loads the
+    /// list, under a search that filtered every row
+    /// out, and with no group record at all, the root
+    /// paints no empty claim, the egui section.
+    #[test]
+    fn members_empty_state_stands_for_a_known_empty_list_alone() {
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group");
+        let mut props = InfoDockProps::new(Theme::dark(), chat);
+        let empty_stands = |props: &InfoDockProps<'_>| {
+            root_items(props).iter().any(|item| matches!(item, RootItem::EmptyMembers))
+        };
+        assert!(!empty_stands(&props), "no group record paints no claim");
+        props.group = Some(GroupDock {
+            own_admin: false,
+            members_loaded: false,
+            member_count: 0,
+            invite_link: None,
+            permissions: GroupPermissions::default(),
+            subject: "",
+            description_draft: "",
+            focused_field: None,
+            add_candidates: &[],
+            has_photo: false,
+            member_search_open: false,
+            member_search: "",
+            see_all_more: None,
+            share_history: false,
+            history_retry: false,
+            member_label_draft: "",
+            own_label: None,
+            member_label_open: false,
+            member_label_pending: false,
+            join_requests: None,
+            reported: None,
+            reported_error: None,
+        });
+        assert!(!empty_stands(&props), "an unloaded list paints no claim");
+        let group = props.group.as_mut().expect("group record");
+        group.members_loaded = true;
+        assert!(empty_stands(&props), "a loaded empty list stands the state");
+        let group = props.group.as_mut().expect("group record");
+        group.member_search = "sara";
+        assert!(!empty_stands(&props), "a fruitless search paints no claim");
+        let group = props.group.as_mut().expect("group record");
+        group.member_search = "  ";
+        group.member_count = 3;
+        assert!(!empty_stands(&props), "a counted list paints no claim");
     }
 
     /// The member row's admin pill paints the egui
