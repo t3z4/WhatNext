@@ -18939,3 +18939,57 @@ report at `missing_tiles=0` in both. A fourth fix
   live over the picker in a real window,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Home round integration (the six lanes merged in
+  conflict map order through small pull requests
+  against the gpui trunk: row #625, avatar #626,
+  virtual #627, rowmenu #628, search #629 and new
+  chat #630, over batch 57 integration `e0c7c55c`,
+  landing at `cf6e194c`). Every lane passed the one
+  independent home surface critic before merging,
+  and no lane touched a shared file; the PARITY
+  appends were the only conflict point and resolved
+  in merge order. The gaps settled, one per lane:
+  the Archived header paints the egui filtered back
+  row measures instead of a second brand header;
+  the avatar facade carries the egui three-state
+  Photo, Loading and Absent rule, the loading paint
+  the plain tile with no skeleton; both virtual
+  windows clamp a scroll left past the end of a
+  shrunk list so the standing tail paints whole;
+  the chat-list kebab closes with the one separator
+  above Log out as its last row; the destination
+  searches match each query word against any field
+  under the core token-per-field rule; and the new
+  chat lookup row stands down while its check is in
+  flight and over its own key-required answer, in
+  paint and keyboard order alike. No i18n string
+  changed in any lane and no lookup site was added
+  or removed, so the pin delta is zero and the pins
+  stand at 3084 checked and 7370 dotted, 1829
+  central keys and 574 GPUI-only, the pin tests in
+  the gate below recounting them green. Gate once
+  whole on the integration box (folk-integrate49,
+  relaxed-dragon-77222, rust large aarch64, https
+  clone reset to the integration head `cf6e194c`):
+  fmt `--all --check` clean, clippy `-p gpui-app
+  --all-targets -- -D warnings` clean with and
+  without `headless-shots`, `cargo check -p gpui-app
+  --features whatsapp` clean, 1074 gpui-app tests
+  passed in the default configuration (1069 before,
+  5 new across the lanes, the rowmenu lane extending
+  its standing test; 0 failed, 2 ignored doc tests)
+  and 1128 with `headless-shots` (1123 before, 5
+  new; 0 failed, 1 ignored capture, 2 ignored doc
+  tests). The capture run painted 310 shots, every
+  shot at `missing_tiles=0` in the report, and
+  passed on the same head. Still UNVERIFIED:
+  everything the lane entries above name, none of
+  it re-proven by this gate, which proves the seams
+  only; no curated native WhatsApp reference corpus
+  stands in the workspace, so no numeric visual
+  diff against the native client ran and no parity
+  map item rises to checked on this round;
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS. The GPUI client is still a wired demo, not
+  a usable WhatsApp client.
