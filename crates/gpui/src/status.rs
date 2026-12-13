@@ -1370,7 +1370,8 @@ pub enum StatusAction {
     /// [`StatusState::note_post_failed`].
     PostStatus(PostPayload),
     /// Escape: peel one layer (picker, sheet, emoji,
-    /// composer; viewers sheet, menu, viewer).
+    /// composer; viewers sheet, menu, reply focus,
+    /// viewer).
     Escape,
 }
 
@@ -1758,8 +1759,12 @@ impl StatusState {
 
     /// Escape peels one layer at a time, topmost first:
     /// picker, privacy sheet, emoji sheet, composer; then
-    /// delete confirm, viewers sheet, viewer menu, viewer.
-    /// Returns whether a layer consumed it.
+    /// delete confirm, viewers sheet, viewer menu, the
+    /// reply field's focus, viewer, the egui viewer's
+    /// order: while the reply field holds focus the press
+    /// only surrenders it and the viewer stands, its timer
+    /// resuming as the pause reason lifts. Returns whether
+    /// a layer consumed it.
     pub fn escape(&mut self) -> bool {
         if self.picker.is_some() {
             self.picker = None;
@@ -1791,6 +1796,10 @@ impl StatusState {
             }
             if viewer.menu_open {
                 viewer.menu_open = false;
+                return true;
+            }
+            if viewer.reply_focused {
+                viewer.reply_focused = false;
                 return true;
             }
             self.viewer = None;
@@ -1914,7 +1923,23 @@ impl StatusState {
                 self.delete_confirm = None;
                 true
             }
-            StatusAction::ViewerStep { step, run_len } => self.viewer_step(*step, *run_len),
+            StatusAction::ViewerStep { step, run_len } => {
+                // The egui arrows step only while nothing
+                // else owns them: the reply field being
+                // typed in and the viewers sheet standing
+                // over the stage both eat the press, so the
+                // run never steps under either. The stage
+                // tap below keeps its own narrower guard:
+                // a tap while typing still steps there.
+                if self
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|viewer| viewer.reply_focused || viewer.show_viewers)
+                {
+                    return true;
+                }
+                self.viewer_step(*step, *run_len)
+            }
             StatusAction::ViewerStageTap { back, run_len } => {
                 if self.viewer.as_ref().is_some_and(|viewer| viewer.show_viewers) {
                     return true;
@@ -6356,6 +6381,46 @@ mod tests {
         assert_eq!(state.tick_viewer(5.0, 2, VIEW_SECONDS), ViewerTick::Closed);
         assert!(state.viewer.is_none());
         assert_eq!(state.tick_viewer(1.0, 0, VIEW_SECONDS), ViewerTick::Closed);
+    }
+
+    #[test]
+    fn viewer_keyboard_layers_match_the_egui_viewer() {
+        let mut state = StatusState::new();
+        state.apply(
+            &StatusAction::OpenAuthor { author_id: "Emma".to_owned(), open_index: 0 },
+            Locale::En,
+        );
+        // Arrows do not step while the reply field is
+        // being typed in, and Escape there only surrenders
+        // the focus: the viewer stands and its timer
+        // resumes, the egui peel order.
+        state.set_reply_focused(true);
+        assert!(state.apply(&StatusAction::ViewerStep { step: 1, run_len: 2 }, Locale::En));
+        assert_eq!(state.viewer.as_ref().unwrap().index, 0);
+        assert!(state.escape());
+        assert!(state.viewer.is_some());
+        assert!(!state.viewer.as_ref().unwrap().reply_focused);
+        assert!(!state.viewer.as_ref().unwrap().paused());
+        // With the focus surrendered the arrows step and
+        // the next Escape closes the viewer itself.
+        assert!(state.apply(&StatusAction::ViewerStep { step: 1, run_len: 2 }, Locale::En));
+        assert_eq!(state.viewer.as_ref().unwrap().index, 1);
+        assert!(state.escape());
+        assert!(state.viewer.is_none());
+        // The viewers sheet owns the arrows too: no step
+        // under it, and Escape peels the sheet before the
+        // viewer, after which the arrows answer again.
+        state.apply(&StatusAction::MyStatusRow { has_mine: true }, Locale::En);
+        assert!(state.apply(&StatusAction::ToggleViewers, Locale::En));
+        assert!(state.viewer.as_ref().unwrap().show_viewers);
+        assert!(state.apply(&StatusAction::ViewerStep { step: 1, run_len: 2 }, Locale::En));
+        assert_eq!(state.viewer.as_ref().unwrap().index, 0);
+        assert!(state.viewer.as_ref().unwrap().show_viewers);
+        assert!(state.escape());
+        assert!(state.viewer.is_some());
+        assert!(!state.viewer.as_ref().unwrap().show_viewers);
+        assert!(state.apply(&StatusAction::ViewerStep { step: 1, run_len: 2 }, Locale::En));
+        assert_eq!(state.viewer.as_ref().unwrap().index, 1);
     }
 
     #[test]
