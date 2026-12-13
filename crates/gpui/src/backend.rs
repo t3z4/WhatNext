@@ -967,6 +967,19 @@ pub struct GroupInfo {
     pub history_retry: bool,
 }
 
+/// One group the shown contact belongs to, as the
+/// contact dock's groups-in-common section paints it:
+/// the group chat and its member-names line, resolved
+/// by the backend from the member lists it already
+/// holds, never from a name guess in live mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommonGroup {
+    pub chat_id: ChatId,
+    /// The member names, joined for the row's second
+    /// line; labels only, never raw addresses.
+    pub members_line: String,
+}
+
 /// Which community action a settlement answers. The
 /// join carries its group so the shell releases that
 /// row's guard and no other.
@@ -3055,6 +3068,21 @@ pub trait BackendPort {
     /// [`BackendPort::request_group_info`] answers.
     fn group_info(&self, _chat_id: ChatId) -> Option<GroupInfo> {
         None
+    }
+
+    /// The groups a direct contact belongs to, for the
+    /// contact dock's groups-in-common section, the
+    /// egui panel rule: live mode reads only the member
+    /// lists already fetched, a locked group never
+    /// stands, and membership is address to address
+    /// over the saved-contact forms, never a name
+    /// match; the demo reads its seeded member records
+    /// by the first-name rule its subtitles carry. A
+    /// group whose members were never fetched stands
+    /// on no row, so the section never invents a
+    /// shared group. The default knows none.
+    fn common_groups(&self, _contact_id: ChatId) -> Vec<CommonGroup> {
+        Vec::new()
     }
 
     /// Asks for a group's member list and the approval,
@@ -6109,6 +6137,42 @@ impl BackendPort for DemoBackend {
         Some(self.groups.get(&chat_id).cloned().unwrap_or_default())
     }
 
+    fn common_groups(&self, contact_id: ChatId) -> Vec<CommonGroup> {
+        let Some(contact) =
+            self.model.chat(contact_id).filter(|chat| chat.kind == crate::model::ChatKind::Direct)
+        else {
+            return Vec::new();
+        };
+        // The seeded member records name their members
+        // by first name, the egui demo rule; a member
+        // added locally carries the contact's chat id
+        // instead, and either form stands as membership.
+        let first = contact.name.split_whitespace().next().unwrap_or("");
+        self.model
+            .chats()
+            .iter()
+            .filter(|chat| chat.is_group())
+            .filter_map(|group| {
+                let info = self.groups.get(&group.id)?;
+                info.members
+                    .iter()
+                    .any(|member| {
+                        member.chat_id == Some(contact_id)
+                            || (!first.is_empty() && member.label == first)
+                    })
+                    .then(|| CommonGroup {
+                        chat_id: group.id,
+                        members_line: info
+                            .members
+                            .iter()
+                            .map(|member| member.label.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    })
+            })
+            .collect()
+    }
+
     fn update_group_info(
         &mut self,
         chat_id: ChatId,
@@ -7084,6 +7148,44 @@ mod tests {
         assert_eq!(backend.drain_events(), vec![BackendEvent::Connected]);
         assert!(backend.drain_events().is_empty());
         assert_eq!(DemoBackend::default().model(), &DemoModel::demo());
+    }
+
+    #[test]
+    fn demo_common_groups_read_the_seeded_member_records() {
+        let mut backend = DemoBackend::demo();
+        // Alya stands in Studio Slicing by the seeded
+        // first-name record, with its member line whole.
+        assert_eq!(
+            backend.common_groups(ChatId(1)),
+            vec![CommonGroup {
+                chat_id: ChatId(2),
+                members_line: "Alya, Bimo, Citra, You".to_owned(),
+            }]
+        );
+        // Dimas stands in Keluarga; Sinta in no demo
+        // group, and a group chat itself carries no
+        // section.
+        assert_eq!(
+            backend.common_groups(ChatId(6)),
+            vec![CommonGroup {
+                chat_id: ChatId(5),
+                members_line: "Ibu, Ayah, Dimas, You".to_owned(),
+            }]
+        );
+        assert!(backend.common_groups(ChatId(7)).is_empty(), "Sinta shares no group");
+        assert!(backend.common_groups(ChatId(2)).is_empty(), "a group carries no section");
+        // A member added locally stands by chat id, and
+        // removing her takes the row away again.
+        backend.add_group_participants(ChatId(5), &[ChatId(7)]).unwrap();
+        assert_eq!(
+            backend.common_groups(ChatId(7)),
+            vec![CommonGroup {
+                chat_id: ChatId(5),
+                members_line: "Ibu, Ayah, Dimas, You, Sinta Maharani".to_owned(),
+            }]
+        );
+        backend.remove_group_member(ChatId(5), "demo:Sinta Maharani").unwrap();
+        assert!(backend.common_groups(ChatId(7)).is_empty(), "the removal drops the row");
     }
 
     #[test]
