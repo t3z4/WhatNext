@@ -20773,3 +20773,46 @@ window paint, Windows and macOS.
   GPU window paint and frame time, live QR pairing,
   Windows and macOS. No parity map item rises to
   checked on this lane.
+
+
+- Communities join and sheets lane (branch
+  `feat/gpui-communities-join` over `c55b3acf`),
+  auditing the sheet, menu row, join preview, join
+  sheet, confirm sheet and sheet render region
+  against the egui join dialog and community admin
+  sections. The menus resolved their subject or
+  painted nothing, but the confirmations painted on
+  regardless of the data under them: a live update
+  landing under an open sheet, the member removed
+  by another admin, the group unlinked, the
+  community deactivated or left on the phone, or
+  own admin revoked, left the confirm sheet naming
+  an empty community and dispatching against a
+  subject or an authority that was gone. Every
+  sheet but the join dialog now answers one subject
+  check first: unlink, member and deactivate sheets
+  need the standing subject and own admin, the
+  member sheets also refuse the self row, and
+  leaving needs only the community itself. One new
+  test,
+  `parked_sheet_rests_when_its_subject_or_admin_rights_leave`,
+  pins all six sheets standing, resting without a
+  community, resting for the five admin doors after
+  a demotion while leaving stands, resting when
+  the group or member leaves, and the join dialog
+  standing with no community subject. No catalog
+  row or lookup site moved, so the i18n pins settle
+  unchanged at 3086 checked and 7366 dotted, pin
+  delta zero. Gate once thin on the lane box
+  (folk-upstash-145, free-lobster-30442, clone reset
+  to the lane head): fmt `--all --check` clean,
+  clippy `-p gpui-app --all-targets -- -D warnings`
+  clean, and the gpui-app tests 1104 passed and 0
+  failed (2 ignored), the one new test included.
+  Still UNVERIFIED: a live update landing under an
+  open community sheet against a real account, the
+  join preview and join send against a real invite
+  link, native reference pixel pairs for the join
+  and confirm sheets, GPU window paint and frame
+  time, live QR pairing, Windows and macOS. No
+  parity map item rises to checked on this lane.
