@@ -37,8 +37,11 @@
 //! play or pause toggle in its 36pt seat 6pt in from
 //! the left edge, the 4pt seek track starting 48pt in
 //! and filled in the accent with its 12pt knob centered
-//! on the presented fraction, the `position / duration`
-//! clock with a 10pt gap on both sides, the mute toggle
+//! on the presented fraction, growing to 16pt while the
+//! pointer stands on the seek strip and painting no knob
+//! at all before a duration stands, the
+//! `position / duration` clock with a 10pt gap on both
+//! sides, the mute toggle
 //! only while a sound track is actually playing, and the
 //! fullscreen toggle flush at the bar's right edge. A
 //! press or drag on the track seeks to the pointer's
@@ -96,6 +99,16 @@ const CLOCK_GAP: f32 = 10.0;
 const TRACK_H: f32 = 4.0;
 /// Seek knob diameter at rest.
 const KNOB: f32 = 12.0;
+/// Seek knob diameter while the pointer stands on the
+/// seek strip: the egui thumb's radius grows from 6
+/// points to 8, so the grabbable point reads larger
+/// under the pointer, centered where it rested.
+const KNOB_HOVER: f32 = 16.0;
+/// The seek strip's hover group: the knob inside it
+/// grows while the pointer stands anywhere on the
+/// strip, not only on the knob itself, the egui bar's
+/// hover rule.
+const SEEK_GROUP: &str = "video-transport-seek-group";
 /// The bar's fill: black at the egui control-bar alpha.
 const BAR_FILL: Color = Color::with_alpha(0x00_0000, 140);
 /// The seek track's unfilled part: white at the egui
@@ -476,6 +489,28 @@ pub fn knob_left(filled_w: f32) -> f32 {
     filled_w - KNOB / 2.0
 }
 
+/// The seek knob's left edge, top edge and diameter for
+/// a filled track of `filled_w`, or nothing while no
+/// duration stands: the egui transport paints its
+/// filled track and knob only over a real duration, so
+/// a stream still loading wears no thumb claiming a
+/// position. While the pointer stands on the seek
+/// strip the knob grows to [`KNOB_HOVER`] around the
+/// same center, on the fraction and on the track's
+/// height both, the egui thumb's hover growth.
+#[must_use]
+pub fn seek_knob(filled_w: f32, duration: f64, hovered: bool) -> Option<(f32, f32, f32)> {
+    if duration <= 0.0 {
+        return None;
+    }
+    let diameter = if hovered { KNOB_HOVER } else { KNOB };
+    Some((
+        knob_left(filled_w) - (diameter - KNOB) / 2.0,
+        (SLOT - diameter) / 2.0,
+        diameter,
+    ))
+}
+
 /// The seek fraction a pointer at `pointer_x` asks for
 /// on a track starting at `track_left` spanning
 /// `track_width`, clamped to the track.
@@ -712,21 +747,37 @@ where
     // on the presented fraction without stretching the
     // track's flex measure, centered on the track's
     // height and on the fraction both, the egui thumb.
-    let knob = div()
-        .absolute()
-        .left(px(knob_left(filled_w)))
-        .top(px((SLOT - KNOB) / 2.0))
-        .size(px(KNOB))
-        .rounded_full()
-        .bg(theme.colors.accent.gpui());
-    let seek = div()
+    // It stands only over a real duration and grows
+    // around its center while the pointer stands on the
+    // seek strip, the strip carrying the hover group so
+    // the growth answers the whole strip, never the
+    // knob alone. The knob keeps a stable id because
+    // the hover style moves and resizes it.
+    let mut seek = div()
         .relative()
         .ml(px(SEEK_GAP))
         .flex_none()
         .flex()
         .items_center()
-        .child(track)
-        .child(knob);
+        .group(SEEK_GROUP)
+        .child(track);
+    if let Some((left, top, diameter)) = seek_knob(filled_w, duration, false) {
+        let (hover_left, hover_top, hover_diameter) =
+            seek_knob(filled_w, duration, true).expect("a standing knob grows");
+        seek = seek.child(
+            div()
+                .id("video-transport-seek-knob")
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .size(px(diameter))
+                .rounded_full()
+                .bg(theme.colors.accent.gpui())
+                .group_hover(SEEK_GROUP, move |style| {
+                    style.left(px(hover_left)).top(px(hover_top)).size(px(hover_diameter))
+                }),
+        );
+    }
 
     // The seats stand where the egui bar puts them: the
     // play seat inset from the left edge, the track
@@ -919,6 +970,27 @@ mod tests {
         assert_eq!(seek_key_target("tab", 30.0, 60.0), None);
         assert_eq!(seek_key_target("right", 0.0, 0.0), None);
         assert_eq!(seek_key_target("end", 0.0, 0.0), None);
+    }
+
+    #[test]
+    fn seek_knob_grows_on_hover_and_waits_for_a_duration() {
+        // At rest the 12 point knob centers on the
+        // fraction and on the seat's height; under the
+        // pointer it grows to 16 around the same center,
+        // the egui thumb's radius growing 6 to 8.
+        assert_eq!(seek_knob(100.0, 60.0, false), Some((94.0, 12.0, 12.0)));
+        assert_eq!(seek_knob(100.0, 60.0, true), Some((92.0, 10.0, 16.0)));
+        for hovered in [false, true] {
+            let (left, top, diameter) = seek_knob(100.0, 60.0, hovered).expect("a knob stands");
+            assert_eq!(left + diameter / 2.0, 100.0, "the center holds the fraction");
+            assert_eq!(top + diameter / 2.0, SLOT / 2.0, "the center holds the track");
+        }
+        // Before a duration stands there is no knob at
+        // all, hovered or not: no thumb claims a
+        // position the stream has not stated.
+        assert_eq!(seek_knob(0.0, 0.0, false), None);
+        assert_eq!(seek_knob(0.0, 0.0, true), None);
+        assert_eq!(seek_knob(50.0, -1.0, true), None);
     }
 
     #[test]

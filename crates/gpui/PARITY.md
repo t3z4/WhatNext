@@ -18428,3 +18428,45 @@ report at `missing_tiles=0` in both. A fourth fix
   model this lane may not touch, native-reference
   pixel pairs, GPU window paint and frame time, live
   QR pairing, Windows and macOS.
+- Batch 57 media lane (branch `feat/gpui-media50` over
+  batch 56 integration `bd2de33`), auditing the video
+  transport seek knob against the egui bar, whose
+  seats, wash disc and keyboard seek batches 54 and 55
+  settled and are not repeated. The knob broke the
+  egui thumb two ways: it rested at 12 points forever,
+  where the egui thumb grows its radius from 6 points
+  to 8 while the pointer stands on the bar, and it
+  painted from the first frame, where the egui
+  transport paints its filled track and knob only
+  over a real duration, so a stream still loading
+  wore a thumb claiming a position it had not stated.
+  The knob now stands through one seam: nothing
+  before a duration stands, and over one the 12 point
+  knob centered on the fraction and the track height,
+  growing to 16 around the same center while the
+  pointer stands anywhere on the seek strip, the
+  strip carrying the hover group and the knob a
+  stable id because the hover style moves and resizes
+  it. One new test locks the rest and hover geometry,
+  the held center both ways and the missing knob
+  before a duration, hovered or not. No i18n string
+  changed and no lookup site was added or removed, so
+  the pin delta is zero and the pins stand at 3082
+  checked and 7367 dotted, 1829 central keys and 574
+  GPUI-only, unrecounted here. No gate ran on the
+  lane: the batch gate runs once at the end on the
+  coordinator box, so compilation, the new test and
+  the pin recount stand UNVERIFIED, and no capture
+  ran, so the shot count the docs name stands at 310.
+  Still UNVERIFIED: the grown knob painted live on
+  hover in the media and status viewers, including
+  the group hover style geometry in gpui-ce, the
+  egui hover spring and the grown size held through
+  a scrub when the pointer strays off the strip,
+  which the group hover does not hold, the strip's
+  36 point hover height against the egui 24 point
+  hit strip, the wash press deepening and shrink and
+  the focus rings and button tab stops batches 55
+  and 56 left standing, native-reference pixel pairs,
+  GPU window paint and frame time, live QR pairing,
+  Windows and macOS.
