@@ -791,6 +791,25 @@ impl ConversationRow {
         }
     }
 
+    /// How many loaded messages this stream row
+    /// carries: one for a bubble, the whole run for
+    /// an album, none for the system rows. The state
+    /// dump's loaded count sums this, the egui count
+    /// over its loaded messages, never the row count
+    /// a date chip, divider, notice or typing bubble
+    /// would inflate and an album would shrink.
+    #[must_use]
+    pub const fn message_count(&self) -> usize {
+        match self {
+            Self::Message(_) => 1,
+            Self::Album(items) => items.len(),
+            Self::DateChip(_)
+            | Self::UnreadDivider(_)
+            | Self::EncryptionNotice
+            | Self::Typing(_) => 0,
+        }
+    }
+
     /// Whether this row carries the named message,
     /// as its bubble or inside its album grid.
     #[must_use]
@@ -6201,6 +6220,35 @@ mod tests {
             rows,
             vec![ConversationRow::DateChip("Today".to_owned()), ConversationRow::EncryptionNotice,]
         );
+    }
+
+    #[test]
+    fn row_message_count_counts_messages_not_stream_rows() {
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let alex = || Sender::Other("Alex".to_owned());
+        // Three album photos, one text on the next day
+        // and a typing bubble: the stream stands taller
+        // than the loaded messages (two date chips, the
+        // notice and the typing row ride it) while the
+        // album stands shorter, so neither direction of
+        // the row count may pass for the message count
+        // the state dump names.
+        let messages = [
+            photo(1, alex(), 100),
+            photo(2, alex(), 101),
+            photo(3, alex(), 102),
+            Message::outgoing(4, 1, "next day", 24 * 60 + 100),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, 24 * 60 + 200, Some("Alex"));
+        assert_ne!(rows.len(), messages.len());
+        assert_eq!(rows.iter().map(|row| row.message_count()).sum::<usize>(), messages.len());
+        // An empty conversation paints its chip and
+        // notice over no loaded message at all.
+        let rows = build_rows(&chat, &[], model.now_minutes(), None);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.iter().map(|row| row.message_count()).sum::<usize>(), 0);
     }
 
     #[test]

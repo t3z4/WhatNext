@@ -120,7 +120,12 @@ and `link_status` names the egui link status variant
 `PasskeyConfirm`, `Linked`, `LoggingOut`, `LoggedOut`,
 `Banned`, `Lost`, `Crashed`, `Failed`; demo reads `demo`)
 payload-free, so no ban code, lost reason or failure
-message rides the dump.
+message rides the dump. `conversation_messages_loaded`
+counts the open chat's loaded messages themselves, as
+the egui dump does, never the stream rows over them:
+date chips, the unread divider, the encryption notice
+and a typing row add nothing, and an album adds its
+whole run.
 Its bundle timeline is the in-app log ring and bodies never ride it.
 It also answers `--dev-protocol` below on the same terms,
 and `--debug` stands its banner and inspector there too.

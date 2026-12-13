@@ -22184,7 +22184,13 @@ impl Shell {
             chats: self.view.chats().len(),
             unread_total: self.view.chats().iter().map(|chat| u64::from(chat.unread_count)).sum(),
             selected_chat: self.view.selected_chat().map(|chat| u64::from(chat.0)),
-            conversation_messages_loaded: self.rows.len(),
+            // The egui dump counts the loaded messages
+            // themselves, so the stream rows sum by the
+            // messages they carry: a date chip, divider,
+            // notice or typing row adds nothing and an
+            // album adds its whole run, where the row
+            // count read an empty chat as two loaded.
+            conversation_messages_loaded: self.rows.iter().map(|row| row.message_count()).sum(),
             notice_present: self.toasts.current().is_some(),
             trace_entries: core::debug::log_ring()
                 .lock()
@@ -34420,6 +34426,16 @@ mod tests {
                 shell.dev_action("state", &serde_json::json!({}), cx).expect("state answers");
             assert_eq!(state["dev_protocol"], true);
             assert_eq!(state["live_mode"], false);
+            // The loaded count names the open chat's
+            // messages, the egui count, never the
+            // stream rows over them: the standing demo
+            // stream carries its date chip and notice
+            // beside the bubbles, so the two counts
+            // stand apart and only the message count
+            // may answer.
+            let open = shell.open_chat.expect("demo opens its first chat");
+            assert_ne!(shell.rows.len(), shell.view.messages_for(open).len());
+            assert_eq!(state["conversation_messages_loaded"], shell.view.messages_for(open).len());
             // The egui dump names the theme choice, not
             // the resolved scheme: the standing default
             // choice follows the system, so the dump

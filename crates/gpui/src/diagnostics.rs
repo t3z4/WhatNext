@@ -160,7 +160,9 @@ pub struct StateSnapshot {
     pub unread_total: u64,
     /// The selected chat id, when one stands.
     pub selected_chat: Option<u64>,
-    /// Conversation rows loaded for the open chat.
+    /// Messages loaded for the open chat, the egui
+    /// count over its loaded messages: stream system
+    /// rows carry none and an album carries its run.
     pub conversation_messages_loaded: usize,
     /// A toast stands.
     pub notice_present: bool,
