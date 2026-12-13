@@ -6610,7 +6610,7 @@ mod tests {
         // drop with the close; the draft and the stage
         // choices stand for the next open, as in egui.
         assert!(state.open_media_composer(StagedMedia {
-            name: "run.jpg".to_owned(),
+            name: "r.jpg".to_owned(),
             size_label: "1 MB".to_owned(),
             video: false,
             image: None,
@@ -6633,7 +6633,7 @@ mod tests {
         // as its caption, and behind a refusal.
         assert!(state.escape());
         assert!(state.open_media_composer(StagedMedia {
-            name: "run.jpg".to_owned(),
+            name: "r.jpg".to_owned(),
             size_label: "1 MB".to_owned(),
             video: false,
             image: None,

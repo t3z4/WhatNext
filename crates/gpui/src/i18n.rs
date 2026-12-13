@@ -5106,12 +5106,14 @@ mod tests {
         // 3082 at batch 55 chat list lane: the row
         // spoken description names the draft prefix key
         // the catalog already carried at its helper
-        // site (+1), no catalog row added. 3084 at
-        // batch 57 integration: the channels edited
-        // meta and the settings audience edit label
-        // each name a key the catalog already carried
-        // (+2), no catalog row added.
-        assert_eq!(checked, 3084, "statically named lookup keys scanned");
+        // site (+1), no catalog row added. 3090 at
+        // batch 57 integration: the twelve lanes name
+        // eight net lookup sites over keys the catalog
+        // already carried, the channels edited meta,
+        // the settings audience edit label and the
+        // labels group admin wording among them, no
+        // catalog row added.
+        assert_eq!(checked, 3090, "statically named lookup keys scanned");
     }
 
     #[test]

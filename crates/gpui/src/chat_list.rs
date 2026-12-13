@@ -2409,7 +2409,10 @@ mod tests {
         let rows = snapshot(&model, Locale::En, None, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
         assert_eq!(studio.preview, "~Dani Jones: First line Second line with tabs");
-        assert_eq!(row_description(studio, Locale::En), studio.preview);
+        assert_eq!(
+            row_description(studio, Locale::En),
+            format!("Labels: Work. {}", studio.preview)
+        );
         let second = studio.preview.find("Second").unwrap();
         assert_eq!(highlight_ranges(&studio.preview, "second"), vec![second..second + 6]);
         let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
