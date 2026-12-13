@@ -21840,3 +21840,41 @@ window paint, Windows and macOS.
   page in a real GPU window against native, a live
   profile fetch failure, Windows and macOS. The parity
   map business items stand unchecked.
+
+### Business orders and payments honesty lane (14 Dec 2026)
+
+- Orders and payments audit lane (branch
+  `fix/gpui-business-orders` off `gpui` e99eedbb,
+  14 Dec 2026): every orders and payments action
+  without a contract command already settled
+  unavailable up front (order placement and order
+  update state their reason instead of enabled
+  controls, payments paints only its unavailable
+  notice and the tools row carries the reason, an
+  unnamed order status paints no invented word, and
+  no demo method, history or order stands in for
+  live data), with one proven gap: an order detail
+  whose load state was missing painted loading rows
+  forever with no retry, as if a fetch stood in
+  flight when none had landed. The detail now
+  settles unavailable with the standing caption and
+  its Retry control, and the orders list status
+  chip speaks the shell locale like the detail
+  summary instead of always painting English. One
+  new test pins both:
+  `order_detail_without_a_load_state_is_unavailable_not_loading`.
+  No i18n string or lookup site was added, so the
+  pin delta is zero. Lane gate once on a fresh
+  Upstash box (folk-gpui-biz-orders,
+  true-duck-82735, https clone of the pushed
+  branch, system link libraries installed on the
+  box): fmt `--all --check` exit 0, clippy
+  `-p gpui-app --all-targets -- -D warnings`
+  exit 0 and `cargo test -p gpui-app` 1137 passed
+  and 0 failed (2 ignored doc tests). Still
+  UNVERIFIED: the order detail and payments pages
+  in a real GPU window against native, and every
+  payments, order placement and order update
+  action until the backend contract carries a
+  command for them. The parity map business item
+  stands unchecked.
