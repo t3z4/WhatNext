@@ -18149,3 +18149,46 @@ report at `missing_tiles=0` in both. A fourth fix
   painted live in light and dark and at narrow widths,
   native-reference pixel pairs, GPU window paint and
   frame time, live QR pairing, Windows and macOS.
+- Batch 56 integration (the twelve lanes merged in
+  order: bug bundle, chat list, conversation,
+  composer, media, labels, status, channels,
+  communities, calls, settings, shell, then a
+  format pass and the dotted key literal pin
+  recount the first gate run named). This is the
+  first twelve lane batch under the acceleration
+  order; every lane passed its independent critic
+  on user-visible defects and regressions before
+  merging, and no lane touched a shared file. The
+  first gate run failed fmt on two files and one
+  i18n pin test in both configurations, the
+  dotted literal count standing at 7367 against
+  the asserted 7366; the fixes are whitespace
+  only and the pin recount, touching no painted
+  code. The i18n pins stand at 3082 checked and
+  7367 dotted, 1829 central keys and 574
+  GPUI-only, no catalog row added or removed.
+  Gate on the integration box (folk-integrate49,
+  relaxed-dragon-77222, rust large aarch64, https
+  clone at batch 55 integration `3044768` plus
+  the integration patch, tree
+  `db87623e49af5257c7d5d32ed023d8d1f388910c`
+  identical local and box by file hash): fmt
+  `--all --check` clean, clippy `-p gpui-app
+  --all-targets -D warnings` clean with and
+  without `headless-shots`, 1057 gpui-app tests
+  passed in the default configuration (1049
+  before, 8 new across the lanes) and 1111 with
+  `headless-shots` (1103 before, 8 new; 0 failed
+  in both, 1 ignored capture with the feature, 2
+  ignored doc tests in both). The capture run
+  painted 310 shots plus its report, every shot
+  at `missing_tiles=0`, and passed; it ran on
+  the integration tree before the whitespace and
+  pin fixes, which changed no painted code.
+  Still UNVERIFIED: everything the lane entries
+  above name, none of it re-proven by this gate,
+  which proves the seams only;
+  native-reference pixel pairs, GPU window paint
+  and frame time, live QR pairing, Windows and
+  macOS. The GPUI client is still a wired demo,
+  not a usable WhatsApp client.
