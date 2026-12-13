@@ -421,7 +421,7 @@ impl A11y {
             }
         }
         if let Some(placeholder) = &self.placeholder {
-            if !label.is_empty() && placeholder_repeats_label(label, placeholder) {
+            if !label.is_empty() && label_speaks_whole(label, placeholder) {
                 issues.push(A11yIssue::PlaceholderRepeatsLabel);
             }
         }
@@ -484,6 +484,34 @@ impl A11y {
         {
             issues.push(A11yIssue::SelectedOnWrongRole);
         }
+        if self.expanded.is_some()
+            && !matches!(
+                self.role,
+                Some(
+                    Role::Button
+                        | Role::DefaultButton
+                        | Role::Link
+                        | Role::ComboBox
+                        | Role::EditableComboBox
+                        | Role::MenuItem
+                        | Role::MenuItemCheckBox
+                        | Role::MenuItemRadio
+                        | Role::TreeItem
+                        | Role::ListItem
+                        | Role::Row
+                )
+            )
+        {
+            issues.push(A11yIssue::ExpandedOnWrongRole);
+        }
+        if self.numeric.is_some()
+            && !matches!(self.role, Some(Role::Slider | Role::ProgressIndicator | Role::SpinButton))
+        {
+            issues.push(A11yIssue::NumericOnWrongRole);
+        }
+        if self.level.is_some() && !matches!(self.role, Some(Role::Heading)) {
+            issues.push(A11yIssue::LevelOnWrongRole);
+        }
         if self.live_atomic == Some(true) && self.live.is_none() {
             issues.push(A11yIssue::LiveAtomicWithoutLive);
         }
@@ -524,6 +552,12 @@ pub enum A11yIssue {
     ToggledOnWrongRole,
     /// Selected state on a role that cannot be selected.
     SelectedOnWrongRole,
+    /// Expanded state on a role that opens nothing.
+    ExpandedOnWrongRole,
+    /// Numeric value on a role with no range to announce.
+    NumericOnWrongRole,
+    /// Heading level on a role that is not a heading.
+    LevelOnWrongRole,
     /// Atomic live region without a live region.
     LiveAtomicWithoutLive,
 }
@@ -719,22 +753,22 @@ pub fn alert_dialog(label: impl Into<String>) -> A11y {
     node
 }
 
-/// Whether the label already speaks the placeholder
-/// whole: as the whole name (the debug log filter names
-/// itself by its egui hint alone) or as its closing
-/// clause (the empty composer's name ends with the
-/// painted hint, "Message composer, empty. Type a
-/// message"). A placeholder that is only a word inside
-/// a longer name is not spoken whole and does not
-/// repeat. One trailing full stop on either side is
-/// punctuation, not wording.
-fn placeholder_repeats_label(label: &str, placeholder: &str) -> bool {
+/// Whether the label already speaks `spoken` whole: as
+/// the whole name (the debug log filter names itself by
+/// its egui hint alone) or as its closing clause (the
+/// empty composer's name ends with the painted hint,
+/// "Message composer, empty. Type a message", and the
+/// egui language field names itself "App language,
+/// English"). Words that are only part of a longer name
+/// are not spoken whole and do not repeat. One trailing
+/// full stop on either side is punctuation, not wording.
+fn label_speaks_whole(label: &str, spoken: &str) -> bool {
     let label = label.trim().trim_end_matches('.');
-    let placeholder = placeholder.trim().trim_end_matches('.');
-    if placeholder.is_empty() {
+    let spoken = spoken.trim().trim_end_matches('.');
+    if spoken.is_empty() {
         return false;
     }
-    let Some(head) = label.strip_suffix(placeholder) else {
+    let Some(head) = label.strip_suffix(spoken) else {
         return false;
     };
     head.is_empty() || head.ends_with(". ") || head.ends_with(", ")
@@ -759,7 +793,7 @@ fn input_node(
     let placeholder = placeholder.into();
     let mut node = A11y::new(role, label.clone());
     node.value = Some(value.into());
-    if !placeholder.trim().is_empty() && !placeholder_repeats_label(&label, &placeholder) {
+    if !placeholder.trim().is_empty() && !label_speaks_whole(&label, &placeholder) {
         node.placeholder = Some(placeholder);
     }
     node
@@ -794,6 +828,26 @@ pub fn search_input(
     placeholder: impl Into<String>,
 ) -> A11y {
     input_node(Role::SearchInput, label, value, placeholder)
+}
+
+/// A combobox field: the egui language and business-hours
+/// pickers, a named field whose current choice and open
+/// state assistive technology announces, never a plain
+/// disclosure button. The choice rides as the value, so
+/// the label names the field alone; a label already
+/// ending in the choice, the egui "App language,
+/// English" spelling, drops the value rather than
+/// announcing the choice twice, and an empty choice
+/// stamps no value at all.
+#[must_use]
+pub fn combobox(label: impl Into<String>, value: impl Into<String>, expanded: bool) -> A11y {
+    let label = label.into();
+    let value = value.into();
+    let mut node = A11y::new(Role::ComboBox, label.clone()).with_expanded(expanded);
+    if !value.trim().is_empty() && !label_speaks_whole(&label, &value) {
+        node.value = Some(value);
+    }
+    node
 }
 
 /// One numeric value held inside its own range, the egui
@@ -1840,6 +1894,44 @@ mod tests {
         let mut node = multiline_input("Message composer, 5 characters", "hello", "Type a message");
         node.label = Some("Message composer, empty. Type a message".to_owned());
         assert_eq!(node.validate(), vec![A11yIssue::PlaceholderRepeatsLabel]);
+    }
+
+    #[test]
+    fn combobox_announces_choice_and_open_state_once() {
+        // The egui language field as a combobox whole:
+        // name, current choice as value, open state.
+        let node = combobox("App language", "English", false);
+        assert!(matches!(node.role, Some(Role::ComboBox)));
+        assert_eq!(node.value.as_deref(), Some("English"));
+        assert_eq!(node.expanded, Some(false));
+        assert!(node.is_focusable_role());
+        assert!(node.validate().is_empty());
+        assert_eq!(combobox("App language", "English", true).expanded, Some(true));
+
+        // The egui spelling folds the choice into the
+        // name; stamping it as the value too would read
+        // the choice twice, so it drops. An empty choice
+        // stamps nothing.
+        let node = combobox("App language, English", "English", false);
+        assert_eq!(node.value, None);
+        assert!(node.validate().is_empty());
+        assert_eq!(combobox("App language", "  ", false).value, None);
+
+        // State on a role that cannot carry it fails the
+        // audit the constructors pass: expanded opens
+        // nothing on a switch, a numeric range announces
+        // nowhere on a button, a level heads nothing
+        // there either.
+        assert_eq!(
+            switch("Notifications", true).with_expanded(true).validate(),
+            vec![A11yIssue::ExpandedOnWrongRole]
+        );
+        let mut node = button("Seek");
+        node.numeric = Some(NumericValue { value: 1.0, min: 0.0, max: 2.0, step: None });
+        assert_eq!(node.validate(), vec![A11yIssue::NumericOnWrongRole]);
+        node = button("Privacy");
+        node.level = Some(2);
+        assert_eq!(node.validate(), vec![A11yIssue::LevelOnWrongRole]);
     }
 
     #[test]
