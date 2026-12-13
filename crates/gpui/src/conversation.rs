@@ -4025,17 +4025,14 @@ fn video_body<T: 'static>(
     // tile, never the wide video rectangle: the wire
     // slot it arrived in is the whole distinction, and
     // the bubble is where it shows.
-    let (tile_w, tile_h) =
-        if message.video_note { (MEDIA_H, MEDIA_H) } else { (MEDIA_W, MEDIA_H) };
+    let (tile_w, tile_h) = if message.video_note { (MEDIA_H, MEDIA_H) } else { (MEDIA_W, MEDIA_H) };
     let live_frame = gif_frame
         .filter(|(id, _)| *id == message.id && message.gif_playback)
         .map(|(_, source)| source.clone());
     let content: AnyElement = match live_frame {
-        Some(source) => img(source)
-            .w(px(tile_w))
-            .h(px(tile_h))
-            .object_fit(ObjectFit::Cover)
-            .into_any_element(),
+        Some(source) => {
+            img(source).w(px(tile_w)).h(px(tile_h)).object_fit(ObjectFit::Cover).into_any_element()
+        }
         None => match row.photo.as_deref().and_then(crate::avatar::media_source) {
             Some(source) => {
                 let loading = theme;
@@ -4067,11 +4064,7 @@ fn video_body<T: 'static>(
         .relative()
         .w(px(tile_w))
         .h(px(tile_h))
-        .rounded(if message.video_note {
-            px(tile_w / 2.0)
-        } else {
-            px(theme.radius.micro)
-        })
+        .rounded(if message.video_note { px(tile_w / 2.0) } else { px(theme.radius.micro) })
         .overflow_hidden()
         .bg(colors.bg_tile.gpui())
         .cursor_pointer()
@@ -4108,11 +4101,7 @@ fn video_body<T: 'static>(
         tile = tile.child(
             div()
                 .absolute()
-                .left(px(if message.video_note {
-                    tile_w / 2.0 - 20.0
-                } else {
-                    theme.spacing.s2
-                }))
+                .left(px(if message.video_note { tile_w / 2.0 - 20.0 } else { theme.spacing.s2 }))
                 .bottom(px(theme.spacing.s2))
                 .px(px(theme.spacing.s1_5))
                 .py(px(2.0))
@@ -4142,21 +4131,16 @@ fn video_body<T: 'static>(
         tile = tile.child(meta_overlay(theme, message, locale));
     }
     let tile = a11y::button(
-        i18n::t(
-            if message.video_note { "message.video_note" } else { "message.video" },
-            locale,
-        )
-        .to_owned(),
+        i18n::t(if message.video_note { "message.video_note" } else { "message.video" }, locale)
+            .to_owned(),
     )
     .apply(tile)
-    .on_click(
-        move |_event, _window, app| {
-            let _ = weak_open.update(app, |this, cx| {
-                cx.stop_propagation();
-                on_action(this, ConversationAction::OpenVideo(id), cx);
-            });
-        },
-    );
+    .on_click(move |_event, _window, app| {
+        let _ = weak_open.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::OpenVideo(id), cx);
+        });
+    });
     let body = div().flex().flex_col().gap(px(theme.spacing.s1)).child(tile);
     // A video note wears no caption line, the native
     // round bubble whole; a caption the wire stated on

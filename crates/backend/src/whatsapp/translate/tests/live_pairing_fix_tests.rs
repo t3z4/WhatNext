@@ -817,8 +817,7 @@ fn ptv_history_message_carries_the_video_note_flag() {
 #[test]
 fn history_reply_keeps_its_quote() {
     let mut book = super::IdentityBook::default();
-    book.saved
-        .insert("6281234567890@s.whatsapp.net".to_owned(), "Saved Sarah".to_owned());
+    book.saved.insert("6281234567890@s.whatsapp.net".to_owned(), "Saved Sarah".to_owned());
     let mut quoted = wa::Message::default();
     quoted.conversation = Some("the original words".to_owned());
     let mut context = wa::ContextInfo::default();
