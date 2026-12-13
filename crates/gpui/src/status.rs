@@ -818,6 +818,14 @@ impl AudienceRecord {
             AudienceMode::Contacts => s("privacy.status_contacts", locale).to_owned(),
         }
     }
+
+    /// The except row subline on the privacy page: the
+    /// excluded count in its short form, counting people
+    /// the way [`Self::list_count`] does.
+    #[must_use]
+    pub fn excluded_short_label(&self, locale: Locale) -> String {
+        sf("privacy.status_excluded_short", locale, "count", &self.list_count().to_string())
+    }
 }
 
 /// [`AudienceRecord::recipients`] as a free function, for
@@ -3482,12 +3490,7 @@ fn audience_row<T: 'static>(
     }
     let subline: Option<String> = match mode {
         AudienceMode::Contacts => None,
-        AudienceMode::Except => Some(sf(
-            "privacy.status_excluded_short",
-            props.locale,
-            "count",
-            &props.audience.list.len().to_string(),
-        )),
+        AudienceMode::Except => Some(props.audience.excluded_short_label(props.locale)),
         AudienceMode::ShareWith => Some(props.audience.summary_label(props.locale)),
         AudienceMode::CloseFriends => {
             Some(s("privacy.status_close_friends_include", props.locale).to_owned())
@@ -6297,11 +6300,31 @@ mod tests {
         assert_eq!(except.list_count(), 1);
         assert_eq!(except.pill_label(Locale::En), "My contacts except (1)");
         assert_eq!(except.summary_label(Locale::En), "1 contacts excluded");
+        // The except row subline and the Settings privacy
+        // value the shell feeds from `list_count` read the
+        // same people count, never the raw entry count.
+        assert_eq!(except.excluded_short_label(Locale::En), "1 excluded");
+        assert_eq!(
+            crate::settings_deep::status_audience_value(
+                crate::settings_deep::Audience::MyContactsExcept,
+                except.list_count(),
+                Locale::En,
+            ),
+            "1 contacts excluded"
+        );
         assert_eq!(except.recipients(&contacts), vec!["a".to_owned(), "c".to_owned()]);
         let share = doubled(AudienceMode::ShareWith, &["c", "a", "c"]);
         assert_eq!(share.list_count(), 2);
         assert_eq!(share.pill_label(Locale::En), "Only share with (2)");
         assert_eq!(share.summary_label(Locale::En), "Only share with 2 contacts");
+        assert_eq!(
+            crate::settings_deep::status_audience_value(
+                crate::settings_deep::Audience::OnlyShareWith,
+                share.list_count(),
+                Locale::En,
+            ),
+            "Only share with 2 contacts"
+        );
         assert_eq!(share.recipients(&contacts), vec!["c".to_owned(), "a".to_owned()]);
         let close = doubled(AudienceMode::CloseFriends, &["b", "b"]);
         assert_eq!(close.list_count(), 1);
