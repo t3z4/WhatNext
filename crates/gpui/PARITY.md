@@ -17715,3 +17715,42 @@ report at `missing_tiles=0` in both. A fourth fix
   and frame time, live QR pairing, Windows and
   macOS. The GPUI client is still a wired demo,
   not a usable WhatsApp client.
+- Batch 56 bug bundle lane (branch
+  `feat/gpui-bugbundle49` over batch 55 integration
+  `3044768`, the debug and a11y surfaces audited
+  against the egui inspector and the batch 55 entry,
+  whose debug keyboard stops stand and are not
+  repeated). The inspector log filter announced its
+  hint twice over the empty field: the egui text edit
+  carries the hint alone with no separate name, where
+  this shell names the field by that same hint and
+  stamped it again as the placeholder, so assistive
+  technology read the name and then the placeholder
+  in the same words, the double reading the a11y
+  module already refuses for a description repeating
+  the label. The three text field constructors now
+  share one node rule that drops a placeholder only
+  repeating the label, trimmed, and keeps a
+  placeholder saying more than the name, so the debug
+  filter and every field named by its hint announce
+  the words once while the painted hint stands as
+  painted; the audit gains the matching
+  placeholder-repeat finding for a hand-built node.
+  The standing validate test grows the debug filter
+  spelling, a padded repeat, a placeholder saying
+  more and the hand-built repeat failing the audit.
+  No i18n string changed, so the pins stand
+  unchanged at 3081 checked and 7365 dotted, 1829
+  central keys and 574 GPUI-only, no catalog row
+  added or removed. No lane gate ran: the gate
+  stands once at the batch end with the coordinator,
+  so compilation, the extended test and the pin
+  recount stand UNVERIFIED until it runs. Still
+  UNVERIFIED: the filter announced once by a real
+  screen reader over the empty and filled field in a
+  live window, the trace sections, reveal bodies
+  toggle, motion line and bodies opt-in, which stay
+  unbuilt behind the shell, the screenshot dev
+  action, native-reference pixel pairs, GPU window
+  paint and frame time, live QR pairing, Windows and
+  macOS.
