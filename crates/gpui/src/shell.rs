@@ -3110,6 +3110,13 @@ pub struct Shell {
     /// paints it while `media_overlay` names Forward.
     forward_state: media::ForwardState,
     connection: ConnectionState,
+    /// The catch-up drain stands interrupted (the
+    /// backend's `SyncInterrupted`), so the settings
+    /// root paints its sync-paused warning row, the
+    /// egui session flag whole; fresh progress or a
+    /// completion clears it, and the account reset
+    /// drops it with the ended session.
+    sync_paused: bool,
     banner_dismissed: bool,
     phone_form: connect::PhoneForm,
     /// When the standing pairing code was issued, for
@@ -3719,6 +3726,7 @@ impl Shell {
                 (ShellMode::Live, Some(error)) => ConnectionState::Lost(error.to_string()),
                 (ShellMode::Live, None) => ConnectionState::Offline,
             },
+            sync_paused: false,
             banner_dismissed: false,
             phone_form: phone_form_seed(),
             pair_code_at: None,
@@ -4500,6 +4508,7 @@ impl Shell {
         self.camera_timer = None;
         self.forward_state = media::ForwardState::default();
         self.connection = ConnectionState::Offline;
+        self.sync_paused = false;
         self.bug_sync.on_session_ended();
         self.banner_dismissed = false;
         self.phone_form = phone_form_seed();
@@ -4707,12 +4716,20 @@ impl Shell {
                     self.typing_sent_for = None;
                 }
                 BackendEvent::SyncProgress => {
+                    self.sync_paused = false;
                     self.bug_sync.on_sync_progress(Instant::now());
                 }
                 BackendEvent::SyncInterrupted => {
+                    // The drain did not finish: the client
+                    // is not caught up, and the settings
+                    // root says so until fresh progress or
+                    // a completion clears it, the egui
+                    // session flag whole.
+                    self.sync_paused = true;
                     self.bug_sync.on_sync_interrupted(Instant::now());
                 }
                 BackendEvent::SyncCompleted => {
+                    self.sync_paused = false;
                     self.bug_sync.on_sync_completed();
                 }
                 BackendEvent::LoggedOut => {
@@ -27224,6 +27241,7 @@ impl Shell {
             .collect();
         props.manage_rows = &manage_rows;
         props.search_query = &self.settings_search;
+        props.sync_paused = self.sync_paused;
         let pin_masked = self.setup_entry.masked_entry();
         props.pin_masked = &pin_masked;
         props.update_available = matches!(

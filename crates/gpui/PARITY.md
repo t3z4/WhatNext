@@ -16776,3 +16776,33 @@ report at `missing_tiles=0` in both. A fourth fix
   window paint and frame time, live QR pairing, a
   view-once tile against a real account, Windows and
   macOS.
+- Batch 52 shell lane (branch `feat/gpui-shell49` over
+  batch 51 integration `2487d7e`), auditing the settings
+  shell and navigation against the egui panel. The root
+  panel painted no sync-paused warning row: the shell
+  folded the sync events into the diagnostics tracker
+  alone, so an interrupted catch-up drain read as
+  caught up on the very panel the egui warning stands
+  on, under the account block while no search query
+  filters the panel. The shell now holds the egui
+  session flag whole, set by the interrupted event,
+  cleared by fresh progress, a completion and the
+  account reset, and the root panel paints the row
+  under the account block under the same query rule:
+  the yellow triangle with its mark and the two lines
+  beside it on the root rows' axis, a status row with
+  no click target and no focus stop. One new settings
+  test locks the row standing only while interrupted
+  and unsearched, spaces filtering nothing, and both
+  lines in both locales. The i18n pins move to 3074
+  checked and 7358 dotted (+2 on both counts over
+  batch 51 integration 3072 and 7356) for the row
+  title and subtitle label sites over keys the catalog
+  already carried, 1829 central keys and 574 GPUI-only
+  unchanged, no catalog row added. No gate ran on this
+  lane by the batch rule; the gate runs once at batch
+  integration. Still UNVERIFIED: the new test and the
+  pin counts unexecuted, native-reference pixel pairs,
+  GPU window paint and frame time, the warning row
+  painted live over an interrupted drain on a real
+  account, live QR pairing, Windows and macOS.

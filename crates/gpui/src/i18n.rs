@@ -5084,8 +5084,13 @@ mod tests {
         // lane: the dock notifications page explanation
         // names the notifications body key the catalog
         // already carried at its helper site (+1), no
-        // catalog row added.
-        assert_eq!(checked, 3073, "statically named lookup keys scanned");
+        // catalog row added. 3075 at batch 52
+        // integration: the shell lane settings root
+        // sync-paused warning row names its title and
+        // subtitle keys the catalog already carried at
+        // its two label sites (+2), no catalog row
+        // added.
+        assert_eq!(checked, 3075, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17507,8 +17512,12 @@ mod tests {
         // 52 labels lane: the dock notifications page
         // explanation key literal (+1) lands over the
         // key the catalog already carried, no catalog
-        // row added.
-        assert_eq!(checked, 7357, "key-shaped literal sites scanned");
+        // row added. 7359 at batch 52 integration: the
+        // shell lane settings root sync-paused warning
+        // row title and subtitle key literals (+2)
+        // land over keys the catalog already carried,
+        // no catalog row added.
+        assert_eq!(checked, 7359, "key-shaped literal sites scanned");
     }
 
     #[test]
