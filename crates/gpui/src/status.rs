@@ -1103,9 +1103,9 @@ pub fn viewer_step_target(index: usize, len: usize, step: i32) -> (usize, bool) 
 
 /// Reaction tallies as the viewers sheet reads them:
 /// "emoji count" pairs joined wide, empty while none.
-/// One pair per emoji, in first-seen order, the egui
-/// `count_status_reactions` reading: a tally that
-/// arrives split across entries for one emoji folds
+/// One pair per emoji, in first-seen order: a tally
+/// that arrives split across entries for one emoji
+/// folds
 /// into one pair, and the fold ignores the variation
 /// selector, so the bare heart this shell sends
 /// (U+2764) and the emoji-presentation heart other

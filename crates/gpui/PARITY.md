@@ -19880,9 +19880,10 @@ report at `missing_tiles=0` in both. A fourth fix
   emoji-presentation form (U+2764 U+FE0F), and the
   per-actor tally keys the two forms apart, so my
   heart beside theirs painted two heart pairs
-  where the native sheet and the egui
-  `count_status_reactions` reading show one tally
-  per emoji. `reactions_summary` now folds entries
+  where the native sheet shows one tally per
+  emoji. The egui `count_status_reactions` keys
+  exact strings, so it splits the two heart forms
+  too; this fold is not an egui carry-over. `reactions_summary` now folds entries
   for one emoji into one pair in first-seen order,
   ignoring the variation selector in the fold and
   painting the selector form where any entry
@@ -19899,7 +19900,7 @@ report at `missing_tiles=0` in both. A fourth fix
   fetch reset to the pushed branch head, box paused
   after): fmt `--all --check`, clippy `-p gpui-app
   --all-targets -- -D warnings` and `cargo test -p
-  gpui-app`. Still UNVERIFIED: the folded summary
+  gpui-app` 1093 passed and 0 failed. Still UNVERIFIED: the folded summary
   in a real GPU window, native-reference pixel
   pairs for the viewers sheet, a live status
   reaction tally from the server, live QR pairing,
