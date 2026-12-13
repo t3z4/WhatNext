@@ -19419,6 +19419,7 @@ report at `missing_tiles=0` in both. A fourth fix
   popups over a multiline draft, a live group
   roster and synced quick replies from a paired
   session, GPU window paint and frame time,
+  Windows and macOS.
 - Composer round emoji lane (branch
   `feat/gpui-composer-emoji`, base `3b105267`): the
   device emoji family registration now reaches the
