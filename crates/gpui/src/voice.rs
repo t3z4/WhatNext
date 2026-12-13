@@ -1539,11 +1539,30 @@ mod tests {
 
     #[test]
     fn player_consumes_at_the_chosen_speed_and_pauses() {
+        // The speed claim is deterministic: pull
+        // exactly 120 ms of output frames (5760 at
+        // 48 kHz) through the same PlayState seam the
+        // sinks drive, and 2x must consume about
+        // 240 ms of the note. The threaded null sink
+        // below only proves the player thread runs;
+        // its 5 ms sleep loop has no deadline
+        // compensation, so scheduler jitter under a
+        // parallel test run slows its clock and a
+        // wall-clock bound on it flakes (the
+        // production cpal sink is hardware clocked
+        // and carries no such clock).
         let pcm: Arc<[i16]> = Arc::from(vec![1000i16; TARGET_RATE as usize * 2]);
+        let mut state = PlayState::new(Arc::clone(&pcm), VoiceSpeed::Two.rate());
+        let mut out = vec![0.0_f32; TARGET_RATE as usize * 120 / 1000];
+        pull(&mut state, &mut out, 1.0);
+        let advanced = state.pos / f64::from(TARGET_RATE);
+        assert!((0.20..0.28).contains(&advanced), "2x consumed {advanced} in 120 ms of output");
         let player = VoicePlayer::start(pcm, VoiceSpeed::Two, VoiceSink::Null).unwrap();
-        std::thread::sleep(Duration::from_millis(120));
-        let advanced = player.position_secs();
-        assert!(advanced > 0.15, "2x consumed {advanced} in 120 ms");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while player.position_secs() == 0.0 {
+            assert!(std::time::Instant::now() < deadline, "null sink never consumed");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         player.toggle_pause();
         let held = player.position_secs();
         std::thread::sleep(Duration::from_millis(60));

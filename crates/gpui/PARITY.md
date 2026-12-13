@@ -19255,3 +19255,32 @@ report at `missing_tiles=0` in both. A fourth fix
   info panel, receipt rows from a live session
   (no pairing ran), GPU window paint and frame
   time, Windows and macOS.
+- Conversation round voice timing fix (branch
+  `fix/gpui-conv-voice-timing` over `bc57298f`,
+  PR #631 to #636 merged), repairing the one red
+  test from the first full integration gate:
+  `player_consumes_at_the_chosen_speed_and_pauses`
+  bound the 2x rate to a 120 ms wall-clock sleep
+  while the test-only null sink pulls 240 frames
+  then sleeps a fixed 5 ms with no deadline
+  compensation, so scheduler jitter under the
+  parallel headless-shots run slowed its clock
+  and it consumed 0.1173 s against a 0.15 bound.
+  Production playback is cpal hardware clocked
+  and carries no such clock, so the fix is
+  test-only: the speed claim now pulls exactly
+  5760 output frames (120 ms at 48 kHz) through
+  the PlayState seam both sinks drive and asserts
+  consumption inside 0.20 to 0.28 s, tighter on
+  both sides than the old one-sided bound, and
+  the threaded null sink only proves the player
+  thread consumes, polled to a 5 s deadline,
+  before the unchanged pause, seek and ended
+  assertions. No i18n string changed and no
+  lookup site was added or removed, so the pin
+  delta is zero and the pins stand at 3084
+  checked and 7370 dotted, 1829 central keys and
+  574 GPUI-only. Still UNVERIFIED:
+  native-reference pixel pairs, live voice
+  playback from a paired session, GPU window
+  paint and frame time, Windows and macOS.
