@@ -22712,3 +22712,65 @@ Business linked device, which the server refuses, a
 real GPU window, and Windows and macOS. The parity map
 items stand unchecked; this round claims no 1:1
 surface.
+
+## Identity, sender name and avatar wire integration: gate at acaa4cc6
+
+Five lanes merged in order on top of the avatar follow-up
+integration 5446aa92: the info dock hero photo derives
+from the chat record alone, so no foreign picture can be
+injected into the dock (#777); log-out resets the session
+identity facts ahead of the LoggedOut event, clearing own
+addresses and profile, the name directory and saved book,
+row presence, typing, About, username and photo with
+their fetch-once marks, verified books, business profiles
+and catalogs, the status feed and audience, and group
+and community member rows, while address-derived facts
+and device preferences stand (#778); sender and chat name
+fallbacks never paint a raw JID, a blank, a lone push-name
+marker, raw digits or a masked or bogus placeholder, on
+bubble and quote headers, search and starred labels,
+message info receipts, cached search, starred and
+jump-to-date hits on a roster miss, and chat renames,
+where a heal never downgrades a resolved title and the
+name directory refuses every placeholder form (#779);
+group sender seats fetch by author address through a
+port funnel keyed by identity, with fetch facts held
+beside the roster so no phantom chat row appears, the
+member-facts-then-name fallback kept for messages that
+state no address, and the open conversation restamped in
+place when a non-roster sender avatar lands (#780); and
+avatar picture answers carry the caller generation on
+the wire, so a stale bytes, missing or unavailable answer
+from a superseded or abandoned fetch settles nothing and
+never latches the session missing mark (#781). The
+integration seam between the identity reset and the
+sender seats clears the sender avatar facts on log-out
+and restamps every seat, so the previous account picture
+never paints under the next account and the fresh session
+asks again. Independent criticism first held three
+blocking findings against the rename guard, the cached
+hit names and the sender avatar seam; all three were
+fixed on their lane or seam branch and passed re-criticism
+with no blocking finding. Full gate once on
+folk-integrate49 at the merge head acaa4cc6, read whole
+from the box runner log: fmt exit 0, clippy default and
+headless-shots exit 0, test 1228 passed default and 1285
+passed headless-shots with 0 failed, capture 310 PNG with
+missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+Still open: account state beyond identity facts in the
+adapter survives a backend reused without respawn, sender
+run grouping and name color slots still key on the
+display name, archive search hits without a cached
+message state no author address, an authoritative masked
+or bogus title can still paint on the roster while the
+store and directory refuse it, a sender avatar ensure
+between log-out and relink on a reused backend can
+suppress the fresh ask, and the channel directory, which
+stays without a product lane until a live read-only
+probe on the owner session settles its input semantics.
+Still UNVERIFIED: these seams against a live account,
+status posting from a Business linked device, which the
+server refuses, a real GPU window, and Windows and macOS.
+The parity map items stand unchecked; this round claims
+no 1:1 surface.
