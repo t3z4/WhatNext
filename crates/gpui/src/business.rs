@@ -2784,12 +2784,30 @@ fn icon_button<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
-    icon_button_enabled(theme, id, icon, label, true, action, weak, on_action)
+    icon_button_enabled(theme, id, icon, label, true, false, action, weak, on_action)
+}
+
+/// [`icon_button`] nested inside a pressable row: the tap
+/// stops here so the row under it never also fires, the
+/// search label row's split.
+#[allow(clippy::too_many_arguments)]
+fn icon_button_in_row<T: 'static>(
+    theme: Theme,
+    id: impl Into<gpui::ElementId>,
+    icon: Icon,
+    label: &'static str,
+    action: BusinessAction,
+    weak: &gpui::WeakEntity<T>,
+    on_action: BusinessHandler<T>,
+) -> Stateful<Div> {
+    icon_button_enabled(theme, id, icon, label, true, true, action, weak, on_action)
 }
 
 /// [`icon_button`] with its enabled state: a disabled
 /// control rests faint and answers no click, so a stepper
 /// at its cap looks capped instead of silently refusing.
+/// `stop` keeps a tap nested in a pressable row from also
+/// firing the row.
 #[allow(clippy::too_many_arguments)]
 fn icon_button_enabled<T: 'static>(
     theme: Theme,
@@ -2797,6 +2815,7 @@ fn icon_button_enabled<T: 'static>(
     icon: Icon,
     label: &'static str,
     enabled: bool,
+    stop: bool,
     action: BusinessAction,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
@@ -2817,7 +2836,7 @@ fn icon_button_enabled<T: 'static>(
         button
             .cursor_pointer()
             .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-            .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
+            .on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), stop))
     } else {
         button
     }
@@ -4796,6 +4815,7 @@ fn quantity_stepper<T: 'static>(
             Icon::Plus,
             text("business.quantity_add_one", locale, "Add one"),
             quantity < MAX_CART_QUANTITY,
+            false,
             BusinessAction::SetCartQuantity {
                 product_id: product_id.to_owned(),
                 quantity: quantity.saturating_add(1),
@@ -6713,9 +6733,11 @@ fn quick_reply_editor_body<T: 'static>(
 
 /// The labels list: the new-label row first, then labels in
 /// name order (color dot in its tinted seat, name, tagged
-/// chat count). The row body filters the chat list; the
-/// trailing control opens the editor, so opening the editor
-/// never filters. Ported from the egui labels panel.
+/// chat count). The whole row filters the chat list,
+/// padding included, like the search label row; the
+/// trailing control opens the editor and stops its tap, so
+/// opening the editor never filters. Ported from the egui
+/// labels panel.
 fn label_row<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -6723,7 +6745,7 @@ fn label_row<T: 'static>(
     label: &Label,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let colors = theme.colors;
     let color = label_color(label.color);
     let seat = colors.bg_panel.mix(color, 0.22);
@@ -6736,72 +6758,58 @@ fn label_row<T: 'static>(
     };
     let row_label = format!("{}, {}", label.name, count_text);
     let edit_label = format!("{}: {}", text("labels.edit", locale, "Edit label"), label.name);
-    // The filter click takes the row body left of the edit
-    // button, the egui row's split: the edit control stands
-    // as a sibling, never nested inside the filter click,
-    // so opening the editor cannot also filter the chat
-    // list and leave the page.
+    // The filter click stands on the row itself, inset
+    // included, so no padding strip rests dead under the
+    // hover wash; the edit control nests inside and stops
+    // its tap, so opening the editor cannot also filter
+    // the chat list and leave the page.
     div()
+        .id(("business-label", index))
+        .role(Role::Button)
+        .aria_label(row_label)
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s4))
+        .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(
             div()
-                .id(("business-label", index))
-                .role(Role::Button)
-                .aria_label(row_label)
-                .flex_1()
-                .min_w(px(0.0))
-                .py(px(theme.spacing.s2_5))
+                .size(px(28.0))
+                .flex_none()
+                .rounded_full()
+                .bg(seat.gpui())
                 .flex()
                 .items_center()
-                .gap(px(theme.spacing.s4))
-                .cursor_pointer()
-                .child(
-                    div()
-                        .size(px(28.0))
-                        .flex_none()
-                        .rounded_full()
-                        .bg(seat.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(theme.spacing.half))
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_size(px(theme.type_scale.body))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(label.name.clone()),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(count_text),
-                        ),
-                )
-                .on_click(crate::r#virtual::dispatch(
-                    weak,
-                    on_action,
-                    BusinessAction::FilterByLabel(filter_id),
-                    false,
-                )),
+                .justify_center()
+                .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
         )
         .child(
-            icon_button(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.half))
+                .child(
+                    div()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(count_text),
+                ),
+        )
+        .child(
+            icon_button_in_row(
                 theme,
                 ("business-label-edit", index),
                 Icon::Edit,
@@ -6812,6 +6820,12 @@ fn label_row<T: 'static>(
             )
             .aria_label(edit_label),
         )
+        .on_click(crate::r#virtual::dispatch(
+            weak,
+            on_action,
+            BusinessAction::FilterByLabel(filter_id),
+            false,
+        ))
 }
 
 /// The labels content revision: label identities,
@@ -8313,6 +8327,79 @@ mod tests {
         assert_eq!(state.focused, Some(FieldId::GreetingMessage));
         assert!(state.apply(BusinessAction::ToggleAutoMessage(AutoKind::Greeting)));
         assert_eq!(state.focused, None);
+    }
+
+    /// Records every action a label row tap fires.
+    #[cfg(feature = "headless-shots")]
+    struct LabelTapProbe {
+        actions: Vec<BusinessAction>,
+    }
+
+    #[cfg(feature = "headless-shots")]
+    fn record_label_tap(
+        probe: &mut LabelTapProbe,
+        action: BusinessAction,
+        _cx: &mut Context<LabelTapProbe>,
+    ) {
+        probe.actions.push(action);
+    }
+
+    #[cfg(feature = "headless-shots")]
+    impl gpui::Render for LabelTapProbe {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let label = Label {
+                id: "label-1".to_owned(),
+                name: "Priority".to_owned(),
+                color: 5,
+                chat_count: 3,
+            };
+            let weak = cx.entity().downgrade();
+            div().w(px(WIDTH)).child(label_row(
+                Theme::dark(),
+                Locale::En,
+                0,
+                &label,
+                &weak,
+                record_label_tap,
+            ))
+        }
+    }
+
+    /// The whole label row answers a tap, padding included,
+    /// like every other row: at panel width the side inset
+    /// is 16, the edit disc stands at x 392..424 with the
+    /// row gap at 376..392, and the row floor is 52 tall
+    /// with its middle at y 26. Taps in the left inset, the
+    /// gap, the right inset, and above the edit disc all
+    /// filter; the disc alone opens the editor and never
+    /// also filters.
+    #[cfg(feature = "headless-shots")]
+    #[test]
+    fn label_row_padding_taps_filter_and_edit_disc_only_edits() {
+        let mut app = gpui::TestApp::new();
+        let mut window = app.open_window(|_window, _cx| LabelTapProbe { actions: Vec::new() });
+        for (x, y) in
+            [(8.0, 26.0), (384.0, 26.0), (432.0, 26.0), (408.0, 4.0), (408.0, 26.0), (100.0, 26.0)]
+        {
+            window.simulate_click(gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+        }
+        let actions = window.read(|probe, _cx| probe.actions.clone());
+        let filter = BusinessAction::FilterByLabel("label-1".to_owned());
+        assert_eq!(
+            actions,
+            [
+                filter.clone(),
+                filter.clone(),
+                filter.clone(),
+                filter.clone(),
+                BusinessAction::EditLabel(Some("label-1".to_owned())),
+                filter,
+            ]
+        );
     }
 
     #[test]
