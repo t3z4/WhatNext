@@ -6518,7 +6518,7 @@ mod tests {
         // leave it flat while the rest of the row glows.
         let source = include_str!(concat!("status", ".rs"));
         let row = source
-            .split("fn audience_row")
+            .split("fn audience_row<")
             .nth(1)
             .and_then(|rest| rest.split("fn cross_post_row").next())
             .expect("the audience row stands in this file");
