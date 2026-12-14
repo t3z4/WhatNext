@@ -1193,21 +1193,24 @@ pub fn attach_photo_bytes(
     }
 }
 
-/// Stamp each group sender seat with the sender record's
-/// picture state whole, keyed by the sender display name
-/// (the only author key this model carries, the
-/// sender-color rule): landed bytes, a fetch still in
-/// flight, or known-absent, exactly as the caller's
-/// lookup resolved it from the fetch facts. Every
-/// avatar-column row takes the stamp, album items
-/// included, because the album seat clones the first
-/// item; rows with no seat (direct chats, own messages,
-/// notices) keep `Absent` and the lookup never runs for
-/// them, so no fetch fact is invented where no disc
-/// paints.
+/// Stamp each group sender seat with the sender's
+/// picture state whole, resolved by the caller from
+/// the fetch facts behind the row's author identity:
+/// the wire address on the message when it stands
+/// (the egui sender key, which two same-named members
+/// cannot collide), the display name only as the
+/// fallback for a message that stated no address.
+/// Landed bytes, a fetch still in flight, or
+/// known-absent, exactly as the lookup resolved it.
+/// Every avatar-column row takes the stamp, album
+/// items included, because the album seat clones the
+/// first item; rows with no seat (direct chats, own
+/// messages, notices) keep `Absent` and the lookup
+/// never runs for them, so no fetch fact is invented
+/// where no disc paints.
 pub fn attach_sender_photos(
     rows: &mut [ConversationRow],
-    lookup: impl Fn(&str) -> crate::avatar::AvatarPhotoBytes,
+    lookup: impl Fn(&MessageRow) -> crate::avatar::AvatarPhotoBytes,
 ) {
     for row in rows {
         let items: &mut [MessageRow] = match row {
@@ -1216,10 +1219,8 @@ pub fn attach_sender_photos(
             _ => continue,
         };
         for row in items {
-            if row.avatar_column {
-                if let Sender::Other(name) = &row.message.sender {
-                    row.sender_photo = lookup(name);
-                }
+            if row.avatar_column && matches!(row.message.sender, Sender::Other(_)) {
+                row.sender_photo = lookup(row);
             }
         }
     }
@@ -6891,9 +6892,12 @@ mod tests {
             .all(|row| matches!(row.sender_photo, AvatarPhotoBytes::Absent)));
         let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
         let looked_up = std::cell::RefCell::new(Vec::new());
-        attach_sender_photos(&mut rows, |name| {
-            looked_up.borrow_mut().push(name.to_owned());
-            match name {
+        attach_sender_photos(&mut rows, |row| {
+            let Sender::Other(name) = &row.message.sender else {
+                return AvatarPhotoBytes::Absent;
+            };
+            looked_up.borrow_mut().push(name.clone());
+            match name.as_str() {
                 "Liam Carter" => AvatarPhotoBytes::Photo(bytes.clone()),
                 "Sofia Reyes" => AvatarPhotoBytes::Loading,
                 _ => AvatarPhotoBytes::Absent,
@@ -6941,6 +6945,43 @@ mod tests {
         assert!(items.iter().all(|row| {
             row.avatar_column && matches!(row.sender_photo, AvatarPhotoBytes::Loading)
         }));
+    }
+
+    #[test]
+    fn group_sender_seats_key_on_the_author_address_not_the_name() {
+        use crate::avatar::AvatarPhotoBytes;
+        // Two members share one display name and a third
+        // message stated no author address at all: the
+        // seat lookup sees each row's own identity, so
+        // the landed photo, the loading fetch and the
+        // known-absent default never borrow across them.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(2)).unwrap().clone();
+        let from = |id: u64, jid: Option<&str>, sent_at: i64| {
+            let mut message = Message::outgoing(id, 2, "hello", sent_at);
+            message.sender = Sender::Other("Alex Example".to_owned());
+            message.sender_jid = jid.map(str::to_owned);
+            message
+        };
+        let messages = [
+            from(31, Some("10000000001@s.whatsapp.net"), 100),
+            from(32, Some("10000000002@s.whatsapp.net"), 101),
+            from(33, None, 102),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let mut rows = build_rows(&chat, &refs, 200, None);
+        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
+        attach_sender_photos(&mut rows, |row| match row.message.sender_jid.as_deref() {
+            Some("10000000001@s.whatsapp.net") => AvatarPhotoBytes::Photo(bytes.clone()),
+            Some("10000000002@s.whatsapp.net") => AvatarPhotoBytes::Loading,
+            _ => AvatarPhotoBytes::Absent,
+        });
+        let states: Vec<&AvatarPhotoBytes> =
+            rows.iter().flat_map(|row| row.message_rows()).map(|row| &row.sender_photo).collect();
+        assert_eq!(states.len(), 3);
+        assert!(matches!(states[0], AvatarPhotoBytes::Photo(_)));
+        assert!(matches!(states[1], AvatarPhotoBytes::Loading));
+        assert!(matches!(states[2], AvatarPhotoBytes::Absent));
     }
 
     #[test]
@@ -7041,11 +7082,19 @@ mod tests {
 
     #[test]
     fn direct_rows_reserve_no_sender_avatar_column() {
-        let (_model, rows) = demo_rows();
+        let (_model, mut rows) = demo_rows();
         assert!(rows.iter().all(|row| match row {
             ConversationRow::Message(row) => !row.avatar_column && !row.show_avatar,
             _ => true,
         }));
+        // No seat stands in a direct chat, so the
+        // sender lookup never runs there and every row
+        // keeps the absent stamp.
+        attach_sender_photos(&mut rows, |_| panic!("direct rows take no sender seat"));
+        assert!(rows
+            .iter()
+            .flat_map(|row| row.message_rows())
+            .all(|row| matches!(row.sender_photo, crate::avatar::AvatarPhotoBytes::Absent)));
     }
 
     #[test]

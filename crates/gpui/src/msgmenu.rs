@@ -349,6 +349,7 @@ mod tests {
             id: MessageId(1),
             chat_id: ChatId(1),
             sender: if mine { Sender::Me } else { Sender::Other("Emma".to_owned()) },
+            sender_jid: None,
             kind,
             body: "hello".to_owned(),
             sent_at: 0,

@@ -102,6 +102,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::avatar::AvatarPhotoBytes;
 use crate::model::{
     Call, Channel, ChannelId, ChannelInfo, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId,
     ChatKind, Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message,
@@ -289,6 +290,16 @@ pub enum BackendEvent {
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
+    /// A group sender's avatar facts moved for an
+    /// identity with no roster chat behind it: bytes
+    /// landed, a known-absent answer settled, an
+    /// unavailable answer released the loading mark, or
+    /// a picture change dispatched a refetch. No chat
+    /// row carries the state, so the open conversation
+    /// restamps its sender seats from
+    /// [`BackendPort::ensure_sender_avatar`] instead of
+    /// waiting for the next message.
+    SenderAvatarChanged { jid: String },
     /// An incoming message landed in a chat. `live` is
     /// false for history (first-sync or offline catch-up
     /// stamped before this connection came up), which must
@@ -4090,6 +4101,26 @@ pub trait BackendPort {
     /// are asked about).
     fn request_contact_details(&mut self, _ids: &[ChatId]) -> BackendResult<()> {
         Ok(())
+    }
+
+    /// Ensures one group sender's profile picture is on
+    /// its way or already here and answers its state
+    /// whole, the egui `ensure_avatar` plus
+    /// `avatar_state` pair keyed by the author's wire
+    /// address. The sender needs no roster direct chat:
+    /// a member this account never messaged still gets
+    /// the fetch, and the facts stand behind the address
+    /// until a roster row for it lands. Fetch-once per
+    /// identity under the same marks the contact-details
+    /// funnel keeps (in-flight, landed, known-absent and
+    /// the unavailable retry gate all answer without a
+    /// new ask); a dispatch that really left answers
+    /// `Loading`, landed bytes `Photo`, and every
+    /// settled no-picture fact `Absent`. The demo model
+    /// carries no wire addresses, so the default answers
+    /// `Absent` and the seat keeps its name fallback.
+    fn ensure_sender_avatar(&mut self, _jid: &str) -> AvatarPhotoBytes {
+        AvatarPhotoBytes::Absent
     }
 
     /// Asks for one direct chat's public identity (wire

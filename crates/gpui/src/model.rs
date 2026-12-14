@@ -622,6 +622,16 @@ pub struct Message {
     pub id: MessageId,
     pub chat_id: ChatId,
     pub sender: Sender,
+    /// The author's wire address, the `LiveMessage`
+    /// `sender_jid` whole: the identity key a group
+    /// sender seat fetches its avatar by, the egui
+    /// `sender_jids` map carried on the message itself.
+    /// `None` when the source stated none (the demo
+    /// fixtures, own echoes, an archive row filed
+    /// before the address was kept); surfaces then fall
+    /// back to the sender display name, never a JID
+    /// invented from the name or a shown number.
+    pub sender_jid: Option<String>,
     pub kind: MessageKind,
     pub body: String,
     /// The body as WhatsApp paints it when the wire's
@@ -801,6 +811,7 @@ impl Message {
             id: MessageId(id),
             chat_id: ChatId(chat_id),
             sender: Sender::Me,
+            sender_jid: None,
             kind: MessageKind::Text,
             body: body.to_owned(),
             display_body: None,
