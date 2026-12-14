@@ -22906,22 +22906,20 @@ mod tests {
                         extra_guests: false,
                     },
                 ),
-            
-                    live.send_media(
-                        dm_id,
-                        &OutgoingMedia {
-                            kind: OutgoingMediaKind::Photo,
-                            data: vec![0xff, 0xd8, 1],
-                            mime: "image/jpeg".to_owned(),
-                            caption: String::new(),
-                            file_name: None,
-                            seconds: 0,
-                            view_once: false,
-                            waveform: None,
-                        },
-                    )
-                    .map(|_| ()),
-                ,
+                live.send_media(
+                    dm_id,
+                    &OutgoingMedia {
+                        kind: OutgoingMediaKind::Photo,
+                        data: vec![0xff, 0xd8, 1],
+                        mime: "image/jpeg".to_owned(),
+                        caption: String::new(),
+                        file_name: None,
+                        seconds: 0,
+                        view_once: false,
+                        waveform: None,
+                    },
+                )
+                .map(|_| ()),
                 live.send_location(dm_id, "Campus", 1.0, 2.0).map(|_| ()),
                 live.send_contact(dm_id, "Sarah Miller", "10000000001").map(|_| ()),
                 live.forward_message(message_id, group_id),
