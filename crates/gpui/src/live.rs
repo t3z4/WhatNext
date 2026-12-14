@@ -24543,6 +24543,159 @@ mod tests {
     }
 
     #[test]
+    fn logged_out_settings_file_keeps_device_preferences_and_clears_account_state() {
+        // The whole slot document at a log out, both
+        // paths: the plain `LoggedOut` on a backend a
+        // shell may reuse without a respawn, and the
+        // relink teardown that rewrites the document
+        // before the fresh adapter reads it. Device
+        // preferences stand whole (theme, language,
+        // wallpaper, notification and composer switches,
+        // the update stamp, the device-local pack
+        // favorites, a newer build's key), the egui
+        // settings surviving a logout; the ended
+        // account's state leaves (the lock verifier and
+        // its app-lock switch, the About emoji standing,
+        // the blocked and synced sticker sets, the
+        // parked drafts with their comment targets), so
+        // the next link inherits the device and nothing
+        // of the account.
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-settings-logout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let dm_key = draft_document_key(DM).to_string();
+        let seed = serde_json::json!({
+            "theme": "Light",
+            "language": "id",
+            "enter_sends": false,
+            "keep_archived": false,
+            "notify_preview": true,
+            "chat_wallpaper": "photo",
+            "font_size": 18,
+            "spell_personal": ["whatNext"],
+            "read_receipts": false,
+            "link_previews": false,
+            "default_ephemeral_secs": 604800,
+            "update_last_check": 42,
+            "local_sticker_favorites": [9],
+            "future_key": 7,
+            "lock_salt": "07".repeat(16),
+            "lock_hash": "ab".repeat(32),
+            "app_lock_enabled": true,
+            "my_about_emoji": "wave",
+            "my_about_expiry_secs": 3600,
+            "blocked_jids": [DM],
+            "sticker_favorites": ["hash-a"],
+            "drafts": { dm_key.clone(): "unsent words" },
+            "draft_comment_targets": { dm_key.clone(): [7, "Sarah", "excerpt"] },
+        });
+        let read_doc = |path: &std::path::Path| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let assert_device_stands = |doc: &serde_json::Value| {
+            assert_eq!(doc["theme"], "Light");
+            assert_eq!(doc["language"], "id");
+            assert_eq!(doc["enter_sends"], false);
+            assert_eq!(doc["keep_archived"], false);
+            assert_eq!(doc["notify_preview"], true);
+            assert_eq!(doc["chat_wallpaper"], "photo");
+            assert_eq!(doc["font_size"], 18);
+            assert_eq!(doc["spell_personal"], serde_json::json!(["whatNext"]));
+            assert_eq!(doc["read_receipts"], false);
+            assert_eq!(doc["link_previews"], false);
+            assert_eq!(doc["default_ephemeral_secs"], 604800);
+            assert_eq!(doc["update_last_check"], 42);
+            assert_eq!(doc["local_sticker_favorites"], serde_json::json!([9]));
+            assert_eq!(doc["future_key"], 7);
+            assert_eq!(doc["app_lock_enabled"], false);
+        };
+
+        // The plain log-out path, no respawn teardown:
+        // the resets write the cleared account sets back
+        // over the document themselves.
+        std::fs::write(&path, seed.to_string()).unwrap();
+        std::fs::write(dir.join("wallpaper.jpg"), [0xff, 0xd8, 0xff]).unwrap();
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        assert!(live.settings().app_lock_enabled, "control: the seeded lock stands");
+        assert!(!live.blocked_jids.is_empty(), "control: the seeded blocked set stands");
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let _ = live.drain_events();
+        let doc = read_doc(&path);
+        assert_device_stands(&doc);
+        // The verifier leaves as the egui writer leaves
+        // it, null beside the dropped switch, never a
+        // digest the next link could be gated by.
+        assert!(doc["lock_salt"].is_null(), "lock salt cleared: {doc}");
+        assert!(doc["lock_hash"].is_null(), "lock digest cleared: {doc}");
+        assert_eq!(doc["my_about_emoji"], "");
+        assert!(doc["my_about_expiry_secs"].is_null());
+        assert_eq!(doc["blocked_jids"], serde_json::json!([]));
+        assert_eq!(doc["sticker_favorites"], serde_json::json!([]));
+        assert_eq!(doc["drafts"], serde_json::json!({}));
+        assert!(doc.get("draft_comment_targets").is_none(), "targets clear: {doc}");
+        assert_eq!(
+            std::fs::read(dir.join("wallpaper.jpg")).unwrap(),
+            [0xff, 0xd8, 0xff],
+            "the wallpaper photo is a device preference and stands"
+        );
+        // In memory the same split: device choices
+        // standing, account mirrors empty.
+        assert_eq!(live.settings().theme, crate::model::Theme::Light);
+        assert_eq!(live.settings().language, Some(crate::i18n::Locale::Id));
+        assert!(live.settings().lock_code.is_none());
+        assert!(!live.settings().app_lock_enabled);
+        assert!(live.settings().about_emoji.is_empty());
+        assert!(live.blocked_jids.is_empty());
+        assert!(live.synced_sticker_favorites.is_empty());
+        assert_eq!(live.local_sticker_favorites, [9]);
+
+        // A fresh adapter over the logged-out document
+        // reads the device back and none of the account.
+        let (fresh, _fresh_rx) = manual();
+        let fresh = fresh.with_settings_file(path.clone());
+        assert_eq!(fresh.settings().theme, crate::model::Theme::Light);
+        assert_eq!(fresh.settings().language, Some(crate::i18n::Locale::Id));
+        assert!(!fresh.settings().enter_to_send);
+        assert!(!fresh.settings().read_receipts);
+        assert!(fresh.settings().lock_code.is_none());
+        assert!(!fresh.settings().app_lock_enabled);
+        assert!(fresh.settings().about_emoji.is_empty());
+        assert!(fresh.blocked_jids.is_empty());
+        assert!(fresh.synced_sticker_favorites.is_empty());
+        assert_eq!(fresh.local_sticker_favorites, [9]);
+        assert!(fresh.restored_drafts.is_empty());
+
+        // The relink teardown over the same seeded
+        // document removes the account keys outright
+        // and leaves every device key verbatim.
+        std::fs::write(&path, seed.to_string()).unwrap();
+        clear_persisted_account_state(&path);
+        let doc = read_doc(&path);
+        assert_device_stands(&doc);
+        for key in [
+            "lock_salt",
+            "lock_hash",
+            "my_about_emoji",
+            "my_about_expiry_secs",
+            "blocked_jids",
+            "sticker_favorites",
+            "drafts",
+            "draft_comment_targets",
+        ] {
+            assert!(doc.get(key).is_none(), "{key} removed by the teardown: {doc}");
+        }
+        assert_eq!(
+            std::fs::read(dir.join("wallpaper.jpg")).unwrap(),
+            [0xff, 0xd8, 0xff],
+            "the teardown leaves the wallpaper photo standing"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn chat_mutations_send_exact_wire_commands() {
         let (mut live, cmd_rx, chat_id) = seeded();
 
