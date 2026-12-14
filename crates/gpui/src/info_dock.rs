@@ -2180,7 +2180,7 @@ fn business_circle<T: 'static>(
             div()
                 .size(px(52.0))
                 .rounded_full()
-                .bg(theme.colors.bg_tile.gpui())
+                .bg(theme.colors.panel_step().gpui())
                 .flex()
                 .items_center()
                 .justify_center()
