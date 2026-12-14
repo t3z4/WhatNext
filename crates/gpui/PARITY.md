@@ -22464,3 +22464,42 @@ refuses, edit and revoke echo on the wire, community
 comments and channel posting against a live account, a
 real GPU window, and Windows and macOS. The parity map
 items stand unchecked; this round claims no 1:1 surface.
+
+## Live gap follow-up integration: gate at 5970c8ad
+
+Seven follow-up lanes merged in order on top of the
+section 17 integration 614ae2dc: the meta AI list id
+pinned against the library filter in the store (#724),
+the Meta AI list excluded from custom lists in the GPUI
+model (#725), the custom label set rebuilt once per link
+in the live adapter (#726), channel edit and delete
+refused for non-admin roles (#727), the comment
+backfill scan scoped to its chat range (#728), the meta
+AI list id shared as one core constant (#729), and
+channel follower mute refused for non-admin roles
+(#730). Independent criticism passed the newsletter
+guard, the backfill and constant lanes, and the
+follower mute guard with no blocking finding; its
+non-blocking notes stand open below. Full gate once on
+folk-integrate49 at the exact merge head 5970c8ad, read
+whole from the box runner log: fmt exit 0, clippy
+default and headless-shots exit 0, test 1166 passed
+default and 1222 passed headless-shots with 0 failed,
+capture 310 PNG with missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+The seams the section 17 entry left open are closed:
+label rebuild wiring into GPUI, the newsletter edit,
+delete, and follower mute role holes beside the channel
+post guard, the announcement backfill scan gate, the
+resend and forward status role tests, and the meta AI
+list constant against the library source. Still open:
+the label rebuild snapshot race against in-flight own
+label writes, and the channel directory, which stays
+without a product lane until a live read-only probe on
+the owner session settles its input semantics. Still
+UNVERIFIED: label rebuild, channel role refusals, and
+comment backfill against a live account, status posting
+from a Business linked device, which the server
+refuses, a real GPU window, and Windows and macOS. The
+parity map items stand unchecked; this round claims no
+1:1 surface.
