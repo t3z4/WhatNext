@@ -2501,9 +2501,9 @@ pub struct LiveBackend {
     /// dropped session: the avatar, contact info,
     /// verified name, business, order, group,
     /// community, photo and poster funnels ask
-    /// nothing while it stands, the explicit group
-    /// and community actions refuse unavailable, and
-    /// the next `Connected` clears it. A plain
+    /// nothing while it stands, the explicit actions
+    /// refuse unavailable, and the next `Connected`
+    /// clears it. A plain
     /// connection
     /// drop and a worker crash never set it; both
     /// reconnect on the same account, where the
@@ -11547,32 +11547,39 @@ impl LiveBackend {
         });
     }
 
-    /// The explicit group and community actions'
-    /// logged-out gate. The egui session object is
-    /// dropped whole at log out and the connect gate
-    /// stands in place of the chats, so no group or
-    /// community action is reachable there and none
-    /// files state against the next session. This
-    /// adapter outlives the relink, so a stale action
-    /// landing between `LoggedOut` and the next
-    /// `Connected` refuses here instead: no dispatch
-    /// to the dead worker, no pending mark the fresh
-    /// session would settle or roll back, and no
-    /// optimistic local change (an archived leave, a
-    /// removed community, a dropped invite link, a
-    /// zeroed unread) standing without its answer.
-    /// The refusal is an honest unavailable error,
-    /// the egui dispatch-failure notice's shape, so
-    /// the shell settles the action as failed rather
-    /// than toasting a success that never left. The
-    /// ensure funnels beside these actions keep
-    /// their silent no-op; only the user-initiated
-    /// writes and fetches refuse out loud.
-    fn refuse_group_action_while_logged_out(&self) -> BackendResult<()> {
+    /// The explicit actions' logged-out gate. The
+    /// egui session object is dropped whole at log
+    /// out and the connect gate stands in place of
+    /// the chats, so no explicit action is reachable
+    /// there and none files state against the next
+    /// session. This adapter outlives the relink, so
+    /// a stale action landing between `LoggedOut`
+    /// and the next `Connected` refuses here instead:
+    /// no dispatch to the dead worker, no pending
+    /// mark the fresh session would settle or roll
+    /// back, and no optimistic local change (an
+    /// archived leave, a removed community, a
+    /// dropped invite link, a zeroed unread, a sent
+    /// echo, a seen status, a standing call) standing
+    /// without its answer. The refusal is an honest
+    /// unavailable error, the egui dispatch-failure
+    /// notice's shape, so the shell settles the
+    /// action as failed rather than toasting a
+    /// success that never left. The ensure funnels
+    /// beside these actions keep their silent no-op;
+    /// only the user-initiated writes and fetches
+    /// refuse out loud.
+    fn refuse_explicit_action_while_logged_out(&self) -> BackendResult<()> {
         if self.logged_out {
             return Err(BackendError::Unavailable("you were logged out".to_owned()));
         }
         Ok(())
+    }
+
+    /// The group and community actions' name for the
+    /// explicit actions' logged-out gate above.
+    fn refuse_group_action_while_logged_out(&self) -> BackendResult<()> {
+        self.refuse_explicit_action_while_logged_out()
     }
 
     /// The group JID behind a chat id, refusing a
@@ -12374,6 +12381,7 @@ impl LiveBackend {
         group: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let chat_jid = self.chat_jid(chat_id)?;
         if self.live_call.is_some() {
             return Err(BackendError::Invalid("A call is already in progress."));
@@ -12547,6 +12555,7 @@ impl LiveBackend {
         emoji: &str,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let key = self.channel_post_key(jid, post_id)?;
         let (server_id, previous, tally) = {
             let meta = self.message_meta.get(&key);
@@ -13504,6 +13513,7 @@ impl BackendPort for LiveBackend {
 
     fn clear_chat(&mut self, id: ChatId, keep_starred: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // A channel is never cleared from the chat list:
         // it lives in the Channels list, the egui rule,
         // so no wire command leaves for one.
@@ -13518,6 +13528,7 @@ impl BackendPort for LiveBackend {
 
     fn delete_chat(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if self.chat(id)?.is_channel() {
             return Err(BackendError::Unsupported("deleting a channel chat"));
         }
@@ -13692,6 +13703,7 @@ impl BackendPort for LiveBackend {
         mentions: &[String],
     ) -> BackendResult<MessageId> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         let body = body.trim();
@@ -13889,6 +13901,7 @@ impl BackendPort for LiveBackend {
         body: &str,
     ) -> BackendResult<MessageId> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         let body = body.trim();
         if body.is_empty() {
@@ -13960,6 +13973,7 @@ impl BackendPort for LiveBackend {
 
     fn resend_failed_message(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let (key, _, from_me) = self.message_target(id)?;
         let message = &self.messages[&key];
         // Only a failed own echo that still stands
@@ -14215,6 +14229,7 @@ impl BackendPort for LiveBackend {
 
     fn report_message(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let (key, sender_jid, from_me) = self.message_target(id)?;
         if from_me {
             return Err(BackendError::Invalid("Your own message cannot be reported."));
@@ -14236,6 +14251,7 @@ impl BackendPort for LiveBackend {
         multiple: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         let options: Vec<String> = options
             .iter()
@@ -14274,6 +14290,7 @@ impl BackendPort for LiveBackend {
 
     fn create_event(&mut self, chat_id: ChatId, fields: &EventDraftFields) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         if fields.name.trim().is_empty() {
@@ -14517,6 +14534,7 @@ impl BackendPort for LiveBackend {
 
     fn send_media(&mut self, chat_id: ChatId, media: &OutgoingMedia) -> BackendResult<MessageId> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         if media.data.is_empty() {
@@ -14671,6 +14689,7 @@ impl BackendPort for LiveBackend {
         longitude: f64,
     ) -> BackendResult<MessageId> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         if !latitude.is_finite()
@@ -14759,6 +14778,7 @@ impl BackendPort for LiveBackend {
         phone: &str,
     ) -> BackendResult<MessageId> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         if name.trim().is_empty() || !phone.chars().any(|ch| ch.is_ascii_digit()) {
@@ -14800,6 +14820,7 @@ impl BackendPort for LiveBackend {
 
     fn forward_message(&mut self, id: MessageId, to: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let ((from_jid, message_id), _, _) = self.message_target(id)?;
         if self.messages.get(&(from_jid.clone(), message_id.clone())).is_some_and(|m| m.view_once) {
             return Err(BackendError::Invalid("View-once media cannot be forwarded."));
@@ -15626,6 +15647,7 @@ impl BackendPort for LiveBackend {
 
     fn mark_status_seen(&mut self, id: StatusId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let wire_id = self
             .ids()
             .status_wire
@@ -15663,6 +15685,7 @@ impl BackendPort for LiveBackend {
 
     fn set_status_reaction(&mut self, id: StatusId, reaction: Option<char>) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let wire_id = self
             .ids()
             .status_wire
@@ -15692,6 +15715,7 @@ impl BackendPort for LiveBackend {
 
     fn reply_to_status(&mut self, id: StatusId, text: &str) -> BackendResult<MessageId> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let text = text.trim();
         if text.is_empty() {
             return Err(BackendError::EmptyMessage);
@@ -15834,6 +15858,7 @@ impl BackendPort for LiveBackend {
         share_instagram: Option<bool>,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jids: Vec<String> =
             list.iter().map(|address| self.resolve_contact_address(address)).collect();
         // Dispatch first: the mirror records the change
@@ -15869,6 +15894,7 @@ impl BackendPort for LiveBackend {
         font: u8,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let text = text.trim();
         if text.is_empty() {
             return Err(BackendError::Invalid("Type a status first."));
@@ -15899,6 +15925,7 @@ impl BackendPort for LiveBackend {
 
     fn post_media_status(&mut self, media: &OutgoingStatusMedia) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if media.data.is_empty() {
             return Err(BackendError::Invalid("That file could not be read."));
         }
@@ -15931,6 +15958,7 @@ impl BackendPort for LiveBackend {
 
     fn delete_status(&mut self, id: StatusId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let wire_id = self
             .ids()
             .status_wire
@@ -15958,6 +15986,7 @@ impl BackendPort for LiveBackend {
 
     fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // Dispatch first, mirror after: a dead channel
         // leaves the feed's muted section alone.
         self.send(WireCommand::SetStatusMute { author_jid: author_address.to_owned(), muted })?;
@@ -16029,6 +16058,7 @@ impl BackendPort for LiveBackend {
 
     fn forward_status(&mut self, id: StatusId, to: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let wire_id = self.status_wire_id(id)?;
         let to_jid = self.chat_jid(to)?;
         self.ensure_channel_post_allowed(&to_jid)?;
@@ -16046,6 +16076,7 @@ impl BackendPort for LiveBackend {
 
     fn download_status_media(&mut self, id: StatusId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let wire_id = self.status_wire_id(id)?;
         let kind = self
             .statuses
@@ -16091,6 +16122,7 @@ impl BackendPort for LiveBackend {
 
     fn mark_channel_read(&mut self, id: ChannelId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self
             .ids()
             .channel_wire
@@ -16116,6 +16148,7 @@ impl BackendPort for LiveBackend {
 
     fn set_channel_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self
             .ids()
             .channel_wire
@@ -16140,6 +16173,7 @@ impl BackendPort for LiveBackend {
 
     fn set_channel_following(&mut self, id: ChannelId, following: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self
             .ids()
             .channel_wire
@@ -16176,12 +16210,15 @@ impl BackendPort for LiveBackend {
         post_id: &str,
         emoji: &str,
     ) -> BackendResult<()> {
+        self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         self.settle_channel_reaction(&jid, post_id, emoji)
     }
 
     fn set_channel_follower_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // The wire address resolves before the record
         // check `channel_jid` folds in, so a channel
         // whose record has not landed answers the role
@@ -16216,6 +16253,7 @@ impl BackendPort for LiveBackend {
 
     fn set_channel_favorite(&mut self, id: ChannelId, favorite: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         // The favorite flag lives on the roster chat row;
         // a channel whose row has not landed yet cannot
@@ -16237,6 +16275,7 @@ impl BackendPort for LiveBackend {
 
     fn set_channel_blocked(&mut self, id: ChannelId, blocked: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         let previous = self.blocked_jids.contains(&jid);
         if previous == blocked {
@@ -16319,6 +16358,7 @@ impl BackendPort for LiveBackend {
 
     fn demote_channel_admin(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if self.channels[&jid].channel.role != ChannelRole::Owner {
             return Err(BackendError::Invalid("Only the channel owner can demote an admin."));
@@ -16333,6 +16373,7 @@ impl BackendPort for LiveBackend {
 
     fn transfer_channel_ownership(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if self.channels[&jid].channel.role != ChannelRole::Owner {
             return Err(BackendError::Invalid("Only the channel owner can transfer ownership."));
@@ -16348,6 +16389,7 @@ impl BackendPort for LiveBackend {
 
     fn remove_channel_picture(&mut self, id: ChannelId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
             return Err(BackendError::Invalid("Only channel admins can remove the channel photo."));
@@ -16363,6 +16405,7 @@ impl BackendPort for LiveBackend {
 
     fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // The wire address resolves before the record
         // check `channel_jid` folds in, so a channel
         // whose record has not landed answers the role
@@ -16384,6 +16427,7 @@ impl BackendPort for LiveBackend {
         option: usize,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         let key = self.channel_post_key(&jid, post_id)?;
         let (server_id, poll) = {
@@ -16447,6 +16491,7 @@ impl BackendPort for LiveBackend {
 
     fn create_channel(&mut self, name: &str, description: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
             return Err(BackendError::Invalid("Channel name is required."));
@@ -16473,6 +16518,7 @@ impl BackendPort for LiveBackend {
         description: Option<&str>,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
             return Err(BackendError::Invalid("Only channel admins can edit the channel."));
@@ -16502,6 +16548,7 @@ impl BackendPort for LiveBackend {
 
     fn set_channel_picture(&mut self, id: ChannelId, image: Vec<u8>) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
             return Err(BackendError::Invalid("Only channel admins can change the channel photo."));
@@ -16526,6 +16573,7 @@ impl BackendPort for LiveBackend {
         multiple: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
             return Err(BackendError::Invalid("Only channel admins can post to the channel."));
@@ -16557,6 +16605,7 @@ impl BackendPort for LiveBackend {
 
     fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
             return Err(BackendError::Invalid("Only channel admins can edit channel updates."));
@@ -17104,6 +17153,7 @@ impl BackendPort for LiveBackend {
 
     fn report_chat(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         // The dock names no message, so the chat's latest
         // incoming message carries the report, the egui
@@ -17508,6 +17558,7 @@ impl BackendPort for LiveBackend {
 
     fn request_call_history(&mut self) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // No wire command fetches call history: records
         // arrive as reports and the archive load at
         // session start stands behind the cache. The
@@ -17527,11 +17578,13 @@ impl BackendPort for LiveBackend {
 
     fn accept_call(&mut self) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::AcceptCall)
     }
 
     fn reject_call(&mut self) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::RejectCall)?;
         // Declining is an answer: the history entry this
         // call leaves is incoming, never missed.
@@ -17545,36 +17598,43 @@ impl BackendPort for LiveBackend {
 
     fn end_call(&mut self) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::EndCall)
     }
 
     fn set_call_muted(&mut self, muted: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::SetCallMuted { muted })
     }
 
     fn set_call_speaker(&mut self, speaker: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::SetCallSpeaker { speaker })
     }
 
     fn set_call_video(&mut self, on: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::SetCallVideo { on })
     }
 
     fn set_call_hand_raised(&mut self, raised: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::SetCallHandRaised { raised })
     }
 
     fn send_call_reaction(&mut self, emoji: Option<&str>) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::SendCallReaction { emoji: emoji.unwrap_or_default().to_owned() })
     }
 
     fn invite_call_participant(&mut self, chat_id: ChatId) -> BackendResult<String> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.send(WireCommand::InviteCallParticipant { jid: jid.clone() })?;
         Ok(jid)
@@ -17582,26 +17642,31 @@ impl BackendPort for LiveBackend {
 
     fn admit_waiting_user(&mut self, address: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::AdmitWaitingUser { jid: address.to_owned() })
     }
 
     fn deny_waiting_user(&mut self, address: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::DenyWaitingUser { jid: address.to_owned() })
     }
 
     fn set_call_approval(&mut self, enabled: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::SetCallApproval { enabled })
     }
 
     fn create_call_link(&mut self, video: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::CreateCallLink { video })
     }
 
     fn preview_call_link(&mut self, link: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
             return Err(BackendError::Invalid("Paste a call link first."));
@@ -17611,6 +17676,7 @@ impl BackendPort for LiveBackend {
 
     fn join_call_link(&mut self, link: &str, video: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
             return Err(BackendError::Invalid("Paste a call link first."));
@@ -22650,6 +22716,335 @@ mod tests {
         assert!(!live.communities.contains_key(COMMUNITY), "the exit removes after the relink");
         assert!(!live.group_invite_links.contains_key(GROUP), "the reset drops the old link");
         assert!(!live.group_reported_error.contains_key(GROUP), "the retry clears the failure");
+    }
+
+    /// Between log-out and the relink every explicit
+    /// non-group action refuses unavailable: the
+    /// report, clear and delete writes, the sends,
+    /// the status, channel and call actions. Log out
+    /// empties the roster, but rows landing in that
+    /// drain stand against this same backend before
+    /// any respawn, and a stale action there would
+    /// dispatch to the dead worker, file a pending
+    /// mark the fresh session settles or rolls back,
+    /// or flip optimistic local state (a sent echo, a
+    /// seen status, a zeroed channel unread, a
+    /// standing call) with no answer behind it. The
+    /// egui session is dropped whole at log out and
+    /// its connect gate makes these actions
+    /// unreachable; the refusal keeps the shell
+    /// settling them as failed instead of toasting a
+    /// success that never left. The relinked session
+    /// runs each action once.
+    #[test]
+    fn explicit_actions_between_log_out_and_relink_refuse_and_relink_runs_them_once() {
+        fn status(id: &str, author_jid: &str, from_me: bool, photo: bool) -> LiveStatus {
+            LiveStatus {
+                id: id.to_owned(),
+                author_jid: author_jid.to_owned(),
+                author_name: Some("Sarah Miller".to_owned()),
+                body: "Weekend plans".to_owned(),
+                timestamp: 1_700_000_600,
+                from_me,
+                kind: if photo {
+                    LiveMessageKind::Media {
+                        media: MediaKind::Photo,
+                        caption: String::new(),
+                        seconds: 0,
+                        size_bytes: 10,
+                    }
+                } else {
+                    LiveMessageKind::Text
+                },
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }
+        }
+        fn land(live: &mut LiveBackend) {
+            let mut dm = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
+            dm.unread = 2;
+            live.apply_wire_event(WireEvent::ChatUpsert(dm));
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "m1",
+                DM,
+                Some("Sarah Miller".to_owned()),
+                "Sure, I will send the notes",
+                1_700_000_300,
+                false,
+            )));
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "f1",
+                DM,
+                None,
+                "Draft that never left",
+                1_700_000_360,
+                true,
+            )));
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                GROUP,
+                "General",
+                LiveChatKind::Group,
+                1_700_000_200,
+            )));
+            let mut parent =
+                live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+            parent.is_parent = true;
+            parent.parent_jid = Some(COMMUNITY.to_owned());
+            parent.preview = "Lab session moved".to_owned();
+            live.apply_wire_event(WireEvent::ChatUpsert(parent));
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "c1",
+                COMMUNITY,
+                Some("Sarah Miller".to_owned()),
+                "Lab session moved",
+                1_700_000_400,
+                false,
+            )));
+            let mut channel_row =
+                live_chat(CHANNEL, "City News", LiveChatKind::Channel, 1_700_000_500);
+            channel_row.unread = 4;
+            live.apply_wire_event(WireEvent::ChatUpsert(channel_row));
+            live.apply_wire_event(WireEvent::ChannelsListed {
+                channels: vec![LiveChannel {
+                    jid: CHANNEL.to_owned(),
+                    name: "City News".to_owned(),
+                    description: String::new(),
+                    followers: 10,
+                    verified: false,
+                    role: backend::LiveChannelRole::Owner,
+                    muted: false,
+                    follower_muted: false,
+                    invite_code: None,
+                    created_at: 0,
+                }],
+            });
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "p1",
+                CHANNEL,
+                None,
+                "Morning update",
+                1_700_000_500,
+                false,
+            )));
+            live.apply_wire_event(WireEvent::StatusReceived {
+                status: Box::new(status("st1", DM, false, true)),
+            });
+            live.apply_wire_event(WireEvent::StatusReceived {
+                status: Box::new(status("st-own", "10000000009@s.whatsapp.net", true, false)),
+            });
+            // The failed echo and the channel post's
+            // server facts stand as the wire left them.
+            live.messages.get_mut(&(DM.to_owned(), "f1".to_owned())).unwrap().status =
+                MessageStatus::Failed;
+            let meta = live.message_meta.get_mut(&(CHANNEL.to_owned(), "p1".to_owned())).unwrap();
+            meta.server_id = Some(42);
+            meta.poll = Some(ChannelPoll {
+                question: "Best day?".to_owned(),
+                options: vec![
+                    ChannelPollOption { label: "Monday".to_owned(), votes: 1, selected: false },
+                    ChannelPollOption { label: "Friday".to_owned(), votes: 2, selected: false },
+                ],
+                multiple: false,
+            });
+        }
+        let (mut live, cmd_rx) = manual();
+        land(&mut live);
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.chats.is_empty(), "the roster empties at log out");
+        // Rows landing behind the `LoggedOut` stand
+        // against the latch.
+        land(&mut live);
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-landing dispatches nothing");
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        let community_id = live.chat_id_for_jid(COMMUNITY).unwrap();
+        let channel_chat_id = live.chat_id_for_jid(CHANNEL).unwrap();
+        let channel_id = live.channels()[0].id;
+        let message_id = live.messages(dm_id).unwrap()[0].id;
+        let failed_id = live.messages(dm_id).unwrap()[1].id;
+        let comment_parent_id = live.messages(community_id).unwrap()[0].id;
+        let post_id = live.messages(channel_chat_id).unwrap()[0].id.0.to_string();
+        let status_id = live.statuses["st1"].status.id;
+        let own_status_id = live.own_statuses["st-own"].status.id;
+        let mut act = |live: &mut LiveBackend| -> Vec<BackendResult<()>> {
+            let mut results = Vec::new();
+            results.push(live.report_chat(dm_id));
+            results.push(live.report_message(message_id));
+            results.push(live.clear_chat(dm_id, false));
+            results.push(live.delete_chat(dm_id));
+            results.push(live.send_message(dm_id, "On my way", None, &[]).map(|_| ()));
+            results.push(
+                live.send_comment(community_id, comment_parent_id, "Thanks").map(|_| ()),
+            );
+            results.push(live.resend_failed_message(failed_id));
+            results.push(live.send_poll(
+                dm_id,
+                "Best day?",
+                &["Monday".to_owned(), "Friday".to_owned()],
+                false,
+            ));
+            results.push(live.create_event(
+                dm_id,
+                &EventDraftFields {
+                    name: "Study session".to_owned(),
+                    description: String::new(),
+                    start_wall_minutes: 100,
+                    end_wall_minutes: Some(160),
+                    location: String::new(),
+                    link: String::new(),
+                    extra_guests: false,
+                },
+            ));
+            results.push(
+                live.send_media(
+                    dm_id,
+                    &OutgoingMedia {
+                        kind: OutgoingMediaKind::Photo,
+                        data: vec![0xff, 0xd8, 1],
+                        mime: "image/jpeg".to_owned(),
+                        caption: String::new(),
+                        file_name: None,
+                        seconds: 0,
+                        view_once: false,
+                        waveform: None,
+                    },
+                )
+                .map(|_| ()),
+            );
+            results.push(live.send_location(dm_id, "Campus", 1.0, 2.0).map(|_| ()));
+            results.push(live.send_contact(dm_id, "Sarah Miller", "10000000001").map(|_| ()));
+            results.push(live.forward_message(message_id, group_id));
+            results.push(live.mark_status_seen(status_id));
+            results.push(live.set_status_reaction(status_id, Some('x')));
+            results.push(live.reply_to_status(status_id, "Nice").map(|_| ()));
+            results.push(live.set_status_privacy(
+                StatusAudienceMode::Contacts,
+                &[],
+                None,
+                None,
+            ));
+            results.push(live.post_text_status("Weekend plans", 0xff00_0000, 0));
+            results.push(live.post_media_status(&OutgoingStatusMedia {
+                video: false,
+                data: vec![0xff, 0xd8, 1],
+                mime: "image/jpeg".to_owned(),
+                caption: String::new(),
+                thumbnail: Vec::new(),
+                seconds: 0,
+            }));
+            results.push(live.delete_status(own_status_id));
+            results.push(live.set_status_author_muted(DM, true));
+            results.push(live.forward_status(status_id, dm_id));
+            results.push(live.download_status_media(status_id));
+            results.push(live.mark_channel_read(channel_id));
+            results.push(live.set_channel_muted(channel_id, true));
+            results.push(live.set_channel_following(channel_id, false));
+            results.push(live.set_channel_reaction(channel_id, &post_id, "x"));
+            results.push(live.set_channel_follower_muted(channel_id, true));
+            results.push(live.set_channel_favorite(channel_id, true));
+            results.push(live.set_channel_blocked(channel_id, true));
+            results.push(live.demote_channel_admin(channel_id, DM));
+            results.push(live.transfer_channel_ownership(channel_id, DM));
+            results.push(live.remove_channel_picture(channel_id));
+            results.push(live.delete_channel_post(channel_id, &post_id));
+            results.push(live.vote_channel_poll(channel_id, &post_id, 0));
+            results.push(live.create_channel("Study Notes", "Class notes"));
+            results.push(live.update_channel_info(channel_id, Some("City News Daily"), None));
+            results.push(live.set_channel_picture(channel_id, vec![0xff, 0xd8, 1]));
+            results.push(live.create_channel_poll(
+                channel_id,
+                "Best day?",
+                &["Monday".to_owned(), "Friday".to_owned()],
+                false,
+            ));
+            results.push(live.edit_channel_post(channel_id, &post_id, "Updated post"));
+            results.push(live.request_call_history());
+            results.push(live.start_call(dm_id, false));
+            // Each start parks its own standing call;
+            // clear it so the next start leg is judged
+            // on the latch alone.
+            live.live_call = None;
+            results.push(live.start_group_call(group_id, true));
+            live.live_call = None;
+            results.push(live.accept_call());
+            results.push(live.reject_call());
+            results.push(live.end_call());
+            results.push(live.set_call_muted(true));
+            results.push(live.set_call_speaker(true));
+            results.push(live.set_call_video(true));
+            results.push(live.set_call_hand_raised(true));
+            results.push(live.send_call_reaction(Some("x")));
+            results.push(live.invite_call_participant(dm_id).map(|_| ()));
+            results.push(live.admit_waiting_user(DM));
+            results.push(live.deny_waiting_user(DM));
+            results.push(live.set_call_approval(true));
+            results.push(live.create_call_link(false));
+            results.push(live.preview_call_link("https://call.whatsapp.com/example"));
+            results.push(live.join_call_link("https://call.whatsapp.com/example", false));
+            results
+        };
+        let refused = act(&mut live);
+        assert_eq!(refused.len(), 58);
+        for (at, result) in refused.iter().enumerate() {
+            assert_eq!(
+                result,
+                &Err(BackendError::Unavailable("you were logged out".to_owned())),
+                "action {at} refuses while logged out"
+            );
+        }
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
+        assert!(live.drain_events().is_empty(), "no optimistic settlement event");
+        assert_eq!(live.messages(dm_id).unwrap().len(), 2, "no sent echo files");
+        assert_eq!(live.chats[DM].chat.unread_count, 2, "the unread stands");
+        assert!(!live.statuses["st1"].status.seen, "the status stays unseen");
+        assert!(live.status_audience.is_none(), "no status audience files");
+        assert!(live.pending_status_reactions.is_empty(), "no pending status reaction");
+        assert!(live.pending_status_media.is_none(), "no pending status media");
+        assert!(live.muted_status_authors.is_empty(), "no muted status author files");
+        assert_eq!(live.channels[CHANNEL].channel.unread_count, 4, "the channel unread stands");
+        assert!(!live.channels[CHANNEL].channel.muted, "the channel mute stands");
+        assert!(live.channels[CHANNEL].channel.following, "the channel follow stands");
+        assert!(!live.blocked_jids.contains(CHANNEL), "no channel block files");
+        assert_eq!(
+            live.messages[&(CHANNEL.to_owned(), "p1".to_owned())].body,
+            "Morning update",
+            "the channel post stands unedited"
+        );
+        assert!(live.pending_channel_actions.is_empty(), "no pending channel mark");
+        assert!(live.pending_channel_reactions.is_empty(), "no pending channel reaction");
+        assert!(live.pending_channel_votes.is_empty(), "no pending channel vote");
+        assert!(live.pending_channel_mutes.is_empty(), "no pending channel mute");
+        assert!(live.pending_channel_follows.is_empty(), "no pending channel follow");
+        assert!(live.pending_follower_mutes.is_empty(), "no pending follower mute");
+        assert!(live.pending_blocks.is_empty(), "no pending block mark");
+        assert!(live.live_call.is_none(), "no standing call files");
+        // The same backend relinks over the standing
+        // rows: each action runs exactly once.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        let ran = act(&mut live);
+        for (at, result) in ran.iter().enumerate() {
+            assert_eq!(result, &Ok(()), "action {at} runs after the relink");
+        }
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        // One dispatch per action leg; the call
+        // history retry repaints without one.
+        assert_eq!(sent.len(), 57, "one dispatch per action leg: {sent:?}");
+        assert_eq!(live.pending_channel_actions.len(), 5, "the channel waits file once");
+        assert!(live.live_call.is_some(), "the link join stands after the relink");
     }
 
     /// Between log-out and the relink the voice
