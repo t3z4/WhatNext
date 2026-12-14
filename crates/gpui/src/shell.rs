@@ -299,10 +299,10 @@ fn drawer_avatar_photo(chat: &crate::model::Chat) -> crate::avatar::AvatarPhotoB
 /// push-name marker are not part of the name, the avatar
 /// facade's own reading.
 fn same_sender_label(left: &str, right: &str) -> bool {
-    let plain = |label: &str| {
+    fn plain<'a>(label: &'a str) -> &'a str {
         let label = label.trim();
         label.strip_prefix('~').map_or(label, str::trim_start)
-    };
+    }
     plain(left) == plain(right)
 }
 

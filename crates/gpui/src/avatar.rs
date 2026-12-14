@@ -382,7 +382,7 @@ pub fn seeded_bytes(
 /// virtual root's chrome, say) is a refcount, never a
 /// copy of the picture, whatever record the bytes came
 /// from; paint borrows the state and copies nothing.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum AvatarPhotoBytes {
     /// Encoded photo bytes landed; sniffed before paint.
     Photo(PhotoBytes),
