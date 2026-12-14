@@ -450,7 +450,8 @@ pub enum BackendEvent {
     /// stays, its stream is empty or starred-only.
     ChatCleared(ChatId),
     /// A chat was deleted whole, confirmed by the
-    /// backend (the wire `ChatDeleted`); a shell standing
+    /// backend (the wire `ChatDeleted`), or removed with
+    /// the whole roster at log-out; a shell standing
     /// in it closes the pane.
     ChatDeleted(ChatId),
     /// A dispatched clear never reached the server (the

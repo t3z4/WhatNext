@@ -2024,10 +2024,12 @@ struct ChannelEntry {
 }
 
 /// Wire identity to port id interning, one map pair per kind.
-/// Ids start at 1 and grow in arrival order, never reused within
-/// the session, so a snapshot id a surface kept can never come to
-/// name a different chat, message, status, channel, community,
-/// or call later in the same session.
+/// Ids start at 1 and grow in arrival order, never reused for
+/// the life of the backend: log-out clears the maps with the
+/// roster they named, but the counters stand, so a snapshot id
+/// a surface kept can never come to name a different chat,
+/// message, status, channel, community, or call later, in the
+/// same session or the next account's.
 #[derive(Default)]
 struct Ids {
     chats: HashMap<String, ChatId>,
@@ -4354,7 +4356,9 @@ impl LiveBackend {
     /// preferences in the settings whole stand too;
     /// only the own-profile fields clear. Each changed
     /// row emits its snapshot ahead of the `LoggedOut`
-    /// event so the shell repaints it settled. A plain
+    /// event so the shell repaints it settled, and the
+    /// roster reset right behind this one then removes
+    /// the rows whole. A plain
     /// connection drop and a worker crash never call
     /// this: both reconnect on the same account, where
     /// every fact here still holds.
@@ -4520,6 +4524,68 @@ impl LiveBackend {
         self.settings.lock_code = None;
         self.settings.app_lock_enabled = false;
         let _ = self.persist_local_settings();
+    }
+
+    /// Forget the ended account's roster and message
+    /// state whole, the last settled mirror a backend
+    /// reused without a respawn would otherwise paint
+    /// under the next account: the chat rows with their
+    /// unread, pin, archive and mute standings, the
+    /// channel and community lists beside them, the
+    /// messages with their meta and receipt histories,
+    /// the orders filed from order messages, the
+    /// unflushed archive batch (dropped, never written
+    /// under the next account), the archive page, star
+    /// and search latches the messages fed, and the
+    /// wire-id intern maps. The id counters stand, so
+    /// a row landing after the relink never reissues an
+    /// id a surface may still hold from the ended
+    /// account, and device preferences and the avatar
+    /// generation counter stand with them. Each row
+    /// emits its `ChatDeleted` ahead of the `LoggedOut`
+    /// event, the wire deletion's own shell pattern, so
+    /// a shell standing in a chat closes its pane and
+    /// repaints the roster empty instead of holding a
+    /// selection into the next session. A plain
+    /// connection drop and a worker crash never call
+    /// this: both reconnect on the same account, where
+    /// the roster and messages still hold and the
+    /// restart re-syncs over them; only the pending
+    /// waits those events strand release there.
+    fn reset_roster_messages(&mut self) {
+        let deleted: Vec<ChatId> = self.chats.values().map(|entry| entry.chat.id).collect();
+        self.chats.clear();
+        self.channels.clear();
+        self.communities.clear();
+        self.messages.clear();
+        self.message_meta.clear();
+        self.receipt_log.clear();
+        self.receipt_log_order.clear();
+        self.orders.clear();
+        self.order_loads.clear();
+        self.archive_pending_chats.clear();
+        self.archive_pending_messages.clear();
+        self.archive_paged_to_start.clear();
+        *self.search_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.archive_star_targets.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        self.archive_unstarred.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        {
+            let mut ids = self.ids();
+            ids.chats.clear();
+            ids.chat_wire.clear();
+            ids.messages.clear();
+            ids.message_wire.clear();
+            ids.statuses.clear();
+            ids.status_wire.clear();
+            ids.channels.clear();
+            ids.channel_wire.clear();
+            ids.communities.clear();
+            ids.community_wire.clear();
+            ids.calls.clear();
+        }
+        for chat_id in deleted {
+            self.pending.push(PortEvent::ChatDeleted(chat_id));
+        }
     }
 
     /// Learn one directory name: only a usable sender
@@ -4689,6 +4755,7 @@ impl LiveBackend {
                 self.reset_avatar_loading();
                 self.reset_identity_facts();
                 self.reset_account_mirrors();
+                self.reset_roster_messages();
                 self.link_previews_synced = None;
                 self.labels_rebuild_requested = false;
                 // The session ended; the next account
@@ -21416,7 +21483,7 @@ mod tests {
         // the LoggedOut event and the ask releases for
         // the next session or account.
         live.apply_wire_event(WireEvent::LoggedOut);
-        assert!(!live.chat(chat_id).unwrap().photo_loading, "log-out settles loading");
+        assert!(live.chat(chat_id).is_err(), "log-out removes the row whole");
         let events = live.drain_events();
         let settled = events.iter().position(|event| {
             matches!(
@@ -21425,11 +21492,25 @@ mod tests {
                     if snapshot.id == chat_id && !snapshot.photo_loading
             )
         });
+        let deleted = events
+            .iter()
+            .position(|event| matches!(event, PortEvent::ChatDeleted(id) if *id == chat_id));
         let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
-        assert!(settled.is_some() && settled < logged_out, "settled first: {events:?}");
-        // The re-ask is the relinked session's: while
-        // logged out the funnel asks nothing.
+        assert!(
+            settled.is_some() && settled < deleted && deleted < logged_out,
+            "settled, then deleted, then log-out: {events:?}"
+        );
+        // The re-ask is the relinked session's, on the
+        // row the relink lands again: while logged out
+        // the funnel asks nothing.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
         live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
@@ -21456,6 +21537,13 @@ mod tests {
             "settled snapshots ahead of log-out: {events:?}"
         );
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_500,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
         live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
@@ -21580,8 +21668,7 @@ mod tests {
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
         assert!(live.sender_avatars.is_empty(), "no sender entry filed while logged out");
-        let row = &live.chats[DM];
-        assert!(!row.about_asked && !row.avatar_asked && !row.chat.photo_loading);
+        assert!(live.chats.is_empty(), "no roster row stands or is filed while logged out");
         // The same backend relinks: each identity
         // re-asks exactly once, fetch-once from there.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
@@ -21594,6 +21681,16 @@ mod tests {
         );
         assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-ask stands fetch-once");
+        // The roster row lands again under the relink
+        // before its shown-row ask can re-leave.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 2, "about and avatar re-ask on the relink");
         // An unavailable answer arms the retry gate,
@@ -21821,12 +21918,11 @@ mod tests {
         });
         let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
         assert!(settled.is_some() && settled < logged_out, "settled first: {events:?}");
-        let chat = live.chat(chat_id).unwrap();
-        assert_eq!(chat.about, None);
-        assert_eq!(chat.username, None);
-        assert_eq!(chat.photo, None);
-        assert!(!chat.verified && !chat.saved && !chat.own && !chat.typing);
-        assert_eq!(chat.subtitle, "");
+        // The rows themselves leave with the roster
+        // reset behind the identity facts: no settled
+        // row stands to paint under the next account.
+        assert!(live.chat(chat_id).is_err(), "the direct row is gone");
+        assert!(live.chats.is_empty() && live.communities().is_empty());
         assert!(live.own_jid.is_empty() && live.own_lid.is_empty());
         let settings = live.settings();
         assert_eq!(settings.profile_name, "");
@@ -21850,27 +21946,26 @@ mod tests {
         // the blocked set went whole too: no invite
         // link paints under the next account, and no
         // row stays blocked from the old set.
-        let group_info = live.group_info(group_id).unwrap();
-        assert_eq!(group_info.description, None);
-        assert_eq!(group_info.invite_link, None);
-        assert_eq!(group_info.permissions, GroupPermissions::default());
-        assert_eq!(group_info.join_requests, None);
-        assert_eq!(group_info.reported, None);
-        assert_eq!(group_info.reported_error, None);
-        assert!(!group_info.history_retry);
+        assert!(live.group_info(group_id).is_none(), "the group row is gone");
         assert!(live.group_descriptions.is_empty() && live.group_invite_links.is_empty());
         assert!(live.group_permissions.is_empty() && live.group_join_requests.is_empty());
         assert!(live.group_reported.is_empty() && live.group_reported_error.is_empty());
         assert!(live.group_history_retry.is_empty() && live.community_subgroups.is_empty());
-        assert_eq!(live.communities()[0].invite_link, None);
         assert!(live.blocked_jids.is_empty());
-        assert!(!chat.blocked);
         assert!(live.blocked_contacts().is_empty());
         // The fetch-once marks went with the facts:
         // the next session asks about, info, avatar,
         // verified name and business whole again
-        // instead of painting the ended account's.
+        // instead of painting the ended account's, on
+        // the row the relink lands again.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_500,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
         live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         live.request_contact_info(chat_id).unwrap();
@@ -21966,6 +22061,162 @@ mod tests {
         assert!(live.pending_invite_preview.is_none());
         assert_eq!(live.label_id_counter, 7, "minted label ids are never reissued");
         assert_eq!(live.quick_reply_counter, 3, "minted reply ids are never reissued");
+    }
+
+    #[test]
+    fn logged_out_forgets_roster_and_messages_and_relink_refills() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // A group row and message beside the seeded
+        // direct chat, the channel and community lists,
+        // and the state the roster and messages fed:
+        // receipt history, an order, the unflushed
+        // archive batch and its latches, with a device
+        // preference beside them.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "General",
+            LiveChatKind::Group,
+            1_700_000_200,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "g1",
+            GROUP,
+            Some("Mike".to_owned()),
+            "group words",
+            1_700_000_200,
+            false,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Computer Science 26".to_owned()),
+                description: None,
+                participant_count: Some(3),
+            }],
+        });
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.receipt_log.insert(message_id, Vec::new());
+        live.receipt_log_order.push_back(message_id);
+        live.orders.insert(
+            (DM.to_owned(), "order-1".to_owned()),
+            OrderEntry {
+                chat_id,
+                item_count: 1,
+                total_amount_1000: 1000,
+                currency: "USD".to_owned(),
+                status: "pending".to_owned(),
+                placed_minutes: 0,
+                token: "order-token".to_owned(),
+            },
+        );
+        live.archive_pending_chats.push(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        ));
+        live.archive_pending_messages.push(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_300,
+            false,
+        ));
+        live.archive_paged_to_start.insert(DM.to_owned());
+        live.archive_star_targets
+            .lock()
+            .unwrap()
+            .insert(message_id, (DM.to_owned(), "m1".to_owned(), None, false));
+        live.archive_unstarred.lock().unwrap().insert(message_id);
+        live.settings.theme = crate::model::Theme::Light;
+        assert_eq!(live.unread_badge_count(), 2);
+        assert_eq!(live.snapshot().chats().len(), 2);
+        live.drain_events();
+        // A plain connection drop and a worker crash
+        // both reconnect on the same account: the
+        // roster and messages stand whole over both,
+        // only the pending waits release on crash.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "drop".to_owned() });
+        live.drain_events();
+        assert_eq!(live.chats(ChatFilter::All, "").len(), 2, "drop keeps the roster");
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1, "drop keeps the messages");
+        assert_eq!(live.unread_badge_count(), 2, "drop keeps the unread standing");
+        live.pending_stars
+            .insert((DM.to_owned(), "m1".to_owned()), [(false, true)].into_iter().collect());
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        live.drain_events();
+        assert!(live.pending_stars.is_empty(), "crash releases the pending waits");
+        assert_eq!(live.chats(ChatFilter::All, "").len(), 2, "crash keeps the roster");
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1, "crash keeps the messages");
+        // Log-out ends the account: every row leaves
+        // ahead of the event, so the shell closes its
+        // pane and repaints empty without a respawn,
+        // and nothing derived stands behind them.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        for id in [chat_id, group_id] {
+            let deleted = events
+                .iter()
+                .position(|event| matches!(event, PortEvent::ChatDeleted(gone) if *gone == id));
+            assert!(
+                deleted.is_some() && deleted < logged_out,
+                "row {id:?} leaves first: {events:?}"
+            );
+        }
+        assert!(live.chats.is_empty() && live.channels.is_empty() && live.communities.is_empty());
+        assert!(live.messages.is_empty() && live.message_meta.is_empty());
+        assert!(live.receipt_log.is_empty() && live.receipt_log_order.is_empty());
+        assert!(live.orders.is_empty() && live.order_loads.is_empty());
+        assert!(live.archive_pending_chats.is_empty() && live.archive_pending_messages.is_empty());
+        assert!(live.archive_paged_to_start.is_empty());
+        assert!(live.archive_star_targets.lock().unwrap().is_empty());
+        assert!(live.archive_unstarred.lock().unwrap().is_empty());
+        assert!(live.chat(chat_id).is_err() && live.messages(chat_id).is_err());
+        assert_eq!(live.chat_id_for_jid(DM), None);
+        assert_eq!(live.unread_badge_count(), 0);
+        assert_eq!(live.archived_count(), 0);
+        assert!(live.snapshot().chats().is_empty(), "the shell snapshot paints empty");
+        assert_eq!(live.settings().theme, crate::model::Theme::Light, "device preference stands");
+        // The same backend relinks and refills: the row
+        // lands under a fresh id, never the ended
+        // account's, and its messages file again.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "back again",
+            1_700_000_400,
+            false,
+        )));
+        let relinked_id = live.chat_id_for_jid(DM).unwrap();
+        assert_ne!(relinked_id, chat_id, "the id counter never reissues");
+        assert_eq!(live.messages(relinked_id).unwrap().len(), 1);
+        assert_eq!(live.messages(relinked_id).unwrap()[0].body, "back again");
+        live.drain_events();
     }
 
     #[test]
@@ -22156,10 +22407,17 @@ mod tests {
             picture_id: Some("pic-old".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 1],
         });
-        let chat = live.chat(chat_id).unwrap();
-        assert!(chat.photo.is_none() && !chat.photo_loading, "abandoned bytes land nothing");
+        assert!(live.chat(chat_id).is_err(), "abandoned bytes land on no row");
+        assert!(live.sender_avatars.is_empty(), "and file no sender entry");
         assert!(live.drain_events().is_empty(), "abandoned bytes emit no snapshot");
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
         live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         // The log-out reset cleared the identity marks
