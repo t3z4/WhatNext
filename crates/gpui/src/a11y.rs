@@ -1945,117 +1945,67 @@ mod tests {
         // Every field besides `container` itself gets its
         // own case below. Explicit off and empty values
         // count as carried state too: `apply` would drop
-        // them just as silently as an on value. Two
-        // guards keep that true as fields are added, and
-        // neither is this literal alone: the exhaustive
-        // literal only forces a new field to be named
-        // here, not cased. The census after the cases
-        // binds the case names to the field set parsed
-        // from the struct definition, so a field added
-        // without a case fails that equality; and
-        // `validate` compares the whole node against the
-        // bare container, so carried state on a new
-        // field is flagged even before its case exists.
-        let bare = A11y {
-            role: None,
-            label: None,
-            description: None,
-            accessibility_id: None,
-            keyshortcuts: None,
-            hidden: false,
-            container: true,
-            active_descendant: false,
-            selected: None,
-            expanded: None,
-            toggled: None,
-            disabled: None,
-            value: None,
-            placeholder: None,
-            numeric: None,
-            orientation: None,
-            level: None,
-            position_in_set: None,
-            size_of_set: None,
-            modal: None,
-            live: None,
-            live_atomic: None,
-        };
-        assert!(bare.validate().is_empty());
-        type Carry = fn(&mut A11y);
-        let cases: [(&str, Carry); 21] = [
-            ("role", |node| node.role = Some(Role::Button)),
-            ("label", |node| node.label = Some(String::new())),
-            ("description", |node| node.description = Some(String::new())),
-            ("accessibility_id", |node| node.accessibility_id = Some(String::new())),
-            ("keyshortcuts", |node| node.keyshortcuts = Some(String::new())),
-            ("hidden", |node| node.hidden = true),
-            ("active_descendant", |node| node.active_descendant = true),
-            ("selected", |node| node.selected = Some(false)),
-            ("expanded", |node| node.expanded = Some(false)),
-            ("toggled", |node| node.toggled = Some(TriState::Off)),
-            ("disabled", |node| node.disabled = Some(false)),
-            ("value", |node| node.value = Some(String::new())),
-            ("placeholder", |node| node.placeholder = Some(String::new())),
-            ("numeric", |node| {
-                node.numeric = Some(NumericValue { value: 0.0, min: 0.0, max: 0.0, step: None });
-            }),
-            ("orientation", |node| node.orientation = Some(Axis::Horizontal)),
-            ("level", |node| node.level = Some(0)),
-            ("position_in_set", |node| node.position_in_set = Some(0)),
-            ("size_of_set", |node| node.size_of_set = Some(0)),
-            ("modal", |node| node.modal = Some(false)),
-            ("live", |node| node.live = Some(LiveRegion::Off)),
-            ("live_atomic", |node| node.live_atomic = Some(false)),
-        ];
-        // The field census: the names the cases cover,
-        // plus `container` itself, must be exactly the
-        // field set in the struct definition above, read
-        // from this file's own source. A field added to
-        // `A11y` and named in the bare literal but given
-        // no case breaks this equality instead of
-        // slipping through with the suite green.
-        fn field_names(source: &str) -> Vec<&str> {
-            let block = source
-                .split_once("pub struct A11y {")
-                .expect("struct definition in source")
-                .1
-                .split_once("\n}\n")
-                .expect("struct closing brace in source")
-                .0;
-            block
-                .lines()
-                .filter_map(|line| {
-                    let line = line.strip_prefix("    ")?;
-                    if line.starts_with(['/', '#', ' ']) {
-                        return None;
-                    }
-                    let (name, _) = line.split_once(':')?;
-                    let name = name.rsplit(' ').next()?;
-                    (!name.is_empty()
-                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
-                    .then_some(name)
-                })
-                .collect()
+        // them just as silently as an on value.
+        //
+        // The registry is the census, and it is structural,
+        // not a list of names: each entry is one field
+        // ident, and the macro derives both the case name
+        // (`stringify!`) and the carry closure
+        // (`node.<field> = ...`) from that same ident, so
+        // a name cannot claim a field its closure does not
+        // touch. The macro also destructures the node
+        // exhaustively over the exempt `container` plus
+        // every registered field, with no `..`, so a field
+        // added to `A11y` without a registry entry fails
+        // to compile here instead of slipping through with
+        // the suite green; registering it means writing
+        // its carry value in the same entry, and there is
+        // no separate name list to let go stale.
+        // `validate` comparing the whole node against the
+        // bare container stays the runtime half: carried
+        // state on any field is flagged even before its
+        // case exists.
+        macro_rules! carry_cases {
+            ($node:ident, exempt $exempt:ident, $($field:ident => $carry:expr),+ $(,)?) => {{
+                fn registry_covers_every_field(node: $node) {
+                    let $node { $exempt: _, $($field: _),+ } = node;
+                }
+                registry_covers_every_field($node::default());
+                [$(
+                    (
+                        stringify!($field),
+                        (|node: &mut $node| node.$field = $carry) as fn(&mut $node),
+                    )
+                ),+]
+            }};
         }
-        let mut fields = field_names(include_str!(concat!("a11y", ".rs")));
-        fields.sort_unstable();
-        let mut covered: Vec<&str> =
-            cases.iter().map(|(field, _)| *field).chain(["container"]).collect();
-        covered.sort_unstable();
-        assert_eq!(
-            fields, covered,
-            "every A11y field besides container needs a container carry case"
+        let bare = A11y::container();
+        assert!(bare.validate().is_empty());
+        let cases = carry_cases!(
+            A11y,
+            exempt container,
+            role => Some(Role::Button),
+            label => Some(String::new()),
+            description => Some(String::new()),
+            accessibility_id => Some(String::new()),
+            keyshortcuts => Some(String::new()),
+            hidden => true,
+            active_descendant => true,
+            selected => Some(false),
+            expanded => Some(false),
+            toggled => Some(TriState::Off),
+            disabled => Some(false),
+            value => Some(String::new()),
+            placeholder => Some(String::new()),
+            numeric => Some(NumericValue { value: 0.0, min: 0.0, max: 0.0, step: None }),
+            orientation => Some(Axis::Horizontal),
+            level => Some(0),
+            position_in_set => Some(0),
+            size_of_set => Some(0),
+            modal => Some(false),
+            live => Some(LiveRegion::Off),
+            live_atomic => Some(false)
         );
-        // The census sees a field the cases do not: the
-        // same struct grown by one uncased field no
-        // longer matches the covered set, which is the
-        // failure a real uncased field would trip above.
-        let grown = field_names(
-            "pub struct A11y {\n    pub container: bool,\n    pub future_state: Option<bool>,\n}\n",
-        );
-        assert_eq!(grown, ["container", "future_state"]);
-        assert_ne!(grown, ["container"]);
-
         for (field, carry) in cases {
             let mut node = bare.clone();
             carry(&mut node);
@@ -2063,6 +2013,36 @@ mod tests {
                 node.validate(),
                 vec![A11yIssue::ContainerCarriesState],
                 "container carrying {field}"
+            );
+        }
+
+        // The same registry on a struct grown by one
+        // field: the new field is named by its own entry
+        // and its closure carries exactly that field.
+        // Leaving `future_state` out of this registry is
+        // the compile error the exhaustive destructure
+        // raises, the failure an unregistered `A11y`
+        // field trips above.
+        #[derive(Debug, Default, PartialEq)]
+        struct Grown {
+            container: bool,
+            known: Option<bool>,
+            future_state: Option<bool>,
+        }
+        let grown = carry_cases!(
+            Grown,
+            exempt container,
+            known => Some(false),
+            future_state => Some(false)
+        );
+        assert_eq!(grown.map(|(field, _)| field), ["known", "future_state"]);
+        for (field, carry) in grown {
+            let mut node = Grown { container: true, ..Grown::default() };
+            carry(&mut node);
+            assert_ne!(
+                node,
+                Grown { container: true, ..Grown::default() },
+                "grown carrying {field}"
             );
         }
     }
