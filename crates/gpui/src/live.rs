@@ -22841,6 +22841,7 @@ mod tests {
                 status: Box::new(status("st-own", "10000000009@s.whatsapp.net", true, false)),
             });
             live.channels.get_mut(CHANNEL).unwrap().channel.unread_count = 4;
+            live.saved_contacts.insert(DM.to_owned(), "Sarah Miller".to_owned());
             // The failed echo and the channel post's
             // server facts stand as the wire left them.
             live.messages.get_mut(&(DM.to_owned(), "f1".to_owned())).unwrap().status =
