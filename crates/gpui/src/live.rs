@@ -4170,17 +4170,13 @@ impl LiveBackend {
         // the larger stamp and only its answer settles;
         // an older fetch still in flight echoes a
         // retired generation and drops whole.
-        roster.avatar_pending_generation = match (
-            roster.avatar_pending_generation,
-            sender.avatar_pending_generation,
-        ) {
-            (Some(roster_generation), Some(sender_generation)) => {
-                Some(roster_generation.max(sender_generation))
-            }
-            (roster_generation, sender_generation) => {
-                roster_generation.or(sender_generation)
-            }
-        };
+        roster.avatar_pending_generation =
+            match (roster.avatar_pending_generation, sender.avatar_pending_generation) {
+                (Some(roster_generation), Some(sender_generation)) => {
+                    Some(roster_generation.max(sender_generation))
+                }
+                (roster_generation, sender_generation) => roster_generation.or(sender_generation),
+            };
         true
     }
 
@@ -18137,9 +18133,7 @@ mod tests {
             .get(jid)
             .and_then(|entry| entry.avatar_pending_generation)
             .or_else(|| {
-                live.sender_avatars
-                    .get(jid)
-                    .and_then(|entry| entry.avatar_pending_generation)
+                live.sender_avatars.get(jid).and_then(|entry| entry.avatar_pending_generation)
             })
             .unwrap()
     }
