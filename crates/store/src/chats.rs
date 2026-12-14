@@ -114,17 +114,20 @@ impl Store {
     /// phone number from the LID-to-phone heal).
     /// Returns whether a row changed. A resolved title is never
     /// overwritten, and a raw identifier is never accepted as the
-    /// new title: renames only ever move a title upward from an
-    /// identifier or a bare number to a name. The formatted-phone
-    /// state counts as healable, not resolved: a chat healed to
-    /// "+phone" must still be able to upgrade when the contact's
-    /// name arrives later.
+    /// new title for a direct chat: renames only ever move a
+    /// title upward from an identifier or a bare number to a
+    /// name. A group or channel subject is the literal text its
+    /// owner typed, so a numeric or masked-looking subject is
+    /// accepted whole there, the roster rule. The
+    /// formatted-phone state counts as healable, not resolved:
+    /// a chat healed to "+phone" must still be able to upgrade
+    /// when the contact's name arrives later.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn rename_chat(&self, chat_jid: &str, title: &str) -> Result<bool, StoreError> {
         self.note_revision();
-        if title.trim().is_empty() || is_unresolved_title(title) {
+        if rename_title_refused(chat_jid, title) {
             return Ok(false);
         }
         let changed = self.conn.execute(
@@ -151,8 +154,12 @@ impl Store {
     /// replaced outright, resolved titles included. Without this
     /// path the heal guard above would freeze the first name a
     /// chat ever resolved, and real renames would never reach
-    /// the archive. An empty or raw-identifier title is still
-    /// refused: no authoritative source states those.
+    /// the archive. An empty title is still refused, and so is
+    /// a placeholder-shaped title for a direct chat, where no
+    /// authoritative source states those. A group or channel
+    /// subject in that same shape is the literal subject its
+    /// owner typed and lands whole, so the archive never lags
+    /// the roster on a numeric or masked-looking subject.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
@@ -162,7 +169,7 @@ impl Store {
         title: &str,
     ) -> Result<bool, StoreError> {
         self.note_revision();
-        if title.trim().is_empty() || is_unresolved_title(title) {
+        if rename_title_refused(chat_jid, title) {
             return Ok(false);
         }
         let changed = self
@@ -935,10 +942,25 @@ fn is_bogus_phone_label(text: &str) -> bool {
 
 /// Whether a display string is an unresolved placeholder: a raw
 /// identifier, its masked form, or a bogus formatted label.
-/// Renames refuse all three as the incoming name and accept
-/// all three as the state a name may replace.
+/// Renames refuse all three as the incoming name for a direct
+/// chat and accept all three as the state a name may replace.
 fn is_unresolved_title(text: &str) -> bool {
     is_raw_identifier(text) || is_masked_identifier(text) || is_bogus_phone_label(text)
+}
+
+/// Whether an incoming rename title is refused for its chat:
+/// a blank title for any chat, and an unresolved placeholder
+/// for every chat but a group or channel. A direct chat's
+/// title is the contact's name, so a masked, bogus, or
+/// raw-digit stand-in names nobody there and the standing
+/// title stays healable, the roster rule. A group, community,
+/// or channel title is a literal subject its owner typed, so
+/// a numeric or masked-looking one is stored whole.
+fn rename_title_refused(chat_jid: &str, title: &str) -> bool {
+    title.trim().is_empty()
+        || (is_unresolved_title(title)
+            && !chat_jid.ends_with("@g.us")
+            && !chat_jid.ends_with("@newsletter"))
 }
 
 /// The masked stand-in for a JID's user part, mirroring the app
