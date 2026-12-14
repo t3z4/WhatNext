@@ -574,7 +574,12 @@ pub enum BackendEvent {
     /// with the running duration. An outgoing call is
     /// adopted from its first `Ringing` report (a link
     /// join from its first `Connecting`), the egui rule:
-    /// dispatch alone paints no stage.
+    /// dispatch alone paints no stage. A standing call
+    /// no wire report will ever end, at log-out or on a
+    /// worker crash, ends through this event's `Ended`
+    /// phase ahead of the boundary event itself, the
+    /// egui session boundary; a call waiting behind it
+    /// ends the same way first.
     CallPhaseChanged {
         /// Backend call id.
         call_id: String,
@@ -611,8 +616,11 @@ pub enum BackendEvent {
         chat_id: Option<ChatId>,
     },
     /// The call history moved: a record landed, an ended
-    /// call filed its entry, or a missed call was
-    /// recorded. History readers repaint from
+    /// call filed its entry, a missed call was
+    /// recorded, a worker crash filed the standing
+    /// call's entry, or a log-out cleared the ended
+    /// account's history whole ahead of its event.
+    /// History readers repaint from
     /// [`BackendPort::calls`].
     CallHistoryChanged,
     /// The current group or link call's roster, re-sent
