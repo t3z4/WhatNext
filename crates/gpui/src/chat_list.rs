@@ -6,8 +6,10 @@
 //! panel inset 16, semibold 22 title with the green new-chat disc
 //! and kebab at the right edge, 40 pt search pill, one 28 pt
 //! filter-chip row (All, Unread, Favorites, Groups, counted
-//! labels), the 44 pt Archived entry row on the plain list only,
-//! then the rows. Filter `Archived` is a destination, not a chip:
+//! labels) scrolling sideways in a narrow panel with the
+//! lists chevron fixed at its right end, the 44 pt Archived
+//! entry row on the plain list only, then the rows. Filter
+//! `Archived` is a destination, not a chip:
 //! the header swaps to the filtered back row (28 pt back disc,
 //! medium 15 title, the egui back-row measures), the search pill
 //! and chip row leave, and the archived explainer stands above
@@ -910,13 +912,25 @@ fn filter_chips<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s2))
         .child(
+            // One row that scrolls sideways when the panel
+            // is too narrow for the counted chips, the egui
+            // strip whole: the row never wraps and no chip
+            // is clipped away unreachable, a chip resting
+            // half-visible at the strip edge is the scroll
+            // affordance, and the chevron below stands
+            // outside the strip so it never scrolls away.
+            // At the 405 pt portrait width the strip holds
+            // 337 pt beside the chevron, under the counted
+            // chips' full measure, so clipping here hid
+            // the Groups chip behind the chevron.
             div()
+                .id("chat-list-filter-chips")
                 .flex_1()
                 .min_w(px(0.0))
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s2))
-                .overflow_hidden()
+                .overflow_x_scroll()
                 .children(chips),
         )
         .child(chevron)
@@ -1338,13 +1352,29 @@ fn time_label(minutes: i64, now: i64, locale: Locale) -> String {
     }
 }
 
-/// Hover and selected row washes, derived from the theme rungs:
-/// hover sits halfway from the panel to the search rung (the
-/// selected rung), so the two states separate in both schemes,
-/// including light where panel and panel-alt are both white.
+/// Hover and selected row washes. Dark steps from the
+/// ground the row rests on toward the ink, never read
+/// off the desktop search rung: the shell moves the
+/// panel rung itself to the measured mobile ground in
+/// the portrait shape, so a wash derived from the panel
+/// follows the phone ground there while a wash naming
+/// `bg_search` kept painting the desktop grey slab over
+/// it, and the steps land on the measured desktop rungs
+/// exactly (hover and selected reproduce the old
+/// panel-to-search derivation unit for unit), so the
+/// desktop list does not move. Light keeps the old
+/// derivation exactly, hover halfway from the panel to
+/// the search rung and selected on that rung: the light
+/// ground is white in both shapes, so the measured
+/// search tint already rests correctly on either, and
+/// stepping toward the ink only moved the desktop
+/// selected wash off its measured rung.
 fn row_washes(theme: Theme) -> (Color, Color) {
     let colors = theme.colors;
-    (colors.bg_panel.mix(colors.bg_search, 0.55), colors.bg_search)
+    if !theme.is_dark() {
+        return (colors.bg_panel.mix(colors.bg_search, 0.55), colors.bg_search);
+    }
+    (colors.bg_panel.mix(colors.text_primary, 0.06), colors.bg_panel.mix(colors.text_primary, 0.11))
 }
 
 /// The Select chats picked wash: accent at low alpha
@@ -3023,5 +3053,65 @@ mod tests {
             assert_ne!(hover, theme.colors.bg_panel, "hover leaves the panel");
             assert_ne!(hover, selected, "hover and selected differ");
         }
+    }
+
+    #[test]
+    fn selected_wash_follows_the_ground_it_rests_on() {
+        // Desktop dark keeps the measured rungs exactly:
+        // the ground step reproduces the old panel-to-search
+        // derivation, so the desktop list does not move.
+        let dark = Theme::dark();
+        let (hover, selected) = row_washes(dark);
+        assert_eq!(hover.hex, 0x23_2424);
+        assert_eq!(selected.hex, 0x2e_2f2f);
+        assert_eq!(selected.hex, dark.colors.bg_search.hex);
+        // The portrait shape moves the panel rung to the
+        // mobile ground (the shell's panel theme), and the
+        // washes step from that ground instead of naming
+        // the desktop search rung: the selected row wears
+        // the phone ground's own tinted step, not the
+        // neutral desktop grey slab over it.
+        let mut portrait = dark;
+        portrait.colors.bg_panel = portrait.colors.bg_mobile_ground;
+        let (hover, selected) = row_washes(portrait);
+        assert_eq!(hover.hex, 0x19_1d21);
+        assert_eq!(selected.hex, 0x24_282c);
+        assert_ne!(selected, dark.colors.bg_search, "no desktop grey in portrait");
+        // Light keeps the old derivation exactly in both
+        // shapes, the white ground being the same either
+        // way: hover halfway from the panel to the search
+        // rung, selected on the measured search rung
+        // itself, so the desktop list does not move.
+        let light = Theme::light();
+        let (hover, selected) = row_washes(light);
+        assert_eq!(hover.hex, 0xf7_f8fa);
+        assert_eq!(selected.hex, 0xf0_f2f5);
+        assert_eq!(selected.hex, light.colors.bg_search.hex);
+        let mut portrait = light;
+        portrait.colors.bg_panel = portrait.colors.bg_mobile_ground;
+        let (hover, selected) = row_washes(portrait);
+        assert_eq!(hover.hex, 0xf7_f8fa);
+        assert_eq!(selected.hex, 0xf0_f2f5);
+    }
+
+    #[test]
+    fn filter_chip_strip_scrolls_with_the_chevron_fixed() {
+        // The egui strip whole: one row scrolling sideways
+        // when the counted chips outgrow a narrow panel,
+        // never a clipped strip stranding the Groups chip
+        // behind the chevron, and the chevron itself stands
+        // outside the strip at the row's fixed right end.
+        let source = include_str!(concat!("chat_list", ".rs"));
+        let strip = source
+            .split("fn filter_chips<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_archived_entry").next())
+            .expect("the filter chip row stands in this file");
+        assert!(strip.contains(".id(\"chat-list-filter-chips\")"), "scroll seat named");
+        assert!(strip.contains(".overflow_x_scroll()"), "the strip scrolls sideways");
+        assert!(!strip.contains(".overflow_hidden()"), "no clipped strip");
+        let scroll_at = strip.find(".overflow_x_scroll()").expect("scroll stands");
+        let chevron_at = strip.rfind(".child(chevron)").expect("chevron stands");
+        assert!(scroll_at < chevron_at, "the chevron rides outside the strip");
     }
 }
