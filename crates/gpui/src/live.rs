@@ -4941,9 +4941,7 @@ impl LiveBackend {
                 // fail it at the boundary so the relinked
                 // account's first save is not refused
                 // forever behind a dead pending record.
-                self.fail_pending_own_profile(
-                    "Saving your profile failed: the session ended.",
-                );
+                self.fail_pending_own_profile("Saving your profile failed: the session ended.");
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
@@ -23321,10 +23319,7 @@ mod tests {
         assert!(live.chat_labels.is_empty(), "no chat label files");
         assert!(live.message_labels.is_empty(), "no message label files");
         assert_eq!(live.quick_replies[0].message, "Thanks", "the quick reply stands");
-        assert!(
-            !live.chats.contains_key("10000000009@s.whatsapp.net"),
-            "no self chat row files"
-        );
+        assert!(!live.chats.contains_key("10000000009@s.whatsapp.net"), "no self chat row files");
         // The same backend relinks over the standing
         // rows: each action runs exactly once.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
