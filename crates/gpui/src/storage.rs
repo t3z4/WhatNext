@@ -716,11 +716,7 @@ mod tests {
         assert_eq!(report.large_media.len(), 3, "every odd name reviews: {:?}", report.large_media);
         assert_eq!(
             report.per_chat,
-            vec![ChatMediaUsage {
-                user_part: "62812".to_owned(),
-                bytes: 2 * over + 57,
-                files: 3,
-            }],
+            vec![ChatMediaUsage { user_part: "62812".to_owned(), bytes: 2 * over + 57, files: 3 }],
             "colon, backslash and lookalike fold in; the non-UTF-8 file folds into no chat row"
         );
         for row in &report.large_media {
