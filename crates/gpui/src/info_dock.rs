@@ -61,9 +61,7 @@ use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{
-    Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind,
-};
+use crate::model::{Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind};
 use crate::theme::Theme;
 
 /// Drawer width in points, divider included. The widest panel
