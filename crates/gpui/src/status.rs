@@ -166,6 +166,14 @@ const AUDIENCE_ROW_GROUPS: [&str; 4] = [
     "status-audience-row-3",
     "status-audience-row-4",
 ];
+
+/// The hover group one audience row position answers to.
+/// The row and its disc both take the group from here, so
+/// the disc can only ever brighten with its own row.
+fn audience_row_group(position: usize) -> &'static str {
+    AUDIENCE_ROW_GROUPS[position - 1]
+}
+
 /// Picker contact row height.
 pub const PICKER_ROW_H: f32 = 56.0;
 /// Portrait status card width (the phone client's tall
@@ -3649,7 +3657,7 @@ fn audience_row<T: 'static>(
     // The disc brightens on the row hover group, never on
     // its own hover, so disc and row light as one unit
     // wherever the pointer stands on the row.
-    let group = AUDIENCE_ROW_GROUPS[position - 1];
+    let group = audience_row_group(position);
     let mut disc = div()
         .id(("status-audience-disc", position))
         .relative()
@@ -6511,19 +6519,48 @@ mod tests {
     #[test]
     fn audience_disc_hover_rides_the_row() {
         // The audience row lights as one unit, the native
-        // row hover: the row carries a hover group and the
-        // disc brightens on the group, so standing anywhere
-        // on the row lights disc and row together. A disc
-        // hover of its own would light the disc alone and
-        // leave it flat while the rest of the row glows.
+        // row hover: each position answers to its own
+        // group, and one binding from that mapping feeds
+        // both the row group and the disc group hover, so
+        // standing anywhere on a row lights its disc and
+        // no other row's. A disc hover of its own would
+        // light the disc alone and leave it flat while the
+        // rest of the row glows.
+        let groups: Vec<&str> = (1..=4).map(audience_row_group).collect();
+        assert_eq!(
+            groups,
+            vec![
+                "status-audience-row-1",
+                "status-audience-row-2",
+                "status-audience-row-3",
+                "status-audience-row-4",
+            ]
+        );
+        let mut distinct = groups.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "each position answers to its own group");
         let source = include_str!(concat!("status", ".rs"));
         let row = source
             .split("fn audience_row<")
             .nth(1)
             .and_then(|rest| rest.split("fn cross_post_row").next())
             .expect("the audience row stands in this file");
-        assert!(row.contains(".group("), "the row carries the hover group");
-        assert!(row.contains(".group_hover("), "the disc answers the row group");
+        assert_eq!(
+            row.matches("let group = audience_row_group(position);").count(),
+            1,
+            "one group binding, taken from the position mapping"
+        );
+        assert_eq!(row.matches(".group(group)").count(), 1, "the row carries that group");
+        assert_eq!(
+            row.matches(".group_hover(group,").count(),
+            1,
+            "the disc answers that same group"
+        );
+        assert!(!row.contains("AUDIENCE_ROW_GROUPS"), "no second group lookup beside the binding");
+        for name in &groups {
+            assert!(!row.contains(name), "no literal group name beside the binding: {name}");
+        }
         let disc = row
             .split("status-audience-disc")
             .nth(1)
