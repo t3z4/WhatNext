@@ -22623,3 +22623,47 @@ posting from a Business linked device, which the server
 refuses, a real GPU window, and Windows and macOS. The
 parity map items stand unchecked; this round claims no
 1:1 surface.
+
+## Avatar loading integration: gate at c6683665
+
+Six follow-up lanes merged in order on top of the
+criticism follow-up integration 57a157af: the composer
+derives its portrait ground from the shared theme
+function and pins non-finite viewports to the sanitized
+defaults (#766); live avatar fetches drive the loading
+state from real fetch facts, with unavailable retries
+rate-limited to once per five minutes and a worker
+crash settling every standing loading mark (#770);
+the avatar picture state is owned behind shared bytes,
+so cloning it is a refcount and no seat copies a
+picture (#771), with one shared dispatch deriving the
+three states from the model facts; and the common
+group row (#767), the conversation header (#768), and
+the plain and parent-line chat list rows (#769) each
+carry the whole state, the parent-line composite
+loading per element in its square and circle shapes.
+Independent criticism passed five lanes and held the
+chat list lane on the parent-line composite; the fix
+landed on its branch and passed re-criticism before
+merge. The first full gate at the merge head 930f63be
+went red on the integration seams (a Copy derive over
+the owned state, a test import, two format spots);
+#772 settled them with no paint or state change. Full
+gate once on folk-integrate49 at c6683665, whose tree
+the merge head 9629b7a4 carries unchanged, read whole
+from the box runner log: fmt exit 0, clippy default
+and headless-shots exit 0, test 1206 passed default
+and 1263 passed headless-shots with 0 failed, capture
+310 PNG with missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+Still open: avatar loading settling on logout, a
+generation token for stale unavailable answers, the
+group sender avatar seat, which still has no fetch
+fact behind it, and the channel directory, which
+stays without a product lane until a live read-only
+probe on the owner session settles its input
+semantics. Still UNVERIFIED: these seams against a
+live account, status posting from a Business linked
+device, which the server refuses, a real GPU window,
+and Windows and macOS. The parity map items stand
+unchecked; this round claims no 1:1 surface.
