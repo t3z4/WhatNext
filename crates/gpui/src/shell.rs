@@ -33647,38 +33647,15 @@ fn restore_crash_focus(focus_stop: &mut Option<String>, focus_return: &mut Optio
     }
 }
 
-/// The registry label one settings stop walks with.
-/// The language field registers its title folded with
-/// the current choice, while its accessibility node
-/// keeps the two apart, the title as the combobox
-/// name and the choice as its value. The registry
-/// speaks the title alone, the same split, so the
-/// choice is never announced twice. Every other stop
-/// keeps the label it painted with.
-fn settings_focus_label(stop: &settings_deep::SettingsFocusStop, locale: Locale) -> String {
-    if stop.id == "settings-advanced-language" {
-        i18n::try_t("advanced_page.language", locale).unwrap_or("App language").to_owned()
-    } else {
-        stop.label.clone()
-    }
-}
-
 /// Registry entries for the settings stops one
-/// render painted, in painted order.
-fn settings_focus_entries(
-    stops: &[settings_deep::SettingsFocusStop],
-    locale: Locale,
-) -> Vec<FocusEntry> {
+/// render painted, in painted order, each walking
+/// with the label it registered.
+fn settings_focus_entries(stops: &[settings_deep::SettingsFocusStop]) -> Vec<FocusEntry> {
     stops
         .iter()
         .enumerate()
         .map(|(order, stop)| {
-            FocusEntry::new(
-                stop.id.clone(),
-                settings_focus_label(stop, locale),
-                FocusGroup::Settings,
-                order as i32,
-            )
+            FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Settings, order as i32)
         })
         .collect()
 }
@@ -33730,7 +33707,7 @@ fn compose_focus_entries(
     }
     if settings_painted && !stops.is_empty() {
         entries.retain(|entry| entry.id != "settings-panel");
-        entries.extend(settings_focus_entries(stops, locale));
+        entries.extend(settings_focus_entries(stops));
     }
     entries
 }
@@ -42147,7 +42124,7 @@ mod tests {
             },
         ];
         let mut registry = FocusRegistry::new();
-        for entry in settings_focus_entries(&stops, Locale::En) {
+        for entry in settings_focus_entries(&stops) {
             registry.register(entry).expect("valid settings stop");
         }
         assert_eq!(
@@ -42177,44 +42154,6 @@ mod tests {
         );
         assert_eq!(stops[0].arrow_action("right"), None);
         assert_eq!(stops[1].arrow_action("tab"), None);
-    }
-
-    #[test]
-    fn language_field_focus_label_matches_the_combobox_name() {
-        // The field registers title and current choice
-        // folded into one label, while its combobox node
-        // names the title and carries the choice as the
-        // value. The registry entry speaks the title
-        // alone in either locale, and the menu rows and
-        // neighbouring stops keep their painted labels.
-        let stop =
-            |id: &str, label: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-                id: id.to_owned(),
-                label: label.to_owned(),
-                action,
-                segment: None,
-            };
-        let stops = vec![
-            stop(
-                "settings-advanced-language",
-                "App language, English",
-                SettingsAction::ToggleLanguageMenu,
-            ),
-            stop(
-                "settings-advanced-language-1",
-                "English",
-                SettingsAction::SetLanguage(settings_deep::LanguageChoice::English),
-            ),
-            stop("settings-chats-theme", "Theme", SettingsAction::OpenThemeDialog),
-        ];
-        let labels = |locale: Locale| {
-            settings_focus_entries(&stops, locale)
-                .into_iter()
-                .map(|entry| entry.label)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(labels(Locale::En), ["App language", "English", "Theme"]);
-        assert_eq!(labels(Locale::Id), ["Bahasa aplikasi", "English", "Theme"]);
     }
 
     #[test]

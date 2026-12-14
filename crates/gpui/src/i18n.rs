@@ -5189,7 +5189,11 @@ mod tests {
         // label lane: the shell registry label names the
         // language title key the catalog already carried
         // at its lookup site (+1), no catalog row added.
-        assert_eq!(checked, 3102, "statically named lookup keys scanned");
+        // 3101 at the language focus registration lane:
+        // the field registers its title alone, so the
+        // shell registry lookup retires (-1), no catalog
+        // row added or removed.
+        assert_eq!(checked, 3101, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17663,7 +17667,11 @@ mod tests {
         // shell registry label names the language title
         // key literal (+1) over the key the catalog
         // already carried, no catalog row added.
-        assert_eq!(checked, 7388, "key-shaped literal sites scanned");
+        // 7387 at the language focus registration lane:
+        // the shell registry key literal retires with
+        // the special case (-1), no catalog row added
+        // or removed.
+        assert_eq!(checked, 7387, "key-shaped literal sites scanned");
     }
 
     #[test]
