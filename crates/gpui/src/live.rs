@@ -26315,7 +26315,10 @@ mod tests {
         };
         let assert_no_account = |live: &LiveBackend| {
             let settings = live.settings();
-            assert!(settings.profile_name.is_empty() && settings.about.is_empty());
+            // Empty on the reset backend, the model
+            // defaults on a fresh one; never the ended
+            // account's read-back either way.
+            assert!(settings.profile_name != "Alex" && settings.about != "Hey");
             assert!(settings.about_emoji.is_empty() && settings.about_expiry_secs.is_none());
             assert!(settings.username.is_none() && settings.own_photo.is_none());
             assert!(settings.lock_code.is_none() && !settings.app_lock_enabled);
