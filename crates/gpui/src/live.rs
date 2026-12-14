@@ -8715,11 +8715,11 @@ impl LiveBackend {
             // A message can land before its roster row (history
             // paging, a brand new chat). Keep it addressable
             // under its JID until the upsert names it; the title
-            // is the wire identity, never an invented name.
+            // is the address label, never the raw JID.
             let entry = ChatEntry {
                 chat: Chat {
                     id: chat_id,
-                    name: live.chat_jid.clone(),
+                    name: chat_address_label(&live.chat_jid),
                     // No roster row yet: the kind reads off
                     // the address server alone, the one
                     // fact the JID itself states.
@@ -20167,7 +20167,25 @@ mod tests {
         )));
         let chats = live.chats(ChatFilter::All, "");
         assert_eq!(chats.len(), 1);
-        assert_eq!(chats[0].name, DM);
+        // The placeholder title is the address label,
+        // the formatted number, never the raw JID.
+        assert_eq!(chats[0].name, "+10000000001");
+        // A group message before its roster row rests
+        // at the unknown label, never the group JID.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "g1",
+            GROUP,
+            Some("Sarah".to_owned()),
+            "group first contact",
+            1_700_000_350,
+            false,
+        )));
+        let group = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.kind == ChatKind::Group)
+            .unwrap();
+        assert_eq!(group.name, "Unknown");
         // The roster row later names it, same port id.
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
@@ -20175,9 +20193,26 @@ mod tests {
             LiveChatKind::Dm,
             1_700_000_300,
         )));
-        let chats = live.chats(ChatFilter::All, "");
-        assert_eq!(chats[0].id, live.chats(ChatFilter::All, "")[0].id);
-        assert_eq!(chats[0].name, "Sarah Miller");
+        let named = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.kind == ChatKind::Direct)
+            .unwrap();
+        assert_eq!(named.id, chats[0].id);
+        assert_eq!(named.name, "Sarah Miller");
+        // The group roster row names it whole too.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_350,
+        )));
+        let group = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.kind == ChatKind::Group)
+            .unwrap();
+        assert_eq!(group.name, "Studio");
     }
 
     #[test]
