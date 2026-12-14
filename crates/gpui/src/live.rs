@@ -19114,10 +19114,7 @@ mod tests {
         // The fetch task died with the worker and no
         // answer will land: loading settles, the snapshot
         // repaints the drawer, and the ask releases.
-        live.apply_wire_event(WireEvent::Crashed {
-            summary: "boom".to_owned(),
-            restarted: true,
-        });
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
         assert!(!live.chat(chat_id).unwrap().photo_loading, "crash settles loading");
         let events = live.drain_events();
         assert!(events.iter().any(|event| matches!(

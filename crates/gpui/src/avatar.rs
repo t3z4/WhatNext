@@ -419,10 +419,7 @@ impl From<Option<&PhotoBytes>> for AvatarPhotoBytes {
 /// and read `None` as absent, so a seat that knows the
 /// loading fact goes through here instead.
 #[must_use]
-pub fn avatar_photo_state(
-    photo: Option<&PhotoBytes>,
-    photo_loading: bool,
-) -> AvatarPhotoBytes {
+pub fn avatar_photo_state(photo: Option<&PhotoBytes>, photo_loading: bool) -> AvatarPhotoBytes {
     match photo {
         Some(bytes) => AvatarPhotoBytes::Photo(bytes.clone()),
         None if photo_loading => AvatarPhotoBytes::Loading,
