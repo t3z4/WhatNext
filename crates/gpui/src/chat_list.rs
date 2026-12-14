@@ -1352,25 +1352,29 @@ fn time_label(minutes: i64, now: i64, locale: Locale) -> String {
     }
 }
 
-/// Hover and selected row washes, stepped from the ground
-/// the row rests on toward the ink, never read off the
-/// desktop search rung: the shell moves the panel rung
-/// itself to the measured mobile ground in the portrait
-/// shape, so a wash derived from the panel follows the
-/// phone ground there while a wash naming `bg_search`
-/// kept painting the desktop grey slab over it. The steps
-/// land on the measured desktop rungs exactly in dark
-/// (hover and selected reproduce the old panel-to-search
-/// derivation unit for unit) and beside them in light,
-/// where panel and panel-alt are both white, so the two
-/// states separate in both schemes on either ground.
+/// Hover and selected row washes. Dark steps from the
+/// ground the row rests on toward the ink, never read
+/// off the desktop search rung: the shell moves the
+/// panel rung itself to the measured mobile ground in
+/// the portrait shape, so a wash derived from the panel
+/// follows the phone ground there while a wash naming
+/// `bg_search` kept painting the desktop grey slab over
+/// it, and the steps land on the measured desktop rungs
+/// exactly (hover and selected reproduce the old
+/// panel-to-search derivation unit for unit), so the
+/// desktop list does not move. Light keeps the old
+/// derivation exactly, hover halfway from the panel to
+/// the search rung and selected on that rung: the light
+/// ground is white in both shapes, so the measured
+/// search tint already rests correctly on either, and
+/// stepping toward the ink only moved the desktop
+/// selected wash off its measured rung.
 fn row_washes(theme: Theme) -> (Color, Color) {
     let colors = theme.colors;
-    let (hover_step, selected_step) = if theme.is_dark() { (0.06, 0.11) } else { (0.03, 0.06) };
-    (
-        colors.bg_panel.mix(colors.text_primary, hover_step),
-        colors.bg_panel.mix(colors.text_primary, selected_step),
-    )
+    if !theme.is_dark() {
+        return (colors.bg_panel.mix(colors.bg_search, 0.55), colors.bg_search);
+    }
+    (colors.bg_panel.mix(colors.text_primary, 0.06), colors.bg_panel.mix(colors.text_primary, 0.11))
 }
 
 /// The Select chats picked wash: accent at low alpha
@@ -3059,6 +3063,7 @@ mod tests {
         let dark = Theme::dark();
         let (hover, selected) = row_washes(dark);
         assert_eq!(hover.hex, 0x23_2424);
+        assert_eq!(selected.hex, 0x2e_2f2f);
         assert_eq!(selected.hex, dark.colors.bg_search.hex);
         // The portrait shape moves the panel rung to the
         // mobile ground (the shell's panel theme), and the
@@ -3072,12 +3077,21 @@ mod tests {
         assert_eq!(hover.hex, 0x19_1d21);
         assert_eq!(selected.hex, 0x24_282c);
         assert_ne!(selected, dark.colors.bg_search, "no desktop grey in portrait");
-        // Light rests on white in both shapes; its steps
-        // still separate hover from selected beside the
-        // measured search rung.
-        let (hover, selected) = row_washes(Theme::light());
-        assert_eq!(hover.hex, 0xf8_f8f8);
-        assert_eq!(selected.hex, 0xf0_f0f0);
+        // Light keeps the old derivation exactly in both
+        // shapes, the white ground being the same either
+        // way: hover halfway from the panel to the search
+        // rung, selected on the measured search rung
+        // itself, so the desktop list does not move.
+        let light = Theme::light();
+        let (hover, selected) = row_washes(light);
+        assert_eq!(hover.hex, 0xf7_f8fa);
+        assert_eq!(selected.hex, 0xf0_f2f5);
+        assert_eq!(selected.hex, light.colors.bg_search.hex);
+        let mut portrait = light;
+        portrait.colors.bg_panel = portrait.colors.bg_mobile_ground;
+        let (hover, selected) = row_washes(portrait);
+        assert_eq!(hover.hex, 0xf7_f8fa);
+        assert_eq!(selected.hex, 0xf0_f2f5);
     }
 
     #[test]
