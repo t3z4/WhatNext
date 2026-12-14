@@ -181,6 +181,11 @@ pub struct ArchiveHit {
     pub chat_jid: String,
     pub message_id: String,
     pub sender: String,
+    /// The author's address as archived, when the row
+    /// carries one: a hit with no cached message behind
+    /// it seats and names its sender from this, the
+    /// starred rows' rule.
+    pub sender_jid: Option<String>,
     pub body: String,
     /// Unix seconds, as the archive stores it.
     pub timestamp: i64,
@@ -581,6 +586,7 @@ fn archive_hit(hit: store::SearchHit) -> ArchiveHit {
         chat_jid: hit.chat_jid,
         message_id: hit.message_id,
         sender: hit.sender,
+        sender_jid: hit.sender_jid,
         body: hit.body,
         timestamp: hit.timestamp,
         from_me: hit.from_me,
@@ -3899,14 +3905,20 @@ impl LiveBackend {
                         } else {
                             Sender::Other(sender_display_name(
                                 Some(&hit.sender),
-                                None,
+                                hit.sender_jid.as_deref().or_else(|| {
+                                    cached.and_then(|message| message.sender_jid.as_deref())
+                                }),
                                 &hit.chat_jid,
                             ))
                         },
-                        // The archive hit row states no author
-                        // address; the session cache behind it
-                        // does when it holds the message.
-                        sender_jid: cached.and_then(|message| message.sender_jid.clone()),
+                        // The archived author address stands
+                        // whole; the session cache behind the
+                        // hit answers only when the archive
+                        // row carries none.
+                        sender_jid: hit
+                            .sender_jid
+                            .clone()
+                            .or_else(|| cached.and_then(|message| message.sender_jid.clone())),
                         kind: MessageKind::Text,
                         body: hit.body,
                         sent_at: minutes(hit.timestamp),
@@ -18560,6 +18572,7 @@ mod tests {
             chat_jid: chat_jid.to_owned(),
             message_id: body.to_owned(),
             sender: "Mike".to_owned(),
+            sender_jid: None,
             body: body.to_owned(),
             timestamp,
             from_me: false,
@@ -28578,6 +28591,7 @@ mod tests {
                     chat_jid: GROUP.to_owned(),
                     message_id: "g9".to_owned(),
                     sender: "Mike".to_owned(),
+                    sender_jid: None,
                     body: "newer notes".to_owned(),
                     timestamp: 1_700_001_000,
                     from_me: false,
@@ -28586,6 +28600,7 @@ mod tests {
                     chat_jid: DM.to_owned(),
                     message_id: "m1".to_owned(),
                     sender: "Sarah Miller".to_owned(),
+                    sender_jid: None,
                     body: "older notes".to_owned(),
                     timestamp: 1_700_000_300,
                     from_me: false,
@@ -28605,6 +28620,52 @@ mod tests {
         let again = live.search_messages("notes");
         assert_eq!(again[1].chat_id, hits[1].chat_id);
         assert_eq!(again[1].message.id, hits[1].message.id);
+    }
+
+    #[test]
+    fn archive_hit_without_a_cached_message_names_its_sender_by_address() {
+        // A group hit the session cache does not hold:
+        // the archived author address seats the row and
+        // resolves the sender name, where the archived
+        // display name alone (blank, or raw digits) fell
+        // back to unknown or a masked digit string.
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let live = live.with_search(Arc::new(|_query, _limit| {
+            Ok(vec![
+                ArchiveHit {
+                    chat_jid: GROUP.to_owned(),
+                    message_id: "g8".to_owned(),
+                    sender: "123456789012345".to_owned(),
+                    sender_jid: Some("123456789012345@lid".to_owned()),
+                    body: "lid notes".to_owned(),
+                    timestamp: 1_700_001_100,
+                    from_me: false,
+                },
+                ArchiveHit {
+                    chat_jid: GROUP.to_owned(),
+                    message_id: "g9".to_owned(),
+                    sender: String::new(),
+                    sender_jid: Some("15551234567@s.whatsapp.net".to_owned()),
+                    body: "phone notes".to_owned(),
+                    timestamp: 1_700_001_000,
+                    from_me: false,
+                },
+            ])
+        }));
+        let hits = live.search_messages("notes");
+        assert_eq!(hits.len(), 2);
+        // Port order is oldest first.
+        assert_eq!(hits[0].message.sender, Sender::Other("+15551234567".to_owned()));
+        assert_eq!(
+            hits[0].message.sender_jid.as_deref(),
+            Some("15551234567@s.whatsapp.net"),
+            "the seat identity rides the hit"
+        );
+        assert_eq!(
+            hits[1].message.sender,
+            Sender::Other("123 \u{2022}\u{2022}\u{2022} 2345".to_owned())
+        );
+        assert_eq!(hits[1].message.sender_jid.as_deref(), Some("123456789012345@lid"));
     }
 
     #[cfg(feature = "archive")]
@@ -28682,6 +28743,7 @@ mod tests {
                     chat_jid: DM.to_owned(),
                     message_id: "day1".to_owned(),
                     sender: "Sarah Miller".to_owned(),
+                    sender_jid: None,
                     body: "that day".to_owned(),
                     timestamp: start + 60,
                     from_me: false,

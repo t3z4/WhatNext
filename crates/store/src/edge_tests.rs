@@ -54,6 +54,29 @@ fn messages_between_reads_one_day_window() {
     assert!(store.messages_between(200, 200, 10).unwrap().is_empty());
 }
 
+/// An archive hit carries the author's archived address,
+/// not only the display name: a group row whose sender
+/// name never resolved still seats and names its author
+/// from the address the payload stores. Both archive
+/// reads (search and jump to date) state it; a row with
+/// no archived address states none.
+#[test]
+fn archive_hits_carry_the_sender_address() {
+    let store = Store::open_in_memory().unwrap();
+    let group = "120207000000000000@g.us";
+    let mut msg = text("g1", group, "quarterly notes", 150);
+    msg.sender = None;
+    msg.sender_jid = Some("15551234567@s.whatsapp.net".to_owned());
+    store.upsert_message(&msg, 0).unwrap();
+    store.upsert_message(&text("g2", group, "quarterly plans", 160), 0).unwrap();
+    let hits = store.search_messages("quarterly", 10).unwrap();
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].sender_jid, None, "no archived address, none invented");
+    assert_eq!(hits[1].sender_jid.as_deref(), Some("15551234567@s.whatsapp.net"));
+    let day = store.messages_between(100, 200, 10).unwrap();
+    assert_eq!(day[1].sender_jid.as_deref(), Some("15551234567@s.whatsapp.net"));
+}
+
 /// The expiry boundary is inclusive: a row expiring exactly
 /// at `now` is removed, one expiring a second later is not,
 /// and a kept row survives both.

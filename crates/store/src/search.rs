@@ -16,6 +16,12 @@ pub struct SearchHit {
     pub message_id: String,
     /// The sender's display name as archived.
     pub sender: String,
+    /// The sender's address as archived in the payload
+    /// (the generated `sender_jid` column's source), when
+    /// the row carries one: the identity a result row
+    /// seats and names its author by when the archived
+    /// display name alone cannot.
+    pub sender_jid: Option<String>,
     /// The matched text (message body or media caption).
     pub body: String,
     /// Unix seconds.
@@ -180,7 +186,15 @@ fn collect_hits(
             }) => searchable_text(&body, &data).unwrap_or(body),
             _ => body,
         };
-        hits.push(SearchHit { chat_jid, message_id, sender, body: hit_body, timestamp, from_me });
+        hits.push(SearchHit {
+            chat_jid,
+            message_id,
+            sender,
+            sender_jid: data.sender_jid,
+            body: hit_body,
+            timestamp,
+            from_me,
+        });
         if hits.len() >= limit {
             break;
         }
