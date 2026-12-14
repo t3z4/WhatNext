@@ -2476,7 +2476,7 @@ pub struct LiveBackend {
     /// adapter outlives the relink on the same
     /// backend, so the latch stands in for the
     /// dropped session: the avatar, contact info,
-    /// verified name and business funnels ask
+    /// verified name, business and order funnels ask
     /// nothing while it stands, and the next
     /// `Connected` clears it. A plain connection
     /// drop and a worker crash never set it; both
@@ -4336,7 +4336,8 @@ impl LiveBackend {
     /// directory and saved-contact book, each row's
     /// presence, typing, About, username and photo with
     /// their fetch-once marks, the verified books, the
-    /// business profiles and catalogs, the status feed
+    /// business profiles and catalogs, the orders with
+    /// their detail loads and tokens, the status feed
     /// and audience, the group and community member
     /// rows with their fetch latches, the standing
     /// group info (description, invite link,
@@ -4384,6 +4385,8 @@ impl LiveBackend {
         self.catalogs.clear();
         self.own_catalog_pending = false;
         self.product_images.clear();
+        self.orders.clear();
+        self.order_loads.clear();
         self.statuses.clear();
         self.own_statuses.clear();
         self.muted_status_authors.clear();
@@ -17693,6 +17696,15 @@ impl BackendPort for LiveBackend {
 
     fn request_business_order(&mut self, chat_id: ChatId, order_id: &str) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no loading mark filed against
+        // the fresh session, where only a failed load
+        // retries and a stranded loading mark would
+        // suppress the ask for good.
+        if self.logged_out {
+            return Ok(());
+        }
         let jid = self.chat_jid(chat_id)?;
         let key = (jid.clone(), order_id.to_owned());
         let Some(entry) = self.orders.get(&key) else {
@@ -21681,14 +21693,17 @@ mod tests {
     }
 
     /// Between log-out and the relink the contact
-    /// info, verified name and business funnels ask
-    /// nothing: the drain that carried the
-    /// `LoggedOut` can remeasure the dock and the
-    /// business surfaces against this same backend
-    /// before any respawn, and a mark, a pending own
-    /// ask or a dispatch filed there would suppress
-    /// or duplicate the fresh session's ask when the
-    /// backend relinks as it stands. The relinked
+    /// info, verified name, business and order
+    /// funnels ask nothing: the drain that carried
+    /// the `LoggedOut` can remeasure the dock and
+    /// the business surfaces against this same
+    /// backend before any respawn, and a mark, a
+    /// pending own ask or a dispatch filed there
+    /// would suppress or duplicate the fresh
+    /// session's ask when the backend relinks as it
+    /// stands. The ended session's order summary
+    /// and detail load clear at log out, so neither
+    /// paints under the next account. The relinked
     /// session asks each funnel exactly once,
     /// fetch-once from there.
     #[test]
@@ -21696,8 +21711,51 @@ mod tests {
         let (mut live, cmd_rx, chat_id) = seeded();
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
+        // The ended session holds an order summary
+        // with its detail load landed.
+        let order_message = || {
+            let mut message = LiveMessage::text(
+                "m-order",
+                DM,
+                Some("Sarah Miller".to_owned()),
+                "Order",
+                1_700_000_500,
+                false,
+            );
+            message.kind = LiveMessageKind::Order {
+                order_id: "order-1".to_owned(),
+                token: "order-token".to_owned(),
+                item_count: 2,
+                total_amount_1000: 2000,
+                currency: "IDR".to_owned(),
+                status: "INQUIRY".to_owned(),
+            };
+            message
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message()));
+        live.request_business_order(chat_id, "order-1").unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the standing order dispatches");
+        live.apply_wire_event(WireEvent::OrderDetailsFetched {
+            chat_jid: DM.to_owned(),
+            order_id: "order-1".to_owned(),
+            order: backend::LiveOrder {
+                items: vec![],
+                subtotal_amount_1000: Some(2000),
+                total_amount_1000: Some(2000),
+                currency: Some("IDR".to_owned()),
+            },
+        });
+        assert_eq!(live.business_orders().len(), 1);
+        assert!(matches!(
+            live.business_order_load(chat_id, "order-1"),
+            Some(BusinessOrderLoad::Loaded(_))
+        ));
+        live.drain_events();
         live.apply_wire_event(WireEvent::LoggedOut);
         live.drain_events();
+        assert!(live.orders.is_empty(), "the ended order summary clears");
+        assert!(live.order_loads.is_empty(), "the ended order load clears");
+        assert!(live.business_orders().is_empty(), "no old order paints after log out");
         // Every funnel, the forced retries and the
         // own-account forms included, is a no-op
         // while the latch stands.
@@ -21713,6 +21771,7 @@ mod tests {
         live.request_business_catalog(None, false).unwrap();
         live.request_business_collections(Some(chat_id)).unwrap();
         live.request_business_collections(None).unwrap();
+        live.request_business_order(chat_id, "order-1").unwrap();
         live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
         assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
         assert!(!live.chats[DM].info_asked, "no contact info mark");
@@ -21726,10 +21785,15 @@ mod tests {
         assert!(live.business_categories.failed.is_none());
         assert!(live.catalogs.is_empty(), "no catalog entry filed while logged out");
         assert!(!live.own_catalog_pending, "no pending own catalog ask");
+        assert!(live.order_loads.is_empty(), "no order loading mark");
         assert!(live.product_images.is_empty(), "no product image mark");
         // The same backend relinks: each funnel
-        // dispatches exactly once.
+        // dispatches exactly once. The fresh session
+        // replays the order message before its ask,
+        // the summary the log out cleared.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message()));
         live.drain_events();
         live.request_contact_info(chat_id).unwrap();
         live.request_verified_name(Some(chat_id)).unwrap();
@@ -21738,9 +21802,10 @@ mod tests {
         live.request_business_categories().unwrap();
         live.request_business_catalog(Some(chat_id), false).unwrap();
         live.request_business_collections(Some(chat_id)).unwrap();
+        live.request_business_order(chat_id, "order-1").unwrap();
         live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
-        assert_eq!(sent.len(), 8, "one fresh ask per funnel: {sent:?}");
+        assert_eq!(sent.len(), 9, "one fresh ask per funnel: {sent:?}");
         assert!(matches!(&sent[0], WireCommand::FetchContactInfo { chat_jid } if chat_jid == DM));
         assert!(matches!(&sent[1], WireCommand::FetchVerifiedName { jid } if jid == DM));
         assert!(matches!(&sent[2], WireCommand::FetchOwnBusinessProfile));
@@ -21753,7 +21818,10 @@ mod tests {
         );
         assert!(matches!(&sent[6], WireCommand::FetchCollections { chat_jid } if chat_jid == DM));
         assert!(
-            matches!(&sent[7], WireCommand::FetchProductImage { url } if url == "https://shop.example/mug.png")
+            matches!(&sent[7], WireCommand::FetchOrderDetails { order_id, .. } if order_id == "order-1")
+        );
+        assert!(
+            matches!(&sent[8], WireCommand::FetchProductImage { url } if url == "https://shop.example/mug.png")
         );
         // Fetch-once from there: a second ask of
         // each funnel dispatches nothing.
@@ -21764,6 +21832,7 @@ mod tests {
         live.request_business_categories().unwrap();
         live.request_business_catalog(Some(chat_id), false).unwrap();
         live.request_business_collections(Some(chat_id)).unwrap();
+        live.request_business_order(chat_id, "order-1").unwrap();
         live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-asks stand fetch-once");
     }
