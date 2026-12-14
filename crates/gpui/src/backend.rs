@@ -58,7 +58,7 @@
 //! | message menu | reply rides `SendText` with a `QuotedRef` resolved at send time; pin `PinMessage` and revoke `RevokeMessage` (channel posts `RevokeChannelUpdate`) optimistic with `PinFailed` / `RevokeMessageFailed` rollback; delete-for-me `DeleteMessageForMe` with `DeleteForMeFailed` restore; report `ReportSpam` naming the message; reactions tally per actor over `ReactionUpdate` |
 //! | contact cards | direct chats whose address is a phone number, the egui contact picker's roster rule |
 //! | self chat | the own JID from `OwnProfile`, row filed on first open |
-//! | [`Label`] | `LiveLabel` plus chat and message associations and the wire classification (`LabelEdited`, `ChatLabelChanged`, `MessageLabelChanged`) |
+//! | [`Label`] | `LiveLabel` plus chat and message associations and the wire classification (`LabelEdited`, `ChatLabelChanged`, `MessageLabelChanged`), with the custom subset rebuilt from the server snapshot once per link after the first completed sync (`RebuildLabels` answered by `LabelsRebuilt` or `LabelsRebuildFailed`) |
 //! | contact lookup | wire `LookupContact` / `LookupUsername`, answered by port events |
 //! | business profile / catalog / orders | wire `FetchOwnBusinessProfile`, `UpdateOwnBusinessProfile`, `FetchBusinessProfile`, `FetchBusinessCategories`, `FetchCatalog`, `FetchCollections`, `FetchProductImage`, `FetchOrderDetails`, settled by their Fetched/Failed answers |
 //! | [`QuickReply`] | `LiveQuickReply` app-state sync (`QuickReplyEdited`), optimistic save with rollback, delete on ack, archive seed and sync write-through |
