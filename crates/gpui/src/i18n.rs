@@ -17329,11 +17329,12 @@ mod tests {
             ("i18n.rs", "no.such.key", 5),
             ("live.rs", "archive.db", 1),
             ("live.rs", "emma.wilson", 2),
+            ("live.rs", "g.us", 1),
             ("live.rs", "jpg.tmp", 1),
             ("live.rs", "json.tmp", 5),
             ("live.rs", "loop.gif", 1),
             ("live.rs", "missing.json", 1),
-            ("live.rs", "s.whatsapp.net", 1),
+            ("live.rs", "s.whatsapp.net", 2),
             ("live.rs", "settings.json", 7),
             ("live.rs", "wallpaper.jpg", 2),
             ("main.rs", "archive.db", 1),
@@ -17670,8 +17671,11 @@ mod tests {
         // 7387 at the language focus registration lane:
         // the shell registry key literal retires with
         // the special case (-1), no catalog row added
-        // or removed.
-        assert_eq!(checked, 7387, "key-shaped literal sites scanned");
+        // or removed. 7389 at the sender name fallback
+        // lane: the raw address shape names the phone
+        // and group server literals (+2), no catalog
+        // row added.
+        assert_eq!(checked, 7389, "key-shaped literal sites scanned");
     }
 
     #[test]
