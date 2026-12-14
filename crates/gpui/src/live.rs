@@ -7598,7 +7598,7 @@ impl LiveBackend {
     /// never the Meta AI system list), so the mirror and
     /// the archive replace exactly the same subset.
     fn is_custom_label(id: &str, predefined_id: Option<i32>, list_type: Option<i32>) -> bool {
-        id != "__meta_ai_list__"
+        id != core::model::META_AI_LIST_ID
             && match list_type {
                 Some(5) => true,
                 None | Some(0) => predefined_id.is_none(),
