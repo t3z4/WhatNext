@@ -8824,20 +8824,41 @@ impl LiveBackend {
         // borrow's second chance: a comment filed before
         // the post loaded paints the header once the
         // post stands, never an invented one before.
+        // The candidates stand in this chat alone (the
+        // parent id interns in this chat's id space), so
+        // the scan walks this chat's range of the
+        // (chat, message) map, never the whole mirror on
+        // every upsert. The scan stays ungated on
+        // `is_announcement_jid`: a post and its comments
+        // can land before the roster row states
+        // `is_parent` and before the community record
+        // lands, and a gate read at that moment would
+        // strand the header empty for good, since no
+        // later record re-runs the backfill.
         {
-            let sender = match &message.sender {
-                Sender::Me => "You".to_owned(),
-                Sender::Other(name) => name.clone(),
-            };
-            let excerpt = message.preview();
-            for candidate in self.messages.values_mut() {
-                if candidate.chat_id == chat_id
-                    && candidate.comment_parent == Some(id)
-                    && candidate.reply_to.is_none()
-                    && candidate.quoted_body.is_none()
-                {
-                    candidate.quoted_sender = Some(sender.clone());
-                    candidate.quoted_body = Some(excerpt.clone());
+            let waiting: Vec<(String, String)> = self
+                .messages
+                .range((live.chat_jid.clone(), String::new())..)
+                .take_while(|((chat, _), _)| chat == &live.chat_jid)
+                .filter(|(_, candidate)| {
+                    candidate.chat_id == chat_id
+                        && candidate.comment_parent == Some(id)
+                        && candidate.reply_to.is_none()
+                        && candidate.quoted_body.is_none()
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            if !waiting.is_empty() {
+                let sender = match &message.sender {
+                    Sender::Me => "You".to_owned(),
+                    Sender::Other(name) => name.clone(),
+                };
+                let excerpt = message.preview();
+                for key in waiting {
+                    if let Some(candidate) = self.messages.get_mut(&key) {
+                        candidate.quoted_sender = Some(sender.clone());
+                        candidate.quoted_body = Some(excerpt.clone());
+                    }
                 }
             }
         }
@@ -20503,6 +20524,82 @@ mod tests {
         assert_eq!(paged.comment_parent, Some(live.ids().message(COMMUNITY, "post-9")));
         assert_eq!(paged.quoted_sender.as_deref(), Some("Sarah Miller"));
         assert_eq!(paged.quoted_body.as_deref(), Some("Archived announcement"));
+    }
+
+    #[test]
+    fn comment_backfill_stands_before_the_community_record_lands() {
+        // The record order the backfill must survive: a
+        // comment and its post can both land before the
+        // roster row states `is_parent` and before the
+        // community record lands, so the chat does not
+        // read as an announcement group yet when the
+        // post files. The borrowed header still
+        // backfills then; gating the scan on
+        // `is_announcement_jid` would strand it empty,
+        // since no later record re-runs the backfill.
+        // The scan reaches this chat's comments alone:
+        // a same-named parent in another chat keeps its
+        // empty header, and a comment carrying its own
+        // quote keeps that quote whole.
+        let (mut live, _cmd_rx) = manual();
+        assert!(!live.is_announcement_jid(COMMUNITY));
+        let comment = |id: &str, chat: &str, body: &str, ts: i64| {
+            let mut message =
+                LiveMessage::text(id, chat, Some("Alex Chen".to_owned()), body, ts, false);
+            message.comment_parent_id = Some("post-1".to_owned());
+            message
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(comment(
+            "comment-1",
+            COMMUNITY,
+            "First",
+            1_700_000_600,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(comment(
+            "comment-2",
+            COMMUNITY,
+            "Second",
+            1_700_000_700,
+        )));
+        let mut quoted = comment("comment-3", COMMUNITY, "Third", 1_700_000_800);
+        quoted.quoted_sender = Some("Own quote".to_owned());
+        quoted.quoted_body = Some("Standing excerpt".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(quoted));
+        live.apply_wire_event(WireEvent::MessageUpsert(comment(
+            "comment-1",
+            DM,
+            "Elsewhere",
+            1_700_000_600,
+        )));
+        for id in ["comment-1", "comment-2"] {
+            let filed = &live.messages[&(COMMUNITY.to_owned(), id.to_owned())];
+            assert_eq!(filed.quoted_sender, None, "{id} waits for its post");
+            assert_eq!(filed.quoted_body, None, "{id} waits for its post");
+        }
+
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "post-1",
+            COMMUNITY,
+            Some("Sarah Miller".to_owned()),
+            "Lab session moved",
+            1_700_000_400,
+            false,
+        )));
+        assert!(
+            !live.is_announcement_jid(COMMUNITY),
+            "no roster parent flag and no community record yet"
+        );
+        for id in ["comment-1", "comment-2"] {
+            let filed = &live.messages[&(COMMUNITY.to_owned(), id.to_owned())];
+            assert_eq!(filed.quoted_sender.as_deref(), Some("Sarah Miller"), "{id}");
+            assert_eq!(filed.quoted_body.as_deref(), Some("Lab session moved"), "{id}");
+        }
+        let quoted = &live.messages[&(COMMUNITY.to_owned(), "comment-3".to_owned())];
+        assert_eq!(quoted.quoted_sender.as_deref(), Some("Own quote"));
+        assert_eq!(quoted.quoted_body.as_deref(), Some("Standing excerpt"));
+        let elsewhere = &live.messages[&(DM.to_owned(), "comment-1".to_owned())];
+        assert_eq!(elsewhere.quoted_sender, None, "another chat never backfills");
+        assert_eq!(elsewhere.quoted_body, None, "another chat never backfills");
     }
 
     #[test]
