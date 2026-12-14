@@ -67,6 +67,7 @@ use crate::composer::{
 };
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::platform::{layout_mode_for_size, LayoutMode};
 use crate::theme::{Scheme, Theme};
 
 /// Key context every composer binding is scoped to. The root
@@ -484,6 +485,42 @@ pub fn format_active(state: &ComposerState, format: Format) -> bool {
     let wrapped_outside =
         text[..selection.start].ends_with(marker) && text[selection.end..].starts_with(marker);
     wrapped_inside || wrapped_outside
+}
+
+/// The theme the composer paints with in one layout mode.
+/// The shell feeds this entity only the scheme, so the
+/// portrait ground the shell derives for its own surfaces
+/// never reaches the field through that path; the mode is
+/// read from the window at render instead, the same bounds
+/// truth the shell mirrors. Only the true 9:16 portrait
+/// mode moves, and it moves exactly as the shell's
+/// portrait ground does: the panel rung takes the mobile
+/// ground (`bg_mobile_ground`, the measured WhatsApp
+/// Android dark ground #0B1014), and in the dark scheme
+/// the chat ground moves with it while the raised rung
+/// the field paints (`bg_panel_alt`) and the search rung
+/// the popup rows highlight with re-derive from that
+/// ground at the desktop step sizes (`panel_step` and
+/// `search_step`). Those derived tones are a ground
+/// derivation UNVERIFIED against a native phone frame,
+/// not a measurement, and no native value is claimed for
+/// them. Light keeps its rungs exactly: the light ground
+/// is the panel white in both shapes, so the field
+/// already rests on it. Two-pane and single-pane keep the
+/// desktop rungs exactly.
+fn composer_theme(scheme: Scheme, render_scale: f32, mode: LayoutMode) -> Theme {
+    let mut theme = Theme::for_scheme(scheme).scaled(render_scale);
+    if mode != LayoutMode::Portrait {
+        return theme;
+    }
+    theme.colors.bg_panel = theme.colors.bg_mobile_ground;
+    if theme.scheme == Scheme::Dark {
+        theme.colors.bg_chat = theme.colors.bg_mobile_ground;
+        theme.colors.bg_panel_alt = theme.colors.panel_step();
+        theme.colors.bg_search = theme.colors.search_step();
+        theme.colors.bubble_in = theme.colors.bg_panel_alt;
+    }
+    theme
 }
 
 /// Widest the mention popup may grow: the chat list width.
@@ -907,6 +944,18 @@ impl ComposerView {
 
     fn theme(&self) -> Theme {
         Theme::for_scheme(self.scheme).scaled(self.render_scale)
+    }
+
+    /// The painted theme: the standing scheme and scale
+    /// under the layout mode the window bounds imply, so
+    /// the field and its accessory surfaces rest on the
+    /// portrait ground in the phone shape like every
+    /// other surface. Geometry callers keep `theme()`:
+    /// the ground moves no measure.
+    fn painted_theme(&self, window: &Window) -> Theme {
+        let viewport = window.viewport_size();
+        let mode = layout_mode_for_size(f32::from(viewport.width), f32::from(viewport.height));
+        composer_theme(self.scheme, self.render_scale, mode)
     }
 
     /// Supply the current chat's mention candidates.
@@ -2493,7 +2542,7 @@ fn caret(theme: Theme) -> gpui::Div {
 
 impl Render for ComposerView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme();
+        let theme = self.painted_theme(window);
         div()
             .relative()
             .flex()
@@ -2749,6 +2798,61 @@ mod tests {
         assert_eq!(composer_popup_bottom(theme, 5), 152.0);
         assert_eq!(composer_popup_bottom(theme, 20), 248.0);
         assert_eq!(composer_popup_bottom(Theme::light(), 3), 104.0);
+    }
+
+    #[test]
+    fn composer_field_rests_on_the_portrait_ground_rungs() {
+        // The rung matrix the field and its accessory
+        // surfaces paint from, scheme by shape: panel,
+        // chat, the raised field rung, the search rung
+        // the popup rows highlight with, and the incoming
+        // bubble. Dark portrait rests on the mobile
+        // ground #0B1014 and its derived steps (a ground
+        // derivation UNVERIFIED against a native phone
+        // frame, matching the shell's portrait ground);
+        // every desktop shape and the whole light scheme
+        // keep their table rungs exactly, so the field
+        // never moves outside portrait dark.
+        let rungs = |theme: Theme| {
+            (
+                theme.colors.bg_panel.hex,
+                theme.colors.bg_chat.hex,
+                theme.colors.bg_panel_alt.hex,
+                theme.colors.bg_search.hex,
+                theme.colors.bubble_in.hex,
+            )
+        };
+        for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane] {
+            assert_eq!(
+                rungs(composer_theme(Scheme::Dark, 1.0, mode)),
+                (0x16_1717, 0x16_1717, 0x24_2626, 0x2e_2f2f, 0x24_2626),
+                "dark desktop rungs in {mode:?}"
+            );
+            assert_eq!(
+                rungs(composer_theme(Scheme::Light, 1.0, mode)),
+                (0xff_ffff, 0xf5_f1eb, 0xff_ffff, 0xf0_f2f5, 0xff_ffff),
+                "light desktop rungs in {mode:?}"
+            );
+        }
+        let portrait = composer_theme(Scheme::Dark, 1.0, LayoutMode::Portrait);
+        assert_eq!(rungs(portrait), (0x0b_1014, 0x0b_1014, 0x1a_1f22, 0x24_282c, 0x1a_1f22));
+        // The field rung stands above the ground it rests
+        // on and below the popup highlight rung, the
+        // desktop order, instead of wearing the neutral
+        // desktop raised tone over the phone ground.
+        assert_ne!(portrait.colors.bg_panel_alt, Theme::dark().colors.bg_panel_alt);
+        assert_ne!(portrait.colors.bg_search, Theme::dark().colors.bg_search);
+        for shift in [16, 8, 0] {
+            let ground = (portrait.colors.bg_panel.hex >> shift) & 0xff;
+            let field = (portrait.colors.bg_panel_alt.hex >> shift) & 0xff;
+            let highlight = (portrait.colors.bg_search.hex >> shift) & 0xff;
+            assert!(ground < field && field < highlight, "rungs keep their order per channel");
+        }
+        assert_eq!(
+            rungs(composer_theme(Scheme::Light, 1.0, LayoutMode::Portrait)),
+            (0xff_ffff, 0xf5_f1eb, 0xff_ffff, 0xf0_f2f5, 0xff_ffff),
+            "light portrait rungs"
+        );
     }
 
     #[test]
