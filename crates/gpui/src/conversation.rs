@@ -885,26 +885,87 @@ fn sender_name_color(theme: Theme, slot: Option<usize>) -> crate::theme::Color {
     })
 }
 
+/// The identity key of one message's sender, the egui
+/// `sender_key` whole: the author's wire address when
+/// the message carries one, so two members sharing a
+/// display name never merge and a rename never splits
+/// a run or recolors its author, and the display name
+/// only when no address was stated (the demo fixtures,
+/// an archive row filed before the address was kept),
+/// the egui demo and missing-JID fallback. My own
+/// messages key to nothing. An addressed and an
+/// unaddressed message under one name therefore key
+/// apart, exactly as the egui fallback keys them: the
+/// name alone never proves the address.
+fn sender_identity_key(message: &Message) -> Option<&str> {
+    match &message.sender {
+        Sender::Other(name) => Some(
+            message.sender_jid.as_deref().filter(|address| !address.is_empty()).unwrap_or(name),
+        ),
+        Sender::Me => None,
+    }
+}
+
+/// Whether two messages share one sender identity for
+/// run grouping, the egui `group_key` standing:
+/// mine-ness plus the identity key above, so my run
+/// never packs with a member's and same-name members
+/// keep separate runs, album grids and avatar seats.
+fn same_sender_identity(a: &Message, b: &Message) -> bool {
+    match (&a.sender, &b.sender) {
+        (Sender::Me, Sender::Me) => true,
+        (Sender::Other(_), Sender::Other(_)) => sender_identity_key(a) == sender_identity_key(b),
+        _ => false,
+    }
+}
+
+/// Display name to identity key over this conversation,
+/// the egui `key_by_name` table: a quote whose original
+/// stands outside the loaded window carries only a
+/// name, and this resolves it into the same key space
+/// the author's own messages took. A later sender
+/// under one name replaces an earlier, the egui map
+/// collect standing, since a bare name cannot tell
+/// same-name members apart.
+fn key_by_name<'a>(messages: &[&'a Message]) -> Vec<(&'a str, &'a str)> {
+    messages
+        .iter()
+        .filter_map(|message| match &message.sender {
+            Sender::Other(name) => Some((name.as_str(), sender_identity_key(message)?)),
+            Sender::Me => None,
+        })
+        .collect()
+}
+
 /// The identity a quote's color keys on: the loaded
-/// original's author when another member wrote it, the
-/// wire excerpt's sender when the original stands
+/// original's author identity when another member
+/// wrote it, the wire excerpt's sender resolved
+/// through [`key_by_name`] when the original stands
 /// outside the loaded window, and nothing for my own
 /// quoted message, whose bar and name keep the accent.
 /// Outside the window my own message arrives under the
 /// you label the reply path stamps, in either locale,
 /// so that label keys no slot either and shifts no
 /// member's color.
-fn quoted_color_key(messages: &[&Message], message: &Message) -> Option<String> {
+fn quoted_color_key(
+    messages: &[&Message],
+    message: &Message,
+    key_by_name: &[(&str, &str)],
+) -> Option<String> {
     let id = message.reply_to?;
     match messages.iter().find(|candidate| candidate.id == id) {
-        Some(quoted) => match &quoted.sender {
-            Sender::Other(name) => Some(name.clone()),
-            Sender::Me => None,
-        },
+        Some(quoted) => sender_identity_key(quoted).map(str::to_owned),
         None => message
             .quoted_sender
             .clone()
-            .filter(|name| !name.is_empty() && name != "You" && name != "Anda"),
+            .filter(|name| !name.is_empty() && name != "You" && name != "Anda")
+            .map(|name| {
+                key_by_name
+                    .iter()
+                    .rev()
+                    .find(|(held, _)| *held == name)
+                    .map_or(name, |(_, key)| (*key).to_owned())
+            }),
     }
 }
 
@@ -913,28 +974,32 @@ fn quoted_color_key(messages: &[&Message], message: &Message) -> Option<String> 
 /// take the palette in first-appearance order without
 /// replacement, a quoted member counts at the quote
 /// that first names them, and a member past the
-/// palette falls back to the egui name-hash slot, so
-/// two members whose names hash alike still differ
-/// while the palette lasts. Identity is the display
-/// name, the only author key this model carries.
+/// palette falls back to the egui identity-hash slot,
+/// so two members whose keys hash alike still differ
+/// while the palette lasts. Identity is the sender
+/// address where one was stated, the display name
+/// only as the unaddressed fallback, so a rename
+/// keeps the slot and same-name members never share
+/// one.
 fn assign_sender_color_slots(messages: &[&Message]) -> Vec<(String, usize)> {
+    let key_by_name = key_by_name(messages);
     let mut slots: Vec<(String, usize)> = Vec::new();
-    let mut assign = |name: &str| {
-        if !slots.iter().any(|(held, _)| held == name) {
+    let mut assign = |key: &str| {
+        if !slots.iter().any(|(held, _)| held == key) {
             let slot = if slots.len() < SENDER_NAME_COLORS_LIGHT.len() {
                 slots.len()
             } else {
-                name.bytes().map(usize::from).sum::<usize>() % SENDER_NAME_COLORS_LIGHT.len()
+                key.bytes().map(usize::from).sum::<usize>() % SENDER_NAME_COLORS_LIGHT.len()
             };
-            slots.push((name.to_owned(), slot));
+            slots.push((key.to_owned(), slot));
         }
     };
     for message in messages {
-        if let Sender::Other(name) = &message.sender {
-            assign(name);
+        if let Some(key) = sender_identity_key(message) {
+            assign(key);
         }
-        if let Some(name) = quoted_color_key(messages, message) {
-            assign(&name);
+        if let Some(key) = quoted_color_key(messages, message, &key_by_name) {
+            assign(&key);
         }
     }
     slots
@@ -988,7 +1053,8 @@ pub fn build_rows_localized(
     // prepass rule.
     let color_slots = assign_sender_color_slots(messages);
     let slot_of =
-        |name: &str| color_slots.iter().find(|(held, _)| held == name).map(|(_, slot)| *slot);
+        |key: &str| color_slots.iter().find(|(held, _)| held == key).map(|(_, slot)| *slot);
+    let key_by_name = key_by_name(messages);
 
     // One message's row snapshot with its run context:
     // a notice is not a participant message, so it
@@ -1004,7 +1070,7 @@ pub fn build_rows_localized(
             || {
                 let prev = messages[index - 1];
                 matches!(prev.kind, MessageKind::Notice | MessageKind::Unsupported)
-                    || prev.sender != message.sender
+                    || !same_sender_identity(prev, message)
                     || prev.sent_at.div_euclid(24 * 60) != day
             };
         let sender_name = match (&message.sender, chat.is_group(), first_in_run, participant) {
@@ -1020,15 +1086,17 @@ pub fn build_rows_localized(
             participant && chat.is_group() && matches!(message.sender, Sender::Other(_));
         let last_in_run = messages.get(index + 1).is_none_or(|next| {
             matches!(next.kind, MessageKind::Notice | MessageKind::Unsupported)
-                || next.sender != message.sender
+                || !same_sender_identity(next, message)
                 || next.sent_at.div_euclid(24 * 60) != day
                 || divider.is_some_and(|divider| divider.first_unread_id == next.id)
         });
-        let sender_color_slot = sender_name.as_deref().and_then(slot_of);
+        let sender_color_slot =
+            sender_name.as_ref().and_then(|_| sender_identity_key(message)).and_then(slot_of);
         let mut quote = message.reply_to.map(|id| resolve_quote(messages, message, id, locale));
         if chat.is_group() {
             if let Some(quote) = &mut quote {
-                quote.color_slot = quoted_color_key(messages, message).as_deref().and_then(slot_of);
+                quote.color_slot =
+                    quoted_color_key(messages, message, &key_by_name).as_deref().and_then(slot_of);
             }
         }
         MessageRow {
@@ -1145,7 +1213,7 @@ fn album_run_len(messages: &[&Message], start: usize) -> usize {
     while start + n < messages.len() {
         let next = messages[start + n];
         if !is_album_item(next)
-            || next.sender != first.sender
+            || !same_sender_identity(next, first)
             || next.sent_at.div_euclid(24 * 60) != day
         {
             break;
@@ -7078,6 +7146,81 @@ mod tests {
                     && row.quote.as_ref().is_none_or(|quote| quote.color_slot.is_none()),
             _ => true,
         }));
+    }
+
+    #[test]
+    fn sender_runs_and_slots_key_on_the_address_not_the_name() {
+        // Two members share the name Alex at different
+        // addresses, the second then renames mid-run:
+        // the same-name pair opens separate runs with
+        // separate slots, and the rename neither splits
+        // the run nor recolors its author. Unaddressed
+        // senders keep the name fallback whole: one
+        // name groups and slots together, a different
+        // name never merges into it, and an unaddressed
+        // Alex keys apart from both addressed Alexes,
+        // the egui per-message fallback.
+        let model = DemoModel::demo();
+        let group = model.chat(ChatId(2)).unwrap().clone();
+        let from = |id: u64, name: &str, jid: Option<&str>, sent_at: i64| {
+            let mut message = Message::outgoing(id, 2, "hello", sent_at);
+            message.sender = Sender::Other(name.to_owned());
+            message.sender_jid = jid.map(str::to_owned);
+            message
+        };
+        let alex_one = Some("10000000001@s.whatsapp.net");
+        let alex_two = Some("10000000002@s.whatsapp.net");
+        let mut quoting_alex_two = from(7, "Alex", alex_one, 106);
+        quoting_alex_two.reply_to = Some(MessageId(2));
+        let mut quoting_bea_outside = Message::outgoing(8, 2, "again", 107);
+        quoting_bea_outside.reply_to = Some(MessageId(99));
+        quoting_bea_outside.quoted_sender = Some("Bea".to_owned());
+        let messages = [
+            from(1, "Alex", alex_one, 100),
+            from(2, "Alex", alex_two, 101),
+            from(3, "Alexandra", alex_two, 102),
+            from(4, "Bea", None, 103),
+            from(5, "Bea", None, 104),
+            from(6, "Cid", None, 105),
+            quoting_alex_two,
+            quoting_bea_outside,
+            from(9, "Alex", None, 108),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&group, &refs, 200, None);
+        let bubbles: Vec<&MessageRow> = rows.iter().flat_map(|row| row.message_rows()).collect();
+        let runs: Vec<(bool, Option<&str>, Option<usize>)> = bubbles
+            .iter()
+            .map(|row| (row.first_in_run, row.sender_name.as_deref(), row.sender_color_slot))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                (true, Some("Alex"), Some(0)),
+                (true, Some("Alex"), Some(1)),
+                (false, None, None),
+                (true, Some("Bea"), Some(2)),
+                (false, None, None),
+                (true, Some("Cid"), Some(3)),
+                (true, Some("Alex"), Some(0)),
+                (true, None, None),
+                (true, Some("Alex"), Some(4)),
+            ]
+        );
+        // The quote of the second Alex wears that
+        // author's slot, not the first Alex's, and the
+        // outside-window quote naming Bea resolves to
+        // Bea's fallback slot.
+        let quote_slots: Vec<Option<usize>> = bubbles
+            .iter()
+            .filter_map(|row| row.quote.as_ref().map(|quote| quote.color_slot))
+            .collect();
+        assert_eq!(quote_slots, [Some(1), Some(2)]);
+        // The avatar seat closes each identity run, so
+        // the renamed run seats on its last bubble and
+        // the same-name runs seat apart.
+        let seats: Vec<bool> = bubbles.iter().map(|row| row.show_avatar).collect();
+        assert_eq!(seats, [true, false, true, false, true, true, true, false, true]);
     }
 
     #[test]
