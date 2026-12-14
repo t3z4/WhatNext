@@ -1476,7 +1476,7 @@ struct ChatEntry {
     /// cannot resolve yet answers unavailable at once,
     /// so an ungated re-ask on every roster move would
     /// loop at poll cadence. A picture change, a landed
-    /// answer, or a worker crash clears it.
+    /// answer, a worker crash, or a log-out clears it.
     avatar_retry_at: Option<std::time::Instant>,
     /// The picture's server id from the last answer, the
     /// change token a `ContactInfo` picture id compares
@@ -3820,20 +3820,27 @@ impl LiveBackend {
         }
     }
 
-    /// Reset avatar fetches dispatched to a worker that
-    /// just crashed: the task died without an answer, so
-    /// the loading disc and the fetch-once mark must not
-    /// strand the row for the session. Each settled row
-    /// emits its snapshot so the drawer repaints, and a
-    /// later shown-row ask retries against the restarted
-    /// worker.
+    /// Reset avatar fetches whose answer will never
+    /// land: the worker crashed under them, or the
+    /// session logged out. The loading disc and the
+    /// fetch-once mark must not strand the row into
+    /// the next session or account, and the retry
+    /// backoff a failed fetch left behind is the same
+    /// session fact, so it clears with them even on a
+    /// row that already settled. Each settled row
+    /// emits its snapshot so the drawer repaints, and
+    /// a later shown-row ask retries against the
+    /// restarted worker or the fresh link. A plain
+    /// connection drop never calls this: the backend
+    /// reconnects on the same link and the standing
+    /// fetch still answers or settles unavailable.
     fn reset_avatar_loading(&mut self) {
         let mut settled = Vec::new();
         for entry in self.chats.values_mut() {
+            entry.avatar_retry_at = None;
             if entry.chat.photo_loading {
                 entry.chat.photo_loading = false;
                 entry.avatar_asked = false;
-                entry.avatar_retry_at = None;
                 settled.push(entry.chat.clone());
             }
         }
@@ -4003,6 +4010,7 @@ impl LiveBackend {
                 self.call_au_resync.clear();
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
+                self.reset_avatar_loading();
                 self.link_previews_synced = None;
                 self.labels_rebuild_requested = false;
                 // The session ended; the next account
@@ -19129,6 +19137,61 @@ mod tests {
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         assert_eq!(sent.len(), 1, "only the avatar re-asks: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+        assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
+    }
+
+    #[test]
+    fn logged_out_settles_avatar_loading_and_releases_the_ask() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        assert!(live.chat(chat_id).unwrap().photo_loading, "fetch in flight");
+        live.drain_events();
+        // A plain connection drop is not the end of the
+        // session: the backend reconnects on the same
+        // link, so the standing fetch keeps loading and
+        // a shown-row ask sends no duplicate.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "drop".to_owned() });
+        assert!(live.chat(chat_id).unwrap().photo_loading, "reconnect keeps loading");
+        assert_eq!(live.drain_events(), vec![PortEvent::Disconnected]);
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no duplicate ask over the drop");
+        // Log-out ends the session under the fetch: no
+        // answer will land, so loading settles ahead of
+        // the LoggedOut event and the ask releases for
+        // the next session or account.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert!(!live.chat(chat_id).unwrap().photo_loading, "log-out settles loading");
+        let events = live.drain_events();
+        let settled = events.iter().position(|event| {
+            matches!(
+                event,
+                PortEvent::ChatUpserted(snapshot)
+                    if snapshot.id == chat_id && !snapshot.photo_loading
+            )
+        });
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert!(settled.is_some() && settled < logged_out, "settled first: {events:?}");
+        live.request_contact_details(&[chat_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "only the avatar re-asks: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+        assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
+        // The five-minute retry backoff an unavailable
+        // answer leaves is a session fact too: it holds
+        // inside the session and clears at log-out, so
+        // the next account is not gated by it.
+        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        assert!(!live.chat(chat_id).unwrap().photo_loading);
+        live.drain_events();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "backoff holds the retry");
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert_eq!(live.drain_events(), vec![PortEvent::LoggedOut]);
+        live.request_contact_details(&[chat_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "backoff cleared at log-out: {sent:?}");
         assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
         assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
     }
