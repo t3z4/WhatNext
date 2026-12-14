@@ -6080,10 +6080,43 @@ fn spell_personal_editor<T: 'static>(
         .into_any_element()
 }
 
+/// The theme the chat preview paints with. The shell hands
+/// these pages the portrait ground theme in portrait mode
+/// (its panel applies that overlay before settings render,
+/// the same overlay the conversation column applies), so
+/// the preview already stands on the phone ground there.
+/// This overlay keeps the preview on that same path even
+/// if a caller grounds only the panel rung: while the dark
+/// panel stands on the mobile ground, the chat, raised and
+/// search rungs re-derive from it exactly as the portrait
+/// overlay derives them, and the incoming bubble wears the
+/// raised rung (#1A1F22) instead of lagging on the desktop
+/// tone (#242626) the conversation no longer paints.
+/// Re-applying it derives the same rungs again, never a
+/// second step. Desktop dark keeps its table exactly (its
+/// panel rung is not the mobile ground) and light never
+/// moves: its panel and mobile ground are the same white,
+/// and its chat cream and white bubble keep their measured
+/// values in every shape.
+fn preview_theme(theme: Theme) -> Theme {
+    if theme.scheme != Scheme::Dark || theme.colors.bg_panel != theme.colors.bg_mobile_ground {
+        return theme;
+    }
+    let mut theme = theme;
+    theme.colors.bg_chat = theme.colors.bg_mobile_ground;
+    theme.colors.bg_panel_alt = theme.colors.panel_step();
+    theme.colors.bg_search = theme.colors.search_step();
+    theme.colors.bubble_in = theme.colors.bg_panel_alt;
+    theme
+}
+
 /// Two-bubble preview on a ground, shared by the wallpaper
 /// and custom theme pages. The accent
 /// paints the outgoing bubble's check and the send disc, so a
-/// custom accent previews where it will actually sit.
+/// custom accent previews where it will actually sit. The
+/// bubbles paint through [`preview_theme`], so the preview
+/// wears the portrait rungs whenever the page stands on
+/// the portrait ground.
 fn chat_preview(
     theme: Theme,
     ground: Color,
@@ -6091,6 +6124,7 @@ fn chat_preview(
     font_points: f32,
     locale: Locale,
 ) -> Div {
+    let theme = preview_theme(theme);
     let colors = theme.colors;
     let bubble = |text: &'static str, outgoing: bool| {
         div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
@@ -6311,12 +6345,17 @@ fn wallpaper_body<T: 'static>(
     let photo_source = (state.wallpaper == WallpaperChoice::Photo)
         .then(|| props.wallpaper_photo.and_then(crate::avatar::media_source))
         .flatten();
+    // The preview and its swatches paint the conversation
+    // grounds, so they read the preview theme: in portrait
+    // dark that is the mobile ground and its derived rungs,
+    // the same grounds the conversation column paints.
+    let ground_theme = preview_theme(theme);
     let preview = match photo_source {
         Some(source) => div()
             .relative()
             .child(img(source).absolute().inset_0().size_full().object_fit(ObjectFit::Cover))
             .child(chat_preview(
-                theme,
+                ground_theme,
                 Color::with_alpha(0, 0),
                 theme.colors.accent,
                 14.0,
@@ -6324,8 +6363,8 @@ fn wallpaper_body<T: 'static>(
             ))
             .into_any_element(),
         None => chat_preview(
-            theme,
-            state.wallpaper.ground(theme),
+            ground_theme,
+            state.wallpaper.ground(ground_theme),
             theme.colors.accent,
             14.0,
             props.locale,
@@ -6364,7 +6403,7 @@ fn wallpaper_body<T: 'static>(
                     .w(px(72.0))
                     .h(px(96.0))
                     .rounded(px(theme.radius.small))
-                    .bg(choice.ground(theme).gpui())
+                    .bg(choice.ground(ground_theme).gpui())
                     .border_1()
                     .border_color(
                         if focused {
@@ -7721,7 +7760,8 @@ fn custom_theme_body<T: 'static>(
         ),
         section_label(theme, label("custom_theme.preview", "Preview", props.locale))
             .into_any_element(),
-        chat_preview(theme, theme.colors.bg_chat, accent, 14.0, props.locale).into_any_element(),
+        chat_preview(theme, preview_theme(theme).colors.bg_chat, accent, 14.0, props.locale)
+            .into_any_element(),
         section_label(theme, label("custom_theme.accent", "Accent", props.locale))
             .into_any_element(),
     ];
@@ -9622,6 +9662,42 @@ mod tests {
         }
         assert_eq!(WallpaperChoice::from_key("bogus"), WallpaperChoice::Default);
         assert_eq!(WallpaperChoice::from_key(""), WallpaperChoice::Default);
+    }
+
+    #[test]
+    fn chat_preview_wears_the_portrait_rungs_on_the_mobile_ground() {
+        // Desktop dark keeps its table exactly: the preview
+        // bubble is the desktop raised rung.
+        let desktop = Theme::dark();
+        assert_eq!(preview_theme(desktop).colors, desktop.colors);
+        assert_eq!(preview_theme(desktop).colors.bubble_in.hex, 0x24_2626);
+        // A dark theme whose panel stands on the mobile
+        // ground is a portrait surface: the preview derives
+        // the same rungs the conversation paints there, so
+        // the incoming bubble cannot lag on the desktop tone
+        // even if the caller grounded only the panel.
+        let mut grounded = Theme::dark();
+        grounded.colors.bg_panel = grounded.colors.bg_mobile_ground;
+        let portrait = preview_theme(grounded);
+        assert_eq!(portrait.colors.bg_chat.hex, 0x0b_1014);
+        assert_eq!(portrait.colors.bg_panel_alt.hex, 0x1a_1f22);
+        assert_eq!(portrait.colors.bg_search.hex, 0x24_282c);
+        assert_eq!(portrait.colors.bubble_in.hex, 0x1a_1f22);
+        assert_eq!(portrait.colors.bubble_in, portrait.colors.bg_panel_alt);
+        // The wallpaper grounds follow the same rungs.
+        assert_eq!(WallpaperChoice::Default.ground(portrait).hex, 0x0b_1014);
+        assert_eq!(WallpaperChoice::SolidPanel.ground(portrait).hex, 0x0b_1014);
+        assert_eq!(WallpaperChoice::SolidRaised.ground(portrait).hex, 0x1a_1f22);
+        // Idempotent: the shell already hands the full
+        // portrait overlay, and re-deriving steps nowhere.
+        assert_eq!(preview_theme(portrait).colors, portrait.colors);
+        // Light never moves, portrait ground or not: its
+        // panel and mobile ground are the same white and the
+        // chat cream and white bubble stand in every shape.
+        let light = Theme::light();
+        assert_eq!(preview_theme(light).colors, light.colors);
+        assert_eq!(preview_theme(light).colors.bubble_in.hex, 0xff_ffff);
+        assert_eq!(preview_theme(light).colors.bg_chat.hex, 0xf5_f1eb);
     }
 
     #[test]
