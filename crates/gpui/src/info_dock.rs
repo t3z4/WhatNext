@@ -62,7 +62,7 @@ use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind, PhotoBytes,
+    Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind,
 };
 use crate::theme::Theme;
 
@@ -4665,6 +4665,7 @@ mod tests {
     #[test]
     fn identity_avatar_photo_carries_the_three_states() {
         use crate::avatar::AvatarPhotoBytes;
+        use crate::model::PhotoBytes;
         let model = crate::model::DemoModel::demo();
         for id in [1_u32, 2] {
             let mut chat = model.chat(ChatId(id)).expect("demo chat").clone();
