@@ -5,8 +5,9 @@ use super::types::*;
 use crate::send_failure::{AccountRestriction, SendFailure};
 
 /// An event from the backend to the UI. Parity between backends (the real session and the fake) is defined over event shapes and state convergence: for the
-/// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the app to the same state. Timing is deliberately NOT part of the contract: the real session's confirmations wait on the
-/// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
+/// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the app to the same state. Timing is deliberately NOT part of the contract: most of the real session's confirmations wait on the
+/// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake simulates that echo at zero latency. The own reaction, edit and revoke settlements are the named exception: the library gives no
+/// success echo for them, so the real backend emits the same success event the fake does when its library call returns `Ok`, which claims that `Ok` and not a server acknowledgement the backend observed. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
 /// loss, crashes) are produced only by a real transport or the process supervisor and are not simulated by any backend.
 #[derive(Debug, Clone, PartialEq)]
 // The PrivacyState payload (a settings map) makes this enum
@@ -695,7 +696,14 @@ pub enum BackendEvent {
         /// Why the edit failed, in user words.
         message: String,
     },
-    /// A message was edited by its sender.
+    /// A message was edited by its sender. It reports an edit made elsewhere (the contact, or another of the
+    /// account's devices) and is also the settlement echo of an own [`BackendCommand::EditMessage`]: the backend
+    /// emits it itself when the library call returns `Ok`, the fake backend answers with the same event, and the
+    /// app settles its optimistic body on it. The own echo claims that `Ok` only, not a server acknowledgement
+    /// the backend observed, so the local body can settle ahead of the other side. A wire report of the same edit
+    /// arriving after the own echo repeats this event with the same fields; applying it again pops no pending
+    /// edit once the app's queue for the message is empty and rewrites the same archived body, so the repeat
+    /// changes nothing.
     MessageEdited {
         /// Chat JID.
         chat_jid: String,
@@ -704,15 +712,24 @@ pub enum BackendEvent {
         /// Replacement body.
         new_body: String,
     },
-    /// A message was deleted for everyone by its sender.
+    /// A message was deleted for everyone by its sender (or, in a group, by an admin). It reports a revoke made
+    /// elsewhere and is also the settlement echo of an own [`BackendCommand::RevokeMessage`]: the backend emits
+    /// it itself when the library call returns `Ok`, the fake backend answers with the same event, and the app
+    /// settles its optimistic tombstone on it. The own echo claims that `Ok` only, not a server acknowledgement
+    /// the backend observed, so the local tombstone can settle ahead of the other side. A wire report of the same
+    /// revoke arriving after the own echo repeats this event with the same fields; applying it again pops no
+    /// pending revoke once the app's queue for the message is empty and rewrites the same archived tombstone bit,
+    /// so the repeat changes nothing.
     MessageRevoked {
         /// Chat JID.
         chat_jid: String,
         /// Protocol ID of the revoked message.
         message_id: String,
     },
-    /// A [`BackendCommand::EditMessage`] never reached the server. The app restores the message's previous body
-    /// and shows `message` as the notice. The edit counterpart
+    /// A [`BackendCommand::EditMessage`] did not complete: the target was invalid or the library call returned
+    /// an error. That is not proof the server never received the edit (a failure after the send was written can
+    /// still have landed, and a later [`BackendEvent::MessageEdited`] for the same message reconciles it). The
+    /// app restores the message's previous body and shows `message` as the notice. The edit counterpart
     /// of [`BackendEvent::StarFailed`], with the same contract.
     EditMessageFailed {
         /// Chat JID.
@@ -722,9 +739,11 @@ pub enum BackendEvent {
         /// Why the edit failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::RevokeMessage`] never reached the server: the message was not deleted for anyone. The app
-    /// restores the message's not-deleted state and shows `message` as the notice. The revoke counterpart of
-    /// [`BackendEvent::StarFailed`], with the same contract.
+    /// A [`BackendCommand::RevokeMessage`] did not complete: the target was invalid or the library call returned
+    /// an error. That is not proof the server never received the revoke (a failure after the send was written
+    /// can still have landed, and a later [`BackendEvent::MessageRevoked`] for the same message reconciles it).
+    /// The app restores the message's not-deleted state and shows `message` as the notice. The revoke counterpart
+    /// of [`BackendEvent::StarFailed`], with the same contract.
     RevokeMessageFailed {
         /// Chat JID.
         chat_jid: String,
