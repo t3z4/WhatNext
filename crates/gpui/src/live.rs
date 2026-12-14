@@ -57,7 +57,15 @@
 //!   saves and association toggles apply optimistically
 //!   with snapshot rollback on `LabelActionFailed`, and a
 //!   delete applies only on `LabelDeleted`, the egui
-//!   settlement rules whole. Parked composer drafts
+//!   settlement rules whole. Once per link, after the
+//!   first completed sync, the adapter also asks the
+//!   backend to rebuild the custom set from the server
+//!   snapshot (`RebuildLabels`, the linked-and-synced
+//!   gate the link-preview handover waits on): a complete
+//!   answer replaces the custom subset in the mirror and
+//!   the archive in one step, predefined and system
+//!   labels and message associations untouched, and a
+//!   failed or partial answer changes nothing anywhere. Parked composer drafts
 //!   persist in the slot settings document under the
 //!   egui `drafts` key, keyed by the egui chat id, and
 //!   restore when the roster names their chat, so a
@@ -410,6 +418,10 @@ pub struct LabelArchive {
 /// [`ArchiveSearch`] is one.
 type ChatLabelWriter = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
 type MessageLabelWriter = Arc<dyn Fn(&str, &str, &str, bool) + Send + Sync>;
+/// The custom subset replaced whole by a complete
+/// rebuilt set: definitions plus their chat
+/// associations, mirroring `Store::replace_custom_labels`.
+type CustomLabelsReplacer = Arc<dyn Fn(&[backend::LiveLabel], &[(String, String)]) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct LabelArchiveStore {
@@ -423,6 +435,10 @@ pub struct LabelArchiveStore {
     pub set_chat_label: ChatLabelWriter,
     /// Set or clear one message association.
     pub set_message_label: MessageLabelWriter,
+    /// Replace the custom subset with a complete rebuilt
+    /// set in one step; predefined and system labels and
+    /// message associations stay as they are.
+    pub replace_custom_labels: CustomLabelsReplacer,
 }
 
 /// Binds label persistence to a real [`store::Store`]:
@@ -435,6 +451,7 @@ pub fn store_labels(store: Arc<std::sync::Mutex<store::Store>>) -> LabelArchiveS
     let save_store = store.clone();
     let delete_store = store.clone();
     let chat_store = store.clone();
+    let message_store = store.clone();
     LabelArchiveStore {
         load: Arc::new(move || {
             let store = load_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -462,8 +479,12 @@ pub fn store_labels(store: Arc<std::sync::Mutex<store::Store>>) -> LabelArchiveS
             let _ = store.set_chat_label(label_id, chat_jid, labeled);
         }),
         set_message_label: Arc::new(move |label_id, chat_jid, message_id, labeled| {
-            let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let store = message_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = store.set_message_label(label_id, chat_jid, message_id, labeled);
+        }),
+        replace_custom_labels: Arc::new(move |labels, chat_labels| {
+            let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.replace_custom_labels(labels, chat_labels);
         }),
     }
 }
@@ -2316,6 +2337,12 @@ pub struct LiveBackend {
     /// tests, a build with no archive) the set fills
     /// from sync replay alone.
     label_archive: Option<LabelArchiveStore>,
+    /// The custom-label rebuild for this link has been
+    /// asked for. Set only when the command actually
+    /// leaves, so a refused dispatch retries on a later
+    /// poll; cleared when the link drops, so a reconnect
+    /// asks once more, the link-preview marker rule.
+    labels_rebuild_requested: bool,
     /// The own business profile fetch standing, with its
     /// in-flight flag beside it (Loading alone cannot say
     /// asked from unasked).
@@ -2711,6 +2738,7 @@ impl LiveBackend {
             label_id_counter: 0,
             deleted_label_ids: HashSet::new(),
             label_archive: None,
+            labels_rebuild_requested: false,
             own_business_profile: BusinessProfileState::Loading,
             own_business_fetching: false,
             business_profiles: BTreeMap::new(),
@@ -3695,6 +3723,7 @@ impl LiveBackend {
         // to leave retries on the next poll, marker
         // unset until it actually goes.
         self.handover_link_previews();
+        self.request_labels_rebuild();
         applied
     }
 
@@ -3726,6 +3755,31 @@ impl LiveBackend {
     fn note_sync_completed(&mut self) {
         self.link_previews_synced_once = true;
         self.handover_link_previews();
+        self.request_labels_rebuild();
+    }
+
+    /// Ask the backend to rebuild the custom label set
+    /// from the server snapshot, once per link and only
+    /// once the link stands and the first sync has
+    /// completed: the egui label set seeds from the
+    /// archive at live start and the sync reports then
+    /// correct it, and the rebuild is the same app-state
+    /// correction stated whole, so it waits on the same
+    /// linked-and-synced gate as the link-preview
+    /// handover instead of racing the bootstrap it
+    /// resyncs. Nothing is cleared ahead of the answer:
+    /// the mirror and the archive keep the standing set
+    /// until a complete rebuild replaces the custom
+    /// subset, and a failed dispatch leaves the marker
+    /// unset so a later poll asks again.
+    fn request_labels_rebuild(&mut self) {
+        if self.connected
+            && self.link_previews_synced_once
+            && !self.labels_rebuild_requested
+            && self.send(WireCommand::RebuildLabels).is_ok()
+        {
+            self.labels_rebuild_requested = true;
+        }
     }
 
     /// Reset voice fetches dispatched over a link
@@ -3905,6 +3959,7 @@ impl LiveBackend {
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
                 self.link_previews_synced = None;
+                self.labels_rebuild_requested = false;
                 // The session ended; the next account
                 // earns its own first sync.
                 self.link_previews_synced_once = false;
@@ -3930,6 +3985,10 @@ impl LiveBackend {
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
                 self.link_previews_synced = None;
+                // A rebuild asked for over the dropped
+                // link may never answer; the reconnect
+                // asks once more.
+                self.labels_rebuild_requested = false;
                 self.own_presence_sent = None;
                 self.presence_watch = None;
                 self.typing_sent_for = None;
@@ -3945,6 +4004,7 @@ impl LiveBackend {
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Idle);
                 self.link_previews_synced = None;
+                self.labels_rebuild_requested = false;
                 // The link died with the crash: forget
                 // the presence, watch and typing markers
                 // exactly as a drop does, or a restart
@@ -6731,6 +6791,20 @@ impl LiveBackend {
                 self.pending.push(PortEvent::LabelsChanged);
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            WireEvent::LabelsRebuilt { labels, chat_labels } => {
+                self.apply_labels_rebuilt(&labels, &chat_labels);
+                self.pending.push(PortEvent::LabelsChanged);
+            }
+            WireEvent::LabelsRebuildFailed { message } => {
+                // The rebuild is a background correction
+                // nobody asked for by hand: the standing
+                // set stays in force whole, in the mirror
+                // and the archive alike, and the failure
+                // records itself without a notice and
+                // without settling any write the user has
+                // in flight.
+                self.last_error = Some(message);
+            }
             WireEvent::ContactResolved { chat, alt_jid } => {
                 // One person, one chat: a roster row under
                 // either address form opens as-is and the
@@ -7514,6 +7588,111 @@ impl LiveBackend {
             set.remove(label_id);
         }
         self.message_labels.retain(|_, set| !set.is_empty());
+    }
+
+    /// Whether one label counts as custom for the
+    /// rebuilt-set replace: the store's
+    /// `replace_custom_labels` predicate whole, the
+    /// library filter it mirrors (list type 5, or a
+    /// legacy row with no kind and no predefined id, and
+    /// never the Meta AI system list), so the mirror and
+    /// the archive replace exactly the same subset.
+    fn is_custom_label(id: &str, predefined_id: Option<i32>, list_type: Option<i32>) -> bool {
+        id != "__meta_ai_list__"
+            && match list_type {
+                Some(5) => true,
+                None | Some(0) => predefined_id.is_none(),
+                Some(_) => false,
+            }
+    }
+
+    /// Applies a complete rebuilt custom set, the answer
+    /// to `RebuildLabels`: stale custom definitions and
+    /// their chat associations go, the rebuilt
+    /// definitions and associations land, and predefined
+    /// and system definitions, their chat associations,
+    /// and every message association stay exactly as
+    /// they were, the store replace's rule in the
+    /// mirror. The archive replace runs on the same set
+    /// in the same step. Nothing here tombstones: a
+    /// label the rebuild omits is absent, not deleted,
+    /// and a later sync report may file it again. The
+    /// rebuilt statement settles in-flight own writes
+    /// for the custom ids it speaks for, the way a sync
+    /// report settles a pending save, so a late failure
+    /// cannot roll the rebuilt truth back.
+    fn apply_labels_rebuilt(
+        &mut self,
+        labels: &[backend::LiveLabel],
+        chat_labels: &[(String, String)],
+    ) {
+        // The backend already filters the set to custom
+        // labels; the filter runs again here so a
+        // predefined or system definition can never
+        // cross into the replace, the backend's own
+        // defense repeated at this boundary.
+        let rebuilt: Vec<&backend::LiveLabel> = labels
+            .iter()
+            .filter(|label| Self::is_custom_label(&label.id, label.predefined_id, label.list_type))
+            .collect();
+        let rebuilt_ids: HashSet<&str> = rebuilt.iter().map(|label| label.id.as_str()).collect();
+        let associations: Vec<(String, String)> = chat_labels
+            .iter()
+            .filter(|(label_id, _)| rebuilt_ids.contains(label_id.as_str()))
+            .cloned()
+            .collect();
+        if let Some(archive) = &self.label_archive {
+            let definitions: Vec<backend::LiveLabel> =
+                rebuilt.iter().map(|label| (*label).clone()).collect();
+            (archive.replace_custom_labels)(&definitions, &associations);
+        }
+        // Every custom id the standing mirror holds: the
+        // subset the replace speaks for. Associations
+        // naming an id with no definition stand unpruned,
+        // the archive seed's rule, because their
+        // classification is unknown.
+        let standing_custom: Vec<String> = self
+            .labels
+            .iter()
+            .filter(|(id, entry)| Self::is_custom_label(id, entry.predefined_id, entry.list_type))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for label_id in &standing_custom {
+            if !rebuilt_ids.contains(label_id.as_str()) {
+                self.labels.remove(label_id);
+            }
+            for set in self.chat_labels.values_mut() {
+                set.remove(label_id);
+            }
+            self.pending_label_saves.remove(label_id);
+            self.pending_chat_labels.retain(|(id, _), _| id != label_id);
+        }
+        self.chat_labels.retain(|_, set| !set.is_empty());
+        for label in &rebuilt {
+            self.deleted_label_ids.remove(&label.id);
+            self.pending_label_saves.remove(&label.id);
+            self.pending_chat_labels.retain(|(id, _), _| id != &label.id);
+            // Associations of a label the set carries are
+            // replaced with the set's own, even when the
+            // standing row it replaced was not custom,
+            // the store replace's rule.
+            for set in self.chat_labels.values_mut() {
+                set.remove(&label.id);
+            }
+            self.labels.insert(
+                label.id.clone(),
+                LabelEntry {
+                    name: label.name.clone(),
+                    color: label.color,
+                    predefined_id: label.predefined_id,
+                    list_type: label.list_type,
+                },
+            );
+        }
+        self.chat_labels.retain(|_, set| !set.is_empty());
+        for (label_id, chat_jid) in &associations {
+            self.set_association(chat_jid, label_id, true);
+        }
     }
 
     /// Rolls one failed optimistic label write back to
@@ -17390,6 +17569,16 @@ mod tests {
                         .push(format!("message {label_id} {chat_jid} {message_id} {labeled}"));
                 })
             },
+            replace_custom_labels: {
+                let writes = capture(&writes);
+                Arc::new(move |labels, chat_labels| {
+                    writes.lock().unwrap().push(format!(
+                        "replace {} {}",
+                        labels.len(),
+                        chat_labels.len()
+                    ));
+                })
+            },
         };
         let mut live = live.with_label_archive(store);
         // The seed paints before any sync replay, and the
@@ -17455,10 +17644,249 @@ mod tests {
             delete_label: Arc::new(|_| {}),
             set_chat_label: Arc::new(move |_, _, _| *counter.lock().unwrap() += 1),
             set_message_label: Arc::new(|_, _, _, _| {}),
+            replace_custom_labels: Arc::new(|_, _| {}),
         };
         let live = live.with_label_archive(store);
         assert_eq!(*pruned.lock().unwrap(), 0);
         assert!(live.chat_labels.get(DM).is_some_and(|set| set.contains("l1")));
+    }
+
+    #[test]
+    fn labels_rebuild_asks_once_per_link_and_replaces_only_the_custom_subset() {
+        let (live, cmd_rx, chat_id) = seeded();
+        let replaces = Arc::new(Mutex::new(Vec::<(Vec<String>, Vec<(String, String)>)>::new()));
+        let capture = replaces.clone();
+        let store = LabelArchiveStore {
+            load: Arc::new(LabelArchive::default),
+            save_label: Arc::new(|_| {}),
+            delete_label: Arc::new(|_| {}),
+            set_chat_label: Arc::new(|_, _, _| {}),
+            set_message_label: Arc::new(|_, _, _, _| {}),
+            replace_custom_labels: Arc::new(move |labels, chat_labels| {
+                capture.lock().unwrap().push((
+                    labels.iter().map(|label| label.id.clone()).collect(),
+                    chat_labels.to_vec(),
+                ));
+            }),
+        };
+        let mut live = live.with_label_archive(store);
+        // The standing set, filed the way sync files it:
+        // a stale custom label, a kept legacy custom
+        // label, a predefined label and the Meta AI
+        // system list, with chat and message associations.
+        let edited = |live: &mut LiveBackend,
+                      id: &str,
+                      name: &str,
+                      predefined_id: Option<i32>,
+                      list_type: Option<i32>| {
+            live.apply_wire_event(WireEvent::LabelEdited {
+                label_id: id.to_owned(),
+                name: Some(name.to_owned()),
+                color: Some(2),
+                predefined_id,
+                list_type,
+                deleted: false,
+            });
+        };
+        edited(&mut live, "l-stale", "Stale", None, Some(5));
+        edited(&mut live, "l-kept", "Kept", None, None);
+        edited(&mut live, "l-pre", "New order", Some(2), Some(4));
+        edited(&mut live, "__meta_ai_list__", "Meta AI", None, Some(5));
+        for label_id in ["l-stale", "l-kept", "l-pre", "__meta_ai_list__"] {
+            live.apply_wire_event(WireEvent::ChatLabelChanged {
+                label_id: label_id.to_owned(),
+                chat_jid: DM.to_owned(),
+                labeled: true,
+            });
+        }
+        for label_id in ["l-stale", "l-pre"] {
+            live.apply_wire_event(WireEvent::MessageLabelChanged {
+                label_id: label_id.to_owned(),
+                chat_jid: DM.to_owned(),
+                message_id: "m1".to_owned(),
+                labeled: true,
+            });
+        }
+        live.drain_events();
+        let commands = |cmd_rx: &MpscReceiver<WireCommand>| {
+            let mut out = Vec::new();
+            while let Ok(command) = cmd_rx.try_recv() {
+                out.push(command);
+            }
+            out
+        };
+        let rebuilds = |cmd_rx: &MpscReceiver<WireCommand>| {
+            commands(cmd_rx)
+                .iter()
+                .filter(|command| matches!(command, WireCommand::RebuildLabels))
+                .count()
+        };
+        // No link, no ask; connected alone is not synced,
+        // so the ask waits for the first completed sync,
+        // then leaves exactly once however often the
+        // shell polls or the sync re-reports.
+        live.poll();
+        assert_eq!(rebuilds(&cmd_rx), 0, "no session, no rebuild ask");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.poll();
+        assert_eq!(rebuilds(&cmd_rx), 0, "connected alone is not synced");
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert_eq!(rebuilds(&cmd_rx), 1, "the first completed sync asks once");
+        live.poll();
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        live.poll();
+        assert_eq!(rebuilds(&cmd_rx), 0, "the ask never repeats per frame or per sync");
+        // Nothing is cleared ahead of the answer: the
+        // standing set stays whole in the mirror and the
+        // archive until a complete set lands.
+        assert_eq!(live.labels().len(), 4, "no clear before a complete snapshot");
+        assert!(replaces.lock().unwrap().is_empty());
+        // Own writes in flight when the answer lands: a
+        // custom save and toggle the rebuilt statement
+        // speaks for, and a predefined save it does not.
+        live.save_label(Some("l-kept"), "Kept local", 9).unwrap();
+        live.save_label(Some("l-pre"), "New order local", 3).unwrap();
+        live.set_chat_label("l-kept", chat_id, false).unwrap();
+        live.drain_events();
+        let _ = commands(&cmd_rx);
+        // The complete answer replaces the custom subset
+        // whole: the stale label goes, the kept label
+        // takes the rebuilt statement, a fresh label
+        // lands, and a predefined or system definition
+        // smuggled into the set never crosses.
+        let live_label =
+            |id: &str, name: &str, color: i32, predefined_id, list_type| backend::LiveLabel {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                color,
+                predefined_id,
+                list_type,
+            };
+        live.apply_wire_event(WireEvent::LabelsRebuilt {
+            labels: vec![
+                live_label("l-kept", "Kept renamed", 6, None, Some(5)),
+                live_label("l-fresh", "Fresh", 2, None, Some(5)),
+                live_label("l-impostor", "Impostor", 1, Some(2), Some(4)),
+                live_label("__meta_ai_list__", "Impostor AI", 1, None, Some(5)),
+            ],
+            chat_labels: vec![
+                ("l-kept".to_owned(), GROUP.to_owned()),
+                ("l-fresh".to_owned(), DM.to_owned()),
+                ("l-pre".to_owned(), GROUP.to_owned()),
+            ],
+        });
+        assert!(live.drain_events().contains(&PortEvent::LabelsChanged));
+        let labels = live.labels();
+        let by_id = |id: &str| labels.iter().find(|label| label.id == id);
+        assert!(by_id("l-stale").is_none(), "the stale custom label goes");
+        assert!(by_id("l-impostor").is_none(), "a predefined definition never crosses");
+        let kept = by_id("l-kept").unwrap();
+        assert_eq!(kept.name, "Kept renamed");
+        assert_eq!(kept.color, 6);
+        assert!(kept.chat_ids.is_empty(), "the rebuilt associations replace the standing ones");
+        assert_eq!(by_id("l-fresh").unwrap().chat_ids, vec![chat_id]);
+        let predefined = by_id("l-pre").unwrap();
+        assert_eq!(predefined.chat_ids, vec![chat_id], "predefined associations stay");
+        assert_eq!(predefined.message_ids.len(), 1);
+        let system = by_id("__meta_ai_list__").unwrap();
+        assert_eq!(system.name, "Meta AI", "the system list is never replaced");
+        assert_eq!(system.chat_ids, vec![chat_id]);
+        assert!(
+            live.message_labels
+                .get(&(DM.to_owned(), "m1".to_owned()))
+                .is_some_and(|set| set.contains("l-stale") && set.contains("l-pre")),
+            "message associations are never part of the replace"
+        );
+        assert_eq!(
+            *replaces.lock().unwrap(),
+            vec![(
+                vec!["l-kept".to_owned(), "l-fresh".to_owned()],
+                vec![
+                    ("l-kept".to_owned(), GROUP.to_owned()),
+                    ("l-fresh".to_owned(), DM.to_owned()),
+                ],
+            )],
+            "the archive replace runs on the same filtered set, once"
+        );
+        // The rebuilt statement settles the in-flight
+        // custom writes it speaks for, the way a sync
+        // report settles a pending save: late failures
+        // cannot roll the rebuilt truth back. The
+        // predefined save stands outside the replace, so
+        // its late failure still rolls its snapshot back.
+        assert_eq!(predefined.name, "New order local");
+        for action in [
+            LabelAction::Save {
+                label_id: "l-kept".to_owned(),
+                name: "Kept local".to_owned(),
+                color: 9,
+            },
+            LabelAction::SetChat {
+                label_id: "l-kept".to_owned(),
+                chat_jid: DM.to_owned(),
+                labeled: false,
+            },
+        ] {
+            live.apply_wire_event(WireEvent::LabelActionFailed {
+                action,
+                message: "late failure".to_owned(),
+            });
+        }
+        let labels = live.labels();
+        let kept = labels.iter().find(|label| label.id == "l-kept").unwrap();
+        assert_eq!(kept.name, "Kept renamed", "no rollback over the rebuilt set");
+        assert!(kept.chat_ids.is_empty(), "no association rollback over the rebuilt set");
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::Save {
+                label_id: "l-pre".to_owned(),
+                name: "New order local".to_owned(),
+                color: 3,
+            },
+            message: "predefined failure".to_owned(),
+        });
+        let labels = live.labels();
+        let predefined = labels.iter().find(|label| label.id == "l-pre").unwrap();
+        assert_eq!(predefined.name, "New order", "the predefined pending save still rolls back");
+        assert_eq!(predefined.chat_ids, vec![chat_id]);
+        live.drain_events();
+        // A failed rebuild changes nothing anywhere: the
+        // standing set stays whole, no change or failure
+        // notice speaks for a background correction, and
+        // the archive is not touched.
+        let standing = live.labels();
+        live.apply_wire_event(WireEvent::LabelsRebuildFailed {
+            message: "Rebuilding the labels did not finish.".to_owned(),
+        });
+        assert_eq!(live.labels(), standing, "the previous set stays in force");
+        let events = live.drain_events();
+        assert!(
+            !events.iter().any(|event| matches!(
+                event,
+                PortEvent::LabelsChanged | PortEvent::ActionFailed(_)
+            )),
+            "no fake success and no spurious settlement"
+        );
+        assert_eq!(live.last_error(), Some("Rebuilding the labels did not finish."));
+        assert_eq!(replaces.lock().unwrap().len(), 1);
+        // A confirmed empty set empties the custom subset
+        // only; predefined and system labels and every
+        // message association survive it.
+        live.apply_wire_event(WireEvent::LabelsRebuilt {
+            labels: Vec::new(),
+            chat_labels: Vec::new(),
+        });
+        let labels = live.labels();
+        assert_eq!(labels.len(), 2, "only the predefined and system labels stay");
+        assert!(labels.iter().all(|label| label.chat_ids == vec![chat_id]));
+        assert_eq!(replaces.lock().unwrap().len(), 2);
+        // A reconnect asks once more: a rebuild asked for
+        // over the dropped link may never have answered.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "gone".to_owned() });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.poll();
+        assert_eq!(rebuilds(&cmd_rx), 1, "the reconnect asks once more");
+        live.poll();
+        assert_eq!(rebuilds(&cmd_rx), 0);
     }
 
     #[test]
@@ -23364,6 +23792,7 @@ mod tests {
         assert!(cmd_rx.try_recv().is_err(), "privacy state is not sync evidence");
         live.apply_wire_event(WireEvent::SyncCompleted);
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::RebuildLabels)));
         let mut changed = live.settings();
         changed.link_previews = true;
         changed.default_ephemeral_secs = 86_400;
@@ -23582,6 +24011,7 @@ mod tests {
         // value hands over.
         live.apply_wire_event(WireEvent::SyncCompleted);
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::RebuildLabels)));
         live.poll();
         assert!(cmd_rx.try_recv().is_err(), "marker set, no resend");
         // A reconnect re-arms the marker; the sync
@@ -23591,6 +24021,7 @@ mod tests {
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.poll();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::RebuildLabels)));
 
         // SyncCompleted before Connected still latches:
         // the library can deliver it first, and the
@@ -23604,6 +24035,7 @@ mod tests {
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.poll();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetLinkPreviews { enabled: false })));
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::RebuildLabels)));
 
         // Adoption before sync: the marker takes the
         // adopted value, nothing sends back, and the
@@ -23614,7 +24046,11 @@ mod tests {
         live.apply_wire_event(WireEvent::SyncCompleted);
         live.poll();
         assert!(!live.settings().link_previews);
-        assert!(cmd_rx.try_recv().is_err(), "adopted value never sends back");
+        assert!(
+            matches!(cmd_rx.try_recv(), Ok(WireCommand::RebuildLabels)),
+            "adopted value never sends back; only the label rebuild asks"
+        );
+        assert!(cmd_rx.try_recv().is_err());
     }
 
     #[test]
