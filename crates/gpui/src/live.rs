@@ -4947,7 +4947,21 @@ impl LiveBackend {
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
-                self.release_rich_session_state();
+                // The order list and detail loads the
+                // resets below clear settle through one
+                // `BusinessChanged` ahead of the
+                // `LoggedOut`, the mirror resets' rule:
+                // a shell reusing this backend without a
+                // respawn repaints the orders empty
+                // instead of holding the ended account's
+                // list and detail until some later event
+                // lands. The loading loads release with
+                // the other in-flight waits first and
+                // ride the same settlement, so the
+                // release announces nothing of its own
+                // on this boundary.
+                let orders_standing = !self.orders.is_empty() || !self.order_loads.is_empty();
+                self.release_rich_session_state(false);
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
                 self.reset_avatar_loading();
@@ -4970,6 +4984,9 @@ impl LiveBackend {
                 self.qr = None;
                 self.passkey_stage = None;
                 self.fail_pending_own_profile("Saving your profile failed: you were logged out.");
+                if orders_standing {
+                    self.pending.push(PortEvent::BusinessChanged);
+                }
                 self.pending.push(PortEvent::LoggedOut);
             }
             WireEvent::ConnectionLost { reason } => {
@@ -4998,7 +5015,7 @@ impl LiveBackend {
                 self.pending.push(PortEvent::Disconnected);
             }
             WireEvent::Crashed { summary, restarted } => {
-                self.release_rich_session_state();
+                self.release_rich_session_state(true);
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Idle);
                 self.reset_avatar_loading();
@@ -5331,6 +5348,12 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            // A stray adoption behind the `LoggedOut`
+            // names the ended account: adopting it
+            // would persist its choice over the device
+            // seed the next session starts from, so it
+            // drops whole, the order answer rule below.
+            WireEvent::LinkPreviewsChanged { .. } if self.logged_out => {}
             WireEvent::LinkPreviewsChanged { enabled } => {
                 // Another device changed the account
                 // preference; adopt and persist it, the
@@ -5347,6 +5370,7 @@ impl LiveBackend {
                     self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
                 }
             }
+            WireEvent::DefaultDisappearingTimerChanged { .. } if self.logged_out => {}
             WireEvent::DefaultDisappearingTimerChanged { duration_secs } => {
                 if core::model::EPHEMERAL_OPTIONS.contains(&duration_secs)
                     && self.settings.default_ephemeral_secs != duration_secs
@@ -7877,6 +7901,13 @@ impl LiveBackend {
                     self.pending.push(PortEvent::SenderAvatarChanged { jid });
                 }
             }
+            // A stray read-back behind the `LoggedOut`
+            // names the ended account: filing it would
+            // resurrect its addresses, name, About,
+            // username and photo over the reset, to
+            // paint under the next account until its
+            // own read-back lands, so it drops whole.
+            WireEvent::OwnProfile(_) if self.logged_out => {}
             WireEvent::OwnProfile(profile) => {
                 // A save in flight settles success only on a
                 // read-back carrying its fields; a stale
@@ -8420,6 +8451,14 @@ impl LiveBackend {
             WireEvent::ProductImageFetchFailed { url } => {
                 self.product_images.insert(url, ProductImage::Failed);
             }
+            // A stray answer behind the `LoggedOut`
+            // names the ended account's order: filing
+            // it would resurrect the detail load the
+            // reset cleared, to paint under the next
+            // account when its list refills the same
+            // order id, so it drops whole.
+            WireEvent::OrderDetailsFetched { .. } | WireEvent::OrderDetailsFetchFailed { .. }
+                if self.logged_out => {}
             WireEvent::OrderDetailsFetched { chat_jid, order_id, order } => {
                 self.order_loads.insert(
                     (chat_jid, order_id),
@@ -10628,7 +10667,22 @@ impl LiveBackend {
     /// description whole, and a reset invite's link
     /// already dropped at dispatch stays dropped, the
     /// wire-failure rule, until the next fetch answers.
-    fn release_rich_session_state(&mut self) {
+    /// An
+    /// order detail load still loading releases the
+    /// same way, the egui order dialog closing at the
+    /// boundary: its answer belonged to the ended run,
+    /// and a stranded loading mark would refuse every
+    /// later ask for that order, the retry included,
+    /// on a backend reused without a respawn. The
+    /// landed and failed loads stand on a crash, the
+    /// same account's truth and retry latch, and the
+    /// order list stands with them; a log-out clears
+    /// both whole in the resets behind this.
+    /// `announce_order_settlement` speaks the release
+    /// through `BusinessChanged` ahead of the boundary
+    /// event on a crash; a log-out folds it into the
+    /// one settlement its order reset emits.
+    fn release_rich_session_state(&mut self, announce_order_settlement: bool) {
         for pending in std::mem::take(&mut self.pending_channel_actions) {
             let channel_id = pending
                 .channel_jid
@@ -10703,6 +10757,11 @@ impl LiveBackend {
         self.pending_chat_flags.clear();
         self.pending_chat_mutes.clear();
         self.pending_reads.clear();
+        let loading_before = self.order_loads.len();
+        self.order_loads.retain(|_, load| !matches!(load, BusinessOrderLoad::Loading));
+        if announce_order_settlement && self.order_loads.len() != loading_before {
+            self.pending.push(PortEvent::BusinessChanged);
+        }
     }
 
     /// Hands one poll or event creation secret the
@@ -23900,6 +23959,128 @@ mod tests {
     }
 
     #[test]
+    fn order_loads_settle_at_session_boundaries_and_relink_refills() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let order_message = |message_id: &str, order_id: &str| {
+            let mut message = LiveMessage::text(
+                message_id,
+                DM,
+                Some("Sarah Miller".to_owned()),
+                "Order",
+                1_700_000_500,
+                false,
+            );
+            message.kind = LiveMessageKind::Order {
+                order_id: order_id.to_owned(),
+                token: "order-token".to_owned(),
+                item_count: 2,
+                total_amount_1000: 2000,
+                currency: "IDR".to_owned(),
+                status: "INQUIRY".to_owned(),
+            };
+            message
+        };
+        let fetched = |order_id: &str| WireEvent::OrderDetailsFetched {
+            chat_jid: DM.to_owned(),
+            order_id: order_id.to_owned(),
+            order: backend::LiveOrder {
+                items: vec![],
+                subtotal_amount_1000: Some(2000),
+                total_amount_1000: Some(2000),
+                currency: Some("IDR".to_owned()),
+            },
+        };
+        let business_changed = |events: &[PortEvent]| {
+            events.iter().filter(|event| matches!(event, PortEvent::BusinessChanged)).count()
+        };
+        // One landed detail and one still loading.
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message("m-order", "order-1")));
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message("m-order-2", "order-2")));
+        live.request_business_order(chat_id, "order-1").unwrap();
+        live.apply_wire_event(fetched("order-1"));
+        live.request_business_order(chat_id, "order-2").unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2, "both detail asks dispatch");
+        assert_eq!(live.business_order_load(chat_id, "order-2"), Some(BusinessOrderLoad::Loading));
+        live.drain_events();
+        // A worker crash releases the loading detail
+        // ahead of the crash event, the egui dialog
+        // closing, while the list and the landed
+        // detail stand for the restart on the same
+        // account. The released order asks again
+        // instead of stranding on its loading mark.
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        let events = live.drain_events();
+        let crashed =
+            events.iter().position(|event| matches!(event, PortEvent::WorkerCrashed { .. }));
+        assert_eq!(business_changed(&events), 1, "the release settles once: {events:?}");
+        assert!(
+            events[..crashed.unwrap()]
+                .iter()
+                .any(|event| matches!(event, PortEvent::BusinessChanged)),
+            "the settlement lands ahead of the crash: {events:?}"
+        );
+        assert_eq!(live.business_orders().len(), 2, "crash keeps the order list");
+        assert!(matches!(
+            live.business_order_load(chat_id, "order-1"),
+            Some(BusinessOrderLoad::Loaded(_))
+        ));
+        assert_eq!(live.business_order_load(chat_id, "order-2"), None, "loading released");
+        live.request_business_order(chat_id, "order-2").unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the released order asks again");
+        live.drain_events();
+        // Log-out clears the list, the landed detail
+        // and the loading detail whole and settles
+        // them through one `BusinessChanged` ahead of
+        // the event, so a shell reusing this backend
+        // repaints the orders empty without a respawn.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert_eq!(business_changed(&events), 1, "the reset settles once: {events:?}");
+        assert!(
+            events[..logged_out.unwrap()]
+                .iter()
+                .any(|event| matches!(event, PortEvent::BusinessChanged)),
+            "the settlement lands ahead of the log-out: {events:?}"
+        );
+        assert!(live.orders.is_empty() && live.order_loads.is_empty());
+        assert!(live.business_orders().is_empty(), "no old order paints after log out");
+        // Stray answers behind the log-out resurrect
+        // nothing and announce nothing.
+        live.apply_wire_event(fetched("order-1"));
+        live.apply_wire_event(WireEvent::OrderDetailsFetchFailed {
+            chat_jid: DM.to_owned(),
+            order_id: "order-2".to_owned(),
+            message: "late failure".to_owned(),
+        });
+        assert!(live.drain_events().is_empty(), "stray answers announce nothing");
+        assert!(live.order_loads.is_empty(), "stray answers file nothing");
+        // The same backend relinks and the list and
+        // detail refill clean: the summary files
+        // again, the ask dispatches, and the fresh
+        // answer lands.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_600,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message("m-order", "order-1")));
+        let relinked_chat = live.chat_id_for_jid(DM).unwrap();
+        assert_eq!(live.business_orders().len(), 1);
+        assert_eq!(live.business_order_load(relinked_chat, "order-1"), None);
+        live.request_business_order(relinked_chat, "order-1").unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the relinked order asks fresh");
+        live.apply_wire_event(fetched("order-1"));
+        assert!(matches!(
+            live.business_order_load(relinked_chat, "order-1"),
+            Some(BusinessOrderLoad::Loaded(_))
+        ));
+        live.drain_events();
+    }
+
+    #[test]
     fn logged_out_forgets_call_history_and_standing_calls_and_relink_refills() {
         let (mut live, _cmd_rx, chat_id) = seeded();
         // The ended account's settled history, a call
@@ -26374,6 +26555,142 @@ mod tests {
             [0xff, 0xd8, 0xff],
             "the teardown leaves the wallpaper photo standing"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn device_settings_seed_at_start_and_stand_over_relink_without_account_state() {
+        // The seeding seam whole: a start reads the
+        // device preferences from the slot document,
+        // the account reset at log out leaves them
+        // standing in memory and in the document, a
+        // stray adoption behind the log out overwrites
+        // neither, and both a same-backend relink and
+        // a fresh adapter over the document start on
+        // the device choices with none of the ended
+        // account's settings.
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-settings-seed-relink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let seed = serde_json::json!({
+            "theme": "Light",
+            "language": "id",
+            "enter_sends": false,
+            "keep_archived": false,
+            "notify_preview": true,
+            "notify_status": true,
+            "font_size": 18,
+            "spell_personal": ["whatNext"],
+            "advanced_render_scale": 125,
+            "advanced_media_cap": 2048,
+            "advanced_cache_scale": 200,
+            "auto_download_photos": "never",
+            "chat_wallpaper": "solid_panel",
+            "link_previews": false,
+            "default_ephemeral_secs": 604800,
+            "read_receipts": false,
+            "local_sticker_favorites": [9],
+            "lock_salt": "07".repeat(16),
+            "lock_hash": "ab".repeat(32),
+            "app_lock_enabled": true,
+            "my_about_emoji": "wave",
+            "my_about_expiry_secs": 3600,
+            "blocked_jids": [DM],
+            "sticker_favorites": ["hash-a"],
+            "drafts": { draft_document_key(DM).to_string(): "unsent words" },
+        });
+        std::fs::write(&path, seed.to_string()).unwrap();
+        let assert_device = |live: &LiveBackend| {
+            let settings = live.settings();
+            assert_eq!(settings.theme, crate::model::Theme::Light);
+            assert_eq!(settings.language, Some(crate::i18n::Locale::Id));
+            assert!(!settings.enter_to_send && !settings.keep_chats_archived);
+            assert!(settings.message_preview_in_notifications && settings.notify_status);
+            assert_eq!(settings.font_size_points, 18);
+            assert_eq!(settings.spell_personal, ["whatNext"]);
+            assert_eq!(settings.advanced_render_scale, 125);
+            assert_eq!(settings.advanced_media_cap, 2048);
+            assert_eq!(settings.advanced_cache_scale, 200);
+            assert_eq!(settings.auto_download_photos, MediaAutoDownload::Never);
+            assert_eq!(settings.chat_wallpaper, "solid_panel");
+            assert!(!settings.link_previews && !settings.read_receipts);
+            assert_eq!(settings.default_ephemeral_secs, 604800);
+            assert_eq!(live.local_sticker_favorites, [9]);
+        };
+        let assert_no_account = |live: &LiveBackend| {
+            let settings = live.settings();
+            // Empty on the reset backend, the model
+            // defaults on a fresh one; never the ended
+            // account's read-back either way.
+            assert!(settings.profile_name != "Alex" && settings.about != "Hey");
+            assert!(settings.about_emoji.is_empty() && settings.about_expiry_secs.is_none());
+            assert!(settings.username.is_none() && settings.own_photo.is_none());
+            assert!(settings.lock_code.is_none() && !settings.app_lock_enabled);
+            assert!(live.own_jid.is_empty() && live.own_lid.is_empty());
+            assert!(live.blocked_jids.is_empty() && live.synced_sticker_favorites.is_empty());
+            assert!(live.restored_drafts.is_empty());
+        };
+        let profile = |name: &str| {
+            WireEvent::OwnProfile(backend::OwnProfile {
+                name: name.to_owned(),
+                jid: DM.to_owned(),
+                lid: String::new(),
+                about: "Hey".to_owned(),
+                username: Some("alex".to_owned()),
+                photo: Some(vec![0xff, 0xd8, 0xff, 9]),
+            })
+        };
+        // Start: the device seed lands whole beside
+        // the standing account state.
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        assert_device(&live);
+        assert!(live.settings().app_lock_enabled, "control: the seeded lock stands");
+        assert!(!live.blocked_jids.is_empty(), "control: the seeded blocked set stands");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(profile("Alex"));
+        assert_eq!(live.settings().profile_name, "Alex");
+        live.drain_events();
+        // Log out on the same backend: the reset
+        // clears the account and leaves the device
+        // seed standing.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert_device(&live);
+        assert_no_account(&live);
+        // Stray account answers behind the log out
+        // resurrect nothing and persist nothing over
+        // the device seed.
+        live.apply_wire_event(profile("Alex"));
+        live.apply_wire_event(WireEvent::LinkPreviewsChanged { enabled: true });
+        live.apply_wire_event(WireEvent::DefaultDisappearingTimerChanged { duration_secs: 0 });
+        assert!(live.drain_events().is_empty(), "stray answers announce nothing");
+        assert_device(&live);
+        assert_no_account(&live);
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["theme"], "Light");
+        assert_eq!(doc["language"], "id");
+        assert_eq!(doc["link_previews"], false, "the stray adoption persisted nothing");
+        assert_eq!(doc["default_ephemeral_secs"], 604800);
+        assert!(doc["lock_salt"].is_null() && doc["lock_hash"].is_null());
+        // The same backend relinks: the device choices
+        // stand, the account starts empty, and its
+        // own read-back lands fresh.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        assert_device(&live);
+        assert_no_account(&live);
+        live.apply_wire_event(profile("Sam"));
+        assert_eq!(live.settings().profile_name, "Sam");
+        live.drain_events();
+        // A fresh adapter over the document, the
+        // respawn seed, reads the same split.
+        let (fresh, _fresh_rx) = manual();
+        let fresh = fresh.with_settings_file(path.clone());
+        assert_device(&fresh);
+        assert_no_account(&fresh);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
