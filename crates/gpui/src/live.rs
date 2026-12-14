@@ -3481,12 +3481,19 @@ impl LiveBackend {
     /// drafts carry nothing worth restoring and are left
     /// out, the egui writer rule; a restored draft whose
     /// chat has not loaded yet stands as written, so it
-    /// cannot be wiped by typing elsewhere. Best effort
+    /// cannot be wiped by typing elsewhere. The account
+    /// mirror reset alone passes
+    /// `clear_comment_targets`: the targets name the
+    /// ended account's comment parents and leave with
+    /// its drafts on the plain log-out path too, not
+    /// only when a respawn teardown rewrites the
+    /// document, while an active session's persist keeps
+    /// them standing beside its live drafts. Best effort
     /// like the egui persist on every composer change: a
     /// failed write leaves the in-session draft whole
     /// and only the restart copy stale. No attached
     /// document (demo, tests) writes nothing.
-    fn persist_drafts(&self) {
+    fn persist_drafts(&self, clear_comment_targets: bool) {
         let Some(path) = &self.settings_file else { return };
         let mut doc = std::fs::read_to_string(path)
             .ok()
@@ -3511,6 +3518,11 @@ impl LiveBackend {
             }
         }
         doc["drafts"] = serde_json::Value::Object(drafts);
+        if clear_comment_targets {
+            if let Some(object) = doc.as_object_mut() {
+                object.remove("draft_comment_targets");
+            }
+        }
         let written = (|| -> std::io::Result<()> {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -4496,30 +4508,75 @@ impl LiveBackend {
     /// written back into the slot document by the next
     /// persist, resurrecting what the relink teardown
     /// cleared from it, so each persisted set is
-    /// written back cleared here. The label and quick
-    /// reply id counters stand, so a minted id is never
-    /// reissued against the cleared ledgers, and device
-    /// preferences stand whole: the theme, the
-    /// device-local pack favorites, and the persisted
-    /// link-preview, read-receipt and disappearing
-    /// timer choices the egui settings keep across a
-    /// logout.
+    /// written back cleared here. Each mirror that
+    /// actually held standing state emits the same
+    /// change event its ordinary writes emit, ahead of
+    /// the `LoggedOut` event, so a shell reusing this
+    /// backend without a respawn repaints the cleared
+    /// mirrors settled instead of painting the ended
+    /// account's until some later event lands, the
+    /// identity reset's settled-first rule. The label
+    /// and quick reply id counters stand, so a minted
+    /// id is never reissued against the cleared
+    /// ledgers, and device preferences stand whole: the
+    /// theme, the device-local pack favorites, and the
+    /// persisted link-preview, read-receipt and
+    /// disappearing timer choices the egui settings
+    /// keep across a logout.
     fn reset_account_mirrors(&mut self) {
+        let labels_changed = !self.labels.is_empty()
+            || !self.chat_labels.is_empty()
+            || !self.message_labels.is_empty()
+            || !self.deleted_label_ids.is_empty();
         self.labels.clear();
         self.chat_labels.clear();
         self.message_labels.clear();
         self.deleted_label_ids.clear();
+        if labels_changed {
+            self.pending.push(PortEvent::LabelsChanged);
+        }
+        let quick_replies_changed = !self.quick_replies.is_empty();
         self.quick_replies.clear();
+        if quick_replies_changed {
+            self.pending.push(PortEvent::BusinessChanged);
+        }
+        let privacy_changed = !self.privacy.is_empty() || !self.privacy_exceptions.is_empty();
         self.privacy.clear();
         self.privacy_exceptions.clear();
+        if privacy_changed {
+            self.pending.push(PortEvent::PrivacyChanged);
+        }
+        // The cleared draft seats the roster can name,
+        // parked and restored alike, restamp empty the
+        // way a send clearing its draft does; a restored
+        // draft whose chat never loaded paints nowhere
+        // and names no seat.
+        let cleared_drafts: Vec<ChatId> = self
+            .drafts()
+            .into_iter()
+            .filter(|(_, draft)| !draft.is_empty())
+            .map(|(chat_id, _)| chat_id)
+            .collect();
         self.drafts.clear();
         self.restored_drafts.clear();
-        self.persist_drafts();
+        self.persist_drafts(true);
+        for chat_id in cleared_drafts {
+            self.pending.push(PortEvent::DraftChanged { chat_id, draft: String::new() });
+        }
+        let favorites_changed = !self.synced_sticker_favorites.is_empty();
         self.synced_sticker_favorites.clear();
         self.persist_account_sets();
+        if favorites_changed {
+            self.pending.push(PortEvent::StickerFavoritesChanged);
+        }
+        let lock_changed = self.settings.lock_code.is_some() || self.settings.app_lock_enabled;
         self.settings.lock_code = None;
         self.settings.app_lock_enabled = false;
         let _ = self.persist_local_settings();
+        if lock_changed {
+            let snapshot = self.settings.clone();
+            self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+        }
     }
 
     /// Learn one directory name: only a usable sender
@@ -4900,7 +4957,7 @@ impl LiveBackend {
                 let restored =
                     self.restored_drafts.remove(&draft_document_key(&chat_jid)).is_some();
                 if parked || restored {
-                    self.persist_drafts();
+                    self.persist_drafts(false);
                 }
                 self.pending_leave.remove(&chat_jid);
                 // The archive row and its messages leave
@@ -13478,7 +13535,7 @@ impl BackendPort for LiveBackend {
         let parked = self.drafts.remove(&jid).is_some();
         let restored = self.restored_drafts.remove(&draft_document_key(&jid)).is_some();
         if parked || restored {
-            self.persist_drafts();
+            self.persist_drafts(false);
             self.pending.push(PortEvent::DraftChanged { chat_id, draft: String::new() });
         }
         if let Some(entry) = self.chats.get_mut(&jid) {
@@ -13569,7 +13626,7 @@ impl BackendPort for LiveBackend {
         let parked = self.drafts.remove(&jid).is_some();
         let restored = self.restored_drafts.remove(&draft_document_key(&jid)).is_some();
         if parked || restored {
-            self.persist_drafts();
+            self.persist_drafts(false);
             self.pending.push(PortEvent::DraftChanged { chat_id, draft: String::new() });
         }
         Ok(id)
@@ -14854,7 +14911,7 @@ impl BackendPort for LiveBackend {
         } else {
             self.drafts.insert(jid, draft.to_owned());
         }
-        self.persist_drafts();
+        self.persist_drafts(false);
         self.pending.push(PortEvent::DraftChanged { chat_id, draft: draft.to_owned() });
         Ok(())
     }
@@ -21936,9 +21993,23 @@ mod tests {
         assert_eq!(live.privacy_records().len(), 1);
         assert_eq!(live.drafts().get(&chat_id).map(String::as_str), Some("unsent words"));
         // A plain connection drop reconnects on the
-        // same account: every mirror stands.
+        // same account: every mirror stands, and no
+        // mirror change event fires for a reset that
+        // never ran.
         live.apply_wire_event(WireEvent::ConnectionLost { reason: "drop".to_owned() });
-        live.drain_events();
+        let drop_events = live.drain_events();
+        assert!(
+            !drop_events.iter().any(|event| matches!(
+                event,
+                PortEvent::LabelsChanged
+                    | PortEvent::BusinessChanged
+                    | PortEvent::PrivacyChanged
+                    | PortEvent::DraftChanged { .. }
+                    | PortEvent::StickerFavoritesChanged
+                    | PortEvent::SettingsChanged(_)
+            )),
+            "drop emits no mirror reset events: {drop_events:?}"
+        );
         assert_eq!(live.labels().len(), 1, "drop keeps the labels");
         assert_eq!(live.quick_replies().len(), 1, "drop keeps the quick replies");
         assert_eq!(live.privacy_records().len(), 1, "drop keeps the privacy standing");
@@ -21948,9 +22019,39 @@ mod tests {
         // Log-out ends the account: the mirrors and the
         // pending writes go whole, so nothing paints,
         // gates or rolls back under the next account,
-        // and the device preferences stand.
+        // and the device preferences stand. Each cleared
+        // mirror emits its ordinary change event ahead
+        // of the log-out, so a shell reusing this
+        // backend without a respawn repaints them
+        // settled instead of painting the ended
+        // account's state until some later event.
         live.apply_wire_event(WireEvent::LoggedOut);
-        live.drain_events();
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        for expected in [
+            PortEvent::LabelsChanged,
+            PortEvent::BusinessChanged,
+            PortEvent::PrivacyChanged,
+            PortEvent::DraftChanged { chat_id, draft: String::new() },
+            PortEvent::StickerFavoritesChanged,
+        ] {
+            let position = events.iter().position(|event| event == &expected);
+            assert!(
+                position.is_some() && position < logged_out,
+                "{expected:?} settles before log-out: {events:?}"
+            );
+        }
+        let settings_position = events.iter().position(|event| {
+            matches!(
+                event,
+                PortEvent::SettingsChanged(settings)
+                    if settings.lock_code.is_none() && !settings.app_lock_enabled
+            )
+        });
+        assert!(
+            settings_position.is_some() && settings_position < logged_out,
+            "cleared lock settles before log-out: {events:?}"
+        );
         assert!(live.labels().is_empty() && live.chat_labels.is_empty());
         assert!(live.message_labels.is_empty() && live.deleted_label_ids.is_empty());
         assert!(live.quick_replies().is_empty());
@@ -23895,6 +23996,75 @@ mod tests {
         assert!(doc.get("drafts").is_none());
         assert!(doc.get("draft_comment_targets").is_none());
         assert_eq!(doc["theme"], "Light");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn logged_out_clears_persisted_draft_comment_targets_without_respawn() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-draft-targets-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("doc");
+        let dm_key = draft_document_key(DM).to_string();
+        std::fs::write(
+            &path,
+            format!(
+                "{{\"theme\":\"Light\",\"drafts\":{{\"{dm_key}\":\"unsent words\"}},\"draft_comment_targets\":{{\"{dm_key}\":[7,\"Sarah\",\"excerpt\"]}}}}"
+            ),
+        )
+        .unwrap();
+        let read_doc = |path: &std::path::Path| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        live.drain_events();
+        // An active session's draft persist keeps the
+        // comment target standing beside the live draft:
+        // only the account reset retires it.
+        live.set_draft(chat_id, "edited words").unwrap();
+        let doc = read_doc(&path);
+        assert_eq!(doc["drafts"][&dm_key], "edited words");
+        assert_eq!(doc["draft_comment_targets"][&dm_key][1], "Sarah");
+        // The plain log-out path, with no respawn
+        // teardown rewriting the document, clears the
+        // persisted comment targets with the drafts and
+        // keeps the device preference standing.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        assert!(
+            events.contains(&PortEvent::DraftChanged { chat_id, draft: String::new() }),
+            "cleared draft restamps empty: {events:?}"
+        );
+        let doc = read_doc(&path);
+        assert!(doc.get("draft_comment_targets").is_none(), "stale targets clear: {doc}");
+        assert_eq!(doc["drafts"], serde_json::json!({}));
+        assert_eq!(doc["theme"], "Light");
+        // A second reset over already clear mirrors
+        // emits no mirror change event: nothing changed
+        // seats, so nothing restamps.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        assert!(
+            !events.iter().any(|event| matches!(
+                event,
+                PortEvent::LabelsChanged
+                    | PortEvent::BusinessChanged
+                    | PortEvent::PrivacyChanged
+                    | PortEvent::DraftChanged { .. }
+                    | PortEvent::StickerFavoritesChanged
+                    | PortEvent::SettingsChanged(_)
+            )),
+            "clear mirrors emit nothing: {events:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
