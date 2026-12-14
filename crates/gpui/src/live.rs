@@ -2490,8 +2490,10 @@ pub struct LiveBackend {
     /// dropped session: the avatar, contact info,
     /// verified name, business, order, group,
     /// community, photo and poster funnels ask
-    /// nothing while it stands, and the next
-    /// `Connected` clears it. A plain connection
+    /// nothing while it stands, the explicit group
+    /// and community actions refuse unavailable, and
+    /// the next `Connected` clears it. A plain
+    /// connection
     /// drop and a worker crash never set it; both
     /// reconnect on the same account, where the
     /// standing marks still hold.
@@ -11467,6 +11469,34 @@ impl LiveBackend {
         });
     }
 
+    /// The explicit group and community actions'
+    /// logged-out gate. The egui session object is
+    /// dropped whole at log out and the connect gate
+    /// stands in place of the chats, so no group or
+    /// community action is reachable there and none
+    /// files state against the next session. This
+    /// adapter outlives the relink, so a stale action
+    /// landing between `LoggedOut` and the next
+    /// `Connected` refuses here instead: no dispatch
+    /// to the dead worker, no pending mark the fresh
+    /// session would settle or roll back, and no
+    /// optimistic local change (an archived leave, a
+    /// removed community, a dropped invite link, a
+    /// zeroed unread) standing without its answer.
+    /// The refusal is an honest unavailable error,
+    /// the egui dispatch-failure notice's shape, so
+    /// the shell settles the action as failed rather
+    /// than toasting a success that never left. The
+    /// ensure funnels beside these actions keep
+    /// their silent no-op; only the user-initiated
+    /// writes and fetches refuse out loud.
+    fn refuse_group_action_while_logged_out(&self) -> BackendResult<()> {
+        if self.logged_out {
+            return Err(BackendError::Unavailable("you were logged out".to_owned()));
+        }
+        Ok(())
+    }
+
     /// The group JID behind a chat id, refusing a
     /// non-group in the management writes' words.
     fn group_jid(&self, chat_id: ChatId) -> BackendResult<String> {
@@ -13416,6 +13446,7 @@ impl BackendPort for LiveBackend {
 
     fn leave_group(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         if !self.chat(id)?.is_group() {
             return Err(BackendError::Unsupported("leave group"));
         }
@@ -16446,6 +16477,7 @@ impl BackendPort for LiveBackend {
 
     fn create_group(&mut self, name: &str, participants: &[ChatId]) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
             return Err(BackendError::Invalid("Group name is required."));
@@ -16612,6 +16644,7 @@ impl BackendPort for LiveBackend {
         description: Option<&str>,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
             return Err(BackendError::Invalid("Only a group carries group settings."));
@@ -16646,6 +16679,7 @@ impl BackendPort for LiveBackend {
         participants: &[ChatId],
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         if participants.is_empty() {
             return Err(BackendError::Invalid("Add at least one participant."));
         }
@@ -16667,6 +16701,7 @@ impl BackendPort for LiveBackend {
 
     fn remove_group_member(&mut self, chat_id: ChatId, address: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         self.group_participant_op(
             chat_id,
             vec![address.to_owned()],
@@ -16682,6 +16717,7 @@ impl BackendPort for LiveBackend {
         admin: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let op = if admin { ParticipantOp::Promote } else { ParticipantOp::Demote };
         self.group_participant_op(
             chat_id,
@@ -16693,6 +16729,7 @@ impl BackendPort for LiveBackend {
 
     fn fetch_group_invite(&mut self, chat_id: ChatId, reset: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
             return Err(BackendError::Invalid("Only a group carries an invite link."));
@@ -16713,6 +16750,7 @@ impl BackendPort for LiveBackend {
 
     fn set_group_approval(&mut self, chat_id: ChatId, enabled: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.send(WireCommand::SetMembershipApproval { chat_jid: jid.clone(), enabled })?;
         self.pending_group_actions.push(PendingGroupAction {
@@ -16725,6 +16763,7 @@ impl BackendPort for LiveBackend {
 
     fn set_group_announce(&mut self, chat_id: ChatId, announce: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.send(WireCommand::SetGroupAnnounce { chat_jid: jid.clone(), announce })?;
         self.pending_group_actions.push(PendingGroupAction {
@@ -16737,6 +16776,7 @@ impl BackendPort for LiveBackend {
 
     fn set_group_locked(&mut self, chat_id: ChatId, locked: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         self.send(WireCommand::SetGroupLocked { chat_jid: jid.clone(), locked })?;
         self.pending_group_actions.push(PendingGroupAction {
@@ -16754,6 +16794,7 @@ impl BackendPort for LiveBackend {
         enabled: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         let command = match permission {
             GroupPermission::MemberAddAdminsOnly => {
@@ -16788,6 +16829,7 @@ impl BackendPort for LiveBackend {
         participants: &[ChatId],
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         if participants.is_empty() {
             return Err(BackendError::Invalid("Add at least one participant."));
         }
@@ -16819,6 +16861,7 @@ impl BackendPort for LiveBackend {
 
     fn retry_group_history_share(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.group_jid(chat_id)?;
         self.send(WireCommand::RetryGroupHistoryShare { chat_jid: jid.clone() })?;
         self.pending_group_actions.push(PendingGroupAction {
@@ -16831,6 +16874,7 @@ impl BackendPort for LiveBackend {
 
     fn set_own_member_label(&mut self, chat_id: ChatId, label: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.group_jid(chat_id)?;
         self.send(WireCommand::SetOwnMemberLabel {
             chat_jid: jid.clone(),
@@ -16846,6 +16890,7 @@ impl BackendPort for LiveBackend {
 
     fn request_join_requests(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.group_jid(chat_id)?;
         self.send(WireCommand::FetchJoinRequests { chat_jid: jid.clone() })?;
         self.pending_group_actions.push(PendingGroupAction {
@@ -16863,6 +16908,7 @@ impl BackendPort for LiveBackend {
         approve: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.group_jid(chat_id)?;
         self.send(WireCommand::ReviewJoinRequest {
             chat_jid: jid.clone(),
@@ -16879,6 +16925,7 @@ impl BackendPort for LiveBackend {
 
     fn request_reported_messages(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.group_jid(chat_id)?;
         self.group_reported_error.remove(&jid);
         self.send(WireCommand::FetchReportedMessages { chat_jid: jid.clone() })?;
@@ -16896,6 +16943,7 @@ impl BackendPort for LiveBackend {
         message_id: MessageId,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.group_jid(chat_id)?;
         let (chat_jid, wire_id) = self
             .ids()
@@ -16917,6 +16965,7 @@ impl BackendPort for LiveBackend {
 
     fn set_group_picture(&mut self, chat_id: ChatId, image: Vec<u8>) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
             return Err(BackendError::Invalid("Only a group can carry a group photo."));
@@ -16932,6 +16981,7 @@ impl BackendPort for LiveBackend {
 
     fn remove_group_picture(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
             return Err(BackendError::Invalid("Only a group can carry a group photo."));
@@ -16988,6 +17038,7 @@ impl BackendPort for LiveBackend {
 
     fn mark_community_read(&mut self, id: CommunityId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self
             .ids()
             .community_wire
@@ -17084,6 +17135,7 @@ impl BackendPort for LiveBackend {
 
     fn create_community(&mut self, name: &str, description: Option<&str>) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
             return Err(BackendError::Invalid("community name is required"));
@@ -17105,6 +17157,7 @@ impl BackendPort for LiveBackend {
 
     fn create_community_subgroup(&mut self, id: CommunityId, name: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
             return Err(BackendError::Invalid("group name is required"));
@@ -17124,6 +17177,7 @@ impl BackendPort for LiveBackend {
 
     fn join_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         // The joinable subgroup has no roster row yet, so
         // its wire identity comes from the interning map
@@ -17141,6 +17195,7 @@ impl BackendPort for LiveBackend {
 
     fn link_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         let group_jid = self.chat_jid(group)?;
         self.send(WireCommand::LinkCommunityGroups {
@@ -17157,6 +17212,7 @@ impl BackendPort for LiveBackend {
 
     fn unlink_community_group(&mut self, id: CommunityId, group: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         let group_jid = self.chat_jid(group)?;
         self.send(WireCommand::UnlinkCommunityGroups {
@@ -17173,6 +17229,7 @@ impl BackendPort for LiveBackend {
 
     fn remove_community_member(&mut self, id: CommunityId, address: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         self.send(WireCommand::RemoveCommunityParticipants {
             community_jid: jid.clone(),
@@ -17193,6 +17250,7 @@ impl BackendPort for LiveBackend {
         admin: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         let op = if admin { ParticipantOp::Promote } else { ParticipantOp::Demote };
         self.send(WireCommand::GroupParticipants {
@@ -17213,6 +17271,7 @@ impl BackendPort for LiveBackend {
 
     fn fetch_community_invite(&mut self, id: CommunityId, reset: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         self.send(WireCommand::FetchGroupInviteLink { chat_jid: jid.clone(), reset })?;
         if reset {
@@ -17240,6 +17299,7 @@ impl BackendPort for LiveBackend {
 
     fn deactivate_community(&mut self, id: CommunityId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         // Nothing changes locally until the answer lands.
         self.send(WireCommand::DeactivateCommunity { community_jid: jid.clone() })?;
@@ -17253,6 +17313,7 @@ impl BackendPort for LiveBackend {
 
     fn exit_community(&mut self, id: CommunityId) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let jid = self.community_jid(id)?;
         // Leaving the announcement group is leaving the
         // community, the egui exit rule.
@@ -17284,6 +17345,7 @@ impl BackendPort for LiveBackend {
 
     fn preview_invite_link(&mut self, link: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
             return Err(BackendError::Invalid("invite link is required"));
@@ -17295,6 +17357,7 @@ impl BackendPort for LiveBackend {
 
     fn join_by_invite_link(&mut self, link: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_group_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
             return Err(BackendError::Invalid("invite link is required"));
@@ -22307,6 +22370,173 @@ mod tests {
         live.retry_photo_bytes(&[failed_id]).unwrap();
         live.request_video_posters(&[video_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-asks stand fetch-once");
+    }
+
+    /// Between log-out and the relink every explicit
+    /// group and community action refuses unavailable:
+    /// log out empties the roster, but rows landing in
+    /// that drain stand against this same backend
+    /// before any respawn, and a stale action there
+    /// would dispatch to the dead worker, file a
+    /// pending mark the fresh session settles or rolls
+    /// back, or flip optimistic local state (an
+    /// archived leave, a removed community, a dropped
+    /// invite link, a zeroed unread) with no answer
+    /// behind it. The egui session is dropped whole
+    /// at log out and its connect gate makes these
+    /// actions unreachable; the refusal keeps the
+    /// shell settling them as failed instead of
+    /// toasting a success that never left. The
+    /// relinked session runs each action once.
+    #[test]
+    fn group_actions_between_log_out_and_relink_refuse_and_relink_runs_them_once() {
+        fn land(live: &mut LiveBackend) {
+            let mut parent =
+                live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+            parent.is_parent = true;
+            parent.parent_jid = Some(COMMUNITY.to_owned());
+            parent.preview = "Lab session moved".to_owned();
+            live.apply_wire_event(WireEvent::ChatUpsert(parent));
+            let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_200);
+            subgroup.parent_jid = Some(COMMUNITY.to_owned());
+            subgroup.unread = 3;
+            live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
+            live.apply_wire_event(WireEvent::ParticipatingCommunities {
+                communities: vec![CommunityOverview {
+                    jid: COMMUNITY.to_owned(),
+                    name: Some("Computer Science 26".to_owned()),
+                    description: Some("Class of 2026 community".to_owned()),
+                    participant_count: Some(114),
+                }],
+            });
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                DM,
+                "Sarah Miller",
+                LiveChatKind::Dm,
+                1_700_000_300,
+            )));
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "g1",
+                GROUP,
+                Some("Sarah Miller".to_owned()),
+                "Please review this message",
+                1_700_000_500,
+                false,
+            )));
+        }
+        fn act(
+            live: &mut LiveBackend,
+            group_id: ChatId,
+            dm_id: ChatId,
+            community_id: CommunityId,
+            message_id: MessageId,
+        ) -> Vec<BackendResult<()>> {
+            vec![
+                live.leave_group(group_id),
+                live.create_group("Study Group", &[dm_id]),
+                live.update_group_info(group_id, Some("General Chat"), Some("Class discussion")),
+                live.add_group_participants(group_id, &[dm_id]),
+                live.remove_group_member(group_id, DM),
+                live.set_group_member_admin(group_id, DM, true),
+                live.fetch_group_invite(group_id, true),
+                live.set_group_approval(group_id, true),
+                live.set_group_announce(group_id, true),
+                live.set_group_locked(group_id, true),
+                live.set_group_permission(group_id, GroupPermission::LimitSharing, true),
+                live.add_group_participants_with_history(group_id, &[dm_id]),
+                live.retry_group_history_share(group_id),
+                live.set_own_member_label(group_id, "Coordinator"),
+                live.request_join_requests(group_id),
+                live.review_join_request(group_id, DM, true),
+                live.request_reported_messages(group_id),
+                live.report_message_to_admins(group_id, message_id),
+                live.set_group_picture(group_id, vec![0xff, 0xd8, 1]),
+                live.remove_group_picture(group_id),
+                live.mark_community_read(community_id),
+                live.create_community("Design Community", Some("Design students")),
+                live.create_community_subgroup(community_id, "Homework"),
+                live.join_community_group(community_id, group_id),
+                live.link_community_group(community_id, group_id),
+                live.unlink_community_group(community_id, group_id),
+                live.remove_community_member(community_id, DM),
+                live.set_community_member_admin(community_id, DM, true),
+                live.fetch_community_invite(community_id, true),
+                live.deactivate_community(community_id),
+                live.preview_invite_link("https://chat.whatsapp.com/example"),
+                live.join_by_invite_link("https://chat.whatsapp.com/example"),
+                live.exit_community(community_id),
+            ]
+        }
+        let (mut live, cmd_rx) = manual();
+        land(&mut live);
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.chats.is_empty(), "the roster empties at log out");
+        // Rows landing behind the `LoggedOut` stand
+        // against the latch, invite links and a
+        // reported-messages failure included.
+        land(&mut live);
+        live.group_invite_links
+            .insert(GROUP.to_owned(), "https://chat.whatsapp.com/group".to_owned());
+        live.communities.get_mut(COMMUNITY).unwrap().invite_link =
+            Some("https://chat.whatsapp.com/community".to_owned());
+        live.group_reported_error.insert(GROUP.to_owned(), "Earlier failure".to_owned());
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-landing dispatches nothing");
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        let community_id = live.communities()[0].id;
+        let message_id = live.messages(group_id).unwrap()[0].id;
+        let refused = act(&mut live, group_id, dm_id, community_id, message_id);
+        assert_eq!(refused.len(), 33);
+        for (at, result) in refused.iter().enumerate() {
+            assert_eq!(
+                result,
+                &Err(BackendError::Unavailable("you were logged out".to_owned())),
+                "action {at} refuses while logged out"
+            );
+        }
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
+        assert!(live.drain_events().is_empty(), "no optimistic settlement event");
+        assert!(live.pending_group_actions.is_empty(), "no pending group mark");
+        assert!(live.pending_community_actions.is_empty(), "no pending community mark");
+        assert!(live.pending_leave.is_empty(), "no pending leave mark");
+        assert!(live.pending_community_create.is_none(), "no pending community create");
+        assert!(live.pending_invite_preview.is_none(), "no pending invite preview");
+        assert!(!live.chats[GROUP].chat.archived, "the leave archives nothing");
+        assert_eq!(live.chats[GROUP].chat.unread_count, 3, "the unread stands");
+        assert!(live.communities.contains_key(COMMUNITY), "the community stands");
+        assert!(live.group_invite_links.contains_key(GROUP), "the group link stands");
+        assert_eq!(
+            live.communities[COMMUNITY].invite_link.as_deref(),
+            Some("https://chat.whatsapp.com/community"),
+            "the community link stands"
+        );
+        assert!(live.group_reported_error.contains_key(GROUP), "the failure record stands");
+        // The same backend relinks over the standing
+        // rows: each action runs exactly once.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        let ran = act(&mut live, group_id, dm_id, community_id, message_id);
+        for (at, result) in ran.iter().enumerate() {
+            assert_eq!(result, &Ok(()), "action {at} runs after the relink");
+        }
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 38, "one dispatch per action leg: {sent:?}");
+        assert_eq!(live.pending_group_actions.len(), 17, "the group waits file once");
+        assert_eq!(live.pending_community_actions.len(), 11, "the community waits file once");
+        assert!(live.pending_leave.contains_key(GROUP), "the leave wait files");
+        assert!(live.pending_leave.contains_key(COMMUNITY), "the exit wait files");
+        assert!(live.pending_community_create.is_some(), "the create wait files");
+        assert!(live.pending_invite_preview.is_some(), "the preview wait files");
+        assert!(live.chats[GROUP].chat.archived, "the leave archives after the relink");
+        assert_eq!(live.chats[GROUP].chat.unread_count, 0, "the read mark lands");
+        assert!(!live.communities.contains_key(COMMUNITY), "the exit removes after the relink");
+        assert!(!live.group_invite_links.contains_key(GROUP), "the reset drops the old link");
+        assert!(!live.group_reported_error.contains_key(GROUP), "the retry clears the failure");
     }
 
     #[test]
