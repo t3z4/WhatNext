@@ -32753,8 +32753,28 @@ fn two_pane_panel_width(window_width: f32) -> f32 {
 /// the dark scheme, where the desktop chat rung is the
 /// same desktop tone; the light chat ground keeps its
 /// measured cream, with no native light phone frame to
-/// move it by. Two-pane and single-pane keep the desktop
-/// rungs exactly.
+/// move it by. The dark raised and search rungs move
+/// with the ground too: every surface painting with this
+/// theme (the drawer search fields and row hovers, the
+/// composer accessory bars, the panel search pill) would
+/// otherwise wear the neutral desktop tones (#242626 and
+/// #2E2F2F) over the blue-tinted phone ground, a step
+/// about twice the desktop one. They re-derive from the
+/// ground at the desktop step sizes (`panel_step` and
+/// `search_step`), a ground derivation UNVERIFIED against
+/// a native phone frame, not a measurement. The incoming
+/// bubble wears the raised rung in both tables (dark
+/// #242626, light white, each equal to `bg_panel_alt`), so
+/// it moves with that rung: left on the desktop tone it
+/// would sit on the derived search rung (#24282C) and the
+/// search discs inside it (the voice play disc and speed
+/// pill, the download chip, the document tile) would
+/// vanish into the bubble instead of standing the desktop
+/// step above it. Light keeps its raised and search rungs
+/// exactly: the light ground is the panel white in both
+/// shapes, so those rungs already rest on it. Two-pane
+/// and single-pane keep the
+/// desktop rungs exactly.
 fn portrait_ground_theme(theme: Theme, mode: LayoutMode) -> Theme {
     if mode != LayoutMode::Portrait {
         return theme;
@@ -32763,6 +32783,9 @@ fn portrait_ground_theme(theme: Theme, mode: LayoutMode) -> Theme {
     theme.colors.bg_panel = theme.colors.bg_mobile_ground;
     if theme.scheme == Scheme::Dark {
         theme.colors.bg_chat = theme.colors.bg_mobile_ground;
+        theme.colors.bg_panel_alt = theme.colors.panel_step();
+        theme.colors.bg_search = theme.colors.search_step();
+        theme.colors.bubble_in = theme.colors.bg_panel_alt;
     }
     theme
 }
@@ -43737,29 +43760,65 @@ mod tests {
 
     #[test]
     fn portrait_surfaces_paint_the_mobile_ground_not_the_desktop_panel() {
-        let dark = Theme::dark();
         // The measured WhatsApp Android dark ground, pinned
         // as its own token beside the desktop panel rung.
-        assert_eq!(dark.colors.bg_mobile_ground.hex, 0x0b_1014);
-        assert_eq!(dark.colors.bg_panel.hex, 0x16_1717);
-        assert_eq!(dark.colors.bg_chat.hex, 0x16_1717);
-        // Portrait: the panel and chat rungs move to the
-        // mobile ground, so the panel, the conversation
-        // column and the drawer paint it too.
-        let portrait = portrait_ground_theme(dark, LayoutMode::Portrait);
-        assert_eq!(portrait.colors.bg_panel.hex, 0x0b_1014);
-        assert_eq!(portrait.colors.bg_chat.hex, 0x0b_1014);
-        // Desktop shapes keep the desktop rungs exactly.
+        assert_eq!(Theme::dark().colors.bg_mobile_ground.hex, 0x0b_1014);
+        // The rung matrix, scheme by shape: panel, chat,
+        // raised, search and the incoming bubble. Dark
+        // portrait moves all five to the phone ground and
+        // its derived steps (the raised, search and bubble
+        // tones are ground derivations, UNVERIFIED against
+        // a native phone frame); every desktop shape and
+        // the whole light scheme keep their table rungs
+        // exactly, light portrait resting on the panel
+        // white with its measured chat cream.
+        let rungs = |theme: Theme| {
+            (
+                theme.colors.bg_panel.hex,
+                theme.colors.bg_chat.hex,
+                theme.colors.bg_panel_alt.hex,
+                theme.colors.bg_search.hex,
+                theme.colors.bubble_in.hex,
+            )
+        };
         for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane] {
-            let desktop = portrait_ground_theme(dark, mode);
-            assert_eq!(desktop.colors.bg_panel.hex, 0x16_1717);
-            assert_eq!(desktop.colors.bg_chat.hex, 0x16_1717);
+            assert_eq!(
+                rungs(portrait_ground_theme(Theme::dark(), mode)),
+                (0x16_1717, 0x16_1717, 0x24_2626, 0x2e_2f2f, 0x24_2626),
+                "dark desktop rungs in {mode:?}"
+            );
+            assert_eq!(
+                rungs(portrait_ground_theme(Theme::light(), mode)),
+                (0xffffff, 0xf5_f1eb, 0xffffff, 0xf0_f2f5, 0xffffff),
+                "light desktop rungs in {mode:?}"
+            );
         }
-        // Light rests at the light panel white in portrait
-        // and keeps its measured chat cream.
-        let light = portrait_ground_theme(Theme::light(), LayoutMode::Portrait);
-        assert_eq!(light.colors.bg_panel.hex, 0xffffff);
-        assert_eq!(light.colors.bg_chat.hex, 0xf5_f1eb);
+        let portrait = portrait_ground_theme(Theme::dark(), LayoutMode::Portrait);
+        assert_eq!(rungs(portrait), (0x0b_1014, 0x0b_1014, 0x1a_1f22, 0x24_282c, 0x1a_1f22));
+        // The incoming bubble is the raised rung in every
+        // shape, so the search discs painted inside it
+        // (voice play, speed pill, download chip, document
+        // tile) keep the desktop step above the bubble in
+        // portrait dark instead of collapsing onto it: at
+        // least nine units per channel, the desktop gap.
+        assert_eq!(portrait.colors.bubble_in, portrait.colors.bg_panel_alt);
+        for shift in [16, 8, 0] {
+            let bubble = (portrait.colors.bubble_in.hex >> shift) & 0xff;
+            let disc = (portrait.colors.bg_search.hex >> shift) & 0xff;
+            assert!(disc >= bubble + 9, "disc stands above the bubble per channel");
+        }
+        // No desktop tone survives on the phone ground, and
+        // re-applying the portrait theme derives the same
+        // rungs again instead of stepping twice.
+        assert_ne!(portrait.colors.bg_panel_alt, Theme::dark().colors.bg_panel_alt);
+        assert_ne!(portrait.colors.bg_search, Theme::dark().colors.bg_search);
+        assert_ne!(portrait.colors.bubble_in, Theme::dark().colors.bubble_in);
+        assert_eq!(portrait_ground_theme(portrait, LayoutMode::Portrait).colors, portrait.colors);
+        assert_eq!(
+            rungs(portrait_ground_theme(Theme::light(), LayoutMode::Portrait)),
+            (0xffffff, 0xf5_f1eb, 0xffffff, 0xf0_f2f5, 0xffffff),
+            "light portrait rungs"
+        );
     }
 
     #[test]
