@@ -5952,11 +5952,9 @@ impl LiveBackend {
                 // session never named, names no fresh
                 // chat id and announces nothing.
                 if !self.logged_out {
-                    if let (Some(id), Some(chat_id)) =
-                        (id, self.ids().known_chat(&chat_jid))
-                    {
-                        self.pending
-                            .push(PortEvent::MessageDeleted { chat_id, message_id: id });
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let (Some(id), Some(chat_id)) = (id, known) {
+                        self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
                     }
                 }
             }
