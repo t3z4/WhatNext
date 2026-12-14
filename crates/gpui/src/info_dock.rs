@@ -61,7 +61,9 @@ use crate::a11y::{self, A11y};
 use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind};
+use crate::model::{
+    Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind, PhotoBytes,
+};
 use crate::theme::Theme;
 
 /// Drawer width in points, divider included. The widest panel
@@ -852,6 +854,17 @@ pub struct InfoDockProps<'a> {
     /// The chat whose info stands open. Name, subtitle, kind,
     /// mute and favorite read from here.
     pub chat: &'a Chat,
+    /// The identity hero's profile picture state, whole:
+    /// a landed photo, a fetch still in flight, or a
+    /// picture known absent, the facade's three states.
+    /// [`InfoDockProps::new`] seeds it from `chat.photo`
+    /// (photo or known-absent); a caller whose picture
+    /// fetch still stands sets `Loading`, so the hero
+    /// paints the plain tile disc and never the default
+    /// initial, silhouette or glyph standing in, the
+    /// native header rule. Contact and group heroes
+    /// read the one state.
+    pub avatar_photo: crate::avatar::AvatarPhotoBytes<'a>,
     /// The account's own profile name, for the self
     /// chat's dock title (the own name plus the
     /// localized "(You)" suffix, the egui
@@ -948,6 +961,7 @@ impl<'a> InfoDockProps<'a> {
             theme,
             locale: Locale::default(),
             chat,
+            avatar_photo: chat.photo.as_deref().into(),
             own_profile_name: "",
             subpage: InfoSubpage::Root,
             about: None,
@@ -1283,8 +1297,53 @@ struct MemberOwned {
 /// The chrome facts the flattened group root rebuilds its
 /// non-member items from, owned once per render and shared
 /// by every item thunk.
+/// The identity hero's picture state owned for the
+/// virtual root's thunks, which outlive the props
+/// borrow: the same three states the facade paints,
+/// the photo bytes shared with the chat record when
+/// they are the chat's own, never copied per paint.
+enum OwnedAvatarPhoto {
+    Photo(PhotoBytes),
+    Loading,
+    Absent,
+}
+
+impl OwnedAvatarPhoto {
+    fn from_state(state: crate::avatar::AvatarPhotoBytes<'_>, chat: &Chat) -> Self {
+        match state {
+            crate::avatar::AvatarPhotoBytes::Photo(bytes) => Self::Photo(match &chat.photo {
+                Some(own) if std::ptr::eq(&own[..], bytes) => own.clone(),
+                _ => PhotoBytes::from(bytes),
+            }),
+            crate::avatar::AvatarPhotoBytes::Loading => Self::Loading,
+            crate::avatar::AvatarPhotoBytes::Absent => Self::Absent,
+        }
+    }
+
+    fn as_state(&self) -> crate::avatar::AvatarPhotoBytes<'_> {
+        match self {
+            Self::Photo(bytes) => crate::avatar::AvatarPhotoBytes::Photo(bytes),
+            Self::Loading => crate::avatar::AvatarPhotoBytes::Loading,
+            Self::Absent => crate::avatar::AvatarPhotoBytes::Absent,
+        }
+    }
+}
+
+/// Revision tag for the hero picture state, so the
+/// virtual root repaints when a fetch lands or clears
+/// even when nothing else in the root moved: the state
+/// kind, and for a photo its byte identity.
+fn avatar_photo_revision(state: crate::avatar::AvatarPhotoBytes<'_>) -> (u8, usize, usize) {
+    match state {
+        crate::avatar::AvatarPhotoBytes::Photo(bytes) => (2, bytes.len(), bytes.as_ptr() as usize),
+        crate::avatar::AvatarPhotoBytes::Loading => (1, 0, 0),
+        crate::avatar::AvatarPhotoBytes::Absent => (0, 0, 0),
+    }
+}
+
 struct RootChrome {
     chat: Chat,
+    avatar_photo: OwnedAvatarPhoto,
     own_profile_name: String,
     has_group: bool,
     own_admin: bool,
@@ -1501,10 +1560,16 @@ fn root_item_paint<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     match item {
-        RootItem::Identity => {
-            identity_weak(theme, locale, &chrome.chat, &chrome.own_profile_name, weak, on_action)
-                .into_any_element()
-        }
+        RootItem::Identity => identity_weak(
+            theme,
+            locale,
+            &chrome.chat,
+            chrome.avatar_photo.as_state(),
+            &chrome.own_profile_name,
+            weak,
+            on_action,
+        )
+        .into_any_element(),
         RootItem::Label(label) => section_label(theme, label).into_any_element(),
         RootItem::Prose(text) => prose(theme, text).into_any_element(),
         RootItem::Row(spec) => row_weak(theme, spec.clone(), weak, on_action),
@@ -1603,6 +1668,7 @@ fn root_body<T: 'static>(
         let locale = props.locale;
         let chrome = std::rc::Rc::new(RootChrome {
             chat: props.chat.clone(),
+            avatar_photo: OwnedAvatarPhoto::from_state(props.avatar_photo, props.chat),
             own_profile_name: props.own_profile_name.to_owned(),
             has_group: props.group.is_some(),
             own_admin: props.group.is_some_and(|group| group.own_admin),
@@ -1631,6 +1697,7 @@ fn root_body<T: 'static>(
         // same-length swaps (description, member search,
         // roster) whose heights move off-screen.
         let revision = (
+            avatar_photo_revision(props.avatar_photo),
             props.description,
             props.group.map(|group| {
                 (
@@ -1708,6 +1775,7 @@ fn identity<T: 'static>(
         props.theme,
         props.locale,
         props.chat,
+        props.avatar_photo,
         props.own_profile_name,
         &cx.entity().downgrade(),
         on_action,
@@ -1718,6 +1786,7 @@ fn identity_weak<T: 'static>(
     theme: Theme,
     locale: Locale,
     chat: &Chat,
+    avatar_photo: crate::avatar::AvatarPhotoBytes<'_>,
     own_profile_name: &str,
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
@@ -1730,11 +1799,11 @@ fn identity_weak<T: 'static>(
         .gap(px(theme.spacing.s2))
         .px(px(theme.layout.drawer_inset_x))
         .pt(px(theme.spacing.s4))
-        .child(crate::avatar::seeded_bytes(
+        .child(crate::avatar::seeded_bytes_state(
             theme,
             &chat.name,
             crate::avatar::AvatarKind::for_chat(chat),
-            chat.photo.as_deref(),
+            avatar_photo,
             AVATAR,
             chat.avatar_seed,
         ))
@@ -4608,6 +4677,52 @@ fn empty_state(theme: Theme, title: &str, caption: &str) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The identity hero carries the picture state
+    /// whole, contact and group alike: props seed photo
+    /// or known-absent from the chat record, a caller
+    /// fetch in flight stands as loading (never folded
+    /// into absent, which would paint the default form
+    /// standing in), and the virtual root's owned copy
+    /// and revision tag keep the three states apart.
+    #[test]
+    fn identity_avatar_photo_carries_the_three_states() {
+        use crate::avatar::AvatarPhotoBytes;
+        let model = crate::model::DemoModel::demo();
+        for id in [1_u32, 2] {
+            let mut chat = model.chat(ChatId(id)).expect("demo chat").clone();
+            chat.photo = Some(PhotoBytes::from(crate::model::DEMO_PHOTO_PNG));
+            let props = InfoDockProps::new(Theme::dark(), &chat);
+            assert!(matches!(props.avatar_photo, AvatarPhotoBytes::Photo(bytes)
+                if std::ptr::eq(bytes, chat.photo.as_deref().unwrap())));
+            chat.photo = None;
+            let mut props = InfoDockProps::new(Theme::dark(), &chat);
+            assert!(matches!(props.avatar_photo, AvatarPhotoBytes::Absent));
+            props.avatar_photo = AvatarPhotoBytes::Loading;
+            assert!(matches!(props.avatar_photo, AvatarPhotoBytes::Loading));
+            // The owned virtual copy round-trips each
+            // state, sharing the chat's own photo bytes.
+            chat.photo = Some(PhotoBytes::from(crate::model::DEMO_PHOTO_PNG));
+            let owned = OwnedAvatarPhoto::from_state(
+                AvatarPhotoBytes::Photo(chat.photo.as_deref().unwrap()),
+                &chat,
+            );
+            assert!(matches!(owned.as_state(), AvatarPhotoBytes::Photo(bytes)
+                if std::ptr::eq(bytes, chat.photo.as_deref().unwrap())));
+            for state in [AvatarPhotoBytes::Loading, AvatarPhotoBytes::Absent] {
+                let owned = OwnedAvatarPhoto::from_state(state, &chat);
+                assert_eq!(avatar_photo_revision(owned.as_state()), avatar_photo_revision(state));
+            }
+            assert_ne!(
+                avatar_photo_revision(AvatarPhotoBytes::Loading),
+                avatar_photo_revision(AvatarPhotoBytes::Absent)
+            );
+            assert_ne!(
+                avatar_photo_revision(AvatarPhotoBytes::Photo(crate::model::DEMO_PHOTO_PNG)),
+                avatar_photo_revision(AvatarPhotoBytes::Loading)
+            );
+        }
+    }
 
     /// The `@username` line stands for a direct chat
     /// whose fetched identity named one, in the display
