@@ -158,6 +158,14 @@ pub const ROW_H: f32 = 64.0;
 pub const AVATAR: f32 = 49.0;
 /// Audience row height (the native privacy row).
 pub const AUDIENCE_ROW_H: f32 = 64.0;
+/// Hover group per audience row position, so the disc
+/// brightens with its own row and no other.
+const AUDIENCE_ROW_GROUPS: [&str; 4] = [
+    "status-audience-row-1",
+    "status-audience-row-2",
+    "status-audience-row-3",
+    "status-audience-row-4",
+];
 /// Picker contact row height.
 pub const PICKER_ROW_H: f32 = 56.0;
 /// Portrait status card width (the phone client's tall
@@ -3638,6 +3646,10 @@ fn audience_row<T: 'static>(
     let node = a11y::radio(label.clone(), selected, position, total);
     let glyph =
         if mode == AudienceMode::CloseFriends { CLOSE_FRIENDS_PURPLE } else { colors.text_primary };
+    // The disc brightens on the row hover group, never on
+    // its own hover, so disc and row light as one unit
+    // wherever the pointer stands on the row.
+    let group = AUDIENCE_ROW_GROUPS[position - 1];
     let mut disc = div()
         .id(("status-audience-disc", position))
         .relative()
@@ -3645,7 +3657,7 @@ fn audience_row<T: 'static>(
         .flex_none()
         .rounded_full()
         .bg(colors.ground_step(0.08, 0.0).gpui())
-        .hover(|style| style.bg(colors.ground_step(0.08, 1.0).gpui()))
+        .group_hover(group, |style| style.bg(colors.ground_step(0.08, 1.0).gpui()))
         .flex()
         .items_center()
         .justify_center()
@@ -3716,6 +3728,7 @@ fn audience_row<T: 'static>(
         });
     let row = div()
         .id(("status-audience-row", position))
+        .group(group)
         .h(px(AUDIENCE_ROW_H))
         .px(px(theme.spacing.s4))
         .flex()
