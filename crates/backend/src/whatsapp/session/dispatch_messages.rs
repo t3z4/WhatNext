@@ -10,6 +10,72 @@ use super::super::util::{
     cap_poll_secrets, error_words, lock_cache, proto_is_view_once, unix_now,
 };
 
+/// The one event an edit dispatch settles with. The library
+/// gives no success echo of an own edit on this path, so the
+/// backend emits [`BackendEvent::MessageEdited`] itself when
+/// the library call returns `Ok`, the same rule the reaction
+/// arm follows and the same event the fake backend answers
+/// with: without it the app's optimistic edit stays pending
+/// forever, and a later failure could roll back an edit the
+/// send already carried. `Ok` is all the echo claims. It is
+/// not a server acknowledgement this backend observed, so the
+/// local state can settle ahead of the other side, and a
+/// refusal the server never reports back draws no failure
+/// event after it. A wire echo of the same edit arriving
+/// later repeats this event with the same fields; applying
+/// it again pops no pending write once the queue is empty
+/// and rewrites the same archived body, so it changes
+/// nothing. A failed call stays a failure: it answers
+/// [`BackendEvent::EditMessageFailed`] and never the echo.
+fn edit_settlement(
+    chat_jid: &str,
+    message_id: &str,
+    new_body: &str,
+    result: Result<(), String>,
+) -> BackendEvent {
+    match result {
+        Ok(()) => BackendEvent::MessageEdited {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+            new_body: new_body.to_owned(),
+        },
+        Err(message) => BackendEvent::EditMessageFailed {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+            message,
+        },
+    }
+}
+
+/// The one event a revoke dispatch settles with, the edit
+/// rule above for delete-for-everyone: the backend emits
+/// [`BackendEvent::MessageRevoked`] itself when the library
+/// call returns `Ok`, matching the fake backend, because no
+/// success echo arrives on this path and the app's optimistic
+/// tombstone otherwise never settles. The claim and the risk
+/// are the edit echo's: `Ok` from the library, no server
+/// acknowledgement observed here, local state possibly ahead
+/// of the other side, and no failure event if the server
+/// refuses without reporting it. A wire echo of the same
+/// revoke repeats this event; applying it again pops no
+/// pending write once the queue is empty and rewrites the
+/// same archived tombstone bit, so it changes nothing. A
+/// failed call answers [`BackendEvent::RevokeMessageFailed`]
+/// and never the echo.
+fn revoke_settlement(chat_jid: &str, message_id: &str, result: Result<(), String>) -> BackendEvent {
+    match result {
+        Ok(()) => BackendEvent::MessageRevoked {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+        },
+        Err(message) => BackendEvent::RevokeMessageFailed {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+            message,
+        },
+    }
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_messages(
     ctx: &mut super::SessionCtx<'_>,
@@ -619,11 +685,25 @@ pub(super) async fn try_handle_messages(
                         Ok(target) => {
                             let request = whatsapp_rust::EditRequest::new(
                                 target,
-                                whatsapp_rust::prelude::wa::Message::text(new_body),
+                                whatsapp_rust::prelude::wa::Message::text(new_body.clone()),
                             );
-                            if let Err(e) = ctx.client.edit_message(request).await {
-                                fail(format!("Editing failed: {}", error_words(&e)));
-                            }
+                            // Settle either way, the reaction
+                            // rule: the success echo is the
+                            // backend's own (see
+                            // `edit_settlement`), a failure
+                            // stays EditMessageFailed.
+                            let result = ctx
+                                .client
+                                .edit_message(request)
+                                .await
+                                .map(|_| ())
+                                .map_err(|e| format!("Editing failed: {}", error_words(&e)));
+                            ctx.events.emit(edit_settlement(
+                                &chat_jid,
+                                &message_id,
+                                &new_body,
+                                result,
+                            ));
                         }
                         Err(_) => {
                             fail("That message reference is invalid.".to_owned());
@@ -654,9 +734,16 @@ pub(super) async fn try_handle_messages(
                 Ok((jid, sender, mid)) => {
                     match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), from_me) {
                         Ok(target) => {
-                            if let Err(e) = ctx.client.revoke_message(&target).await {
-                                fail(format!("Deleting for everyone failed: {}", error_words(&e)));
-                            }
+                            // Settle either way, the reaction
+                            // rule: the success echo is the
+                            // backend's own (see
+                            // `revoke_settlement`), a failure
+                            // stays RevokeMessageFailed.
+                            let result =
+                                ctx.client.revoke_message(&target).await.map(|_| ()).map_err(|e| {
+                                    format!("Deleting for everyone failed: {}", error_words(&e))
+                                });
+                            ctx.events.emit(revoke_settlement(&chat_jid, &message_id, result));
                         }
                         Err(_) => {
                             fail("That message reference is invalid.".to_owned());
@@ -1070,3 +1157,114 @@ pub(super) async fn try_handle_messages(
 }
 
 use super::super::send_queue::is_broadcast_list;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sink() -> (crate::EventSink, std::sync::mpsc::Receiver<BackendEvent>) {
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        (crate::EventSink { tx, wake: std::sync::Arc::new(|| {}) }, rx)
+    }
+
+    /// A completed edit settles with the backend's own
+    /// MessageEdited echo, the event the fake backend
+    /// answers with, carrying the exact chat, message and
+    /// replacement body the command named. Exactly one
+    /// event: no failure rides beside the echo.
+    #[test]
+    fn a_completed_edit_emits_the_edited_echo() {
+        let (events, rx) = sink();
+        events.emit(edit_settlement("123@s.whatsapp.net", "MSG1", "new body", Ok(())));
+        assert_eq!(
+            rx.try_recv().expect("the echo is emitted"),
+            BackendEvent::MessageEdited {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+                new_body: "new body".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// A failed edit stays a failure: EditMessageFailed
+    /// naming the same message, never the success echo the
+    /// app would settle its optimistic body on.
+    #[test]
+    fn a_failed_edit_emits_only_the_failure() {
+        let (events, rx) = sink();
+        events.emit(edit_settlement(
+            "123@s.whatsapp.net",
+            "MSG1",
+            "new body",
+            Err("Editing failed: connection lost".to_owned()),
+        ));
+        assert_eq!(
+            rx.try_recv().expect("the failure is emitted"),
+            BackendEvent::EditMessageFailed {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+                message: "Editing failed: connection lost".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// A completed revoke settles with the backend's own
+    /// MessageRevoked echo, the fake backend's answer,
+    /// naming the exact chat and message. Exactly one
+    /// event: no failure rides beside the echo.
+    #[test]
+    fn a_completed_revoke_emits_the_revoked_echo() {
+        let (events, rx) = sink();
+        events.emit(revoke_settlement("123@s.whatsapp.net", "MSG1", Ok(())));
+        assert_eq!(
+            rx.try_recv().expect("the echo is emitted"),
+            BackendEvent::MessageRevoked {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// A failed revoke stays a failure:
+    /// RevokeMessageFailed naming the same message, never
+    /// the success echo the app would settle its optimistic
+    /// tombstone on.
+    #[test]
+    fn a_failed_revoke_emits_only_the_failure() {
+        let (events, rx) = sink();
+        events.emit(revoke_settlement(
+            "123@s.whatsapp.net",
+            "MSG1",
+            Err("Deleting for everyone failed: connection lost".to_owned()),
+        ));
+        assert_eq!(
+            rx.try_recv().expect("the failure is emitted"),
+            BackendEvent::RevokeMessageFailed {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+                message: "Deleting for everyone failed: connection lost".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// The duplicate echo a late wire report of the same
+    /// edit or revoke produces is the same event again,
+    /// field for field: the app's second application pops
+    /// no pending write once its queue is empty and
+    /// rewrites the same archived body or tombstone bit,
+    /// so the repeat settles the state it already holds
+    /// instead of moving it.
+    #[test]
+    fn a_repeated_echo_is_the_same_event_again() {
+        let edit = edit_settlement("123@s.whatsapp.net", "MSG1", "new body", Ok(()));
+        let edit_again = edit_settlement("123@s.whatsapp.net", "MSG1", "new body", Ok(()));
+        assert_eq!(edit, edit_again, "the repeated edit echo carries the same fields");
+        let revoke = revoke_settlement("123@s.whatsapp.net", "MSG1", Ok(()));
+        let revoke_again = revoke_settlement("123@s.whatsapp.net", "MSG1", Ok(()));
+        assert_eq!(revoke, revoke_again, "the repeated revoke echo carries the same fields");
+    }
+}

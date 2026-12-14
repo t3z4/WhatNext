@@ -688,7 +688,14 @@ pub enum BackendCommand {
         /// True = subscribe, false = unsubscribe.
         subscribed: bool,
     },
-    /// Edit one of my own messages.
+    /// Edit one of my own messages. Every backend answers with exactly one settlement event:
+    /// [`BackendEvent::MessageEdited`] when the edit completes, [`BackendEvent::EditMessageFailed`] when it does
+    /// not, so the app can settle or roll back the body it painted optimistically. On the real backend the success
+    /// event is the backend's own echo, emitted when the library call returns `Ok`, because the library gives no
+    /// success echo of an own edit on this path (the same rule as [`BackendCommand::React`]); the fake backend
+    /// answers with the same event. That `Ok` is all the echo claims: it is not a server acknowledgement the
+    /// backend observed, so the local state can settle ahead of the other side, and a refusal the server never
+    /// reports back draws no failure event after it.
     EditMessage {
         /// Chat JID.
         chat_jid: String,
@@ -699,7 +706,14 @@ pub enum BackendCommand {
     },
     /// Delete a message for everyone. My own messages revoke as
     /// the sender; another member's message in a group revokes as a group admin delete, which the protocol refuses
-    /// unless the account actually holds admin rights there.
+    /// unless the account actually holds admin rights there. Every backend answers with exactly one settlement
+    /// event: [`BackendEvent::MessageRevoked`] when the revoke completes, [`BackendEvent::RevokeMessageFailed`]
+    /// when it does not, so the app can settle or roll back the tombstone it painted optimistically. On the real
+    /// backend the success event is the backend's own echo, emitted when the library call returns `Ok`, because
+    /// the library gives no success echo of an own revoke on this path (the same rule as
+    /// [`BackendCommand::React`]); the fake backend answers with the same event. That `Ok` is all the echo
+    /// claims: it is not a server acknowledgement the backend observed, so the local state can settle ahead of
+    /// the other side, and a refusal the server never reports back draws no failure event after it.
     RevokeMessage {
         /// Chat JID.
         chat_jid: String,
