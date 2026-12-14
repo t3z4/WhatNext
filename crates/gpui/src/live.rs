@@ -22824,7 +22824,6 @@ mod tests {
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-asks stand fetch-once");
     }
 
-
     #[test]
     fn logged_out_forgets_identity_facts_and_keeps_device_preferences() {
         let (mut live, cmd_rx, chat_id) = seeded();
@@ -23594,7 +23593,6 @@ mod tests {
         assert_eq!(live.message_receipts(relinked_message).len(), 1);
         live.drain_events();
     }
-
 
     #[test]
     fn logged_out_forgets_call_history_and_standing_calls_and_relink_refills() {
