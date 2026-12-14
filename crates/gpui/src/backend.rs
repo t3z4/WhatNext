@@ -290,13 +290,16 @@ pub enum BackendEvent {
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
-    /// A group sender's avatar facts moved for an
-    /// identity with no roster chat behind it: bytes
+    /// A group sender's avatar facts moved: bytes
     /// landed, a known-absent answer settled, an
-    /// unavailable answer released the loading mark, or
-    /// a picture change dispatched a refetch. No chat
-    /// row carries the state, so the open conversation
-    /// restamps its sender seats from
+    /// unavailable answer released the loading mark, a
+    /// picture change retired the standing picture, or
+    /// a roster row landing adopted the sender entry
+    /// behind the address. The facts may stand on the
+    /// direct chat row itself, whose
+    /// [`BackendEvent::ChatUpserted`] moves the roster
+    /// only, so the open conversation restamps its
+    /// sender seats from
     /// [`BackendPort::ensure_sender_avatar`] instead of
     /// waiting for the next message.
     SenderAvatarChanged { jid: String },

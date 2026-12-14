@@ -5303,12 +5303,13 @@ impl Shell {
                     roster_moved = true;
                 }
                 BackendEvent::SenderAvatarChanged { .. } => {
-                    // No roster row carries this sender's
-                    // facts, so the seat stamp is the only
-                    // paint that moves: restamp the open
-                    // conversation in place, never a reset
-                    // that would drop the reader's scroll
-                    // for a picture landing.
+                    // The seat stamp is the paint the
+                    // roster snapshot cannot move, whether
+                    // the facts stand behind the address
+                    // or on the direct row itself: restamp
+                    // the open conversation in place, never
+                    // a reset that would drop the reader's
+                    // scroll for a picture landing.
                     remeasure_rows |= self.open_chat.is_some();
                 }
                 BackendEvent::ChatCleared(chat_id) => {

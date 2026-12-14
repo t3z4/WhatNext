@@ -3941,7 +3941,12 @@ impl LiveBackend {
     /// fetch still answers or settles unavailable.
     fn reset_avatar_loading(&mut self) {
         let mut settled = Vec::new();
-        for entry in self.chats.values_mut() {
+        // A direct row settling restamps the group
+        // seats behind the same identity too: the seat
+        // read its loading disc off this entry, so the
+        // roster snapshot alone would strand it.
+        let mut settled_senders = Vec::new();
+        for (jid, entry) in &mut self.chats {
             entry.avatar_retry_at = None;
             // Every outstanding fetch died with the
             // worker, loading or not: a superseded fetch
@@ -3952,6 +3957,9 @@ impl LiveBackend {
                 entry.chat.photo_loading = false;
                 entry.avatar_asked = false;
                 settled.push(entry.chat.clone());
+                if entry.wire_kind == LiveChatKind::Dm {
+                    settled_senders.push(jid.clone());
+                }
             }
         }
         for snapshot in settled {
@@ -3961,14 +3969,15 @@ impl LiveBackend {
         // the same way, and their event restamps the
         // open conversation instead of stranding the
         // loading disc into the next session.
-        let mut settled_senders = Vec::new();
         for (jid, entry) in &mut self.sender_avatars {
             entry.avatar_retry_at = None;
             entry.abandon_avatar_fetches();
             if entry.chat.photo_loading {
                 entry.chat.photo_loading = false;
                 entry.avatar_asked = false;
-                settled_senders.push(jid.clone());
+                if !settled_senders.contains(jid) {
+                    settled_senders.push(jid.clone());
+                }
             }
         }
         for jid in settled_senders {
@@ -3976,14 +3985,67 @@ impl LiveBackend {
         }
     }
 
+    /// Retire one sender entry into the roster row
+    /// that landed behind the same identity, merging
+    /// its avatar facts whole: landed bytes, the
+    /// known-absent mark, an in-flight fetch and the
+    /// retry gate all stand on the roster entry, so
+    /// neither funnel asks a second time for the same
+    /// person and the seat keeps painting the state it
+    /// already stamped. Answers whether a sender entry
+    /// stood to retire; with no roster row the sender
+    /// facts stay filed behind the address.
+    fn adopt_sender_avatar(&mut self, jid: &str) -> bool {
+        let Some(sender) = self.sender_avatars.remove(jid) else {
+            return false;
+        };
+        let Some(roster) = self.chats.get_mut(jid) else {
+            self.sender_avatars.insert(jid.to_owned(), sender);
+            return false;
+        };
+        if roster.chat.photo.is_none() {
+            if sender.chat.photo.is_some() || roster.picture_id.is_none() {
+                roster.picture_id = sender.picture_id.clone();
+            }
+            roster.chat.photo = sender.chat.photo.clone();
+        }
+        roster.chat.photo_loading =
+            roster.chat.photo.is_none() && (roster.chat.photo_loading || sender.chat.photo_loading);
+        roster.avatar_missing =
+            roster.chat.photo.is_none() && (roster.avatar_missing || sender.avatar_missing);
+        roster.avatar_asked = roster.avatar_asked || sender.avatar_asked;
+        roster.avatar_retry_at = match (roster.avatar_retry_at, sender.avatar_retry_at) {
+            (Some(roster_at), Some(sender_at)) => Some(roster_at.max(sender_at)),
+            (roster_at, sender_at) => roster_at.or(sender_at),
+        };
+        if roster.chat.photo.is_some() || roster.avatar_missing {
+            roster.avatar_retry_at = None;
+        }
+        // Outstanding fetches merge counted whole: two
+        // pending answers leave one superseded, so a
+        // late unavailable settles only for the last.
+        let pending = u32::from(roster.avatar_pending_generation.is_some())
+            + u32::from(sender.avatar_pending_generation.is_some());
+        roster.avatar_superseded_fetches = roster
+            .avatar_superseded_fetches
+            .saturating_add(sender.avatar_superseded_fetches)
+            .saturating_add(pending.saturating_sub(1));
+        roster.avatar_generation = roster.avatar_generation.max(sender.avatar_generation);
+        roster.avatar_pending_generation = (pending > 0).then_some(roster.avatar_generation);
+        true
+    }
+
     /// The avatar facts entry behind one sender
-    /// identity, and whether it is the roster row: a
-    /// sender entry already standing wins (its fetch
-    /// facts are the seat's own), then the roster chat
-    /// for the address, and only an identity with
-    /// neither files a sender entry, so no phantom
-    /// chat row ever joins the roster for a group
-    /// member this account never messaged.
+    /// identity, and whether it is the roster row: the
+    /// roster chat for the address once one stands (a
+    /// sender entry retires into it on landing, see
+    /// `adopt_sender_avatar`), and only an identity
+    /// with no roster row files a sender entry, so no
+    /// phantom chat row ever joins the roster for a
+    /// group member this account never messaged. A
+    /// sender entry somehow standing beside its roster
+    /// row still wins here, the seat's own facts, until
+    /// the next funnel retires it.
     fn avatar_entry_mut(&mut self, jid: &str) -> (&mut ChatEntry, bool) {
         if self.sender_avatars.contains_key(jid) {
             return (self.sender_avatars.get_mut(jid).expect("checked above"), false);
@@ -6677,6 +6739,7 @@ impl LiveBackend {
                     // A picture id that moved past the cached
                     // bytes retires them; the next shown row
                     // refetches. No id at all claims nothing.
+                    let mut sender_restamp = false;
                     if let Some(entry) = self.chats.get_mut(&target) {
                         if info.picture_id.is_some()
                             && entry.picture_id.is_some()
@@ -6689,6 +6752,10 @@ impl LiveBackend {
                             entry.avatar_retry_at = None;
                             entry.supersede_avatar_fetch();
                             entry.picture_id = info.picture_id.clone();
+                            // The seat read the retired
+                            // picture off this row, so it
+                            // restamps with the roster.
+                            sender_restamp = entry.wire_kind == LiveChatKind::Dm;
                             let snapshot = entry.chat.clone();
                             self.pending.push(PortEvent::ChatUpserted(snapshot));
                         }
@@ -6709,9 +6776,11 @@ impl LiveBackend {
                             entry.avatar_retry_at = None;
                             entry.supersede_avatar_fetch();
                             entry.picture_id = info.picture_id;
-                            self.pending
-                                .push(PortEvent::SenderAvatarChanged { jid: target.clone() });
+                            sender_restamp = true;
                         }
+                    }
+                    if sender_restamp {
+                        self.pending.push(PortEvent::SenderAvatarChanged { jid: target.clone() });
                     }
                 } else if let Some(entry) = self.chats.get_mut(&target) {
                     entry.about_asked = true;
@@ -6741,6 +6810,14 @@ impl LiveBackend {
                 // group seat asked through, so neither
                 // surface paints a stale state for the
                 // same person.
+                // A direct row landing restamps the
+                // group seats behind the identity too:
+                // the seat stamped its loading disc off
+                // this entry, and the roster snapshot
+                // alone never remeasures the open
+                // conversation. One event serves both
+                // entries when both stand.
+                let mut sender_restamp = false;
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.chat.photo = Some(photo.clone());
                     entry.chat.photo_loading = false;
@@ -6749,6 +6826,7 @@ impl LiveBackend {
                     entry.avatar_missing = false;
                     entry.avatar_retry_at = None;
                     entry.note_avatar_answer_landed();
+                    sender_restamp = entry.wire_kind == LiveChatKind::Dm;
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
@@ -6760,10 +6838,17 @@ impl LiveBackend {
                     entry.avatar_missing = false;
                     entry.avatar_retry_at = None;
                     entry.note_avatar_answer_landed();
+                    sender_restamp = true;
+                }
+                if sender_restamp {
                     self.pending.push(PortEvent::SenderAvatarChanged { jid });
                 }
             }
             WireEvent::AvatarMissing { jid } => {
+                // The known-absent answer settles the
+                // seat's loading disc through the same
+                // restamp the landed bytes ride.
+                let mut sender_restamp = false;
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.chat.photo = None;
                     entry.chat.photo_loading = false;
@@ -6771,6 +6856,7 @@ impl LiveBackend {
                     entry.avatar_missing = true;
                     entry.avatar_retry_at = None;
                     entry.note_avatar_answer_landed();
+                    sender_restamp = entry.wire_kind == LiveChatKind::Dm;
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
@@ -6781,6 +6867,9 @@ impl LiveBackend {
                     entry.avatar_missing = true;
                     entry.avatar_retry_at = None;
                     entry.note_avatar_answer_landed();
+                    sender_restamp = true;
+                }
+                if sender_restamp {
                     self.pending.push(PortEvent::SenderAvatarChanged { jid });
                 }
             }
@@ -6802,6 +6891,7 @@ impl LiveBackend {
                 // dropped whole, so it can neither clear
                 // the newer fetch's loading mark nor arm
                 // the retry gate against the fresh ask.
+                let mut sender_restamp = false;
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     if entry.settle_avatar_unavailable() {
                         entry.avatar_asked = false;
@@ -6809,6 +6899,7 @@ impl LiveBackend {
                             Some(std::time::Instant::now() + std::time::Duration::from_secs(300));
                         if entry.chat.photo_loading {
                             entry.chat.photo_loading = false;
+                            sender_restamp = entry.wire_kind == LiveChatKind::Dm;
                             let snapshot = entry.chat.clone();
                             self.pending.push(PortEvent::ChatUpserted(snapshot));
                         }
@@ -6825,9 +6916,12 @@ impl LiveBackend {
                             Some(std::time::Instant::now() + std::time::Duration::from_secs(300));
                         if entry.chat.photo_loading {
                             entry.chat.photo_loading = false;
-                            self.pending.push(PortEvent::SenderAvatarChanged { jid });
+                            sender_restamp = true;
                         }
                     }
+                }
+                if sender_restamp {
+                    self.pending.push(PortEvent::SenderAvatarChanged { jid });
                 }
             }
             WireEvent::AvatarChanged { jid } => {
@@ -6841,6 +6935,10 @@ impl LiveBackend {
                 let mut refetch = None;
                 let mut sender_stands = false;
                 if let Some(entry) = self.chats.get_mut(&jid) {
+                    // A direct row retiring restamps the
+                    // seats that painted off it, refetch
+                    // or not, the landed-bytes rule.
+                    sender_stands = entry.wire_kind == LiveChatKind::Dm;
                     if entry.avatar_asked {
                         refetch = Some(entry.is_parent);
                     }
@@ -8689,11 +8787,22 @@ impl LiveBackend {
             picture_id,
         };
         entry.refresh_subtitle();
-        let snapshot = entry.chat.clone();
         let jid = live.jid.clone();
         self.chats.insert(live.jid, entry);
+        // A sender entry filed before this row landed
+        // retires into it whole, so the seat and the
+        // list read one entry and neither funnel asks
+        // a second time for the same person. The
+        // snapshot below carries the adopted facts,
+        // and the seat restamps off the same state it
+        // already painted.
+        let adopted = self.adopt_sender_avatar(&jid);
+        let snapshot = self.chats.get(&jid).expect("just inserted").chat.clone();
         self.queue_archive_chat_row(&jid, live.timestamp, live.from_history);
         self.pending.push(PortEvent::ChatUpserted(snapshot));
+        if adopted {
+            self.pending.push(PortEvent::SenderAvatarChanged { jid });
+        }
     }
 
     /// Queues one chat's archive row as the mirror
@@ -8849,6 +8958,13 @@ impl LiveBackend {
                 picture_id: None,
             };
             self.chats.insert(live.chat_jid.clone(), entry);
+            // The placeholder row is a roster landing
+            // like any other: sender facts filed behind
+            // the address retire into it instead of
+            // standing beside it for a second fetch.
+            if self.adopt_sender_avatar(&live.chat_jid) {
+                self.pending.push(PortEvent::SenderAvatarChanged { jid: live.chat_jid.clone() });
+            }
         }
         let id = self.ids().message(&live.chat_jid, &live.id);
         let reply_to =
@@ -17169,6 +17285,18 @@ impl BackendPort for LiveBackend {
         self.poll();
         for id in ids {
             let Ok(jid) = self.chat_jid(*id) else { continue };
+            // A sender entry standing beside its roster
+            // row retires before the ask decision, so
+            // facts the seat already fetched (landed,
+            // in flight, known-absent, retry-gated)
+            // answer here instead of a second fetch.
+            if self.adopt_sender_avatar(&jid) {
+                if let Some(entry) = self.chats.get(&jid) {
+                    let snapshot = entry.chat.clone();
+                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                }
+                self.pending.push(PortEvent::SenderAvatarChanged { jid: jid.clone() });
+            }
             // Mark first, send second, release the mark when
             // the command never left: a dead channel must
             // not strand the fetch-once mark for the session.
@@ -17219,8 +17347,16 @@ impl BackendPort for LiveBackend {
                     entry.note_avatar_fetch_dispatched();
                     if entry.chat.photo.is_none() && !entry.chat.photo_loading {
                         entry.chat.photo_loading = true;
+                        // The seat behind a direct row
+                        // stamps the same loading disc,
+                        // not the absent form it painted
+                        // before this dispatch.
+                        let sender_restamp = entry.wire_kind == LiveChatKind::Dm;
                         let snapshot = entry.chat.clone();
                         self.pending.push(PortEvent::ChatUpserted(snapshot));
+                        if sender_restamp {
+                            self.pending.push(PortEvent::SenderAvatarChanged { jid: jid.clone() });
+                        }
                     }
                 }
             }
@@ -17230,6 +17366,18 @@ impl BackendPort for LiveBackend {
 
     fn ensure_sender_avatar(&mut self, jid: &str) -> crate::avatar::AvatarPhotoBytes {
         self.poll();
+        // A roster row that landed beside the sender
+        // entry takes its facts over before the ask,
+        // so the seat and the list share one entry
+        // from here on; the caller stamps the answer
+        // below, and the snapshot repaints the row
+        // with the adopted facts.
+        if self.adopt_sender_avatar(jid) {
+            if let Some(entry) = self.chats.get(jid) {
+                let snapshot = entry.chat.clone();
+                self.pending.push(PortEvent::ChatUpserted(snapshot));
+            }
+        }
         // Mark first, send second, release the mark when
         // the command never left, the contact-details
         // funnel whole. The entry is the sender facts
@@ -17500,9 +17648,16 @@ impl BackendPort for LiveBackend {
                 avatar_superseded_fetches: 0,
                 picture_id: None,
             };
-            let snapshot = entry.chat.clone();
-            self.chats.insert(jid, entry);
+            self.chats.insert(jid.clone(), entry);
+            // The self row landing retires any sender
+            // entry behind the own address the same
+            // way a roster upsert does.
+            let adopted = self.adopt_sender_avatar(&jid);
+            let snapshot = self.chats.get(&jid).expect("just inserted").chat.clone();
             self.pending.push(PortEvent::ChatUpserted(snapshot));
+            if adopted {
+                self.pending.push(PortEvent::SenderAvatarChanged { jid });
+            }
         }
         Ok(id)
     }
@@ -19499,6 +19654,201 @@ mod tests {
         assert!(matches!(live.ensure_sender_avatar(DM), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 1);
         assert!(!live.sender_avatars.contains_key(DM));
+    }
+
+    /// A roster sender's seat stamps its loading disc
+    /// off the direct row, so every landing on that
+    /// row restamps the seat: bytes to Photo, a
+    /// known-absent answer to Absent, an unavailable
+    /// answer releasing the disc, and a picture
+    /// change retiring the standing photo. The roster
+    /// snapshot alone never remeasures the open
+    /// conversation, so the sender event rides each.
+    #[test]
+    fn roster_sender_landing_restamps_the_seat() {
+        use crate::avatar::AvatarPhotoBytes;
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        assert!(matches!(live.ensure_sender_avatar(DM), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            picture_id: Some("pic-1".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 1],
+        });
+        let events = live.drain_events();
+        assert!(
+            events.contains(&PortEvent::SenderAvatarChanged { jid: DM.to_owned() }),
+            "landed bytes restamp the seat: {events:?}"
+        );
+        assert!(matches!(
+            live.ensure_sender_avatar(DM),
+            AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 1]
+        ));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // A picture change retires the photo and
+        // refetches; the seat restamps to Loading,
+        // then the missing answer settles it Absent.
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::SenderAvatarChanged { jid: DM.to_owned() }));
+        assert!(matches!(live.ensure_sender_avatar(DM), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::AvatarMissing { jid: DM.to_owned() });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::SenderAvatarChanged { jid: DM.to_owned() }));
+        assert!(matches!(live.ensure_sender_avatar(DM), AvatarPhotoBytes::Absent));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // An unavailable answer releases the disc the
+        // same way instead of stranding it.
+        const OTHER_DM: &str = "10000000011@s.whatsapp.net";
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            OTHER_DM,
+            "Other Person",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.drain_events();
+        assert!(matches!(live.ensure_sender_avatar(OTHER_DM), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: OTHER_DM.to_owned() });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::SenderAvatarChanged { jid: OTHER_DM.to_owned() }));
+        assert!(matches!(live.ensure_sender_avatar(OTHER_DM), AvatarPhotoBytes::Absent));
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the retry gate holds");
+    }
+
+    /// Sender facts filed before a roster row lands
+    /// retire into that row whole: landed bytes stand
+    /// on the row at once, the sender entry is gone,
+    /// and the list funnel asks no second fetch for
+    /// the same person. A known-absent answer stands
+    /// the same way.
+    #[test]
+    fn roster_landing_adopts_sender_avatar_facts() {
+        use crate::avatar::AvatarPhotoBytes;
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        const SENDER: &str = "10000000009@s.whatsapp.net";
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: SENDER.to_owned(),
+            picture_id: Some("pic-9".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 9],
+        });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            SENDER,
+            "Group Member",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        assert!(!live.sender_avatars.contains_key(SENDER), "the sender entry retires");
+        let sender_chat = live.chat_id_for_jid(SENDER).expect("roster row landed");
+        let row = live.chat(sender_chat).unwrap();
+        assert_eq!(row.photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
+        assert!(!row.photo_loading);
+        let events = live.drain_events();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::ChatUpserted(snapshot)
+                    if snapshot.id == sender_chat && snapshot.photo.is_some()
+            )),
+            "the landing snapshot carries the adopted photo: {events:?}"
+        );
+        assert!(events.contains(&PortEvent::SenderAvatarChanged { jid: SENDER.to_owned() }));
+        // The list funnel asks About only: the adopted
+        // photo answers the avatar half, no second
+        // fetch leaves for the identity.
+        live.request_contact_details(&[sender_chat]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            !sent.iter().any(|command| matches!(command, WireCommand::FetchAvatar { .. })),
+            "no second avatar fetch: {sent:?}"
+        );
+        assert!(matches!(
+            live.ensure_sender_avatar(SENDER),
+            AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 9]
+        ));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // A known-absent sender answer retires the
+        // same way and holds the list funnel off.
+        const ABSENT: &str = "10000000012@s.whatsapp.net";
+        assert!(matches!(live.ensure_sender_avatar(ABSENT), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::AvatarMissing { jid: ABSENT.to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            ABSENT,
+            "No Picture",
+            LiveChatKind::Dm,
+            1_700_000_500,
+        )));
+        assert!(!live.sender_avatars.contains_key(ABSENT));
+        let absent_chat = live.chat_id_for_jid(ABSENT).expect("roster row landed");
+        live.drain_events();
+        live.request_contact_details(&[absent_chat]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            !sent.iter().any(|command| matches!(command, WireCommand::FetchAvatar { .. })),
+            "known-absent stands, no second fetch: {sent:?}"
+        );
+        assert!(matches!(live.ensure_sender_avatar(ABSENT), AvatarPhotoBytes::Absent));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+    }
+
+    /// A sender fetch still in flight when the roster
+    /// row lands keeps its one answer: the row paints
+    /// Loading from the adopted mark, neither funnel
+    /// dispatches a second fetch beside it, and the
+    /// landing restamps the seat to Photo.
+    #[test]
+    fn roster_landing_keeps_the_in_flight_sender_fetch_single() {
+        use crate::avatar::AvatarPhotoBytes;
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        const SENDER: &str = "10000000009@s.whatsapp.net";
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            SENDER,
+            "Group Member",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        assert!(!live.sender_avatars.contains_key(SENDER), "the sender entry retires");
+        let sender_chat = live.chat_id_for_jid(SENDER).expect("roster row landed");
+        assert!(live.chat(sender_chat).unwrap().photo_loading, "the fetch still stands");
+        live.drain_events();
+        // Neither funnel dispatches beside the
+        // in-flight fetch: the list asks About only
+        // and the seat answers Loading from the row.
+        live.request_contact_details(&[sender_chat]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            !sent.iter().any(|command| matches!(command, WireCommand::FetchAvatar { .. })),
+            "no second avatar fetch in flight: {sent:?}"
+        );
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: SENDER.to_owned(),
+            picture_id: Some("pic-9".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 9],
+        });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::SenderAvatarChanged { jid: SENDER.to_owned() }));
+        assert!(matches!(
+            live.ensure_sender_avatar(SENDER),
+            AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 9]
+        ));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
     }
 
     #[test]
