@@ -2477,7 +2477,8 @@ pub struct LiveBackend {
     /// surface asks again until the relink. This
     /// adapter outlives the relink on the same
     /// backend, so the latch stands in for the
-    /// dropped session: the avatar funnels ask
+    /// dropped session: the avatar, contact info,
+    /// verified name, business and order funnels ask
     /// nothing while it stands, and the next
     /// `Connected` clears it. A plain connection
     /// drop and a worker crash never set it; both
@@ -4349,7 +4350,8 @@ impl LiveBackend {
     /// directory and saved-contact book, each row's
     /// presence, typing, About, username and photo with
     /// their fetch-once marks, the verified books, the
-    /// business profiles and catalogs, the status feed
+    /// business profiles and catalogs, the orders with
+    /// their detail loads and tokens, the status feed
     /// and audience, the group and community member
     /// rows with their fetch latches, the standing
     /// group info (description, invite link,
@@ -4399,6 +4401,8 @@ impl LiveBackend {
         self.catalogs.clear();
         self.own_catalog_pending = false;
         self.product_images.clear();
+        self.orders.clear();
+        self.order_loads.clear();
         self.statuses.clear();
         self.own_statuses.clear();
         self.muted_status_authors.clear();
@@ -8658,6 +8662,15 @@ impl LiveBackend {
     /// egui catalog tile's ensure rule; a failed fetch
     /// keeps the neutral tile and is not re-asked.
     fn ensure_product_images(&mut self, urls: Vec<String>) {
+        // Between log-out and the relink no session
+        // stands to answer, the contact-details rule:
+        // a catalog answer landing in that drain would
+        // mark the URL asked and dispatch to the dead
+        // worker, and the mark would suppress the
+        // fresh session's ask on the same backend.
+        if self.logged_out {
+            return;
+        }
         for url in urls {
             if url.is_empty() || self.product_images.contains_key(&url) {
                 continue;
@@ -17500,6 +17513,13 @@ impl BackendPort for LiveBackend {
 
     fn request_own_business_profile(&mut self, force: bool) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         if self.own_business_fetching
             || (!force
                 && matches!(
@@ -17539,6 +17559,13 @@ impl BackendPort for LiveBackend {
 
     fn request_business_profile(&mut self, chat_id: ChatId, force: bool) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         let jid = self.chat_jid(chat_id)?;
         if self.business_profile_fetching.contains(&jid)
             || (!force && self.business_profiles.contains_key(&jid))
@@ -17571,6 +17598,13 @@ impl BackendPort for LiveBackend {
 
     fn request_business_categories(&mut self) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         if self.business_categories.landed || self.business_categories.loading {
             return Ok(());
         }
@@ -17626,6 +17660,13 @@ impl BackendPort for LiveBackend {
         next: bool,
     ) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         let Some(jid) = self.business_jid(chat_id)? else {
             self.own_catalog_pending = true;
             return Ok(());
@@ -17657,6 +17698,13 @@ impl BackendPort for LiveBackend {
 
     fn request_business_collections(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         let Some(jid) = self.business_jid(chat_id)? else {
             self.own_catalog_pending = true;
             return Ok(());
@@ -17772,6 +17820,15 @@ impl BackendPort for LiveBackend {
 
     fn request_business_order(&mut self, chat_id: ChatId, order_id: &str) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no loading mark filed against
+        // the fresh session, where only a failed load
+        // retries and a stranded loading mark would
+        // suppress the ask for good.
+        if self.logged_out {
+            return Ok(());
+        }
         let jid = self.chat_jid(chat_id)?;
         let key = (jid.clone(), order_id.to_owned());
         let Some(entry) = self.orders.get(&key) else {
@@ -17819,6 +17876,13 @@ impl BackendPort for LiveBackend {
 
     fn request_verified_name(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         let Some(jid) = self.business_jid(chat_id)? else {
             self.own_verified_pending = true;
             return Ok(());
@@ -18226,6 +18290,13 @@ impl BackendPort for LiveBackend {
 
     fn request_contact_info(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         let jid = self.chat_jid(chat_id)?;
         // Mark first, send second, release the mark when
         // the command never left, the contact-details
@@ -21773,6 +21844,151 @@ mod tests {
         assert_eq!(cmd_rx.try_iter().count(), 1, "the retry gate does not suppress the relink");
         assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 0);
+    }
+
+    /// Between log-out and the relink the contact
+    /// info, verified name, business and order
+    /// funnels ask nothing: the drain that carried
+    /// the `LoggedOut` can remeasure the dock and
+    /// the business surfaces against this same
+    /// backend before any respawn, and a mark, a
+    /// pending own ask or a dispatch filed there
+    /// would suppress or duplicate the fresh
+    /// session's ask when the backend relinks as it
+    /// stands. The ended session's order summary
+    /// and detail load clear at log out, so neither
+    /// paints under the next account. The relinked
+    /// session asks each funnel exactly once,
+    /// fetch-once from there.
+    #[test]
+    fn funnels_between_log_out_and_relink_ask_nothing_and_relink_reasks_once() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        // The ended session holds an order summary
+        // with its detail load landed.
+        let order_message = || {
+            let mut message = LiveMessage::text(
+                "m-order",
+                DM,
+                Some("Sarah Miller".to_owned()),
+                "Order",
+                1_700_000_500,
+                false,
+            );
+            message.kind = LiveMessageKind::Order {
+                order_id: "order-1".to_owned(),
+                token: "order-token".to_owned(),
+                item_count: 2,
+                total_amount_1000: 2000,
+                currency: "IDR".to_owned(),
+                status: "INQUIRY".to_owned(),
+            };
+            message
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message()));
+        live.request_business_order(chat_id, "order-1").unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the standing order dispatches");
+        live.apply_wire_event(WireEvent::OrderDetailsFetched {
+            chat_jid: DM.to_owned(),
+            order_id: "order-1".to_owned(),
+            order: backend::LiveOrder {
+                items: vec![],
+                subtotal_amount_1000: Some(2000),
+                total_amount_1000: Some(2000),
+                currency: Some("IDR".to_owned()),
+            },
+        });
+        assert_eq!(live.business_orders().len(), 1);
+        assert!(matches!(
+            live.business_order_load(chat_id, "order-1"),
+            Some(BusinessOrderLoad::Loaded(_))
+        ));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.orders.is_empty(), "the ended order summary clears");
+        assert!(live.order_loads.is_empty(), "the ended order load clears");
+        assert!(live.business_orders().is_empty(), "no old order paints after log out");
+        // Every funnel, the forced retries and the
+        // own-account forms included, is a no-op
+        // while the latch stands.
+        live.request_contact_info(chat_id).unwrap();
+        live.request_verified_name(Some(chat_id)).unwrap();
+        live.request_verified_name(None).unwrap();
+        live.request_own_business_profile(false).unwrap();
+        live.request_own_business_profile(true).unwrap();
+        live.request_business_profile(chat_id, false).unwrap();
+        live.request_business_profile(chat_id, true).unwrap();
+        live.request_business_categories().unwrap();
+        live.request_business_catalog(Some(chat_id), false).unwrap();
+        live.request_business_catalog(None, false).unwrap();
+        live.request_business_collections(Some(chat_id)).unwrap();
+        live.request_business_collections(None).unwrap();
+        live.request_business_order(chat_id, "order-1").unwrap();
+        live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
+        assert!(!live.chats[DM].info_asked, "no contact info mark");
+        assert!(live.verified_asked.is_empty(), "no verified name mark");
+        assert!(!live.own_verified_pending, "no pending own verified ask");
+        assert!(!live.own_business_fetching, "no own profile fetch in flight");
+        assert_eq!(live.own_business_profile(), BusinessProfileState::Loading);
+        assert!(live.business_profiles.is_empty(), "no business profile mark");
+        assert!(live.business_profile_fetching.is_empty());
+        assert!(!live.business_categories.loading && !live.business_categories.landed);
+        assert!(live.business_categories.failed.is_none());
+        assert!(live.catalogs.is_empty(), "no catalog entry filed while logged out");
+        assert!(!live.own_catalog_pending, "no pending own catalog ask");
+        assert!(live.order_loads.is_empty(), "no order loading mark");
+        assert!(live.product_images.is_empty(), "no product image mark");
+        // The same backend relinks: each funnel
+        // dispatches exactly once. The fresh session
+        // replays the order message before its ask,
+        // the summary the log out cleared.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::MessageUpsert(order_message()));
+        live.drain_events();
+        live.request_contact_info(chat_id).unwrap();
+        live.request_verified_name(Some(chat_id)).unwrap();
+        live.request_own_business_profile(false).unwrap();
+        live.request_business_profile(chat_id, false).unwrap();
+        live.request_business_categories().unwrap();
+        live.request_business_catalog(Some(chat_id), false).unwrap();
+        live.request_business_collections(Some(chat_id)).unwrap();
+        live.request_business_order(chat_id, "order-1").unwrap();
+        live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 9, "one fresh ask per funnel: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchContactInfo { chat_jid } if chat_jid == DM));
+        assert!(matches!(&sent[1], WireCommand::FetchVerifiedName { jid } if jid == DM));
+        assert!(matches!(&sent[2], WireCommand::FetchOwnBusinessProfile));
+        assert!(
+            matches!(&sent[3], WireCommand::FetchBusinessProfile { chat_jid } if chat_jid == DM)
+        );
+        assert!(matches!(&sent[4], WireCommand::FetchBusinessCategories { query: None }));
+        assert!(
+            matches!(&sent[5], WireCommand::FetchCatalog { chat_jid, after: None } if chat_jid == DM)
+        );
+        assert!(matches!(&sent[6], WireCommand::FetchCollections { chat_jid } if chat_jid == DM));
+        assert!(
+            matches!(&sent[7], WireCommand::FetchOrderDetails { order_id, .. } if order_id == "order-1")
+        );
+        assert!(
+            matches!(&sent[8], WireCommand::FetchProductImage { url } if url == "https://shop.example/mug.png")
+        );
+        // Fetch-once from there: a second ask of
+        // each funnel dispatches nothing.
+        live.request_contact_info(chat_id).unwrap();
+        live.request_verified_name(Some(chat_id)).unwrap();
+        live.request_own_business_profile(false).unwrap();
+        live.request_business_profile(chat_id, false).unwrap();
+        live.request_business_categories().unwrap();
+        live.request_business_catalog(Some(chat_id), false).unwrap();
+        live.request_business_collections(Some(chat_id)).unwrap();
+        live.request_business_order(chat_id, "order-1").unwrap();
+        live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-asks stand fetch-once");
     }
 
     #[test]
