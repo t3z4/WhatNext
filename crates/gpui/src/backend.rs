@@ -5077,10 +5077,8 @@ impl BackendPort for DemoBackend {
             _ => return Err(BackendError::UnknownMessage(parent)),
         }
         let had_draft = !self.model.draft(chat_id).is_empty();
-        let id = self
-            .model
-            .send_comment_to(chat_id, parent, body)
-            .ok_or(BackendError::EmptyMessage)?;
+        let id =
+            self.model.send_comment_to(chat_id, parent, body).ok_or(BackendError::EmptyMessage)?;
         if had_draft {
             self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
         }
@@ -7490,19 +7488,14 @@ mod tests {
         let mut backend = DemoBackend::demo();
         backend.create_community("Morning Class", None).unwrap();
         let announcement = backend.communities()[0].announcement_chat.unwrap();
-        let post = backend
-            .send_message(announcement, "Hall booking is open.", None, &[])
-            .unwrap();
+        let post = backend.send_message(announcement, "Hall booking is open.", None, &[]).unwrap();
         backend.drain_events();
         let id = backend.send_comment(announcement, post, "  First comment.  ").unwrap();
         // The returned id is the echo's own, never the
         // parent post's.
         assert_ne!(id, post);
         let events = backend.drain_events();
-        assert_eq!(
-            events[0],
-            BackendEvent::MessageSent { chat_id: announcement, message_id: id }
-        );
+        assert_eq!(events[0], BackendEvent::MessageSent { chat_id: announcement, message_id: id });
         assert!(matches!(events[1], BackendEvent::ChatUpserted(_)));
         let sent =
             backend.messages(announcement).unwrap().into_iter().find(|m| m.id == id).unwrap();
@@ -7524,9 +7517,7 @@ mod tests {
         for (chat_id, parent) in [(ChatId(2), MessageId(6)), (ChatId(1), MessageId(1))] {
             assert_eq!(
                 backend.send_comment(chat_id, parent, "first"),
-                Err(BackendError::Invalid(
-                    "Comments belong to a community announcement group."
-                ))
+                Err(BackendError::Invalid("Comments belong to a community announcement group."))
             );
         }
         assert_eq!(
@@ -7540,9 +7531,7 @@ mod tests {
         // body refuse the same honest way.
         backend.create_community("Morning Class", None).unwrap();
         let announcement = backend.communities()[0].announcement_chat.unwrap();
-        let post = backend
-            .send_message(announcement, "Hall booking is open.", None, &[])
-            .unwrap();
+        let post = backend.send_message(announcement, "Hall booking is open.", None, &[]).unwrap();
         backend.drain_events();
         assert_eq!(
             backend.send_comment(announcement, MessageId(6), "wrong chat"),
