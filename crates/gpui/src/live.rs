@@ -13334,16 +13334,23 @@ impl BackendPort for LiveBackend {
             // Once-guard: a second view sends no second receipt.
             return Ok(());
         }
-        // The receipt leaves before the local mark lands, so
-        // a dead channel cannot strand a seen status whose
-        // author was never told. It always goes: the
-        // library downgrades it to read-self when the
-        // account's receipts are off, the chat rule whole.
-        self.send(WireCommand::MarkAsRead {
-            chat_jid: STATUS_BROADCAST_JID.to_owned(),
-            sender_jid: Some(self.statuses[&wire_id].author_jid.clone()),
-            message_ids: vec![wire_id.clone()],
-        })?;
+        // The view receipt goes to the author only when
+        // read receipts are on, the egui rule: the library
+        // downgrades read receipts to read-self only for
+        // newsletters and private chats and would send a
+        // full read receipt for a status broadcast, so with
+        // receipts off nothing is sent and the view stays
+        // local. When it does go, it leaves before the
+        // local mark lands, so a dead channel cannot strand
+        // a seen status whose author was never told and a
+        // later opening can retry.
+        if self.settings.read_receipts {
+            self.send(WireCommand::MarkAsRead {
+                chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                sender_jid: Some(self.statuses[&wire_id].author_jid.clone()),
+                message_ids: vec![wire_id.clone()],
+            })?;
+        }
         if let Some(entry) = self.statuses.get_mut(&wire_id) {
             entry.status.seen = true;
         }
@@ -18754,6 +18761,72 @@ mod tests {
             }
             other => panic!("expected MarkAsRead, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn status_seen_sends_no_receipt_when_receipts_are_off() {
+        let (mut live, cmd_rx) = manual();
+        let seed_status = |live: &mut LiveBackend, id: &str, timestamp: i64| {
+            live.apply_wire_event(WireEvent::StatusReceived {
+                status: Box::new(LiveStatus {
+                    id: id.to_owned(),
+                    author_jid: DM.to_owned(),
+                    author_name: Some("Sarah Miller".to_owned()),
+                    body: "studio light".to_owned(),
+                    timestamp,
+                    from_me: false,
+                    kind: LiveMessageKind::Text,
+                    background_argb: None,
+                    reactions: Vec::new(),
+                    my_reaction: None,
+                    photo_ref: None,
+                    photo_thumbnail: None,
+                    video_ref: None,
+                    video_thumbnail: None,
+                    poster_ref: None,
+                    video_width: None,
+                    video_height: None,
+                }),
+            });
+        };
+        // Receipts off: nothing leaves for the broadcast,
+        // because the library would send the author a full
+        // read receipt, yet the local seen mark and its
+        // event still land, the egui rule.
+        live.settings.read_receipts = false;
+        seed_status(&mut live, "st-off", 1_700_000_300);
+        let off_id = live.statuses()[0].id;
+        live.drain_events();
+        live.mark_status_seen(off_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "no receipt leaves with receipts off");
+        assert!(live.statuses()[0].seen, "the local seen mark still lands");
+        assert_eq!(live.unseen_status_count(), 0);
+        assert!(live.drain_events().contains(&PortEvent::StatusSeen(off_id)));
+        // Once-guard: a second view sends nothing and
+        // raises no second event.
+        live.mark_status_seen(off_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        assert!(!live.drain_events().contains(&PortEvent::StatusSeen(off_id)));
+
+        // Receipts on: exactly one receipt leaves, and the
+        // once-guard holds there too.
+        live.settings.read_receipts = true;
+        seed_status(&mut live, "st-on", 1_700_000_400);
+        let on_id =
+            live.statuses().into_iter().find(|status| !status.seen).expect("the unseen status").id;
+        live.drain_events();
+        live.mark_status_seen(on_id).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::MarkAsRead { chat_jid, sender_jid, message_ids }) => {
+                assert_eq!(chat_jid, STATUS_BROADCAST_JID);
+                assert_eq!(sender_jid.as_deref(), Some(DM));
+                assert_eq!(message_ids, vec!["st-on".to_owned()]);
+            }
+            other => panic!("expected status receipt, got {other:?}"),
+        }
+        assert!(live.drain_events().contains(&PortEvent::StatusSeen(on_id)));
+        live.mark_status_seen(on_id).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "no second receipt");
     }
 
     #[test]
