@@ -3,8 +3,9 @@
 //! file's fence ceiling is untouched (see
 //! scripts/module-fences.conf).
 
-use super::Store;
+use super::{Store, SCHEMA_VERSION};
 use backend::LiveChat;
+use rusqlite::Connection;
 
 fn titled_chat(jid: &str, title: &str) -> LiveChat {
     LiveChat {
@@ -181,4 +182,96 @@ fn chats_with_equal_timestamps_read_in_jid_order() {
             "333@s.whatsapp.net".to_owned(),
         ]
     );
+}
+
+/// Community parentage round-trips through the archive:
+/// a subgroup reads back under its parent, the parent
+/// group reads back with its standing, and an unlink
+/// written whole clears the link again, so the restart
+/// seed stands on the archive alone.
+#[test]
+fn chat_parentage_round_trips_through_the_archive() {
+    let store = Store::open_in_memory().unwrap();
+    let community = "120207222222222222@g.us";
+    let subgroup = "120207000000000000@g.us";
+    let mut parent = titled_chat(community, "Computer Science 26");
+    parent.parent_jid = Some(community.to_owned());
+    parent.is_parent = true;
+    store.upsert_chat(&parent).unwrap();
+    let mut child = titled_chat(subgroup, "General");
+    child.parent_jid = Some(community.to_owned());
+    store.upsert_chat(&child).unwrap();
+
+    let chats = store.chats().unwrap();
+    let row = chats.iter().find(|c| c.jid == community).unwrap();
+    assert_eq!(row.parent_jid.as_deref(), Some(community));
+    assert!(row.is_parent, "the parent standing reads back");
+    let row = chats.iter().find(|c| c.jid == subgroup).unwrap();
+    assert_eq!(row.parent_jid.as_deref(), Some(community));
+    assert!(!row.is_parent);
+
+    // The unlink lands whole: the store takes the row it
+    // is given, and keeping a stale link is the caller's
+    // merge rule, never the archive's guess.
+    store.upsert_chat(&titled_chat(subgroup, "General")).unwrap();
+    let chats = store.chats().unwrap();
+    let row = chats.iter().find(|c| c.jid == subgroup).unwrap();
+    assert_eq!(row.parent_jid, None, "a written unlink clears the link");
+}
+
+/// A v22 archive file migrates to v23: its rows survive
+/// unlinked, the version lands current, and the migrated
+/// archive takes parentage from then on.
+#[test]
+fn migration_from_v22_adds_chat_parentage() {
+    let path = std::env::temp_dir().join(format!("whatnext-v22-parent-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE chats (
+                jid TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                preview TEXT NOT NULL DEFAULT '',
+                preview_sender TEXT,
+                timestamp INTEGER NOT NULL DEFAULT 0,
+                unread INTEGER NOT NULL DEFAULT 0,
+                archived INTEGER NOT NULL DEFAULT 0,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                ephemeral_secs INTEGER NOT NULL DEFAULT 0,
+                muted INTEGER NOT NULL DEFAULT 0,
+                mute_until INTEGER NOT NULL DEFAULT 0,
+                locked INTEGER NOT NULL DEFAULT 0,
+                favorite INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO chats (jid, title, kind)
+                VALUES ('120207000000000000@g.us', 'General', 'group');
+            PRAGMA user_version = 22;",
+        )
+        .unwrap();
+    }
+    let store = Store {
+        conn: Connection::open(&path).unwrap(),
+        write_commits: std::sync::atomic::AtomicU64::new(0),
+        revision: std::sync::atomic::AtomicU64::new(0),
+    };
+    store.migrate().unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    assert_eq!(SCHEMA_VERSION, 23);
+    let chats = store.chats().unwrap();
+    assert_eq!(chats.len(), 1, "the v22 row survived the migration");
+    assert_eq!(chats[0].parent_jid, None, "pre-v23 rows read back unlinked");
+    assert!(!chats[0].is_parent);
+    let mut child = titled_chat("120207000000000000@g.us", "General");
+    child.parent_jid = Some("120207222222222222@g.us".to_owned());
+    store.upsert_chat(&child).unwrap();
+    let chats = store.chats().unwrap();
+    assert_eq!(
+        chats[0].parent_jid.as_deref(),
+        Some("120207222222222222@g.us"),
+        "the migrated archive takes parentage"
+    );
+    drop(store);
+    let _ = std::fs::remove_file(&path);
 }

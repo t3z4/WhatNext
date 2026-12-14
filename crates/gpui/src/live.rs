@@ -4023,6 +4023,11 @@ impl LiveBackend {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.parent_jid = parent_jid;
                     entry.is_parent = is_parent;
+                    // The relink writes through like every
+                    // other resolved standing, or a restart
+                    // seed resurrects the unlinked row the
+                    // archive still holds.
+                    self.queue_resolved_chat_row(&chat_jid);
                 }
             }
             WireEvent::ChatDeleted { chat_jid } => {
@@ -7844,6 +7849,17 @@ impl LiveBackend {
         } else {
             previous.map_or(0, |entry| entry.ephemeral_secs)
         };
+        // A row arrival reports no parentage at all, so
+        // the known link and parent standing survive it,
+        // the same merge rule as the flags above. A
+        // history row carries the payload's parentage
+        // whole, unlink included.
+        let (parent_jid, is_parent) = if live.parent_jid.is_none() && !live.from_history {
+            previous
+                .map_or((None, live.is_parent), |entry| (entry.parent_jid.clone(), entry.is_parent))
+        } else {
+            (live.parent_jid.clone(), live.is_parent)
+        };
         // The preview fields name the chat's newest
         // activity: a stale upsert (an older page, a
         // replayed chunk) carries the preview of its
@@ -7900,8 +7916,8 @@ impl LiveBackend {
                 last_activity: minutes(live.timestamp),
             },
             wire_kind: live.kind,
-            parent_jid: live.parent_jid.clone(),
-            is_parent: live.is_parent,
+            parent_jid,
+            is_parent,
             ephemeral_secs,
             mute_until,
             timestamp,
@@ -23336,6 +23352,93 @@ mod tests {
         let messages = saved_messages.lock().unwrap();
         assert_eq!(messages.len(), 1, "the wire message files into the archive");
         assert_eq!(messages[0].id, "m2");
+    }
+
+    #[test]
+    fn roster_parent_seed_survives_arrival_and_community_event_writes_through() {
+        // The restart shape for a community: the archive
+        // seed carries the parentage whole, a row arrival
+        // reporting no parentage never unlinks the mirror
+        // or the row written back, a history row unlinks
+        // whole, and the community event that relinks
+        // writes its resolved row through.
+        let saved_chats: Arc<Mutex<Vec<LiveChat>>> = Arc::new(Mutex::new(Vec::new()));
+        let chat_sink = saved_chats.clone();
+        let mut parent =
+            live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+        parent.parent_jid = Some(COMMUNITY.to_owned());
+        parent.is_parent = true;
+        let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_200);
+        subgroup.parent_jid = Some(COMMUNITY.to_owned());
+        let access = ArchiveAccess {
+            roster: Arc::new(move || Ok(vec![parent.clone(), subgroup.clone()])),
+            save_chat: Arc::new(move |chats| {
+                chat_sink.lock().unwrap().extend(chats.iter().cloned());
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        assert_eq!(
+            live.chats[GROUP].parent_jid.as_deref(),
+            Some(COMMUNITY),
+            "the seed paints the subgroup under its parent"
+        );
+        assert!(live.chats[COMMUNITY].is_parent, "the seed keeps the parent standing");
+        assert!(saved_chats.lock().unwrap().is_empty(), "the seed writes nothing back");
+
+        // Arrivals report no parentage: both links stand
+        // in the mirror and in the rows written back.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "General",
+            LiveChatKind::Group,
+            1_700_000_600,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            COMMUNITY,
+            "Computer Science 26",
+            LiveChatKind::Group,
+            1_700_000_600,
+        )));
+        assert_eq!(live.chats[GROUP].parent_jid.as_deref(), Some(COMMUNITY));
+        assert_eq!(live.chats[COMMUNITY].parent_jid.as_deref(), Some(COMMUNITY));
+        assert!(live.chats[COMMUNITY].is_parent, "an arrival never demotes the parent");
+        {
+            let rows = saved_chats.lock().unwrap();
+            assert_eq!(rows.len(), 2, "each arrival writes through once");
+            assert_eq!(rows[0].parent_jid.as_deref(), Some(COMMUNITY));
+            assert_eq!(rows[1].parent_jid.as_deref(), Some(COMMUNITY));
+            assert!(rows[1].is_parent);
+        }
+
+        // A history row is authoritative, unlink included.
+        let mut history = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_700);
+        history.from_history = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(history));
+        assert_eq!(live.chats[GROUP].parent_jid, None, "history unlinks whole");
+        assert_eq!(
+            saved_chats.lock().unwrap().last().unwrap().parent_jid,
+            None,
+            "the unlink writes through"
+        );
+
+        // The community event relinks and queues its row.
+        live.apply_wire_event(WireEvent::ChatCommunity {
+            chat_jid: GROUP.to_owned(),
+            parent_jid: Some(COMMUNITY.to_owned()),
+            is_parent: false,
+        });
+        assert_eq!(live.chats[GROUP].parent_jid.as_deref(), Some(COMMUNITY));
+        let rows = saved_chats.lock().unwrap();
+        let last = rows.last().unwrap();
+        assert_eq!(last.jid, GROUP);
+        assert_eq!(
+            last.parent_jid.as_deref(),
+            Some(COMMUNITY),
+            "the relink queues its archive row"
+        );
+        assert!(!last.is_parent);
     }
 
     #[test]
