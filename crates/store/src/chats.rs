@@ -51,8 +51,8 @@ impl Store {
         // guard-heavy SQL per row was pure overhead, the
         // same cost the message write already avoids.
         let mut stmt = conn.prepare_cached(
-        "INSERT INTO chats (jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        "INSERT INTO chats (jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked, parent_jid, is_parent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(jid) DO UPDATE SET
                 title = CASE WHEN ((length(excluded.title) >= 9 AND excluded.title NOT GLOB '*[^0-9]*')
                                     OR excluded.title LIKE '% ••• %'
@@ -84,7 +84,9 @@ impl Store {
                 ephemeral_secs = excluded.ephemeral_secs,
                 muted = excluded.muted,
                 mute_until = excluded.mute_until,
-                locked = excluded.locked",
+                locked = excluded.locked,
+                parent_jid = excluded.parent_jid,
+                is_parent = excluded.is_parent",
     )?;
         stmt.execute(params![
             chat.jid,
@@ -100,6 +102,8 @@ impl Store {
             i64::from(chat.muted),
             chat.mute_until,
             i64::from(chat.locked),
+            chat.parent_jid,
+            i64::from(chat.is_parent),
         ])?;
         Ok(())
     }
@@ -334,7 +338,7 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn chats(&self) -> Result<Vec<LiveChat>, StoreError> {
         let mut stmt = self.conn.prepare(
-        "SELECT jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked
+        "SELECT jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked, parent_jid, is_parent
              FROM chats ORDER BY timestamp DESC, jid ASC",
     )?;
         let rows = stmt.query_map([], |row| {
@@ -353,8 +357,8 @@ impl Store {
                 ephemeral_secs: u32::try_from(row.get::<_, i64>(9)?).unwrap_or(0),
                 muted: row.get::<_, i64>(10)? != 0,
                 mute_until: row.get(11)?,
-                parent_jid: None,
-                is_parent: false,
+                parent_jid: row.get(13)?,
+                is_parent: row.get::<_, i64>(14)? != 0,
                 from_history: false,
             })
         })?;
