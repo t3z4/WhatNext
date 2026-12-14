@@ -10630,6 +10630,14 @@ impl LiveBackend {
     /// a dead worker simply never hears it and the
     /// vote itself answers with its failure event.
     fn register_rich_secret(&mut self, live: &LiveMessage) {
+        // Between log-out and the relink the ask is a
+        // no-op, the contact-details rule: no dispatch
+        // to the dead worker and no registered mark
+        // suppressing the fresh session's registration
+        // when the row lands again there.
+        if self.logged_out {
+            return;
+        }
         let key = (live.chat_jid.clone(), live.id.clone());
         if self.registered_secrets.contains(&key) {
             return;
@@ -23026,7 +23034,15 @@ mod tests {
         land(&mut live);
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
-        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // The poll and event rows register their
+        // creation secrets on landing; nothing else
+        // dispatches.
+        let registered: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(registered.len(), 2, "the rich secrets register: {registered:?}");
+        assert!(registered.iter().all(|command| matches!(
+            command,
+            WireCommand::RegisterPollSecret { .. } | WireCommand::RegisterEventSecret { .. }
+        )));
         live.apply_wire_event(WireEvent::LoggedOut);
         live.drain_events();
         assert!(live.chats.is_empty(), "the roster empties at log out");
