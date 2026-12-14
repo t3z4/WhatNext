@@ -1805,11 +1805,29 @@ pub fn dialog_with_checkbox<T: 'static>(
         )
 }
 
+/// The combobox trigger node: `label` names the field
+/// alone, the standing choice (or the filter text while
+/// typing) rides as the value, and the open state
+/// announces expanded, never a plain disclosure button
+/// repeating the choice as its name. No choice and no
+/// filter text stamps no value; the placeholder stays
+/// paint only.
+#[must_use]
+pub fn combobox_node(state: &ComboboxState, options: &[String], label: &str) -> A11y {
+    let value = if state.query.is_empty() {
+        state.selected.and_then(|index| options.get(index).cloned()).unwrap_or_default()
+    } else {
+        state.query.clone()
+    };
+    a11y::combobox(label, value, state.open)
+}
+
 /// A combobox: the trigger row (selected label or placeholder,
 /// chevron) and, while open, the filtered option list under it
 /// in flow. The caller anchors the list as a popover when the
 /// surface needs to escape its parent; the state and handler
-/// contract stay the same.
+/// contract stay the same. `label` names the field for
+/// assistive technology, apart from the choice it shows.
 #[allow(clippy::too_many_arguments)]
 pub fn combobox<T: 'static>(
     theme: Theme,
@@ -1818,6 +1836,7 @@ pub fn combobox<T: 'static>(
     placeholder: &str,
     width: f32,
     id_prefix: &'static str,
+    label: &str,
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Div {
@@ -1830,7 +1849,7 @@ pub fn combobox<T: 'static>(
             .and_then(|index| options.get(index).cloned())
             .unwrap_or_else(|| placeholder.to_string())
     };
-    let trigger = a11y::disclosure_button(trigger_label.clone(), state.open).apply(
+    let trigger = combobox_node(state, options, label).apply(
         div()
             .id((id_prefix, usize::MAX))
             .h(px(theme.layout.search_pill))
@@ -2446,6 +2465,27 @@ mod tests {
         let node = slider_node(&slider, "Playback speed");
         assert_eq!(node.label.as_deref(), Some("Playback speed"));
         assert!(node.validate().is_empty(), "{:?}", node.validate());
+        // The combobox trigger names the field alone and
+        // carries the standing choice as its value, the
+        // expanded state following the open list; the
+        // label never repeats the choice.
+        let options = vec!["Light".to_owned(), "Dark".to_owned()];
+        let mut combo = ComboboxState { selected: Some(1), ..ComboboxState::new() };
+        let node = combobox_node(&combo, &options, "Theme");
+        assert_eq!(node.role, Some(gpui::Role::ComboBox));
+        assert_eq!(node.label.as_deref(), Some("Theme"));
+        assert_eq!(node.value.as_deref(), Some("Dark"));
+        assert_eq!(node.expanded, Some(false));
+        assert!(node.validate().is_empty(), "{:?}", node.validate());
+        combo.open = true;
+        assert_eq!(combobox_node(&combo, &options, "Theme").expanded, Some(true));
+        // Filter text stands as the value while typing,
+        // and no choice stamps no value at all.
+        combo.query = "Li".to_owned();
+        assert_eq!(combobox_node(&combo, &options, "Theme").value.as_deref(), Some("Li"));
+        combo.query.clear();
+        combo.selected = None;
+        assert_eq!(combobox_node(&combo, &options, "Theme").value, None);
     }
 
     #[test]

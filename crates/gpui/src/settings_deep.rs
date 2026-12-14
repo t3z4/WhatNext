@@ -7415,8 +7415,7 @@ fn language_dropdown<T: 'static>(
     register_button_stop(id, format!("{title}, {current}"), SettingsAction::ToggleLanguageMenu);
     let field_focused = stop_focused(props, id);
     let menu_open = state.language_menu_open;
-    let field = a11y::A11y::new(Role::ComboBox, format!("{title}, {current}"))
-        .with_expanded(state.language_menu_open)
+    let field = a11y::combobox(title, current, state.language_menu_open)
         .apply(div().id(id))
         .h(px(48.0))
         .rounded(px(theme.radius.small))
