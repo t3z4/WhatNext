@@ -6785,8 +6785,22 @@ impl LiveBackend {
                 self.pending.push(PortEvent::LabelsChanged);
             }
             WireEvent::ChatLabelChanged { label_id, chat_jid, labeled } => {
-                self.pending_chat_labels.remove(&(label_id.clone(), chat_jid.clone()));
-                if !(labeled && self.deleted_label_ids.contains(&label_id)) {
+                let was_pending = self
+                    .pending_chat_labels
+                    .remove(&(label_id.clone(), chat_jid.clone()))
+                    .is_some();
+                // A toggle whose definition a rebuild
+                // omitted, with no pending save reviving
+                // it, settles onto absence: filing its
+                // association would leave an orphan with
+                // no definition, in the mirror and the
+                // archive alike. An association report
+                // nobody toggled still files whole, the
+                // archive seed rule, and a definition
+                // filed again meanwhile takes the toggle
+                // as usual.
+                let orphan_toggle = labeled && was_pending && !self.labels.contains_key(&label_id);
+                if !(labeled && self.deleted_label_ids.contains(&label_id)) && !orphan_toggle {
                     self.set_association(&chat_jid, &label_id, labeled);
                     if let Some(archive) = &self.label_archive {
                         (archive.set_chat_label)(&label_id, &chat_jid, labeled);
@@ -7639,7 +7653,13 @@ impl LiveBackend {
     /// snapshot, and its rollback snapshot rebases onto
     /// the rebuilt standing, so a failure lands on the
     /// server truth the rebuild filed and the echo of
-    /// a landed write still settles it whole. The
+    /// a landed write still settles it whole. A
+    /// toggle-only write on a custom label the set
+    /// omits, with no pending save reviving its
+    /// definition, paints nothing: its association
+    /// would stand orphaned with no definition, so
+    /// only the pending entry rebases, onto absence,
+    /// and its settle or failure lands there too. The
     /// archive replace takes the snapshot as filed:
     /// optimistic writes write through only on their
     /// sync report, never through the rebuild.
@@ -7689,15 +7709,24 @@ impl LiveBackend {
                 })
             })
             .collect();
-        let pending_toggles: Vec<(String, String, bool)> = self
-            .pending_chat_labels
-            .keys()
-            .filter(|(id, _)| speaks_for(id))
-            .map(|(id, chat_jid)| {
-                let painted = self.chat_labels.get(chat_jid).is_some_and(|set| set.contains(id));
-                (id.clone(), chat_jid.clone(), painted)
-            })
-            .collect();
+        // A toggle whose definition already stands
+        // absent was suppressed by an earlier rebuild
+        // that omitted it: its painted standing says
+        // nothing about the write still in flight, so
+        // a set that files the definition again lets
+        // its own association standing stand instead
+        // of repainting the suppressed absence over it.
+        let pending_toggles: Vec<(String, String, Option<bool>)> =
+            self.pending_chat_labels
+                .keys()
+                .filter(|(id, _)| speaks_for(id))
+                .map(|(id, chat_jid)| {
+                    let painted = self.labels.contains_key(id).then(|| {
+                        self.chat_labels.get(chat_jid).is_some_and(|set| set.contains(id))
+                    });
+                    (id.clone(), chat_jid.clone(), painted)
+                })
+                .collect();
         if let Some(archive) = &self.label_archive {
             let definitions: Vec<backend::LiveLabel> =
                 rebuilt.iter().map(|label| (*label).clone()).collect();
@@ -7754,7 +7783,15 @@ impl LiveBackend {
         // predates, an edit of a label the server no
         // longer holds) rolls back to absence, and a
         // toggle rolls back to the association standing
-        // the set filed for its pair.
+        // the set filed for its pair. The ids whose
+        // definition a repainted save revives over the
+        // snapshot: a toggle on one keeps its painted
+        // association with it.
+        let revived_ids: HashSet<String> = pending_saves
+            .iter()
+            .map(|save| save.label_id.clone())
+            .filter(|id| !rebuilt_ids.contains(id.as_str()))
+            .collect();
         for save in pending_saves {
             let rebuilt_label = rebuilt.iter().find(|label| label.id == save.label_id);
             match self.labels.get_mut(&save.label_id) {
@@ -7781,7 +7818,21 @@ impl LiveBackend {
         }
         for (label_id, chat_jid, painted) in pending_toggles {
             let standing = associations.iter().any(|(id, jid)| id == &label_id && jid == &chat_jid);
-            self.set_association(&chat_jid, &label_id, painted);
+            // A toggle on an id the set omits, with no
+            // pending save reviving its definition,
+            // repaints nothing: the association would
+            // outlive its definition as an orphan no
+            // later rebuild prunes. The pending entry
+            // still rebases onto the rebuilt standing,
+            // absence, so its failure rolls back there
+            // and its settle files nothing.
+            if let Some(painted) = painted {
+                if rebuilt_ids.contains(label_id.as_str())
+                    || revived_ids.contains(label_id.as_str())
+                {
+                    self.set_association(&chat_jid, &label_id, painted);
+                }
+            }
             self.pending_chat_labels.insert((label_id, chat_jid), standing);
         }
     }
@@ -18159,6 +18210,187 @@ mod tests {
         );
         assert!(live.pending_label_saves.is_empty());
         assert!(live.pending_chat_labels.is_empty());
+    }
+
+    #[test]
+    fn labels_rebuild_drops_toggle_only_orphan_for_omitted_custom_label() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let chat_writes = Arc::new(Mutex::new(Vec::<(String, String, bool)>::new()));
+        let capture = chat_writes.clone();
+        let replaces = Arc::new(Mutex::new(Vec::<(Vec<String>, Vec<(String, String)>)>::new()));
+        let replace_capture = replaces.clone();
+        let store = LabelArchiveStore {
+            load: Arc::new(LabelArchive::default),
+            save_label: Arc::new(|_| {}),
+            delete_label: Arc::new(|_| {}),
+            set_chat_label: Arc::new(move |label_id, chat_jid, labeled| {
+                capture.lock().unwrap().push((label_id.to_owned(), chat_jid.to_owned(), labeled));
+            }),
+            set_message_label: Arc::new(|_, _, _, _| {}),
+            replace_custom_labels: Arc::new(move |labels, chat_labels| {
+                replace_capture.lock().unwrap().push((
+                    labels.iter().map(|label| label.id.clone()).collect(),
+                    chat_labels.to_vec(),
+                ));
+            }),
+        };
+        let mut live = live.with_label_archive(store);
+        // Standing custom labels the snapshot will omit,
+        // one it keeps, and a predefined label outside
+        // the replace, filed the way sync files them.
+        for (id, name, predefined_id, list_type) in [
+            ("l-gone", "Gone", None, Some(5)),
+            ("l-gone2", "Gone too", None, Some(5)),
+            ("l-gone3", "Gone three", None, Some(5)),
+            ("l-kept", "Kept", None, Some(5)),
+            ("l-pre", "New order", Some(2), Some(4)),
+        ] {
+            live.apply_wire_event(WireEvent::LabelEdited {
+                label_id: id.to_owned(),
+                name: Some(name.to_owned()),
+                color: Some(2),
+                predefined_id,
+                list_type,
+                deleted: false,
+            });
+        }
+        live.apply_wire_event(WireEvent::ChatLabelChanged {
+            label_id: "l-pre".to_owned(),
+            chat_jid: DM.to_owned(),
+            labeled: true,
+        });
+        live.apply_wire_event(WireEvent::MessageLabelChanged {
+            label_id: "l-gone".to_owned(),
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            labeled: true,
+        });
+        // Toggle-only writes on the omitted labels, a
+        // toggle on the kept label, and a create with
+        // its toggle, all dispatched after the ask left
+        // and still in flight when the snapshot lands.
+        // Only the create carries a pending save that
+        // revives its definition over the snapshot.
+        live.set_chat_label("l-gone", chat_id, true).unwrap();
+        live.set_chat_label("l-gone2", chat_id, true).unwrap();
+        live.set_chat_label("l-gone3", chat_id, true).unwrap();
+        live.set_chat_label("l-kept", chat_id, true).unwrap();
+        let minted = live.save_label(None, "Travel", 4).unwrap();
+        live.set_chat_label(&minted, chat_id, true).unwrap();
+        live.drain_events();
+        chat_writes.lock().unwrap().clear();
+        live.apply_wire_event(WireEvent::LabelsRebuilt {
+            labels: vec![backend::LiveLabel {
+                id: "l-kept".to_owned(),
+                name: "Kept".to_owned(),
+                color: 2,
+                predefined_id: None,
+                list_type: Some(5),
+            }],
+            chat_labels: Vec::new(),
+        });
+        let tagged = |live: &LiveBackend, id: &str| {
+            live.chat_labels.get(DM).is_some_and(|set| set.contains(id))
+        };
+        assert!(
+            live.labels().iter().all(|label| label.id != "l-gone" && label.id != "l-gone2"),
+            "the omitted definitions go"
+        );
+        assert!(!tagged(&live, "l-gone"), "no orphan association survives the rebuild");
+        assert!(!tagged(&live, "l-gone2"), "no orphan association survives the rebuild");
+        assert!(!tagged(&live, "l-gone3"), "no orphan association survives the rebuild");
+        assert!(tagged(&live, "l-kept"), "a toggle on a rebuilt id stays painted");
+        assert!(tagged(&live, &minted), "a create toggle stays painted with its save");
+        assert!(tagged(&live, "l-pre"), "predefined associations stay untouched");
+        assert!(
+            live.message_labels
+                .get(&(DM.to_owned(), "m1".to_owned()))
+                .is_some_and(|set| set.contains("l-gone")),
+            "message associations are never part of the replace"
+        );
+        assert_eq!(
+            live.pending_chat_labels.get(&("l-gone".to_owned(), DM.to_owned())),
+            Some(&false),
+            "the toggle stays pending, rebased onto the rebuilt standing"
+        );
+        assert_eq!(
+            *replaces.lock().unwrap(),
+            vec![(vec!["l-kept".to_owned()], Vec::new())],
+            "the archive replace takes the snapshot as filed"
+        );
+        // The omitted toggle settling as a success does
+        // not resurrect the orphan, in the mirror or
+        // the archive, while its definition stays gone.
+        live.apply_wire_event(WireEvent::ChatLabelChanged {
+            label_id: "l-gone".to_owned(),
+            chat_jid: DM.to_owned(),
+            labeled: true,
+        });
+        assert!(!tagged(&live, "l-gone"), "a settled orphan toggle files nothing");
+        assert!(
+            !live.pending_chat_labels.contains_key(&("l-gone".to_owned(), DM.to_owned())),
+            "the settled toggle leaves the pending set"
+        );
+        assert!(
+            chat_writes.lock().unwrap().is_empty(),
+            "no archive association write for the orphan"
+        );
+        // The other omitted toggle failing rolls back
+        // onto the rebuilt standing, absence, and
+        // resurrects nothing either.
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::SetChat {
+                label_id: "l-gone2".to_owned(),
+                chat_jid: DM.to_owned(),
+                labeled: true,
+            },
+            message: "toggle failed".to_owned(),
+        });
+        assert!(!tagged(&live, "l-gone2"), "the rollback lands on absence");
+        assert!(
+            !live.pending_chat_labels.contains_key(&("l-gone2".to_owned(), DM.to_owned())),
+            "the failed toggle leaves the pending set"
+        );
+        // A later rebuild files the third label and
+        // its association again while its toggle is
+        // still in flight: the suppressed absence does
+        // not repaint over the snapshot standing, and
+        // the settle then files as usual.
+        live.apply_wire_event(WireEvent::LabelsRebuilt {
+            labels: vec![
+                backend::LiveLabel {
+                    id: "l-kept".to_owned(),
+                    name: "Kept".to_owned(),
+                    color: 2,
+                    predefined_id: None,
+                    list_type: Some(5),
+                },
+                backend::LiveLabel {
+                    id: "l-gone3".to_owned(),
+                    name: "Gone three".to_owned(),
+                    color: 2,
+                    predefined_id: None,
+                    list_type: Some(5),
+                },
+            ],
+            chat_labels: vec![("l-gone3".to_owned(), DM.to_owned())],
+        });
+        assert!(tagged(&live, "l-gone3"), "the refiled association stands");
+        assert!(
+            live.labels().iter().any(|label| label.id == "l-gone3"),
+            "the refiled definition stands"
+        );
+        live.apply_wire_event(WireEvent::ChatLabelChanged {
+            label_id: "l-gone3".to_owned(),
+            chat_jid: DM.to_owned(),
+            labeled: true,
+        });
+        assert!(tagged(&live, "l-gone3"), "the settle files with its definition back");
+        assert_eq!(
+            *chat_writes.lock().unwrap(),
+            vec![("l-gone3".to_owned(), DM.to_owned(), true)],
+            "only the refiled settle writes the archive"
+        );
     }
 
     #[test]
