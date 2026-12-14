@@ -4,7 +4,8 @@
 //! (`crates/app/src/rich_ui/menus.rs` `draw_context_menu`)
 //! row for row, which itself copies the native menu: the
 //! quick-reaction strip paints above these rows, then
-//! Reply, React, Copy text, Edit, Edit event, Cancel event,
+//! Reply, Comment (an announcement post alone), React,
+//! Copy text, Edit, Edit event, Cancel event,
 //! Forward, Star, Pin
 //! message, Message info, Report, Report to admins,
 //! Download, and the Delete form last. Report to admins
@@ -31,6 +32,11 @@ use crate::model::{Message, MessageKind, MessageStatus, Sender};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageMenuRow {
     Reply,
+    /// Comment on one community announcement post,
+    /// arming the composer comment target: the row
+    /// stands only in the announcement group, on a
+    /// post that is not itself a comment.
+    Comment,
     React,
     CopyText,
     Edit,
@@ -72,6 +78,7 @@ impl MessageMenuRow {
     pub fn label_key(self) -> &'static str {
         match self {
             Self::Reply => "menu.reply",
+            Self::Comment => "menu.comment",
             Self::React => "menu.react",
             Self::CopyText => "menu.copy_text",
             Self::Edit => "common.edit",
@@ -129,6 +136,10 @@ pub struct MessageMenuContext {
     /// The message is inside the native edit window and
     /// settled, the shell's `can_edit` verdict.
     pub editable: bool,
+    /// The open chat is a community announcement
+    /// group: the one chat whose posts carry the
+    /// Comment row.
+    pub in_announcement: bool,
 }
 
 /// A system row, never a participant bubble: an
@@ -179,6 +190,18 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     // with the text kind it is not.
     if !context.in_channel && message.kind != MessageKind::Unavailable {
         rows.push(MessageMenuRow::Reply);
+    }
+    // Comment stands beside Reply in the announcement
+    // group alone, on a post: a comment itself, the
+    // undecryptable placeholder and every other chat
+    // carry no row, and the tombstone and system rows
+    // already returned above.
+    if context.in_announcement
+        && !context.in_channel
+        && message.kind != MessageKind::Unavailable
+        && message.comment_parent.is_none()
+    {
+        rows.push(MessageMenuRow::Comment);
     }
     rows.push(MessageMenuRow::React);
     if is_text {
@@ -384,6 +407,38 @@ mod tests {
                 MessageMenuRow::DeleteForMe,
             ]
         );
+    }
+
+    #[test]
+    fn comment_row_stands_only_on_an_announcement_post() {
+        let announcement = MessageMenuContext { in_announcement: true, ..Default::default() };
+        let rows = message_menu_rows(&message(false, MessageKind::Text), announcement);
+        assert_eq!(rows[1], MessageMenuRow::Comment, "beside Reply: {rows:?}");
+        assert_eq!(MessageMenuRow::Comment.label_key(), "menu.comment");
+        // Every other chat carries no Comment row.
+        let rows = message_menu_rows(&message(false, MessageKind::Text), Default::default());
+        assert!(!rows.contains(&MessageMenuRow::Comment));
+        // A comment itself, a tombstone, a system row
+        // and the undecryptable placeholder carry none
+        // even in the announcement group.
+        let mut comment = message(false, MessageKind::Text);
+        comment.comment_parent = Some(MessageId(9));
+        assert!(!message_menu_rows(&comment, announcement).contains(&MessageMenuRow::Comment));
+        let mut tombstone = message(false, MessageKind::Text);
+        tombstone.deleted = true;
+        assert!(!message_menu_rows(&tombstone, announcement).contains(&MessageMenuRow::Comment));
+        for kind in [MessageKind::Notice, MessageKind::Unsupported, MessageKind::Unavailable] {
+            assert!(
+                !message_menu_rows(&message(false, kind), announcement)
+                    .contains(&MessageMenuRow::Comment),
+                "{kind:?}"
+            );
+        }
+        // A channel never carries it either.
+        let channel =
+            MessageMenuContext { in_announcement: true, in_channel: true, ..Default::default() };
+        assert!(!message_menu_rows(&message(false, MessageKind::Text), channel)
+            .contains(&MessageMenuRow::Comment));
     }
 
     #[test]

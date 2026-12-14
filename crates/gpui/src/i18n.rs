@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1830 keys) and the module tables in
+//! this central catalog (1831 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (227
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 575 keys only
+//! keys resolves in both locales, plus 576 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -1319,6 +1319,7 @@ pub const EN: &[(&str, &str)] = &[
     ("locked.too_short", "Use at least 4 characters."),
     ("locked.unlock", "Unlock"),
     ("locked.wrong_code", "That code does not match."),
+    ("menu.comment", "Comment"),
     ("menu.copied", "Message copied"),
     ("menu.copy_text", "Copy text"),
     ("menu.delete_for_everyone", "Delete for everyone"),
@@ -3167,6 +3168,7 @@ pub const ID: &[(&str, &str)] = &[
     ("locked.too_short", "Gunakan minimal 4 karakter."),
     ("locked.unlock", "Buka kunci"),
     ("locked.wrong_code", "Kode tersebut tidak cocok."),
+    ("menu.comment", "Komentar"),
     ("menu.copied", "Pesan disalin"),
     ("menu.copy_text", "Salin teks"),
     ("menu.delete_for_everyone", "Hapus untuk semua orang"),
@@ -3992,7 +3994,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1830, "central catalog key count");
+            assert_eq!(table.len(), 1831, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4006,7 +4008,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (573), with no key in two tables: a duplicate would
+        // (576), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4026,7 +4028,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2057, "1482 egui keys plus 575 GPUI-only");
+        assert_eq!(seen.len(), 2058, "1482 egui keys plus 576 GPUI-only");
     }
 
     #[test]
@@ -5180,7 +5182,11 @@ mod tests {
         // business round: the business tools lane names
         // the check connection and retry keys the catalog
         // already carried (+2), no catalog row added.
-        assert_eq!(checked, 3094, "statically named lookup keys scanned");
+        // 3101 at the community comment lane: the comment
+        // menu row, bar heading and cancel, and the
+        // staged-file and voice refusal sites (+7), one
+        // catalog row added.
+        assert_eq!(checked, 3101, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17644,7 +17650,11 @@ mod tests {
         // the business tools lane check connection and
         // retry key literals (+2) land over keys the
         // catalog already carried, no catalog row added.
-        assert_eq!(checked, 7376, "key-shaped literal sites scanned");
+        // 7386 at the community comment lane: the comment
+        // row, bar and refusal key literals and the new
+        // catalog row in both tables (+10), one catalog
+        // row added.
+        assert_eq!(checked, 7386, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18258,7 +18268,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 575 GPUI-only keys have no file to lock
+        // keys; the 576 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18282,6 +18292,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x4b9d_c655_ff86_5c88, "a table value changed; see the test note");
+        assert_eq!(hash, 0x7fd2_439d_52ba_5f15, "a table value changed; see the test note");
     }
 }
