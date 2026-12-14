@@ -32779,15 +32779,7 @@ fn portrait_ground_theme(theme: Theme, mode: LayoutMode) -> Theme {
     if mode != LayoutMode::Portrait {
         return theme;
     }
-    let mut theme = theme;
-    theme.colors.bg_panel = theme.colors.bg_mobile_ground;
-    if theme.scheme == Scheme::Dark {
-        theme.colors.bg_chat = theme.colors.bg_mobile_ground;
-        theme.colors.bg_panel_alt = theme.colors.panel_step();
-        theme.colors.bg_search = theme.colors.search_step();
-        theme.colors.bubble_in = theme.colors.bg_panel_alt;
-    }
-    theme
+    theme.portrait_ground()
 }
 
 /// The width the panel actually paints at: the caller's

@@ -871,6 +871,35 @@ impl Theme {
         self
     }
 
+    /// The portrait ground derivation: the panel rung takes
+    /// `bg_mobile_ground` (the measured WhatsApp Android
+    /// dark ground; the light panel white), and in the dark
+    /// scheme the chat ground moves with it while the raised
+    /// rung (`bg_panel_alt`) and the search rung re-derive
+    /// from that ground at the desktop step sizes
+    /// (`Colors::panel_step` and `Colors::search_step`), the
+    /// incoming bubble wearing the raised rung. Those
+    /// derived rungs are a ground derivation UNVERIFIED
+    /// against a native phone frame, not a measurement, and
+    /// no native value is claimed for them. Light keeps its
+    /// rungs exactly: its ground is the panel white in both
+    /// shapes, so they already rest on it. The caller decides
+    /// when the portrait ground applies (the true 9:16 mode,
+    /// or a dark panel already standing on the mobile
+    /// ground); re-applying derives the same rungs again,
+    /// never a second step.
+    #[must_use]
+    pub fn portrait_ground(mut self) -> Self {
+        self.colors.bg_panel = self.colors.bg_mobile_ground;
+        if self.scheme == Scheme::Dark {
+            self.colors.bg_chat = self.colors.bg_mobile_ground;
+            self.colors.bg_panel_alt = self.colors.panel_step();
+            self.colors.bg_search = self.colors.search_step();
+            self.colors.bubble_in = self.colors.bg_panel_alt;
+        }
+        self
+    }
+
     /// Whether this theme paints the dark scheme.
     #[must_use]
     pub const fn is_dark(self) -> bool {
@@ -1093,6 +1122,38 @@ mod tests {
             let search = (mobile.search_step().hex >> shift) & 0xff;
             assert!(ground < raised && raised < search, "rungs ascend per channel");
         }
+    }
+
+    #[test]
+    fn portrait_ground_derives_the_rungs_the_call_sites_painted() {
+        // The five rungs the duplicated derivations moved,
+        // pinned at the values they painted before the move:
+        // panel, chat, raised, search and the incoming
+        // bubble. The raised, search and bubble tones are
+        // ground derivations, UNVERIFIED against a native
+        // phone frame.
+        let rungs = |theme: Theme| {
+            (
+                theme.colors.bg_panel.hex,
+                theme.colors.bg_chat.hex,
+                theme.colors.bg_panel_alt.hex,
+                theme.colors.bg_search.hex,
+                theme.colors.bubble_in.hex,
+            )
+        };
+        let portrait = Theme::dark().portrait_ground();
+        assert_eq!(rungs(portrait), (0x0b_1014, 0x0b_1014, 0x1a_1f22, 0x24_282c, 0x1a_1f22));
+        // Re-applying derives the same rungs, never a second
+        // step, and no rung outside the five moves.
+        assert_eq!(portrait.portrait_ground().colors, portrait.colors);
+        assert_eq!(portrait.colors.bg_app, Theme::dark().colors.bg_app);
+        assert_eq!(portrait.colors.bubble_out, Theme::dark().colors.bubble_out);
+        // Light keeps its table exactly, and the non-color
+        // tokens ride through untouched.
+        assert_eq!(Theme::light().portrait_ground().colors, Theme::light().colors);
+        let scaled = Theme::dark().scaled(1.25);
+        assert_eq!(scaled.portrait_ground().spacing, scaled.spacing);
+        assert_eq!(scaled.portrait_ground().radius, scaled.radius);
     }
 
     #[test]
