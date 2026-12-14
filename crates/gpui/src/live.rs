@@ -4133,6 +4133,13 @@ impl LiveBackend {
     /// latch sets whether or not the link stands yet
     /// and the handover itself gates on the link.
     fn note_sync_completed(&mut self) {
+        // A sync report stranded behind log out is
+        // not bootstrap evidence for the next
+        // session: the latch stays down until the
+        // relink's own sync completes.
+        if self.logged_out {
+            return;
+        }
         self.link_previews_synced_once = true;
         self.handover_link_previews();
         self.request_labels_rebuild();
@@ -18484,6 +18491,7 @@ impl BackendPort for LiveBackend {
             }
             if settings.link_previews != live.settings.link_previews
                 && live.link_previews_synced_once
+                && !live.logged_out
             {
                 // Before the first completed sync the
                 // patch cannot land; the marker stays
@@ -31427,6 +31435,34 @@ mod tests {
         device_only.enter_to_send = !device_only.enter_to_send;
         live.update_settings(device_only).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0);
+
+        // A stray sync report behind log out does
+        // not latch, and the link-preview toggle
+        // applies as a device seed without dispatch
+        // or a synced marker; the relink handover
+        // sends it once.
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        live.drain_events();
+        let mut toggled = live.settings();
+        toggled.link_previews = !toggled.link_previews;
+        let link_value = toggled.link_previews;
+        live.update_settings(toggled).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no link-preview dispatch while logged out");
+        assert_eq!(live.settings().link_previews, link_value, "the seed applies");
+        assert_ne!(
+            live.link_previews_synced,
+            Some(link_value),
+            "no synced marker without a dispatch"
+        );
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetLinkPreviews { enabled }) if enabled == link_value
+        ));
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the handover sends once");
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
 
         // A pending record stranded by an earlier
         // session fails at the relink, and the new
