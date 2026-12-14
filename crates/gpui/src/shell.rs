@@ -25372,6 +25372,13 @@ impl Shell {
             return;
         }
 
+        // A pointer-opened menu with no highlight leaves
+        // Tab, Shift+Tab, Home and End to the surface
+        // behind it, the egui menu rule: the menu state
+        // answers None for those keys and the press
+        // falls through to the chat-list walk and the
+        // focus registry below instead of being held.
+        let mut menu_fallthrough = false;
         let menu = if top_layer == Some(EscapeLayer::Menu) { self.menu } else { None };
         if let Some(kind) = menu {
             if let Some(nav) = nav {
@@ -25483,7 +25490,8 @@ impl Shell {
                     }
                 }
                 let items = self.menu_items(kind);
-                match self.menu_state.handle_key(&items, nav) {
+                let outcome = self.menu_state.handle_key(&items, nav);
+                match outcome {
                     primitives::MenuOutcome::Picked(index) => self.on_menu_pick(index, cx),
                     primitives::MenuOutcome::Closed => {
                         self.close_menu();
@@ -25500,9 +25508,15 @@ impl Shell {
                     primitives::MenuOutcome::None => {}
                 }
                 self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
-                cx.stop_propagation();
+                if menu_none_falls_through(nav, outcome) {
+                    menu_fallthrough = true;
+                } else {
+                    cx.stop_propagation();
+                    return;
+                }
+            } else {
+                return;
             }
-            return;
         }
 
         // The header kebab and selection bar answer Enter
@@ -25660,11 +25674,14 @@ impl Shell {
         // itself paints, so a standing chat-list focus
         // stop never walks, opens, toggles or menus a
         // row behind a picker, menu or dialog, nor off
-        // the single-pane conversation page.
+        // the single-pane conversation page. The one
+        // exception is Home and End falling through a
+        // pointer-opened menu with no highlight, which
+        // keep their list meaning while the menu stands.
         let modifiers = event.keystroke.modifiers;
         let bare = !modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
         if self.destination == Destination::Chats
-            && top_layer.is_none()
+            && (top_layer.is_none() || (menu_fallthrough && matches!(key, "home" | "end")))
             && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
             && ((bare
                 && self.focus_stop.as_deref() == Some("chat-list")
@@ -26002,7 +26019,7 @@ impl Shell {
                 }
                 "tab"
                     if answers
-                        && (tab_registry_answers(top_layer)
+                        && (tab_registry_answers(top_layer, menu_fallthrough)
                             || top_layer == Some(EscapeLayer::PhotoEditor)) =>
                 {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
@@ -26164,8 +26181,11 @@ impl Shell {
         // standing, for the reason above: a layer whose
         // handler did not already take the press holds it
         // instead of landing focus behind its backdrop.
+        // Tab falling through a pointer-opened menu with
+        // no highlight is the exception: the menu never
+        // took the press, so the surface order stands.
         if key == "tab" {
-            if tab_registry_answers(top_layer) {
+            if tab_registry_answers(top_layer, menu_fallthrough) {
                 self.walk_focus(event.keystroke.modifiers.shift, cx);
             }
             cx.stop_propagation();
@@ -32903,6 +32923,20 @@ fn text_target_answers(
         && text_target_layer(target, about_dialog_open, channels_emoji_open) == top_layer
 }
 
+/// Whether a menu press the menu state left untouched
+/// falls through to the surface behind the menu. Only
+/// Tab, Shift+Tab, Home and End do, and only on a
+/// `None` outcome, which the menu state answers while
+/// no highlight stands: those keys keep their surface
+/// meaning behind a pointer-opened menu, the egui
+/// `menus_nav` rule. Every other untouched press
+/// stays held, Enter with no highlight and Right on a
+/// standing highlight, the submenu key, included.
+fn menu_none_falls_through(nav: NavKey, outcome: primitives::MenuOutcome) -> bool {
+    outcome == primitives::MenuOutcome::None
+        && matches!(nav, NavKey::Tab | NavKey::BackTab | NavKey::Home | NavKey::End)
+}
+
 /// Whether Tab walks the focus registry now. The
 /// registry names the rail, the standing panel, the
 /// conversation and the composer, so a walk under any
@@ -32914,9 +32948,12 @@ fn text_target_answers(
 /// handler walks them, so Tab answers there too, the
 /// registry holding only the debug stops under the
 /// inspector and the dialog trap scoping the export
-/// pair.
-fn tab_registry_answers(top_layer: Option<EscapeLayer>) -> bool {
+/// pair. A Tab the standing menu left untouched falls
+/// through the same way, the menu layer alone: the
+/// press was never the menu's to hold.
+fn tab_registry_answers(top_layer: Option<EscapeLayer>, menu_fallthrough: bool) -> bool {
     matches!(top_layer, None | Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport))
+        || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
 }
 
 /// The inspector severity choice's focus stop id, the
@@ -43991,6 +44028,39 @@ mod tests {
     }
 
     #[test]
+    fn menu_none_fallthrough_keeps_surface_keys_only() {
+        use primitives::MenuOutcome;
+        // Tab, Shift+Tab, Home and End the menu state
+        // left untouched keep their surface meaning
+        // behind a pointer-opened menu.
+        for nav in [NavKey::Tab, NavKey::BackTab, NavKey::Home, NavKey::End] {
+            assert!(menu_none_falls_through(nav, MenuOutcome::None), "{nav:?} must fall through");
+            // Once a highlight stands the menu answers
+            // the same keys itself and holds the press.
+            assert!(!menu_none_falls_through(nav, MenuOutcome::Highlighted));
+            assert!(!menu_none_falls_through(nav, MenuOutcome::Picked(0)));
+            assert!(!menu_none_falls_through(nav, MenuOutcome::Closed));
+        }
+        // Every other untouched press stays held:
+        // Enter with no highlight, Right on a standing
+        // highlight, typeahead and the remaining keys
+        // never reach the surface behind the menu.
+        for nav in [
+            NavKey::Activate,
+            NavKey::Right,
+            NavKey::Left,
+            NavKey::Up,
+            NavKey::Down,
+            NavKey::PageUp,
+            NavKey::PageDown,
+            NavKey::Escape,
+            NavKey::Char('a'),
+        ] {
+            assert!(!menu_none_falls_through(nav, MenuOutcome::None), "{nav:?} must hold");
+        }
+    }
+
+    #[test]
     fn tab_registry_and_composer_hold_under_covering_layers() {
         use EscapeLayer::*;
         // Tab walks the registry only with no deferred
@@ -44000,9 +44070,9 @@ mod tests {
         // inspector and export dialog walk the registry
         // themselves, their stops scoped to the debug
         // surfaces at rebuild.
-        assert!(tab_registry_answers(None));
-        assert!(tab_registry_answers(Some(DebugInspector)));
-        assert!(tab_registry_answers(Some(DebugExport)));
+        assert!(tab_registry_answers(None, false));
+        assert!(tab_registry_answers(Some(DebugInspector), false));
+        assert!(tab_registry_answers(Some(DebugExport), false));
         for top in [
             AboutDialog,
             MessageInfo,
@@ -44024,8 +44094,17 @@ mod tests {
             ChannelsEmoji,
             EmojiPanel,
         ] {
-            assert!(!tab_registry_answers(Some(top)), "tab must hold under {top:?}");
+            assert!(!tab_registry_answers(Some(top), false), "tab must hold under {top:?}");
+            // A menu fallthrough opens the registry
+            // under the menu layer alone, never under
+            // any other covering layer.
+            assert_eq!(
+                tab_registry_answers(Some(top), true),
+                top == Menu,
+                "menu fallthrough must stay narrow under {top:?}"
+            );
         }
+        assert!(tab_registry_answers(None, true));
         // The composer answers uncovered and under its
         // own emoji panel and attach menu, and holds
         // under every other layer, a call stage or an
