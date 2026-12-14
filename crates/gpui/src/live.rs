@@ -3532,6 +3532,7 @@ impl LiveBackend {
                         forwarding_score: cached.map_or(0, |message| message.forwarding_score),
                         deleted: false,
                         reply_to: None,
+                        comment_parent: None,
                         quoted_sender: None,
                         quoted_body: None,
                         reactions: Vec::new(),
@@ -8370,6 +8371,7 @@ impl LiveBackend {
             deleted: self.messages.get(&key).is_some_and(|message| message.deleted)
                 || archive_flags.is_some_and(|flags| flags & 4 != 0),
             reply_to,
+            comment_parent: None,
             quoted_sender: live.quoted_sender.clone(),
             // A loaded original that stands deleted or
             // view-once states no excerpt here; the bubble
@@ -10656,6 +10658,7 @@ impl LiveBackend {
             forwarding_score: 0,
             deleted: false,
             reply_to: None,
+            comment_parent: None,
             quoted_sender: None,
             quoted_body: None,
             reactions: Vec::new(),
@@ -11615,6 +11618,7 @@ impl BackendPort for LiveBackend {
             forwarding_score: 0,
             deleted: false,
             reply_to: quote.as_ref().map(|(target, _, _, _)| *target),
+            comment_parent: None,
             quoted_sender: quote.as_ref().map(|(_, sender, _, _)| sender.clone()),
             quoted_body: quote.as_ref().map(|(_, _, _, excerpt)| excerpt.clone()),
             reactions: Vec::new(),
@@ -13084,6 +13088,7 @@ impl BackendPort for LiveBackend {
                         forwarding_score: live.forwarding_score,
                         deleted: false,
                         reply_to: None,
+                        comment_parent: None,
                         quoted_sender: None,
                         quoted_body: None,
                         reactions: Vec::new(),

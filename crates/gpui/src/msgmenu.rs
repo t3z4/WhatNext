@@ -336,6 +336,7 @@ mod tests {
             forwarding_score: 0,
             deleted: false,
             reply_to: None,
+            comment_parent: None,
             quoted_sender: None,
             quoted_body: None,
             reactions: Vec::new(),
