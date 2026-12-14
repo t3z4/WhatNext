@@ -1950,15 +1950,75 @@ mod tests {
         // bare: a role would nest its children inside a
         // control, and any name or state would be dropped
         // silently because `apply` stamps nothing on it.
-        let mut node = A11y::container();
-        node.role = Some(Role::Button);
-        assert_eq!(node.validate(), vec![A11yIssue::ContainerCarriesState]);
-        let mut node = A11y::container();
-        node.label = Some("Priority".to_owned());
-        assert_eq!(node.validate(), vec![A11yIssue::ContainerCarriesState]);
-        let mut node = A11y::container();
-        node.hidden = true;
-        assert_eq!(node.validate(), vec![A11yIssue::ContainerCarriesState]);
+        // Every field besides `container` itself gets its
+        // own case below, so dropping any one check from
+        // `validate` fails exactly that field's case.
+        // Explicit off and empty values count as carried
+        // state too: `apply` would drop them just as
+        // silently as an on value. The exhaustive literal
+        // is the field census: adding a field to `A11y`
+        // stops this test compiling until the new field
+        // is named here and given a case of its own.
+        let bare = A11y {
+            role: None,
+            label: None,
+            description: None,
+            accessibility_id: None,
+            keyshortcuts: None,
+            hidden: false,
+            container: true,
+            active_descendant: false,
+            selected: None,
+            expanded: None,
+            toggled: None,
+            disabled: None,
+            value: None,
+            placeholder: None,
+            numeric: None,
+            orientation: None,
+            level: None,
+            position_in_set: None,
+            size_of_set: None,
+            modal: None,
+            live: None,
+            live_atomic: None,
+        };
+        assert!(bare.validate().is_empty());
+        type Carry = fn(&mut A11y);
+        let cases: [(&str, Carry); 21] = [
+            ("role", |node| node.role = Some(Role::Button)),
+            ("label", |node| node.label = Some(String::new())),
+            ("description", |node| node.description = Some(String::new())),
+            ("accessibility_id", |node| node.accessibility_id = Some(String::new())),
+            ("keyshortcuts", |node| node.keyshortcuts = Some(String::new())),
+            ("hidden", |node| node.hidden = true),
+            ("active_descendant", |node| node.active_descendant = true),
+            ("selected", |node| node.selected = Some(false)),
+            ("expanded", |node| node.expanded = Some(false)),
+            ("toggled", |node| node.toggled = Some(TriState::Off)),
+            ("disabled", |node| node.disabled = Some(false)),
+            ("value", |node| node.value = Some(String::new())),
+            ("placeholder", |node| node.placeholder = Some(String::new())),
+            ("numeric", |node| {
+                node.numeric = Some(NumericValue { value: 0.0, min: 0.0, max: 0.0, step: None });
+            }),
+            ("orientation", |node| node.orientation = Some(Axis::Horizontal)),
+            ("level", |node| node.level = Some(0)),
+            ("position_in_set", |node| node.position_in_set = Some(0)),
+            ("size_of_set", |node| node.size_of_set = Some(0)),
+            ("modal", |node| node.modal = Some(false)),
+            ("live", |node| node.live = Some(LiveRegion::Off)),
+            ("live_atomic", |node| node.live_atomic = Some(false)),
+        ];
+        for (field, carry) in cases {
+            let mut node = bare.clone();
+            carry(&mut node);
+            assert_eq!(
+                node.validate(),
+                vec![A11yIssue::ContainerCarriesState],
+                "container carrying {field}"
+            );
+        }
     }
 
     #[test]
