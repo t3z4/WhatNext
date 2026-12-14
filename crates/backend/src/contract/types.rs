@@ -1012,13 +1012,19 @@ pub struct LiveChat {
     /// timer from the wire: a message arrival, a channel row
     /// and a direct-chat row file `0`, and so does group
     /// metadata whose ephemeral node was absent or empty,
-    /// where the response simply did not say. A filed `0` is
-    /// therefore not proof the timer is off (an explicit
-    /// expiration of `0`, and a history payload with no
-    /// expiration, file the same value), so the app keeps the
-    /// timer it already knows across any upsert filing `0`.
-    /// Only a reported nonzero expiration, the archive, and
-    /// [`BackendEvent::DisappearingChanged`] move the timer.
+    /// where the response simply did not say. The merge
+    /// therefore splits on `from_history`: a non-history
+    /// upsert filing `0` is not proof the timer is off (an
+    /// explicit expiration of `0` files the same value as an
+    /// unreported timer), so the app keeps the timer it
+    /// already knows across it, while a history upsert
+    /// carries the payload's timer whole, so its `0`,
+    /// explicit or from a payload with no expiration, clears
+    /// the known timer. Only a reported nonzero expiration,
+    /// the archive, a history upsert, and
+    /// [`BackendEvent::DisappearingChanged`] move the timer,
+    /// and only `DisappearingChanged` reports an
+    /// authoritative off outside that history seed.
     pub ephemeral_secs: u32,
     /// Muted (notifications silenced), as persisted in the
     /// archive. Like the timer, a message-arrival upsert does

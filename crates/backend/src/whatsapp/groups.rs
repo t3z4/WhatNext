@@ -144,10 +144,12 @@ pub(super) fn participant_refusals(
 /// an absent ephemeral node (`None` settings) and a present
 /// but empty node (no expiration) both mean the response did
 /// not say, so both file `0` rather than inventing a value.
-/// A filed `0` is not proof the timer is off (an explicit
-/// expiration of `0` files the same value); the app keeps
-/// the timer it already knows across such an upsert, and an
-/// authoritative off arrives through
+/// A filed `0` in such a non-history upsert is not proof
+/// the timer is off (an explicit expiration of `0` files
+/// the same value as an unreported timer); the app keeps
+/// the timer it already knows across it, while a history
+/// upsert filing `0` clears the known timer, and outside
+/// that history seed an authoritative off arrives through
 /// [`BackendEvent::DisappearingChanged`].
 pub(super) fn group_ephemeral_secs(
     ephemeral: Option<&whatsapp_rust::GroupEphemeralSettings>,
