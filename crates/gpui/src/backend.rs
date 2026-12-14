@@ -49,6 +49,7 @@
 //! | group requests / reported / label / history | wire `FetchJoinRequests` and `ReviewJoinRequest` answered by `JoinRequests`, `FetchReportedMessages` answered by `ReportedMessages` / `ReportedMessagesFailed`, `ReportMessageToAdmins` settled by its answer pair, `SetOwnMemberLabel` settled by `MemberLabelSet` / `MemberLabelFailed` with `MemberLabelChanged` following other devices, `AddGroupParticipantsWithHistory` and `RetryGroupHistoryShare` settled by `GroupHistoryReported` (the retryable failure standing on the record); the demo applies each locally over seeded requests and reports |
 //! | chat report | wire `ReportSpam` over the chat's latest incoming message, the egui dock rule |
 //! | community actions | wire `CreateCommunity`, subgroup create/join, link/unlink, member remove/promote/demote, invite fetch/reset, deactivate, exit as `LeaveGroup` on the parent; settled by their answer events, failures roll the optimistic half back |
+//! | community comment | wire `SendComment` naming the parent post (its protocol id, author and own flag resolved at send time, the egui comment target); the demo files the parented echo at once, the live half is not wired yet and the default refuses |
 //! | poll / event send | wire `CreatePoll` / `CreateEvent` from the attach drafts; received polls and events carry their standing on the model, vote / RSVP / edit dispatch first with whole rollback on their failure events |
 //! | media / location / contact send | wire `SendMedia` / `SendLocation` / `SendContact`, minted id and `Sending` echo live |
 //! | forward / download | wire `ForwardMessage` (dispatch only, no optimistic copy) / `DownloadMedia` answered by `MediaSaved` / `MediaDownloadFailed` |
@@ -2158,6 +2159,34 @@ pub trait BackendPort {
         reply_to: Option<MessageId>,
         mentions: &[String],
     ) -> BackendResult<MessageId>;
+
+    /// Sends a text comment on one post of a community
+    /// announcement group, the wire `SendComment`: a
+    /// channel comment threaded under `parent`, never
+    /// an ordinary message in the chat and never a
+    /// quote of the post. The chat must be a community
+    /// announcement group and `parent` a post standing
+    /// in that same chat; anything else refuses whole,
+    /// with no fallback to a plain send, the egui
+    /// armed-target gate. The returned id names the
+    /// local echo, the `send_message` rule: the wire
+    /// comment send accepts no caller-minted protocol
+    /// id, so live files its `Sending` echo under a
+    /// minted id, hands that id over as the command's
+    /// `send_id` for the failure answer alone, and
+    /// binds the echo to the library-assigned id when
+    /// the confirmation names it as its `echo_id`, the
+    /// egui comment echo discipline. The demo files
+    /// the echo settled at once, parented on
+    /// [`Message::comment_parent`]. The default refuses.
+    fn send_comment(
+        &mut self,
+        _chat_id: ChatId,
+        _parent: MessageId,
+        _body: &str,
+    ) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("send comment"))
+    }
 
     /// Re-dispatches the send behind one failed own
     /// echo, the egui `resend_failed_message`: the
@@ -5024,6 +5053,40 @@ impl BackendPort for DemoBackend {
         Ok(id)
     }
 
+    fn send_comment(
+        &mut self,
+        chat_id: ChatId,
+        parent: MessageId,
+        body: &str,
+    ) -> BackendResult<MessageId> {
+        self.require_chat(chat_id)?;
+        if body.trim().is_empty() {
+            return Err(BackendError::EmptyMessage);
+        }
+        // Only a community announcement group takes a
+        // comment; a plain group, a subgroup or a
+        // direct chat refuses by name instead of
+        // filing an ordinary message.
+        if !self.model.is_announcement_chat(chat_id) {
+            return Err(BackendError::Invalid(
+                "Comments belong to a community announcement group.",
+            ));
+        }
+        match self.model.message(parent) {
+            Some(post) if post.chat_id == chat_id => {}
+            _ => return Err(BackendError::UnknownMessage(parent)),
+        }
+        let had_draft = !self.model.draft(chat_id).is_empty();
+        let id =
+            self.model.send_comment_to(chat_id, parent, body).ok_or(BackendError::EmptyMessage)?;
+        if had_draft {
+            self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
+        }
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
+        self.push_chat_upsert(chat_id);
+        Ok(id)
+    }
+
     fn resend_failed_message(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         // The demo echo settles at once, the demo send
@@ -7418,6 +7481,72 @@ mod tests {
         );
         assert!(backend.drain_events().is_empty());
         assert_eq!(backend.model(), &DemoModel::demo());
+    }
+
+    #[test]
+    fn send_comment_echoes_parented_under_its_post() {
+        let mut backend = DemoBackend::demo();
+        backend.create_community("Morning Class", None).unwrap();
+        let announcement = backend.communities()[0].announcement_chat.unwrap();
+        let post = backend.send_message(announcement, "Hall booking is open.", None, &[]).unwrap();
+        backend.drain_events();
+        let id = backend.send_comment(announcement, post, "  First comment.  ").unwrap();
+        // The returned id is the echo's own, never the
+        // parent post's.
+        assert_ne!(id, post);
+        let events = backend.drain_events();
+        assert_eq!(events[0], BackendEvent::MessageSent { chat_id: announcement, message_id: id });
+        assert!(matches!(events[1], BackendEvent::ChatUpserted(_)));
+        let sent =
+            backend.messages(announcement).unwrap().into_iter().find(|m| m.id == id).unwrap();
+        assert_eq!(sent.body, "First comment.");
+        assert_eq!(sent.sender, Sender::Me);
+        assert_eq!(sent.status, MessageStatus::Sent);
+        assert_eq!(sent.comment_parent, Some(post));
+        // Threaded under the post, not quoting it.
+        assert_eq!(sent.reply_to, None);
+        assert_eq!(sent.quoted_body, None);
+    }
+
+    #[test]
+    fn send_comment_outside_an_announcement_group_is_refused() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // A plain group and a direct chat refuse by
+        // name, and no ordinary message files instead.
+        for (chat_id, parent) in [(ChatId(2), MessageId(6)), (ChatId(1), MessageId(1))] {
+            assert_eq!(
+                backend.send_comment(chat_id, parent, "first"),
+                Err(BackendError::Invalid("Comments belong to a community announcement group."))
+            );
+        }
+        assert_eq!(
+            backend.send_comment(ChatId(99), MessageId(1), "first"),
+            Err(BackendError::UnknownChat(ChatId(99)))
+        );
+        assert!(backend.drain_events().is_empty());
+        assert_eq!(backend.model(), &DemoModel::demo());
+        // Inside an announcement group, a parent from
+        // another chat, a missing parent and a blank
+        // body refuse the same honest way.
+        backend.create_community("Morning Class", None).unwrap();
+        let announcement = backend.communities()[0].announcement_chat.unwrap();
+        let post = backend.send_message(announcement, "Hall booking is open.", None, &[]).unwrap();
+        backend.drain_events();
+        assert_eq!(
+            backend.send_comment(announcement, MessageId(6), "wrong chat"),
+            Err(BackendError::UnknownMessage(MessageId(6)))
+        );
+        assert_eq!(
+            backend.send_comment(announcement, MessageId(99), "gone"),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+        assert_eq!(
+            backend.send_comment(announcement, post, "   "),
+            Err(BackendError::EmptyMessage)
+        );
+        assert!(backend.drain_events().is_empty());
+        assert_eq!(backend.messages(announcement).unwrap().len(), 1);
     }
 
     #[test]

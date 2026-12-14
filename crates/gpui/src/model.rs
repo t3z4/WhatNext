@@ -665,6 +665,18 @@ pub struct Message {
     /// body and media are gone, the core `deleted` flag.
     pub deleted: bool,
     pub reply_to: Option<MessageId>,
+    /// For a community announcement comment: the post
+    /// this message comments on, in the same chat, the
+    /// core `Message.comment_parent` whole (the wire
+    /// `LiveMessage.comment_parent_id` resolved into
+    /// this chat's message id space, the `reply_to`
+    /// resolution). A comment is threaded under its
+    /// post, not a free-standing chat message and not
+    /// a quote: `reply_to` stays `None` for it, and
+    /// any quote header a surface paints is borrowed
+    /// display, never this linkage. `None` for every
+    /// message that is not a comment.
+    pub comment_parent: Option<MessageId>,
     /// Quoted sender display name as the wire stated it
     /// (`quoted_sender`); `None` when the quote names
     /// nobody or there is no quote. Surfaces resolve the
@@ -793,6 +805,7 @@ impl Message {
             forwarding_score: 0,
             deleted: false,
             reply_to: None,
+            comment_parent: None,
             quoted_sender: None,
             quoted_body: None,
             reactions: Vec::new(),
@@ -3117,6 +3130,44 @@ impl DemoModel {
         Some(id)
     }
 
+    /// Whether `chat_id` is a community announcement
+    /// (parent) group: the only chat a comment may
+    /// land in, the egui armed-target gate. A plain
+    /// group, a subgroup and a direct chat are not,
+    /// however group-like they read.
+    #[must_use]
+    pub fn is_announcement_chat(&self, chat_id: ChatId) -> bool {
+        self.communities.iter().any(|community| community.announcement_chat == Some(chat_id))
+    }
+
+    /// [`DemoModel::send_message_to`] as a comment on
+    /// one announcement post: the chat must be a
+    /// community announcement group and the parent a
+    /// message standing in that same chat, or nothing
+    /// files. The echo carries the parent linkage on
+    /// `comment_parent` alone, the egui comment echo:
+    /// no quote pair rides it, because a comment is
+    /// threaded under its post, not quoting it.
+    pub fn send_comment_to(
+        &mut self,
+        chat_id: ChatId,
+        parent: MessageId,
+        body: &str,
+    ) -> Option<MessageId> {
+        let body = body.trim();
+        if body.is_empty() || !self.is_announcement_chat(chat_id) {
+            return None;
+        }
+        if self.message(parent).is_none_or(|post| post.chat_id != chat_id) {
+            return None;
+        }
+        let id = self.send_typed_to(chat_id, MessageKind::Text, body, None, false)?;
+        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+            message.comment_parent = Some(parent);
+        }
+        Some(id)
+    }
+
     /// Appends an outgoing message of a named kind: the
     /// media, location and contact sends file through here
     /// the way text files through
@@ -4896,6 +4947,44 @@ mod tests {
         assert_eq!(model.send_reply_to(ChatId(1), "wrong chat", Some(MessageId(6))), None);
         assert_eq!(model.messages_for(ChatId(1)).len(), before);
         assert_eq!(model.send_reply_to(ChatId(1), "gone", Some(MessageId(99))), None);
+    }
+
+    #[test]
+    fn comment_send_files_parented_echo_and_refuses_other_chats() {
+        let mut model = DemoModel::demo();
+        // No seeded community carries an announcement
+        // chat, so a plain group post takes no comment
+        // and the refusal files nothing.
+        assert!(!model.is_announcement_chat(ChatId(2)));
+        let before = model.messages_for(ChatId(2)).len();
+        assert_eq!(model.send_comment_to(ChatId(2), MessageId(6), "first"), None);
+        assert_eq!(model.messages_for(ChatId(2)).len(), before);
+        // A created community's announcement group is
+        // the one chat a comment lands in.
+        let community = model.create_community("Morning Class", None).unwrap();
+        let announcement = model
+            .communities()
+            .iter()
+            .find(|c| c.id == community)
+            .and_then(|c| c.announcement_chat)
+            .unwrap();
+        assert!(model.is_announcement_chat(announcement));
+        let post = model.send_message_to(announcement, "Hall booking is open.").unwrap();
+        let id = model.send_comment_to(announcement, post, "  Count me in.  ").unwrap();
+        let sent = model.message(id).unwrap();
+        assert_eq!(sent.body, "Count me in.");
+        assert_eq!(sent.comment_parent, Some(post));
+        // Threaded, not quoting: no reply pair rides it.
+        assert_eq!(sent.reply_to, None);
+        assert_eq!(sent.quoted_sender, None);
+        assert_eq!(sent.quoted_body, None);
+        // A parent outside the announcement chat, a
+        // missing parent and a blank body file nothing.
+        let before = model.messages_for(announcement).len();
+        assert_eq!(model.send_comment_to(announcement, MessageId(6), "wrong chat"), None);
+        assert_eq!(model.send_comment_to(announcement, MessageId(99), "gone"), None);
+        assert_eq!(model.send_comment_to(announcement, post, "   "), None);
+        assert_eq!(model.messages_for(announcement).len(), before);
     }
 
     #[test]
