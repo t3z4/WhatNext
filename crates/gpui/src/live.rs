@@ -782,6 +782,7 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.auto_download_videos != b.auto_download_videos
         || a.auto_download_documents != b.auto_download_documents
         || a.link_previews != b.link_previews
+        || a.read_receipts != b.read_receipts
         || a.default_ephemeral_secs != b.default_ephemeral_secs
         || a.chat_doodle != b.chat_doodle
         || a.font_size_points != b.font_size_points
@@ -883,6 +884,10 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     settings.auto_download_documents =
         MediaAutoDownload::from_key(doc["auto_download_documents"].as_str());
     settings.link_previews = doc["link_previews"].as_bool().unwrap_or(true);
+    // The read-receipts standing the egui loader
+    // restores, defaulting on when no value stands; a
+    // fetched privacy state then adopts over it.
+    settings.read_receipts = doc["read_receipts"].as_bool().unwrap_or(true);
     settings.default_ephemeral_secs = match doc["default_ephemeral_secs"].as_u64() {
         Some(secs) if core::model::EPHEMERAL_OPTIONS.contains(&(secs as u32)) => secs as u32,
         _ => 0,
@@ -972,6 +977,7 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["auto_download_videos"] = serde_json::json!(settings.auto_download_videos.key());
     doc["auto_download_documents"] = serde_json::json!(settings.auto_download_documents.key());
     doc["link_previews"] = serde_json::json!(settings.link_previews);
+    doc["read_receipts"] = serde_json::json!(settings.read_receipts);
     doc["default_ephemeral_secs"] = serde_json::json!(settings.default_ephemeral_secs);
     doc["chat_doodle"] = serde_json::json!(settings.chat_doodle);
     doc["font_size"] = serde_json::json!(settings.font_size_points);
@@ -3000,7 +3006,8 @@ impl LiveBackend {
     /// the other's keys. A missing or malformed document
     /// leaves the defaults standing; account state
     /// (name, about, privacy) is never read from disk,
-    /// it lands from the wire.
+    /// it lands from the wire, apart from the persisted
+    /// read-receipts standing a fetched state adopts over.
     #[must_use]
     pub fn with_settings_file(mut self, path: std::path::PathBuf) -> Self {
         if let Ok(text) = std::fs::read_to_string(&path) {
@@ -10256,8 +10263,22 @@ impl LiveBackend {
                 _ => Privacy::Everyone,
             };
         }
-        if let Some(receipts) = self.privacy.get("readreceipts") {
-            self.settings.read_receipts = receipts != "none";
+        // Only the two spellings the toggle itself
+        // writes are adopted, the egui
+        // `server_read_receipts` rule; any other value
+        // leaves the standing choice alone. An adopted
+        // change persists, so a restart before the next
+        // fetch keeps gating on it.
+        let adopted = match self.privacy.get("readreceipts").map(String::as_str) {
+            Some("all") => Some(true),
+            Some("none") => Some(false),
+            _ => None,
+        };
+        if let Some(on) = adopted {
+            if self.settings.read_receipts != on {
+                self.settings.read_receipts = on;
+                let _ = self.persist_local_settings();
+            }
         }
         let snapshot = self.settings.clone();
         self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
@@ -16320,7 +16341,7 @@ impl BackendPort for LiveBackend {
         if let Err(error) = dispatch(self) {
             if sent.any() {
                 sent.apply(&mut self.settings, &settings);
-                if sent.timer || sent.link_previews {
+                if sent.timer || sent.link_previews || sent.read_receipts {
                     let _ = self.persist_local_settings();
                 }
                 let snapshot = self.settings.clone();
@@ -23102,6 +23123,73 @@ mod tests {
         // Theme is a local preference: stored, no wire command.
         assert_eq!(live.settings().theme, crate::model::Theme::Light);
         assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn read_receipts_standing_persists_and_adopts_like_egui() {
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-read-receipts-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let stored = |path: &std::path::Path| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+        };
+
+        // A document without the key falls back on, the
+        // egui loader rule.
+        std::fs::write(&path, r#"{"theme":"Dark"}"#).unwrap();
+        let (live, cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        assert!(live.settings().read_receipts, "an absent key defaults on");
+
+        // Turning receipts off sends the privacy write
+        // and persists the standing, so a restart before
+        // any privacy fetch still gates on it.
+        let mut changed = live.settings();
+        changed.read_receipts = false;
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, ref value })
+                if category == "readreceipts" && value == "none"
+        ));
+        assert_eq!(stored(&path)["read_receipts"], false);
+        let (fresh, _cmd_rx) = manual();
+        let fresh = fresh.with_settings_file(path.clone());
+        assert!(!fresh.settings().read_receipts, "the off standing survives a restart");
+
+        // A fetched state adopts only the two spellings
+        // the toggle writes, and an adopted change
+        // persists with it.
+        let adopt = |live: &mut LiveBackend, value: &str| {
+            let mut privacy = BTreeMap::new();
+            privacy.insert("readreceipts".to_owned(), value.to_owned());
+            live.apply_wire_event(WireEvent::PrivacyState(privacy));
+        };
+        adopt(&mut live, "all");
+        assert!(live.settings().read_receipts, "all adopts on");
+        assert_eq!(stored(&path)["read_receipts"], true, "the adopted on persists");
+        adopt(&mut live, "contacts");
+        assert!(live.settings().read_receipts, "an unrepresentable value changes nothing");
+        assert_eq!(stored(&path)["read_receipts"], true);
+        adopt(&mut live, "none");
+        assert!(!live.settings().read_receipts, "none adopts off");
+        assert_eq!(stored(&path)["read_receipts"], false, "the adopted off persists");
+        adopt(&mut live, "contact_blacklist");
+        assert!(!live.settings().read_receipts, "an unknown value keeps the off standing");
+        assert_eq!(stored(&path)["read_receipts"], false);
+
+        // A dispatch that fails after the receipts write
+        // left settles and persists exactly that field.
+        live.fail_sends_after.set(Some(1));
+        let mut changed = live.settings();
+        changed.read_receipts = true;
+        changed.profile_name = "Alex T".to_owned();
+        assert!(live.update_settings(changed).is_err(), "the profile dispatch refuses");
+        assert!(live.settings().read_receipts, "the sent receipts value stands");
+        assert_eq!(stored(&path)["read_receipts"], true, "the settled value persists");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
