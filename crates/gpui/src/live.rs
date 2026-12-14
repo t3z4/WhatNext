@@ -2057,6 +2057,17 @@ struct Ids {
 }
 
 impl Ids {
+    /// The id a chat already holds, if any: a removal
+    /// report for a chat this session never named (a
+    /// stray wire event after log-out cleared the maps,
+    /// say) must not mint a fresh id just to announce a
+    /// deletion no surface can hold, the egui rule that
+    /// deleting a chat the roster never held changes
+    /// nothing there.
+    fn known_chat(&self, jid: &str) -> Option<ChatId> {
+        self.chats.get(jid).copied()
+    }
+
     fn chat(&mut self, jid: &str) -> ChatId {
         if let Some(id) = self.chats.get(jid) {
             return *id;
@@ -5180,8 +5191,18 @@ impl LiveBackend {
                 }
                 self.messages.retain(|(chat, _), _| chat != &chat_jid);
                 self.message_meta.retain(|(chat, _), _| chat != &chat_jid);
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::ChatDeleted(chat_id));
+                // The cleanup above runs whole even for a
+                // chat only the archive held, the egui
+                // rule, but the announcement names only
+                // an id this session already minted: a
+                // stray deletion after log-out cleared
+                // the roster and the intern maps emits
+                // nothing and burns no id the relink
+                // roster sequence would then skip.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::ChatDeleted(chat_id));
+                }
             }
             WireEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp } => {
                 // The clearing device's choices bound the
@@ -5232,8 +5253,15 @@ impl LiveBackend {
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::ChatCleared(chat_id));
+                // The same no-mint rule as the deletion
+                // beside it: a clear for a chat this
+                // session never named cleans the mirror
+                // and archive above and announces
+                // nothing.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::ChatCleared(chat_id));
+                }
             }
             WireEvent::ClearChatFailed { chat_jid, message } => {
                 // Nothing was staged locally for the
@@ -22852,6 +22880,59 @@ mod tests {
         assert_eq!(live.messages(relinked_id).unwrap().len(), 1);
         assert_eq!(live.messages(relinked_id).unwrap()[0].body, "back again");
         live.drain_events();
+    }
+
+    #[test]
+    fn stray_chat_deleted_after_log_out_emits_nothing_and_mints_nothing() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // A deletion for the ended account's chat lands
+        // late, after the roster and intern maps
+        // cleared: no surface holds a row for it in
+        // this session, so nothing announces and no
+        // fresh id burns.
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        assert!(live.drain_events().is_empty(), "stray delete announces nothing");
+        assert!(live.ids().chats.is_empty(), "stray delete interns nothing");
+        // The same stray shape for a clear beside it.
+        live.apply_wire_event(WireEvent::ChatCleared {
+            chat_jid: DM.to_owned(),
+            delete_starred: true,
+            last_message_timestamp: None,
+        });
+        assert!(live.drain_events().is_empty(), "stray clear announces nothing");
+        assert!(live.ids().chats.is_empty(), "stray clear interns nothing");
+        // The relink roster takes the very next id in
+        // sequence, exactly as if the strays never
+        // landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        assert_eq!(
+            live.chat_id_for_jid(DM),
+            Some(ChatId(chat_id.0 + 1)),
+            "the id sequence skips nothing for the strays"
+        );
+    }
+
+    #[test]
+    fn unknown_chat_deleted_emits_nothing_and_known_delete_still_announces() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // A deletion for a chat this session never
+        // named cleans up silently and mints no id.
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: GROUP.to_owned() });
+        assert!(live.drain_events().is_empty(), "unknown delete announces nothing");
+        assert_eq!(live.ids().known_chat(GROUP), None, "unknown delete interns nothing");
+        // The known chat's deletion announces exactly
+        // as before, under its standing id.
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        assert_eq!(live.drain_events(), vec![PortEvent::ChatDeleted(chat_id)]);
+        assert!(live.chat(chat_id).is_err(), "the row leaves with the announcement");
     }
 
     #[test]
