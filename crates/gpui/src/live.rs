@@ -65,7 +65,11 @@
 //!   answer replaces the custom subset in the mirror and
 //!   the archive in one step, predefined and system
 //!   labels and message associations untouched, and a
-//!   failed or partial answer changes nothing anywhere. Parked composer drafts
+//!   failed or partial answer changes nothing anywhere.
+//!   The snapshot predates any write dispatched after
+//!   the ask, so such a write stays pending and painted
+//!   over it, its rollback rebased onto the rebuilt
+//!   standing. Parked composer drafts
 //!   persist in the slot settings document under the
 //!   egui `drafts` key, keyed by the egui chat id, and
 //!   restore when the roster names their chat, so a
@@ -1861,6 +1865,17 @@ impl Ids {
 /// them. The wire classification rides along whole: it
 /// is the only honest signal for the custom-list split.
 struct LabelEntry {
+    name: String,
+    color: i32,
+    predefined_id: Option<i32>,
+    list_type: Option<i32>,
+}
+
+/// The painted intent of one pending label save,
+/// captured before a rebuilt set lands so the write
+/// can paint back over the older snapshot.
+struct PendingLabelSave {
+    label_id: String,
     name: String,
     color: i32,
     predefined_id: Option<i32>,
@@ -7617,10 +7632,17 @@ impl LiveBackend {
     /// in the same step. Nothing here tombstones: a
     /// label the rebuild omits is absent, not deleted,
     /// and a later sync report may file it again. The
-    /// rebuilt statement settles in-flight own writes
-    /// for the custom ids it speaks for, the way a sync
-    /// report settles a pending save, so a late failure
-    /// cannot roll the rebuilt truth back.
+    /// snapshot predates every own write dispatched
+    /// after the ask left, so it settles none of them:
+    /// a pending save or chat toggle for a custom id
+    /// the replace speaks for stays painted over the
+    /// snapshot, and its rollback snapshot rebases onto
+    /// the rebuilt standing, so a failure lands on the
+    /// server truth the rebuild filed and the echo of
+    /// a landed write still settles it whole. The
+    /// archive replace takes the snapshot as filed:
+    /// optimistic writes write through only on their
+    /// sync report, never through the rebuild.
     fn apply_labels_rebuilt(
         &mut self,
         labels: &[backend::LiveLabel],
@@ -7640,6 +7662,41 @@ impl LiveBackend {
             .iter()
             .filter(|(label_id, _)| rebuilt_ids.contains(label_id.as_str()))
             .cloned()
+            .collect();
+        // The painted intent of every pending write the
+        // replace speaks for, captured before it lands:
+        // a save or toggle on a standing custom label, or
+        // on an id the rebuilt set carries. A predefined
+        // or system write stands outside the replace and
+        // keeps its pending snapshot untouched.
+        let speaks_for = |id: &str| {
+            rebuilt_ids.contains(id)
+                || self.labels.get(id).is_some_and(|entry| {
+                    Self::is_custom_label(id, entry.predefined_id, entry.list_type)
+                })
+        };
+        let pending_saves: Vec<PendingLabelSave> = self
+            .pending_label_saves
+            .keys()
+            .filter(|id| speaks_for(id))
+            .filter_map(|id| {
+                self.labels.get(id).map(|entry| PendingLabelSave {
+                    label_id: id.clone(),
+                    name: entry.name.clone(),
+                    color: entry.color,
+                    predefined_id: entry.predefined_id,
+                    list_type: entry.list_type,
+                })
+            })
+            .collect();
+        let pending_toggles: Vec<(String, String, bool)> = self
+            .pending_chat_labels
+            .keys()
+            .filter(|(id, _)| speaks_for(id))
+            .map(|(id, chat_jid)| {
+                let painted = self.chat_labels.get(chat_jid).is_some_and(|set| set.contains(id));
+                (id.clone(), chat_jid.clone(), painted)
+            })
             .collect();
         if let Some(archive) = &self.label_archive {
             let definitions: Vec<backend::LiveLabel> =
@@ -7664,14 +7721,10 @@ impl LiveBackend {
             for set in self.chat_labels.values_mut() {
                 set.remove(label_id);
             }
-            self.pending_label_saves.remove(label_id);
-            self.pending_chat_labels.retain(|(id, _), _| id != label_id);
         }
         self.chat_labels.retain(|_, set| !set.is_empty());
         for label in &rebuilt {
             self.deleted_label_ids.remove(&label.id);
-            self.pending_label_saves.remove(&label.id);
-            self.pending_chat_labels.retain(|(id, _), _| id != &label.id);
             // Associations of a label the set carries are
             // replaced with the set's own, even when the
             // standing row it replaced was not custom,
@@ -7692,6 +7745,44 @@ impl LiveBackend {
         self.chat_labels.retain(|_, set| !set.is_empty());
         for (label_id, chat_jid) in &associations {
             self.set_association(chat_jid, label_id, true);
+        }
+        // The pending writes paint back over the
+        // snapshot, each rollback snapshot rebased onto
+        // the rebuilt standing: a save the set carries
+        // rolls back to its rebuilt name and color, a
+        // save the set omits (a create the snapshot
+        // predates, an edit of a label the server no
+        // longer holds) rolls back to absence, and a
+        // toggle rolls back to the association standing
+        // the set filed for its pair.
+        for save in pending_saves {
+            let rebuilt_label = rebuilt.iter().find(|label| label.id == save.label_id);
+            match self.labels.get_mut(&save.label_id) {
+                Some(entry) => {
+                    entry.name = save.name;
+                    entry.color = save.color;
+                }
+                None => {
+                    self.labels.insert(
+                        save.label_id.clone(),
+                        LabelEntry {
+                            name: save.name,
+                            color: save.color,
+                            predefined_id: save.predefined_id,
+                            list_type: save.list_type,
+                        },
+                    );
+                }
+            }
+            self.pending_label_saves.insert(
+                save.label_id,
+                rebuilt_label.map(|label| (label.name.clone(), label.color)),
+            );
+        }
+        for (label_id, chat_jid, painted) in pending_toggles {
+            let standing = associations.iter().any(|(id, jid)| id == &label_id && jid == &chat_jid);
+            self.set_association(&chat_jid, &label_id, painted);
+            self.pending_chat_labels.insert((label_id, chat_jid), standing);
         }
     }
 
@@ -17802,19 +17893,22 @@ mod tests {
         // archive until a complete set lands.
         assert_eq!(live.labels().len(), 4, "no clear before a complete snapshot");
         assert!(replaces.lock().unwrap().is_empty());
-        // Own writes in flight when the answer lands: a
-        // custom save and toggle the rebuilt statement
-        // speaks for, and a predefined save it does not.
+        // Own writes dispatched after the ask left, still
+        // in flight when the answer lands: a custom save
+        // and toggle the rebuilt statement speaks for,
+        // and a predefined save it does not. The snapshot
+        // predates all three.
         live.save_label(Some("l-kept"), "Kept local", 9).unwrap();
         live.save_label(Some("l-pre"), "New order local", 3).unwrap();
         live.set_chat_label("l-kept", chat_id, false).unwrap();
         live.drain_events();
         let _ = commands(&cmd_rx);
         // The complete answer replaces the custom subset
-        // whole: the stale label goes, the kept label
-        // takes the rebuilt statement, a fresh label
+        // whole: the stale label goes, a fresh label
         // lands, and a predefined or system definition
-        // smuggled into the set never crosses.
+        // smuggled into the set never crosses. The kept
+        // label keeps its pending edit and untoggle
+        // painted over the older snapshot.
         let live_label =
             |id: &str, name: &str, color: i32, predefined_id, list_type| backend::LiveLabel {
                 id: id.to_owned(),
@@ -17842,9 +17936,10 @@ mod tests {
         assert!(by_id("l-stale").is_none(), "the stale custom label goes");
         assert!(by_id("l-impostor").is_none(), "a predefined definition never crosses");
         let kept = by_id("l-kept").unwrap();
-        assert_eq!(kept.name, "Kept renamed");
-        assert_eq!(kept.color, 6);
-        assert!(kept.chat_ids.is_empty(), "the rebuilt associations replace the standing ones");
+        assert_eq!(kept.name, "Kept local", "the pending edit stays painted");
+        assert_eq!(kept.color, 9);
+        assert_eq!(kept.list_type, Some(5), "the rebuilt classification lands");
+        assert!(kept.chat_ids.is_empty(), "the pending untoggle stays painted");
         assert_eq!(by_id("l-fresh").unwrap().chat_ids, vec![chat_id]);
         let predefined = by_id("l-pre").unwrap();
         assert_eq!(predefined.chat_ids, vec![chat_id], "predefined associations stay");
@@ -17869,12 +17964,13 @@ mod tests {
             )],
             "the archive replace runs on the same filtered set, once"
         );
-        // The rebuilt statement settles the in-flight
-        // custom writes it speaks for, the way a sync
-        // report settles a pending save: late failures
-        // cannot roll the rebuilt truth back. The
+        // The snapshot settles none of the writes it
+        // predates: their failures still roll back, onto
+        // the rebuilt standing (the renamed label, the
+        // association the set filed), never onto the
+        // standing from before the writes. The
         // predefined save stands outside the replace, so
-        // its late failure still rolls its snapshot back.
+        // its failure rolls its own snapshot back.
         assert_eq!(predefined.name, "New order local");
         for action in [
             LabelAction::Save {
@@ -17895,8 +17991,12 @@ mod tests {
         }
         let labels = live.labels();
         let kept = labels.iter().find(|label| label.id == "l-kept").unwrap();
-        assert_eq!(kept.name, "Kept renamed", "no rollback over the rebuilt set");
-        assert!(kept.chat_ids.is_empty(), "no association rollback over the rebuilt set");
+        assert_eq!(kept.name, "Kept renamed", "the edit rolls back to the rebuilt set");
+        assert_eq!(kept.color, 6);
+        assert!(
+            kept.chat_ids.is_empty(),
+            "the untoggle rolls back to the rebuilt association standing"
+        );
         live.apply_wire_event(WireEvent::LabelActionFailed {
             action: LabelAction::Save {
                 label_id: "l-pre".to_owned(),
@@ -17948,6 +18048,117 @@ mod tests {
         assert_eq!(rebuilds(&cmd_rx), 1, "the reconnect asks once more");
         live.poll();
         assert_eq!(rebuilds(&cmd_rx), 0);
+    }
+
+    #[test]
+    fn labels_rebuild_keeps_writes_dispatched_after_the_ask_pending() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::LabelEdited {
+            label_id: "l-kept".to_owned(),
+            name: Some("Kept".to_owned()),
+            color: Some(2),
+            predefined_id: None,
+            list_type: Some(5),
+            deleted: false,
+        });
+        live.apply_wire_event(WireEvent::ChatLabelChanged {
+            label_id: "l-kept".to_owned(),
+            chat_jid: DM.to_owned(),
+            labeled: true,
+        });
+        // The rebuild ask leaves first, so the snapshot
+        // that answers it is the server standing before
+        // every write dispatched below.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        let mut asked = 0;
+        while let Ok(command) = cmd_rx.try_recv() {
+            if matches!(command, WireCommand::RebuildLabels) {
+                asked += 1;
+            }
+        }
+        assert_eq!(asked, 1, "the rebuild ask leaves before the writes");
+        // Own writes dispatched while the rebuild is in
+        // flight: an edit, an untoggle, a create and a
+        // toggle of the created label, all optimistic.
+        live.save_label(Some("l-kept"), "Kept local", 9).unwrap();
+        live.set_chat_label("l-kept", chat_id, false).unwrap();
+        let minted = live.save_label(None, "Travel", 4).unwrap();
+        live.set_chat_label(&minted, chat_id, true).unwrap();
+        live.drain_events();
+        while cmd_rx.try_recv().is_ok() {}
+        // The older snapshot lands: another device had
+        // renamed the kept label, its association still
+        // stands there, and the created label is absent
+        // because the snapshot predates its dispatch.
+        live.apply_wire_event(WireEvent::LabelsRebuilt {
+            labels: vec![backend::LiveLabel {
+                id: "l-kept".to_owned(),
+                name: "Kept renamed".to_owned(),
+                color: 6,
+                predefined_id: None,
+                list_type: Some(5),
+            }],
+            chat_labels: vec![
+                ("l-kept".to_owned(), DM.to_owned()),
+                ("l-kept".to_owned(), GROUP.to_owned()),
+            ],
+        });
+        // The snapshot does not settle writes it predates:
+        // the optimistic standings stay painted over it.
+        let labels = live.labels();
+        let kept = labels.iter().find(|label| label.id == "l-kept").unwrap();
+        assert_eq!(kept.name, "Kept local", "the pending edit stays painted");
+        assert_eq!(kept.color, 9);
+        assert!(kept.chat_ids.is_empty(), "the pending untoggle stays painted");
+        assert!(
+            live.chat_labels.get(GROUP).is_some_and(|set| set.contains("l-kept")),
+            "the snapshot association nobody toggled still lands"
+        );
+        let created = labels.iter().find(|label| label.id == minted).unwrap();
+        assert_eq!(created.name, "Travel", "the pending create survives the snapshot");
+        assert_eq!(created.chat_ids, vec![chat_id], "its pending toggle survives too");
+        // Failures still roll back, onto the snapshot
+        // standing the rebuild filed, never onto the
+        // standing from before the writes.
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::Save {
+                label_id: "l-kept".to_owned(),
+                name: "Kept local".to_owned(),
+                color: 9,
+            },
+            message: "edit failed".to_owned(),
+        });
+        let labels = live.labels();
+        let kept = labels.iter().find(|label| label.id == "l-kept").unwrap();
+        assert_eq!(kept.name, "Kept renamed", "the edit rolls back to the snapshot");
+        assert_eq!(kept.color, 6);
+        assert!(kept.chat_ids.is_empty(), "the untoggle still stands painted");
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::SetChat {
+                label_id: "l-kept".to_owned(),
+                chat_jid: DM.to_owned(),
+                labeled: false,
+            },
+            message: "untoggle failed".to_owned(),
+        });
+        let labels = live.labels();
+        let kept = labels.iter().find(|label| label.id == "l-kept").unwrap();
+        assert_eq!(kept.chat_ids, vec![chat_id], "the untoggle rolls back to the snapshot");
+        live.apply_wire_event(WireEvent::LabelActionFailed {
+            action: LabelAction::Save {
+                label_id: minted.clone(),
+                name: "Travel".to_owned(),
+                color: 4,
+            },
+            message: "create failed".to_owned(),
+        });
+        assert!(
+            live.labels().iter().all(|label| label.id != minted),
+            "the failed create leaves with its association"
+        );
+        assert!(live.pending_label_saves.is_empty());
+        assert!(live.pending_chat_labels.is_empty());
     }
 
     #[test]
