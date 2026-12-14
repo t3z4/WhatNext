@@ -758,6 +758,88 @@ fn labels_and_quick_replies_round_trip_through_the_archive() {
 }
 
 #[test]
+fn replace_custom_labels_swaps_only_the_custom_subset() {
+    // A rebuilt set replaces custom definitions and
+    // their chat associations wholesale: the stale
+    // custom label and its association go, the kept
+    // custom label takes the rebuilt statement, and the
+    // predefined label, its chat association, and every
+    // message association survive untouched. A second
+    // replace with the empty set empties the custom
+    // subset only.
+    let store = Store::open_in_memory().unwrap();
+    let label = |id: &str, name: &str, color: i32, predefined_id, list_type| backend::LiveLabel {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        color,
+        predefined_id,
+        list_type,
+    };
+    let stale = label("7", "Stale", 3, None, Some(5));
+    let kept_old = label("8", "Kept", 4, None, None);
+    let predefined = label("9", "New order", 1, Some(2), Some(4));
+    let system = label("10", "Unread", 0, None, Some(1));
+    for stored in [&stale, &kept_old, &predefined, &system] {
+        store.set_label(stored).unwrap();
+    }
+    store.set_chat_label("7", "111@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("8", "222@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("9", "333@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("10", "444@s.whatsapp.net", true).unwrap();
+    store.set_message_label("8", "222@s.whatsapp.net", "M1", true).unwrap();
+    store.set_message_label("9", "333@s.whatsapp.net", "M2", true).unwrap();
+
+    let kept_new = label("8", "Kept renamed", 6, None, Some(5));
+    let fresh = label("11", "Fresh", 2, None, Some(5));
+    store
+        .replace_custom_labels(
+            &[kept_new.clone(), fresh.clone()],
+            &[
+                ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+                ("9".to_owned(), "666@s.whatsapp.net".to_owned()),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        store.labels().unwrap(),
+        vec![system.clone(), fresh, kept_new, predefined.clone()],
+        "stale custom goes, predefined and system stay"
+    );
+    assert_eq!(
+        store.chat_labels().unwrap(),
+        vec![
+            ("10".to_owned(), "444@s.whatsapp.net".to_owned()),
+            ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+            ("9".to_owned(), "333@s.whatsapp.net".to_owned()),
+        ],
+        "custom associations are the rebuilt set's, the rest stay"
+    );
+    assert_eq!(
+        store.message_labels().unwrap(),
+        vec![
+            ("8".to_owned(), "222@s.whatsapp.net".to_owned(), "M1".to_owned()),
+            ("9".to_owned(), "333@s.whatsapp.net".to_owned(), "M2".to_owned()),
+        ],
+        "message associations are never part of the replace"
+    );
+
+    store.replace_custom_labels(&[], &[]).unwrap();
+    assert_eq!(
+        store.labels().unwrap(),
+        vec![system, predefined],
+        "an empty rebuilt set empties the custom subset only"
+    );
+    assert_eq!(
+        store.chat_labels().unwrap(),
+        vec![
+            ("10".to_owned(), "444@s.whatsapp.net".to_owned()),
+            ("9".to_owned(), "333@s.whatsapp.net".to_owned()),
+        ]
+    );
+    assert_eq!(store.message_labels().unwrap().len(), 2);
+}
+
+#[test]
 fn quick_replies_report_corrupt_keywords_instead_of_emptying_them() {
     // A corrupt keywords column must surface as an error,
     // not read back as an empty list: a later set_quick_reply

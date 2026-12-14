@@ -574,6 +574,80 @@ impl Store {
         Ok(())
     }
 
+    /// Replaces the custom label subset with a complete
+    /// rebuilt set, in one transaction: stale custom
+    /// definitions and their chat associations go, the
+    /// new definitions and associations land, and
+    /// predefined and system definitions, their chat
+    /// associations, and every message association stay
+    /// exactly as they were. An empty set empties the
+    /// custom subset only.
+    ///
+    /// A stored definition counts as custom by the same
+    /// rule the library's rebuilt view is filtered by,
+    /// over the columns the labels table carries
+    /// (`list_type` since schema v18, `predefined_id`
+    /// since v14): list type 5, or a legacy row with no
+    /// list type (or 0) and no predefined id, and never
+    /// the Meta AI system list id. Definitions in the
+    /// incoming set that are not custom by that rule,
+    /// and associations naming a label outside the set,
+    /// are not written.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures. The transaction
+    /// leaves the previous set whole on any failure.
+    pub fn replace_custom_labels(
+        &self,
+        labels: &[backend::LiveLabel],
+        chat_labels: &[(String, String)],
+    ) -> Result<(), StoreError> {
+        // The custom predicate over stored columns,
+        // mirroring the library filter named above.
+        const CUSTOM: &str = "id <> '__meta_ai_list__' AND (list_type = 5 \
+            OR ((list_type IS NULL OR list_type = 0) AND predefined_id IS NULL))";
+        let is_custom = |label: &backend::LiveLabel| {
+            label.id != "__meta_ai_list__"
+                && match label.list_type {
+                    Some(5) => true,
+                    None | Some(0) => label.predefined_id.is_none(),
+                    Some(_) => false,
+                }
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            &format!(
+                "DELETE FROM chat_labels WHERE label_id IN (SELECT id FROM labels WHERE {CUSTOM})"
+            ),
+            [],
+        )?;
+        tx.execute(&format!("DELETE FROM labels WHERE {CUSTOM}"), [])?;
+        for label in labels.iter().filter(|label| is_custom(label)) {
+            tx.execute(
+                "INSERT INTO labels (id, name, color, predefined_id, list_type)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                    color = excluded.color, predefined_id = excluded.predefined_id,
+                    list_type = excluded.list_type",
+                params![label.id, label.name, label.color, label.predefined_id, label.list_type],
+            )?;
+            // Associations of a label the set carries are
+            // replaced with the set's own, even when the
+            // stored row it replaced was not custom.
+            tx.execute("DELETE FROM chat_labels WHERE label_id = ?1", params![label.id])?;
+        }
+        for (label_id, chat_jid) in chat_labels {
+            if labels.iter().any(|label| is_custom(label) && &label.id == label_id) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO chat_labels (label_id, chat_jid) VALUES (?1, ?2)",
+                    params![label_id, chat_jid],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Every synced business quick reply in the archive
     /// (schema v14), in id order.
     ///
