@@ -17335,8 +17335,8 @@ mod tests {
             ("live.rs", "loop.gif", 1),
             ("live.rs", "missing.json", 1),
             ("live.rs", "s.whatsapp.net", 2),
-            ("live.rs", "settings.json", 7),
-            ("live.rs", "wallpaper.jpg", 2),
+            ("live.rs", "settings.json", 8),
+            ("live.rs", "wallpaper.jpg", 5),
             ("main.rs", "archive.db", 1),
             ("main.rs", "settings.json", 2),
             ("media.rs", "a.pdf", 1),
@@ -17674,8 +17674,12 @@ mod tests {
         // or removed. 7389 at the sender name fallback
         // lane: the raw address shape names the phone
         // and group server literals (+2), no catalog
+        // row added. 7392 at the settings file log-out
+        // test lane: the seeded slot document names its
+        // wallpaper file three more times and its
+        // settings document once more (+4), no catalog
         // row added.
-        assert_eq!(checked, 7389, "key-shaped literal sites scanned");
+        assert_eq!(checked, 7393, "key-shaped literal sites scanned");
     }
 
     #[test]
