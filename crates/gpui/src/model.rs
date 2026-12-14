@@ -1702,14 +1702,19 @@ impl Label {
     /// whole. A modern custom list carries `list_type` 5, a
     /// legacy one omits the kind and has no predefined id,
     /// and every other kind is a built-in or predefined
-    /// business label, never a list the user made.
+    /// business label, never a list the user made. The
+    /// Meta AI system list is never custom either, the
+    /// whatsapp-rust `ChatLabel::is_custom` rule
+    /// (`wacore/src/types/labels.rs`, `META_AI_LIST_ID`),
+    /// matching the store predicate.
     #[must_use]
     pub fn is_custom_list(&self) -> bool {
-        match self.list_type {
-            Some(5) => true,
-            None | Some(0) => self.predefined_id.is_none(),
-            Some(_) => false,
-        }
+        self.id != "__meta_ai_list__"
+            && match self.list_type {
+                Some(5) => true,
+                None | Some(0) => self.predefined_id.is_none(),
+                Some(_) => false,
+            }
     }
 }
 
@@ -5237,6 +5242,15 @@ mod tests {
         assert!(!label(Some(1), Some(4)).is_custom_list());
         assert!(!label(None, Some(1)).is_custom_list(), "built-in unread is no list");
         assert!(!label(None, Some(3)).is_custom_list(), "built-in favorites is no list");
+        // The Meta AI system list is never custom, whatever
+        // kind it carries, modern or legacy.
+        let meta_ai = |predefined_id, list_type| Label {
+            id: "__meta_ai_list__".to_owned(),
+            ..label(predefined_id, list_type)
+        };
+        assert!(!meta_ai(None, Some(5)).is_custom_list(), "Meta AI list is no custom list");
+        assert!(!meta_ai(None, None).is_custom_list(), "legacy Meta AI list is no custom list");
+        assert!(!meta_ai(None, Some(0)).is_custom_list(), "legacy Meta AI list is no custom list");
     }
 
     #[test]
