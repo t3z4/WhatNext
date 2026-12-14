@@ -173,6 +173,19 @@ pub fn chip_focus_stop(filter: ChatFilter) -> Option<&'static str> {
     }
 }
 
+/// The strip index one focused stop stands at, in painted
+/// chip order with the standing label chip last, so the
+/// reveal scrolls to the child the ring paints on. `None`
+/// for every stop outside the strip, a label stop whose
+/// chip no longer stands included.
+fn chip_focus_index(focused_stop: Option<&str>, label_chip: bool) -> Option<usize> {
+    let stop = focused_stop?;
+    if label_chip && stop == FOCUS_LABEL_CHIP {
+        return Some(CHIPS.len());
+    }
+    CHIPS.iter().position(|&(filter, _)| chip_focus_stop(filter) == Some(stop))
+}
+
 /// The action one header, search, chip, entry or
 /// selection-bar focus stop activates on Enter or Space,
 /// the keyboard door to the same picks the pointer makes.
@@ -292,6 +305,17 @@ pub struct ChatListState {
     /// standing taller than plain ones, never an index times
     /// one height estimate.
     pub row_bottoms: Rc<RefCell<BTreeMap<ChatId, f32>>>,
+    /// Scroll position of the filter chip strip, kept
+    /// across frames so a keyboard landing can reveal
+    /// the focused chip inside the sideways overflow
+    /// and the strip holds its place across renders.
+    pub chip_scroll: crate::r#virtual::StandingScroll,
+    /// The chip index last revealed for the standing
+    /// keyboard landing: the reveal queues once when
+    /// focus lands on a chip, never again while it
+    /// stays, so a hand scroll of the strip is not
+    /// fought by the ring it already shows.
+    chip_revealed: Cell<Option<usize>>,
 }
 
 impl ChatListState {
@@ -306,6 +330,30 @@ impl ChatListState {
     /// row already fully visible does not move the list.
     pub fn reveal(&self, index: usize) {
         self.scroll.reveal(index);
+    }
+
+    /// Reveal the keyboard-focused filter chip inside
+    /// the sideways strip, the native focus rule: a
+    /// landing on a chip the overflow clips away queues
+    /// the least scroll that shows the whole chip and
+    /// its ring, applied against the strip the last
+    /// frame painted. Returns the chip index queued, or
+    /// `None` while focus stands outside the strip or
+    /// on the chip this landing already revealed.
+    pub fn reveal_focused_chip(
+        &self,
+        focused_stop: Option<&str>,
+        label_chip: bool,
+    ) -> Option<usize> {
+        let index = chip_focus_index(focused_stop, label_chip);
+        if index == self.chip_revealed.get() {
+            return None;
+        }
+        self.chip_revealed.set(index);
+        if let Some(index) = index {
+            self.chip_scroll.handle().scroll_to_item(index);
+        }
+        index
     }
 
     /// The painted bottom edge of `id`'s row in window
@@ -439,7 +487,7 @@ pub fn render_localized<T: 'static>(
     } else {
         panel = panel
             .child(search_pill(theme, model.search_query(), locale, focused_stop, cx, on_action))
-            .child(filter_chips(theme, model, locale, focused_stop, cx, on_action))
+            .child(filter_chips(theme, model, state, locale, focused_stop, cx, on_action))
             .when(show_archived_entry(model, selection.is_some()), |panel| {
                 panel.child(archived_entry(
                     theme,
@@ -778,11 +826,18 @@ fn count_label(count: u64) -> String {
 fn filter_chips<T: 'static>(
     theme: Theme,
     model: &DemoModel,
+    state: &ChatListState,
     locale: Locale,
     focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
+    // A keyboard landing on a chip outside the strip's
+    // sideways viewport scrolls the strip to it before
+    // this frame paints, so the focus ring never rests
+    // clipped away behind the chevron.
+    let label = model.label_filter_label();
+    state.reveal_focused_chip(focused_stop, label.is_some());
     let colors = theme.colors;
     // The unselected chip's inset ring: the panel mixed toward
     // the ink, 10 percent in dark and 20 in light (ui-kit chip).
@@ -838,7 +893,7 @@ fn filter_chips<T: 'static>(
     // native Lists construction: pressing it clears the
     // label filter back to All. A label deleted under the
     // filter paints no chip; the shell clears the stale id.
-    if let Some(label) = model.label_filter_label() {
+    if let Some(label) = label {
         let name = label.name.clone();
         chips.push(
             a11y::toggle_button(name.clone(), true)
@@ -931,6 +986,7 @@ fn filter_chips<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .overflow_x_scroll()
+                .track_scroll(state.chip_scroll.handle())
                 .children(chips),
         )
         .child(chevron)
@@ -2832,6 +2888,34 @@ mod tests {
         // here; the list walk owns its Enter.
         assert_eq!(control_action(FOCUS_LIST), None);
         assert_eq!(control_action("nav-chats"), None);
+    }
+
+    #[test]
+    fn focused_chip_reveals_once_per_landing() {
+        // Landing on a chip the sideways strip clips away
+        // scrolls it into view the native way, the least
+        // move that shows the whole chip and its ring;
+        // staying on the chip never queues the reveal
+        // again, so a hand scroll of the strip stands.
+        let state = ChatListState::new();
+        let groups = chip_focus_stop(ChatFilter::Groups);
+        assert_eq!(state.reveal_focused_chip(groups, false), Some(3));
+        assert_eq!(state.reveal_focused_chip(groups, false), None, "same landing");
+        // Chip to chip reveals each landing, back to the
+        // strip start included.
+        assert_eq!(state.reveal_focused_chip(chip_focus_stop(ChatFilter::All), false), Some(0));
+        // Leaving the strip resets the landing, so tabbing
+        // back to the same chip reveals it again.
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_FILTER_CHEVRON), false), None);
+        assert_eq!(state.reveal_focused_chip(groups, false), Some(3));
+        // The standing label chip rides last in the strip
+        // and reveals at its own index while it stands; a
+        // stale label stop with no chip painted reveals
+        // nothing.
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), true), Some(4));
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), false), None);
+        assert_eq!(state.reveal_focused_chip(None, false), None);
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LIST), false), None);
     }
 
     #[test]
