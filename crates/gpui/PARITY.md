@@ -22374,3 +22374,51 @@ fills against a native light frame, doodle wallpaper,
 color emoji pixels, a real screen reader, and a real
 GPU window. The parity map section 15 items stand
 unchecked.
+
+## Backend to frontend round integration: section 16 gate at 002e9d9e
+
+Six section 16 lanes merged in order on top of the
+primitives integration 80a50bfa: the combobox
+accessibility node wired into the primitive and the
+settings language field, the theme ground and panel
+step fills worn on the named discs (call reaction
+discs, the business identity circle, and the status
+audience disc), the live launch refusing to start
+without the whatsapp feature, community parentage
+persisted across restarts, untouched menu keys
+falling through to the surface with menu keys held
+while the reaction strip is highlighted, and a
+restored own Sending echo settling as Failed so the
+resend path can reach it. The live launch change
+supersedes the historical entries in this file that
+describe a FakeBackend running without the whatsapp
+feature: the main path now fails the start honestly
+and names the way out, the demo stays behind its
+explicit flag, and no demo data stands in for an
+account. The store schema moved to v23 with the
+community parent columns; an older binary refuses a
+v23 archive as too new, and the gpui account slot
+stays separate from the egui slot. Independent
+surface criticism passed all six lanes with no
+blocking finding. The non-blocking notes it recorded
+stand open: the status audience disc hover lights
+per disc rather than per row, a community parent
+event for a chat not yet in the mirror is still
+dropped as before, no new test pins a late receipt
+after a restored echo settles (the shared floor rank
+carries it), and the language field focus registry
+label still combines title and current while its
+accessibility node keeps them apart. Full gate once
+on folk-integrate49 at the exact merge head
+002e9d9e, read whole from the box runner log: fmt
+exit 0, clippy default and headless-shots exit 0,
+test 1150 passed default and 1206 passed
+headless-shots with 0 failed, capture 310 PNG with
+missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+Still UNVERIFIED: a real screen reader on the
+combobox node, the light step fills against a native
+light frame, community parentage and the settled
+echo against a live restart, a real GPU window, and
+Windows and macOS. The parity map items stand
+unchecked; this round claims no 1:1 surface.
