@@ -6,11 +6,11 @@
 //! [`LiveBackend`]: a plain run never paints demo data as if it
 //! were the account. With the `whatsapp` feature the real
 //! session spawns through `backend::spawn_backend` and the
-//! encrypted archive backs global search; without it the
-//! deterministic `FakeBackend` runs through the same live
-//! adapter and the log says so, because a fake session is never
-//! presented as a linked account. The demo shell stands behind
-//! an explicit `--demo` flag (or `WHATNEXT_GPUI_DEMO=1`) for
+//! encrypted archive backs global search; without it the live
+//! launch refuses on the failed-start panel with the reason
+//! (see `backend::live_launch_decision`), because no fake
+//! session ever stands in for a linked account. The demo shell
+//! stands behind an explicit `--demo` flag (or `WHATNEXT_GPUI_DEMO=1`) for
 //! shots and surface work; `--live` stays accepted as the
 //! explicit spelling of the default.
 //!
@@ -32,6 +32,7 @@
 //! and silent like the egui startup; demo and bench launches
 //! take no lock and install nothing.
 
+#[cfg(any(feature = "whatsapp", feature = "archive"))]
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -193,12 +194,10 @@ const ACCOUNT_ID: &str = "gpui";
 /// `archive` feature is built in. Returns the database key
 /// (the same key encrypts the session store, the egui app's
 /// arrangement) and the search closure to attach. The key
-/// decision fails closed for a real session, the egui
-/// `key_decision`: an unreadable key aborts the start
-/// instead of handing the backend a substitute key. The
-/// fake session is the one exception (it never opens a
-/// database). An archive that will not open under a valid
-/// key still degrades to session-cache search with a log
+/// decision fails closed, the egui `key_decision`: an
+/// unreadable key aborts the start instead of handing the
+/// backend a substitute key. An archive that will not open
+/// under a valid key still degrades to session-cache search with a log
 /// line: a launch must not die because search lost its
 /// archive, and the shell never claims archive coverage it
 /// does not have.
@@ -219,23 +218,9 @@ type OpenedArchive = (
 );
 
 #[cfg(feature = "archive")]
-fn open_archive(
-    data_dir: &std::path::Path,
-    slot: &str,
-    fake: bool,
-) -> Result<OpenedArchive, String> {
+fn open_archive(data_dir: &std::path::Path, slot: &str) -> Result<OpenedArchive, String> {
     let key_result = store::load_or_create_key(data_dir).map_err(|error| error.to_string());
-    let key_unreadable = key_result.is_err();
-    let key = gpui_app::backend::live_key_decision(key_result, fake)?;
-    if key_unreadable {
-        // Only the fake session reaches here, under the
-        // placeholder key: no archive opens under it.
-        eprintln!(
-            "whatNext-gpui: database key unavailable; the fake session runs without \
-             archive search"
-        );
-        return Ok((key, None, None, None, None));
-    }
+    let key = gpui_app::backend::live_key_decision(key_result, false)?;
     // The egui slot rule: a non-default account keeps its
     // archive beside its session store.
     let archive_path = data_dir.join("accounts").join(slot).join("archive.db");
@@ -269,6 +254,17 @@ fn open_archive(
     }
 }
 
+/// The channels a build without the real session never
+/// gets: `spawn_live` returns the failed start from the
+/// launch decision before this is reached, and the typed
+/// return keeps the rest of the spawn checking in surface
+/// builds and gates.
+#[cfg(not(feature = "whatsapp"))]
+fn refused_channels(config: backend::BackendConfig) -> backend::BackendChannels {
+    let _ = config;
+    unreachable!("live_launch_decision refused this build")
+}
+
 /// Spawns the backend worker for one account slot and
 /// wraps its channels in the live adapter, with archive
 /// search attached when the build carries it. The wake
@@ -286,6 +282,18 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     let slot_dir = data_dir.join("accounts").join(slot);
     let settings_path = slot_dir.join("settings.json");
     let storage_roots = StorageRoots { data_dir: data_dir.clone(), slot_dir: slot_dir.clone() };
+    // No fake session on the live path: a build without
+    // the real WhatsApp session refuses here, before any
+    // stranded-data move or archive open, and the
+    // failed-start panel carries the reason. The respawn
+    // factory calls this same function, so a relink, slot
+    // switch, or start fresh refuses the same way.
+    if let Err(message) = gpui_app::backend::live_launch_decision(cfg!(feature = "whatsapp")) {
+        eprintln!("whatNext-gpui: live start refused: {message}");
+        return LiveBackend::failed_start(message)
+            .with_settings_file(settings_path)
+            .with_storage_roots(storage_roots);
+    }
     if start_fresh {
         // The stranded move is the recovery: when it
         // fails, nothing spawns over the half-moved
@@ -308,21 +316,21 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         // back, and a real session's archive is removed
         // before it is reopened, so the next account
         // starts on an empty archive and no lock, the
-        // egui end-of-session teardown. A fake session
-        // never owned an archive and leaves the file
-        // alone. Local preferences stand.
+        // egui end-of-session teardown. Local
+        // preferences stand.
         gpui_app::live::clear_persisted_account_state(&settings_path);
         #[cfg(feature = "whatsapp")]
         gpui_app::storage::remove_archive_files(&slot_dir);
     }
     // A real session always carries the archive feature
     // (the `whatsapp` feature turns it on), so its key
-    // comes from the fail-closed decision; without the
-    // feature only the fake session runs, under the
-    // placeholder key that encrypts nothing.
+    // comes from the fail-closed decision. The launch
+    // decision above already refused a build without
+    // the real session, so no placeholder key ever
+    // encrypts a live start.
     #[cfg(feature = "archive")]
     let (db_key, archive_search, account_sets, label_archive, quick_reply_archive) =
-        match open_archive(&data_dir, slot, !cfg!(feature = "whatsapp")) {
+        match open_archive(&data_dir, slot) {
             Ok(opened) => opened,
             Err(message) => {
                 eprintln!("whatNext-gpui: live start aborted: {message}");
@@ -347,19 +355,12 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
             Arc::new(|| {}),
         )
     };
+    // Unreachable in a build without the feature: the
+    // launch decision above returned the failed start.
+    // The arm exists so the rest of the spawn still
+    // type-checks in surface builds and gates.
     #[cfg(not(feature = "whatsapp"))]
-    let channels = {
-        eprintln!(
-            "whatNext-gpui: live shell without the whatsapp feature runs FakeBackend \
-             through the live adapter on the {slot} slot; this is a scripted fake \
-             session, not a linked WhatsApp account"
-        );
-        backend::spawn_backend(
-            || Box::new(backend::FakeBackend::demo()) as Box<dyn backend::Backend>,
-            config,
-            Arc::new(|| {}),
-        )
-    };
+    let channels = refused_channels(config);
     // The slot-local settings document: local preferences
     // (theme, enter to send, keep archived, notifications)
     // persist beside this slot's archive, never in the
