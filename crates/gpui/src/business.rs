@@ -8315,6 +8315,79 @@ mod tests {
         assert_eq!(state.focused, None);
     }
 
+    /// Records every action a label row tap fires.
+    #[cfg(feature = "headless-shots")]
+    struct LabelTapProbe {
+        actions: Vec<BusinessAction>,
+    }
+
+    #[cfg(feature = "headless-shots")]
+    fn record_label_tap(
+        probe: &mut LabelTapProbe,
+        action: BusinessAction,
+        _cx: &mut Context<LabelTapProbe>,
+    ) {
+        probe.actions.push(action);
+    }
+
+    #[cfg(feature = "headless-shots")]
+    impl gpui::Render for LabelTapProbe {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let label = Label {
+                id: "label-1".to_owned(),
+                name: "Priority".to_owned(),
+                color: 5,
+                chat_count: 3,
+            };
+            let weak = cx.entity().downgrade();
+            div().w(px(WIDTH)).child(label_row(
+                Theme::dark(),
+                Locale::En,
+                0,
+                &label,
+                &weak,
+                record_label_tap,
+            ))
+        }
+    }
+
+    /// The whole label row answers a tap, padding included,
+    /// like every other row: at panel width the side inset
+    /// is 16, the edit disc stands at x 392..424 with the
+    /// row gap at 376..392, and the row floor is 52 tall
+    /// with its middle at y 26. Taps in the left inset, the
+    /// gap, the right inset, and above the edit disc all
+    /// filter; the disc alone opens the editor and never
+    /// also filters.
+    #[cfg(feature = "headless-shots")]
+    #[test]
+    fn label_row_padding_taps_filter_and_edit_disc_only_edits() {
+        let mut app = gpui::TestApp::new();
+        let mut window = app.open_window(|_window, _cx| LabelTapProbe { actions: Vec::new() });
+        for (x, y) in
+            [(8.0, 26.0), (384.0, 26.0), (432.0, 26.0), (408.0, 4.0), (408.0, 26.0), (100.0, 26.0)]
+        {
+            window.simulate_click(gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+        }
+        let actions = window.read(|probe, _cx| probe.actions.clone());
+        let filter = BusinessAction::FilterByLabel("label-1".to_owned());
+        assert_eq!(
+            actions,
+            [
+                filter.clone(),
+                filter.clone(),
+                filter.clone(),
+                filter.clone(),
+                BusinessAction::EditLabel(Some("label-1".to_owned())),
+                filter,
+            ]
+        );
+    }
+
     #[test]
     fn both_schemes_paint_through_tokens() {
         // The notice card pair exists and differs per scheme;
