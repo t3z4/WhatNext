@@ -6496,6 +6496,30 @@ mod tests {
     }
 
     #[test]
+    fn audience_disc_hover_rides_the_row() {
+        // The audience row lights as one unit, the native
+        // row hover: the row carries a hover group and the
+        // disc brightens on the group, so standing anywhere
+        // on the row lights disc and row together. A disc
+        // hover of its own would light the disc alone and
+        // leave it flat while the rest of the row glows.
+        let source = include_str!(concat!("status", ".rs"));
+        let row = source
+            .split("fn audience_row")
+            .nth(1)
+            .and_then(|rest| rest.split("fn cross_post_row").next())
+            .expect("the audience row stands in this file");
+        assert!(row.contains(".group("), "the row carries the hover group");
+        assert!(row.contains(".group_hover("), "the disc answers the row group");
+        let disc = row
+            .split("status-audience-disc")
+            .nth(1)
+            .and_then(|rest| rest.split("let subline").next())
+            .expect("the disc stands in the row");
+        assert!(!disc.contains(".hover("), "the disc carries no hover of its own");
+    }
+
+    #[test]
     fn audience_arithmetic_and_labels() {
         let contacts: Vec<String> = ["a", "b", "c"].iter().map(|s| s.to_string()).collect();
         assert_eq!(recipients_for(AudienceMode::Contacts, &[], &contacts), contacts);
