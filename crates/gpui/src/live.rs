@@ -12128,9 +12128,7 @@ impl LiveBackend {
             });
             self.status_privacy_asked = true;
             self.pending.push(PortEvent::StatusAudienceChanged);
-        } else if !self.status_privacy_asked
-            && self.send(WireCommand::FetchStatusPrivacy).is_ok()
-        {
+        } else if !self.status_privacy_asked && self.send(WireCommand::FetchStatusPrivacy).is_ok() {
             // The fetch-once mark stands only when the
             // ask actually left.
             self.status_privacy_asked = true;
@@ -23517,10 +23515,7 @@ mod tests {
                 chat_sink.lock().unwrap().push(chat_jid.to_owned());
             }),
             delete_message: Arc::new(move |chat_jid, message_id| {
-                message_sink
-                    .lock()
-                    .unwrap()
-                    .push((chat_jid.to_owned(), message_id.to_owned()));
+                message_sink.lock().unwrap().push((chat_jid.to_owned(), message_id.to_owned()));
             }),
             ..archive_access()
         };
