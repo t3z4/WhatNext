@@ -1792,14 +1792,10 @@ fn chat_row<T: 'static>(
 /// the fetch in flight is loading, and no bytes with no
 /// fetch standing is known-absent.
 fn avatar_photo_state(
-    photo: Option<&[u8]>,
+    photo: Option<&crate::model::PhotoBytes>,
     photo_loading: bool,
-) -> crate::avatar::AvatarPhotoBytes<'_> {
-    match photo {
-        Some(bytes) => crate::avatar::AvatarPhotoBytes::Photo(bytes),
-        None if photo_loading => crate::avatar::AvatarPhotoBytes::Loading,
-        None => crate::avatar::AvatarPhotoBytes::Absent,
-    }
+) -> crate::avatar::AvatarPhotoBytes {
+    crate::avatar::avatar_photo_state(photo, photo_loading)
 }
 
 /// The two picture states a parent-line row paints, the
@@ -1809,13 +1805,13 @@ fn avatar_photo_state(
 /// either element, and a fetch in flight on either paints
 /// that element's loading shape, never its glyph form,
 /// the egui `paint_community_composite_state` dispatch.
-fn parent_line_photo_states<'a>(
-    row: &'a RowData,
-    parent: &'a ParentData,
-) -> (crate::avatar::AvatarPhotoBytes<'a>, crate::avatar::AvatarPhotoBytes<'a>) {
+fn parent_line_photo_states(
+    row: &RowData,
+    parent: &ParentData,
+) -> (crate::avatar::AvatarPhotoBytes, crate::avatar::AvatarPhotoBytes) {
     (
-        avatar_photo_state(parent.photo.as_deref(), parent.photo_loading),
-        avatar_photo_state(row.photo.as_deref(), row.photo_loading),
+        avatar_photo_state(parent.photo.as_ref(), parent.photo_loading),
+        avatar_photo_state(row.photo.as_ref(), row.photo_loading),
     )
 }
 
@@ -1854,10 +1850,10 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
             crate::avatar::community_composite_state(
                 theme,
                 &parent.name,
-                community_photo,
+                &community_photo,
                 parent.avatar_seed,
                 &row.name,
-                group_photo,
+                &group_photo,
                 row.avatar_seed,
                 theme.layout.avatar_list,
                 surface,
@@ -1868,7 +1864,7 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
             theme,
             &row.name,
             kind,
-            avatar_photo_state(row.photo.as_deref(), row.photo_loading),
+            &avatar_photo_state(row.photo.as_ref(), row.photo_loading),
             theme.layout.avatar_list,
             row.avatar_seed,
         ),
@@ -3416,9 +3412,9 @@ mod tests {
         // winning over a stale loading flag: loading
         // never stands in for a landed picture, and a
         // fetch in flight never paints the default form.
-        let bytes: &[u8] = &[0xff, 0xd8, 0xff];
-        assert!(matches!(avatar_photo_state(Some(bytes), false), AvatarPhotoBytes::Photo(_)));
-        assert!(matches!(avatar_photo_state(Some(bytes), true), AvatarPhotoBytes::Photo(_)));
+        let bytes: crate::model::PhotoBytes = std::sync::Arc::from(&[0xff, 0xd8, 0xff][..]);
+        assert!(matches!(avatar_photo_state(Some(&bytes), false), AvatarPhotoBytes::Photo(_)));
+        assert!(matches!(avatar_photo_state(Some(&bytes), true), AvatarPhotoBytes::Photo(_)));
         assert!(matches!(avatar_photo_state(None, true), AvatarPhotoBytes::Loading));
         assert!(matches!(avatar_photo_state(None, false), AvatarPhotoBytes::Absent));
         // The snapshot carries the flag off the chat: a
@@ -3432,7 +3428,7 @@ mod tests {
         let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
         assert!(row.photo_loading);
         assert!(matches!(
-            avatar_photo_state(row.photo.as_deref(), row.photo_loading),
+            avatar_photo_state(row.photo.as_ref(), row.photo_loading),
             AvatarPhotoBytes::Loading
         ));
         let rows = snapshot(&model, Locale::En, None, None, None);
