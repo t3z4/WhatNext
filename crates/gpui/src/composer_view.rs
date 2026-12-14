@@ -67,7 +67,7 @@ use crate::composer::{
 };
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::platform::{layout_mode_for_size, LayoutMode};
+use crate::platform::{LayoutMode, WindowSize};
 use crate::theme::{Scheme, Theme};
 
 /// Key context every composer binding is scoped to. The root
@@ -485,6 +485,15 @@ pub fn format_active(state: &ComposerState, format: Format) -> bool {
     let wrapped_outside =
         text[..selection.start].ends_with(marker) && text[selection.end..].starts_with(marker);
     wrapped_inside || wrapped_outside
+}
+
+/// The layout mode for a raw viewport size, through the
+/// same sanitized window size the shell arranges by: the
+/// 320x480 window minimums clamp first, so a viewport
+/// reported below them cannot read as a phone shape the
+/// shell never entered.
+fn composer_layout_mode(width: f32, height: f32) -> LayoutMode {
+    WindowSize::sanitized(width, height).layout_mode()
 }
 
 /// The theme the composer paints with in one layout mode.
@@ -954,7 +963,7 @@ impl ComposerView {
     /// the ground moves no measure.
     fn painted_theme(&self, window: &Window) -> Theme {
         let viewport = window.viewport_size();
-        let mode = layout_mode_for_size(f32::from(viewport.width), f32::from(viewport.height));
+        let mode = composer_layout_mode(f32::from(viewport.width), f32::from(viewport.height));
         composer_theme(self.scheme, self.render_scale, mode)
     }
 
@@ -2853,6 +2862,24 @@ mod tests {
             (0xff_ffff, 0xf5_f1eb, 0xff_ffff, 0xf0_f2f5, 0xff_ffff),
             "light portrait rungs"
         );
+    }
+
+    #[test]
+    fn composer_mode_reads_the_sanitized_viewport() {
+        // Below the 320x480 window minimums the raw
+        // viewport can clear the portrait aspect the
+        // sanitized size cannot: 200x400 and 319x559 both
+        // read portrait raw, but clamp to 320 wide, where
+        // 480 and 559 fall short of the 560 portrait
+        // height, so the composer stays single-pane with
+        // the shell. At and above the minimums the modes
+        // read exactly as the shell's do.
+        assert_eq!(composer_layout_mode(200.0, 400.0), LayoutMode::SinglePane);
+        assert_eq!(composer_layout_mode(319.0, 559.0), LayoutMode::SinglePane);
+        assert_eq!(composer_layout_mode(320.0, 480.0), LayoutMode::SinglePane);
+        assert_eq!(composer_layout_mode(320.0, 560.0), LayoutMode::Portrait);
+        assert_eq!(composer_layout_mode(405.0, 720.0), LayoutMode::Portrait);
+        assert_eq!(composer_layout_mode(1440.0, 900.0), LayoutMode::TwoPane);
     }
 
     #[test]
