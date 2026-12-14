@@ -17327,7 +17327,7 @@ mod tests {
             ("live.rs", "loop.gif", 1),
             ("live.rs", "missing.json", 1),
             ("live.rs", "s.whatsapp.net", 1),
-            ("live.rs", "settings.json", 6),
+            ("live.rs", "settings.json", 7),
             ("live.rs", "wallpaper.jpg", 2),
             ("main.rs", "archive.db", 1),
             ("main.rs", "settings.json", 2),
@@ -17653,8 +17653,10 @@ mod tests {
         // 7386 at the community comment lane: the comment
         // row, bar and refusal key literals and the new
         // catalog row in both tables (+10), one catalog
-        // row added.
-        assert_eq!(checked, 7386, "key-shaped literal sites scanned");
+        // row added. 7387 at the read receipts lane: the
+        // persisted standing test names its settings
+        // document fixture (+1), no catalog row added.
+        assert_eq!(checked, 7387, "key-shaped literal sites scanned");
     }
 
     #[test]
