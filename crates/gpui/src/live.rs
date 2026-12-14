@@ -10521,8 +10521,58 @@ impl LiveBackend {
     /// again on the next upsert, the egui per-session
     /// registration. A plain connection drop never
     /// calls this: the reconnect answers for the writes
-    /// dispatched before it.
+    /// dispatched before it. The channel and community
+    /// writes settle as failed through their ordinary
+    /// settlement events first, ahead of the boundary
+    /// event the caller queues behind this: their form
+    /// guards (a create or edit saving, a join or
+    /// invite preview checking) release only on that
+    /// settlement, so dropping the dispatch silently
+    /// would strand the guard on a backend reused
+    /// without a respawn, where the egui teardown
+    /// clears the same guards in its own state. The
+    /// settlement carries no message, the egui silent
+    /// release: the boundary event itself speaks, and
+    /// a form still standing shows its own failure
+    /// words. A community exit already settled at
+    /// dispatch and its pending entry is only the
+    /// rollback snapshot, so it settles no second
+    /// time; the optimistic removal stands and the
+    /// next list answer is the truth either way.
     fn release_rich_session_state(&mut self) {
+        for pending in std::mem::take(&mut self.pending_channel_actions) {
+            let channel_id = pending
+                .channel_jid
+                .as_deref()
+                .and_then(|jid| self.ids().channels.get(jid).copied());
+            self.pending.push(PortEvent::ChannelActionSettled {
+                channel_id,
+                action: pending.kind,
+                success: false,
+                message: None,
+            });
+        }
+        for pending in std::mem::take(&mut self.pending_community_actions) {
+            if pending.kind == CommunityActionKind::Exit {
+                continue;
+            }
+            let community_id =
+                pending.community_jid.as_deref().and_then(|jid| self.community_id(jid));
+            self.pending.push(PortEvent::CommunityActionSettled {
+                community_id,
+                action: pending.kind,
+                success: false,
+                message: None,
+            });
+        }
+        if self.pending_invite_preview.take().is_some() {
+            self.pending.push(PortEvent::CommunityActionSettled {
+                community_id: None,
+                action: CommunityActionKind::PreviewInvite,
+                success: false,
+                message: None,
+            });
+        }
         self.pending_stars.clear();
         self.pending_reactions.clear();
         self.pending_pins.clear();
@@ -23372,6 +23422,179 @@ mod tests {
         assert_eq!(live.drain_events(), vec![PortEvent::ChatDeleted(chat_id)]);
         assert!(live.chat(chat_id).is_err(), "the row leaves with the announcement");
     }
+
+    #[test]
+    fn logged_out_forgets_channels_communities_and_receipts_and_relink_refills() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let listed = |name: &str| WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: name.to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        };
+        let participating = |name: &str| WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some(name.to_owned()),
+                description: None,
+                participant_count: Some(3),
+            }],
+        };
+        live.apply_wire_event(listed("City News"));
+        live.apply_wire_event(participating("Computer Science 26"));
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["m1".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_500,
+            actor: Some(DM.to_owned()),
+        });
+        let channel_id = live.channels()[0].id;
+        let community_id = live.communities()[0].id;
+        assert_eq!(live.message_receipts(message_id).len(), 1);
+        live.drain_events();
+        // Writes in flight at the boundary: a channel
+        // edit and create, a community create and join,
+        // and an invite preview checking. Their form
+        // guards release only on the settlement event.
+        let arm_pending = |live: &mut LiveBackend| {
+            live.pending_channel_actions.push(PendingChannelAction {
+                kind: ChannelActionKind::UpdateInfo,
+                channel_jid: Some(CHANNEL.to_owned()),
+                edit_snapshot: None,
+            });
+            live.pending_channel_actions.push(PendingChannelAction {
+                kind: ChannelActionKind::Create,
+                channel_jid: None,
+                edit_snapshot: None,
+            });
+            live.pending_community_actions.push(PendingCommunityAction {
+                kind: CommunityActionKind::Create,
+                community_jid: None,
+                exit_snapshot: None,
+            });
+            live.pending_community_actions.push(PendingCommunityAction {
+                kind: CommunityActionKind::JoinByLink,
+                community_jid: None,
+                exit_snapshot: None,
+            });
+            live.pending_invite_preview = Some("https://chat.whatsapp.com/code".to_owned());
+        };
+        let settled = |events: &[PortEvent]| {
+            events
+                .iter()
+                .filter(|event| {
+                    matches!(
+                        event,
+                        PortEvent::ChannelActionSettled { success: false, message: None, .. }
+                            | PortEvent::CommunityActionSettled {
+                                success: false,
+                                message: None,
+                                ..
+                            }
+                    )
+                })
+                .count()
+        };
+        // A worker crash ends the in-flight writes the
+        // egui way, settled ahead of the crash event,
+        // while the channel and community lists and the
+        // receipt history stand whole for the restart
+        // on the same account.
+        arm_pending(&mut live);
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        let events = live.drain_events();
+        let crashed =
+            events.iter().position(|event| matches!(event, PortEvent::WorkerCrashed { .. }));
+        assert_eq!(settled(&events), 5, "every guard settles: {events:?}");
+        assert!(
+            events[..crashed.unwrap()]
+                .iter()
+                .filter(|event| matches!(
+                    event,
+                    PortEvent::ChannelActionSettled { .. }
+                        | PortEvent::CommunityActionSettled { .. }
+                ))
+                .count()
+                == 5,
+            "settlements land ahead of the crash: {events:?}"
+        );
+        assert!(live.pending_channel_actions.is_empty());
+        assert!(live.pending_community_actions.is_empty());
+        assert!(live.pending_invite_preview.is_none());
+        assert_eq!(live.channels().len(), 1, "crash keeps the channel list");
+        assert_eq!(live.communities().len(), 1, "crash keeps the community list");
+        assert_eq!(live.message_receipts(message_id).len(), 1, "crash keeps receipts");
+        // Log-out settles the same guards ahead of the
+        // event and empties the lists and the receipt
+        // log whole, so a shell reusing this backend
+        // paints nothing of the ended account.
+        arm_pending(&mut live);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert_eq!(settled(&events), 5, "every guard settles: {events:?}");
+        assert!(
+            events[..logged_out.unwrap()]
+                .iter()
+                .filter(|event| matches!(
+                    event,
+                    PortEvent::ChannelActionSettled { .. }
+                        | PortEvent::CommunityActionSettled { .. }
+                ))
+                .count()
+                == 5,
+            "settlements land ahead of the log-out: {events:?}"
+        );
+        assert!(live.channels().is_empty() && live.communities().is_empty());
+        assert!(live.receipt_log.is_empty() && live.receipt_log_order.is_empty());
+        assert!(live.message_receipts(message_id).is_empty());
+        // The same backend relinks and the lists refill
+        // under fresh ids, never the ended account's,
+        // and a fresh receipt files again.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(listed("City News"));
+        live.apply_wire_event(participating("Computer Science 26"));
+        assert_eq!(live.channels().len(), 1);
+        assert_eq!(live.communities().len(), 1);
+        assert_ne!(live.channels()[0].id, channel_id, "the id counter never reissues");
+        assert_ne!(live.communities()[0].id, community_id, "the id counter never reissues");
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_600,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "back again",
+            1_700_000_600,
+            false,
+        )));
+        let relinked_chat = live.chat_id_for_jid(DM).unwrap();
+        let relinked_message = live.messages(relinked_chat).unwrap()[0].id;
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["m2".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_700,
+            actor: Some(DM.to_owned()),
+        });
+        assert_eq!(live.message_receipts(relinked_message).len(), 1);
+        live.drain_events();
+    }
+
 
     #[test]
     fn logged_out_forgets_call_history_and_standing_calls_and_relink_refills() {
