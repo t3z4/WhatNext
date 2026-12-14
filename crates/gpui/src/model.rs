@@ -128,6 +128,16 @@ pub struct Chat {
     /// the backend delivered a picture. Shared, so snapshot
     /// clones never copy the bytes.
     pub photo: Option<PhotoBytes>,
+    /// A profile-photo fetch is in flight for this chat:
+    /// the live adapter set it when the avatar ask really
+    /// left and clears it when the answer lands, so the
+    /// drawer hero can paint its loading disc instead of
+    /// the default form, the egui `avatar_state` rule.
+    /// `photo` stays `None` while this stands. `false`
+    /// covers every settled state: photo landed, picture
+    /// known absent, fetch failed and retryable, or the
+    /// fetch was never asked.
+    pub photo_loading: bool,
     /// The Meta AI bot chat. Set from the chat address
     /// alone by the live adapter ([`is_meta_ai_jid`]: a
     /// `@bot` address or the classic assistant number, the
@@ -205,6 +215,7 @@ impl Chat {
             username: None,
             avatar_seed: ((id.wrapping_mul(53)) % 251) as u8,
             photo: None,
+            photo_loading: false,
             meta_ai: false,
             verified: false,
             unread_count: 0,
@@ -2627,6 +2638,7 @@ impl DemoModel {
         match self.chat_mut(id) {
             Some(chat) => {
                 chat.photo = None;
+                chat.photo_loading = false;
                 true
             }
             None => false,
@@ -2637,6 +2649,7 @@ impl DemoModel {
         match self.chat_mut(id) {
             Some(chat) => {
                 chat.photo = Some(photo);
+                chat.photo_loading = false;
                 true
             }
             None => false,
