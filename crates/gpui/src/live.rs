@@ -10807,12 +10807,13 @@ impl LiveBackend {
         Ok((key, sender_jid, from_me))
     }
 
-    /// The channel role gate every write path that can
-    /// land, edit or delete a channel update reads
-    /// before dispatch or any optimistic apply: only
-    /// an admin or owner writes, the native rule the
-    /// shell composer and drop gate paint, with the
-    /// refusal naming the action refused. A newsletter
+    /// The channel role gate the write paths that can
+    /// land, edit or delete a channel update, or change
+    /// its follower-activity mute, read before dispatch
+    /// or any optimistic apply: only an admin or owner
+    /// writes, the native rule the shell composer, drop
+    /// gate and admin settings paint, with the refusal
+    /// naming the action refused. A newsletter
     /// address whose channel record has not landed
     /// reads as a guest, one-way until the role proves
     /// otherwise, so a non-shell caller cannot write
@@ -14467,8 +14468,24 @@ impl BackendPort for LiveBackend {
 
     fn set_channel_follower_muted(&mut self, id: ChannelId, muted: bool) -> BackendResult<()> {
         self.poll();
-        let jid = self.channel_jid(id)?;
-        let previous = self.channels[&jid].channel.follower_muted;
+        // The wire address resolves before the record
+        // check `channel_jid` folds in, so a channel
+        // whose record has not landed answers the role
+        // refusal itself instead of reading as unknown,
+        // the `delete_channel_post` rule. The gate stands
+        // before the no-op return too: the mute is an
+        // admin setting, and a follower asking for the
+        // standing value is still asking outside it. The
+        // follower's own mute of the channel's updates is
+        // the separate `set_channel_muted`.
+        let jid =
+            self.ids().channel_wire.get(&id).cloned().ok_or(BackendError::UnknownChannel(id))?;
+        self.ensure_channel_role_allowed(
+            &jid,
+            "Only channel admins can change the follower-activity mute.",
+        )?;
+        let previous =
+            self.channels.get(&jid).ok_or(BackendError::UnknownChannel(id))?.channel.follower_muted;
         if previous == muted {
             return Ok(());
         }
@@ -21609,6 +21626,89 @@ mod tests {
                         && message_id == "st1"
                         && to_chat_jid == CHANNEL
             ));
+        }
+    }
+
+    #[test]
+    fn channel_follower_mute_refuses_non_admin_roles_at_the_adapter() {
+        // The follower-activity mute is an admin
+        // setting: the notifications it silences are the
+        // ones only admins and owners receive, and the
+        // shell paints the switch on the admin settings
+        // page alone. A follower muting the channel's
+        // own updates is the separate `set_channel_muted`.
+        // The adapter itself refuses followers, guests
+        // and a channel whose record has not landed
+        // before dispatch, in both directions and even
+        // for the standing value, so a non-shell caller
+        // cannot write around the admin page; admins and
+        // owners dispatch as before.
+        let seed = |role: Option<backend::LiveChannelRole>| {
+            let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                CHANNEL,
+                "City News",
+                LiveChatKind::Channel,
+                1_700_000_100,
+            )));
+            if let Some(role) = role {
+                live.apply_wire_event(WireEvent::ChannelsListed {
+                    channels: vec![LiveChannel {
+                        jid: CHANNEL.to_owned(),
+                        name: "City News".to_owned(),
+                        description: String::new(),
+                        followers: 10,
+                        verified: false,
+                        role,
+                        muted: false,
+                        follower_muted: false,
+                        invite_code: None,
+                        created_at: 0,
+                    }],
+                });
+            }
+            let channel_id = live.ids().channel(CHANNEL);
+            live.drain_events();
+            (live, cmd_rx, channel_id)
+        };
+        let refused =
+            BackendError::Invalid("Only channel admins can change the follower-activity mute.");
+        for role in
+            [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
+        {
+            let (mut live, cmd_rx, channel_id) = seed(role);
+            assert_eq!(
+                live.set_channel_follower_muted(channel_id, true),
+                Err(refused.clone()),
+                "{role:?} mute"
+            );
+            assert_eq!(
+                live.set_channel_follower_muted(channel_id, false),
+                Err(refused.clone()),
+                "{role:?} unmute"
+            );
+            assert!(cmd_rx.try_recv().is_err(), "{role:?} sent no command");
+            assert!(
+                live.channels().iter().all(|channel| !channel.follower_muted),
+                "{role:?} no optimistic apply"
+            );
+        }
+        for role in [backend::LiveChannelRole::Admin, backend::LiveChannelRole::Owner] {
+            let (mut live, cmd_rx, channel_id) = seed(Some(role));
+            live.set_channel_follower_muted(channel_id, true).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::SetChannelFollowerMuted { ref jid, muted: true })
+                    if jid == CHANNEL
+            ));
+            assert!(live.channels()[0].follower_muted, "{role:?} optimistic mute");
+            live.set_channel_follower_muted(channel_id, false).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::SetChannelFollowerMuted { ref jid, muted: false })
+                    if jid == CHANNEL
+            ));
+            assert!(!live.channels()[0].follower_muted, "{role:?} optimistic unmute");
         }
     }
 
