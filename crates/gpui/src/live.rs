@@ -11999,7 +11999,10 @@ impl LiveBackend {
             });
             self.status_privacy_asked = true;
             self.pending.push(PortEvent::StatusAudienceChanged);
-        } else if !self.status_privacy_asked && self.send(WireCommand::FetchStatusPrivacy).is_ok() {
+        } else if !self.logged_out
+            && !self.status_privacy_asked
+            && self.send(WireCommand::FetchStatusPrivacy).is_ok()
+        {
             // The fetch-once mark stands only when the
             // ask actually left.
             self.status_privacy_asked = true;
@@ -14856,6 +14859,14 @@ impl BackendPort for LiveBackend {
 
     fn prefetch_voice(&mut self, id: MessageId) -> BackendResult<bool> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no loading mark filed against
+        // the fresh session, and only a dispatched
+        // fetch reports true.
+        if self.logged_out {
+            return Ok(false);
+        }
         let Some(key) = self.ids().message_wire.get(&id).cloned() else {
             return Ok(false);
         };
@@ -14918,6 +14929,15 @@ impl BackendPort for LiveBackend {
 
     fn fetch_video(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: the
+        // shown viewer and the GIF tile ask on sight,
+        // and a loading mark filed there would strand
+        // the fresh session, whose fetch-once check
+        // answers a loading fetch as already asked.
+        if self.logged_out {
+            return Ok(());
+        }
         let ((chat_jid, message_id), _, _) = self.message_target(id)?;
         let key = (chat_jid.clone(), message_id.clone());
         let Some(message) = self.messages.get(&key) else {
@@ -15713,6 +15733,13 @@ impl BackendPort for LiveBackend {
 
     fn fetch_status_privacy(&mut self) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         if self.status_audience.is_some() || self.status_privacy_asked {
             return Ok(());
         }
@@ -15875,6 +15902,14 @@ impl BackendPort for LiveBackend {
 
     fn fetch_status_media(&mut self, id: StatusId, retry: bool) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no loading mark filed against
+        // the fresh session, and the retry gesture
+        // re-arms no failed fetch there either.
+        if self.logged_out {
+            return Ok(());
+        }
         let wire_id = self.status_wire_id(id)?;
         let command = {
             let entry = self
@@ -22538,6 +22573,179 @@ mod tests {
         assert!(!live.group_invite_links.contains_key(GROUP), "the reset drops the old link");
         assert!(!live.group_reported_error.contains_key(GROUP), "the retry clears the failure");
     }
+
+    /// Between log-out and the relink the voice
+    /// prefetch, video, status media and status
+    /// privacy funnels ask nothing: log out empties
+    /// the roster, the messages and the status
+    /// feed, but rows, messages, statuses and a
+    /// privacy state landing in that drain can
+    /// remeasure their surfaces against this same
+    /// backend before any respawn, and a loading or
+    /// fetch-once mark, a re-armed failed status
+    /// fetch or a dispatch filed there would
+    /// suppress or duplicate the fresh session's
+    /// ask when the backend relinks as it stands.
+    /// The relinked session asks each funnel
+    /// exactly once, fetch-once from there.
+    #[test]
+    fn media_funnels_between_log_out_and_relink_ask_nothing_and_relink_reasks_once() {
+        fn status(id: &str, media: MediaKind, timestamp: i64) -> LiveStatus {
+            LiveStatus {
+                id: id.to_owned(),
+                author_jid: "10000000002@s.whatsapp.net".to_owned(),
+                author_name: Some("Liam".to_owned()),
+                body: String::new(),
+                timestamp,
+                from_me: false,
+                kind: LiveMessageKind::Media {
+                    media,
+                    caption: String::new(),
+                    seconds: 0,
+                    size_bytes: 10,
+                },
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }
+        }
+        fn land(live: &mut LiveBackend) {
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                DM,
+                "Sarah Miller",
+                LiveChatKind::Dm,
+                1_700_000_300,
+            )));
+            live.apply_wire_event(WireEvent::MessageUpsert(media_message(
+                "voice-1",
+                MediaKind::Voice,
+                1_700_000_400,
+            )));
+            live.apply_wire_event(WireEvent::MessageUpsert(media_message(
+                "video-1",
+                MediaKind::Video,
+                1_700_000_460,
+            )));
+            live.apply_wire_event(WireEvent::StatusReceived {
+                status: Box::new(status("st-photo", MediaKind::Photo, 1_700_000_520)),
+            });
+            live.apply_wire_event(WireEvent::StatusReceived {
+                status: Box::new(status("st-video", MediaKind::Video, 1_700_000_580)),
+            });
+        }
+        let (mut live, cmd_rx) = manual();
+        land(&mut live);
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.messages.is_empty(), "the messages empty at log out");
+        assert!(live.statuses.is_empty(), "the status feed empties at log out");
+        // Rows, messages, statuses and a privacy
+        // state landing behind the `LoggedOut`
+        // remeasure against the latch: every funnel,
+        // the forced status retry included, is a
+        // no-op while it stands.
+        land(&mut live);
+        live.apply_wire_event(WireEvent::PrivacyState(BTreeMap::new()));
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-landing dispatches nothing");
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        let shown = live.messages(dm_id).unwrap();
+        assert_eq!(shown.len(), 2);
+        let (voice_id, video_id) = (shown[0].id, shown[1].id);
+        let photo_status_id = live.statuses["st-photo"].status.id;
+        let video_status_id = live.statuses["st-video"].status.id;
+        live.statuses.get_mut("st-video").unwrap().status.media_fetch = StatusMediaFetch::Failed;
+        assert!(!live.prefetch_voice(voice_id).unwrap(), "no voice dispatch reports false");
+        live.fetch_video(video_id).unwrap();
+        live.fetch_status_media(photo_status_id, false).unwrap();
+        live.fetch_status_media(video_status_id, true).unwrap();
+        live.fetch_status_privacy().unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
+        assert_eq!(
+            live.message_meta[&(DM.to_owned(), "voice-1".to_owned())].voice_fetch,
+            PhotoFetch::Idle,
+            "no voice loading mark"
+        );
+        assert_eq!(
+            live.messages[&(DM.to_owned(), "video-1".to_owned())].video_fetch,
+            StatusMediaFetch::Idle,
+            "no video loading mark"
+        );
+        assert_eq!(
+            live.statuses["st-photo"].status.media_fetch,
+            StatusMediaFetch::Idle,
+            "no status loading mark"
+        );
+        assert_eq!(
+            live.statuses["st-video"].status.media_fetch,
+            StatusMediaFetch::Failed,
+            "the retry re-arms nothing while logged out"
+        );
+        assert!(!live.status_privacy_asked, "no status privacy mark");
+        assert!(live.status_audience.is_none(), "no status audience filed while logged out");
+        // The same backend relinks over the standing
+        // rows: each funnel dispatches exactly once.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert!(live.prefetch_voice(voice_id).unwrap(), "the relinked prefetch dispatches");
+        live.fetch_video(video_id).unwrap();
+        live.fetch_status_media(photo_status_id, false).unwrap();
+        live.fetch_status_media(video_status_id, true).unwrap();
+        live.fetch_status_privacy().unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 5, "one fresh ask per funnel: {sent:?}");
+        assert!(matches!(
+            &sent[0],
+            WireCommand::FetchVoice { chat_jid, message_id, .. }
+                if chat_jid == DM && message_id == "voice-1"
+        ));
+        assert!(matches!(
+            &sent[1],
+            WireCommand::FetchVideo { chat_jid, message_id, .. }
+                if chat_jid == DM && message_id == "video-1"
+        ));
+        assert!(matches!(
+            &sent[2],
+            WireCommand::FetchPhoto { chat_jid, message_id, .. }
+                if chat_jid == STATUS_BROADCAST_JID && message_id == "st-photo"
+        ));
+        assert!(matches!(
+            &sent[3],
+            WireCommand::FetchVideo { chat_jid, message_id, .. }
+                if chat_jid == STATUS_BROADCAST_JID && message_id == "st-video"
+        ));
+        assert!(matches!(&sent[4], WireCommand::FetchStatusPrivacy));
+        assert_eq!(
+            live.message_meta[&(DM.to_owned(), "voice-1".to_owned())].voice_fetch,
+            PhotoFetch::Loading
+        );
+        assert_eq!(
+            live.messages[&(DM.to_owned(), "video-1".to_owned())].video_fetch,
+            StatusMediaFetch::Loading
+        );
+        assert_eq!(live.statuses["st-photo"].status.media_fetch, StatusMediaFetch::Loading);
+        assert_eq!(live.statuses["st-video"].status.media_fetch, StatusMediaFetch::Loading);
+        assert!(live.status_privacy_asked);
+        // Fetch-once from there: a second ask of
+        // each funnel dispatches nothing.
+        assert!(!live.prefetch_voice(voice_id).unwrap(), "loading prefetches once");
+        live.fetch_video(video_id).unwrap();
+        live.fetch_status_media(photo_status_id, false).unwrap();
+        live.fetch_status_media(video_status_id, true).unwrap();
+        live.fetch_status_privacy().unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-asks stand fetch-once");
+    }
+
 
     #[test]
     fn logged_out_forgets_identity_facts_and_keeps_device_preferences() {
