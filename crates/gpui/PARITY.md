@@ -22823,3 +22823,50 @@ these seams against a live account, status posting from
 a Business linked device, which the server refuses, a
 real GPU window, and Windows and macOS. The parity map
 items stand unchecked; this round claims no 1:1 surface.
+
+## Log-out reset and funnel latch integration: gate at 019e8a87
+
+Eight lanes merged in order on top of the account mirror
+and sender identity integration 798753e8: the store keeps
+a literal numeric or masked group or channel rename
+subject whole, so the archive no longer lags the roster
+until the next upsert (#787); the account mirror reset
+emits the ordinary shell change events and clears the
+persisted draft comment targets on every reset path, not
+only respawn (#788); log-out clears roster and message
+state in the adapter itself, settling before LoggedOut,
+so a reused backend refills clean on relink (#789); the
+contact info, verified name, business and order funnels
+stand down under the logged-out latch and orders clear
+on log-out (#790); the logout seam tests re-resolve
+relinked rows instead of pinning stale ids (#791); the
+group, community, photo and poster funnels join the same
+latch, asking nothing between log-out and relink and
+exactly once after (#792); the settings file state
+across log-out is locked by test, device preferences
+standing while account state clears (#793); and log-out
+and worker crash reset call history and standing calls
+the egui way, releasing the pending outgoing call and
+link busy state in the shell so the next start is never
+refused forever (#794). Independent criticism passed all
+eight lanes; the one blocking shell seam in #794 was
+fixed on its lane and re-criticised clean. Full gate once
+on folk-integrate49 at the merge head 019e8a87, read
+whole from the box runner log: fmt exit 0, clippy default
+and headless-shots exit 0, test 1240 passed default and
+1298 passed headless-shots with 0 failed, capture 310 PNG
+with missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+Still open: the voice, video and status fetch funnels
+and explicit group or community actions are not yet
+gated by the logged-out latch, a stray chat delete after
+log-out can still mint a fresh chat id, channel,
+community and receipt adapter state still settles only
+via shell respawn, and the channel directory, which
+stays without a product lane until a live read-only
+probe on the owner session settles its input semantics.
+Still UNVERIFIED: these seams against a live account,
+status posting from a Business linked device, which the
+server refuses, a real GPU window, and Windows and macOS.
+The parity map items stand unchecked; this round claims
+no 1:1 surface.
