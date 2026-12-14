@@ -150,7 +150,8 @@ pub enum LiveRegion {
 #[derive(Debug, Clone, Default)]
 pub struct A11y {
     /// AccessKit role. `None` only for the hidden decorative
-    /// node, which must not be reported at all.
+    /// node and the plain container, neither of which is
+    /// reported at all; every reported node carries a role.
     pub role: Option<Role>,
     /// Accessible name. Required for every interactive role.
     pub label: Option<String>,
@@ -170,6 +171,20 @@ pub struct A11y {
     /// stamps nothing, and a role-less node is not reported.
     /// Never set on anything focusable.
     pub hidden: bool,
+    /// A plain container around controls that carry their
+    /// own nodes: no role, no name, no state, and `apply`
+    /// stamps nothing, so assistive technology meets the
+    /// children themselves instead of a wrapper that would
+    /// nest them inside a third control. Unlike `hidden`
+    /// it may still answer pointer taps on the strips its
+    /// children do not cover, as long as every action it
+    /// answers is also reachable through a named child.
+    /// Never focusable, and it must carry nothing else:
+    /// [`A11y::validate`] flags a container with a role, a
+    /// label, or any state. Build it with
+    /// [`A11y::container`], never `A11y::default()`, which
+    /// is a broken node, not a container.
+    pub container: bool,
     /// Report this node as the focused one while a composite
     /// ancestor (menu, listbox) holds keyboard focus.
     pub active_descendant: bool,
@@ -245,6 +260,22 @@ impl A11y {
         Self { hidden: true, ..Self::default() }
     }
 
+    /// A plain container whose children carry their own
+    /// nodes: a row holding sibling buttons, where giving
+    /// the row a role would nest the buttons inside a
+    /// third control and naming it would announce the
+    /// same action twice. The container itself is not
+    /// reported; it may still answer pointer taps on the
+    /// padding its children do not cover when a named
+    /// child reaches the same action. This is the one
+    /// honest role-less, label-less shape beside
+    /// [`A11y::decorative`]; a bare `A11y::default()` is
+    /// neither and fails [`A11y::validate`].
+    #[must_use]
+    pub fn container() -> Self {
+        Self { container: true, ..Self::default() }
+    }
+
     /// Attach supplementary description text.
     #[must_use]
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
@@ -303,8 +334,10 @@ impl A11y {
         // The pinned gpui-ce 0.2 has no `aria_hidden`, so a
         // hidden node is kept out of the accessibility tree
         // the way the docs describe for role-less nodes: stamp
-        // nothing, and without a role it is not reported.
-        if self.hidden {
+        // nothing, and without a role it is not reported. A
+        // plain container is kept out the same way, so its
+        // children stand as the reported nodes themselves.
+        if self.hidden || self.container {
             return element;
         }
         let mut element = element;
@@ -402,6 +435,37 @@ impl A11y {
     #[must_use]
     pub fn validate(&self) -> Vec<A11yIssue> {
         let mut issues = Vec::new();
+        if self.container {
+            // The container exception is bare or it is not
+            // a container: any role, name, or state on it
+            // would either nest its children inside a
+            // control or be silently dropped by `apply`.
+            if self.role.is_some()
+                || self.label.is_some()
+                || self.description.is_some()
+                || self.accessibility_id.is_some()
+                || self.keyshortcuts.is_some()
+                || self.hidden
+                || self.active_descendant
+                || self.selected.is_some()
+                || self.expanded.is_some()
+                || self.toggled.is_some()
+                || self.disabled.is_some()
+                || self.value.is_some()
+                || self.placeholder.is_some()
+                || self.numeric.is_some()
+                || self.orientation.is_some()
+                || self.level.is_some()
+                || self.position_in_set.is_some()
+                || self.size_of_set.is_some()
+                || self.modal.is_some()
+                || self.live.is_some()
+                || self.live_atomic.is_some()
+            {
+                issues.push(A11yIssue::ContainerCarriesState);
+            }
+            return issues;
+        }
         if self.hidden {
             if self.is_focusable_role() {
                 issues.push(A11yIssue::HiddenFocusable);
@@ -533,6 +597,9 @@ pub enum A11yIssue {
     PlaceholderRepeatsLabel,
     /// Hidden node with a focusable role.
     HiddenFocusable,
+    /// Plain container carrying a role, a name, or state:
+    /// the container exception only holds while it is bare.
+    ContainerCarriesState,
     /// Heading level outside 1..=6.
     HeadingLevelOutOfRange(usize),
     /// One-based position outside its set.
@@ -1857,6 +1924,41 @@ mod tests {
         node = A11y::new(Role::Label, "Chats");
         node.toggled = Some(TriState::On);
         assert_eq!(node.validate(), vec![A11yIssue::ToggledOnWrongRole]);
+    }
+
+    #[test]
+    fn plain_container_is_the_bare_role_less_exception() {
+        // A row holding sibling buttons stamps a plain
+        // container: no role, no name, not hidden, and
+        // clean under the audit, so assistive technology
+        // meets the buttons themselves. A bare default is
+        // not that exception; it is a broken node and the
+        // audit says so.
+        let node = A11y::container();
+        assert!(node.container);
+        assert_eq!(node.role, None);
+        assert_eq!(node.label, None);
+        assert!(!node.hidden);
+        assert!(!node.is_focusable_role());
+        assert!(node.validate().is_empty());
+        assert_eq!(
+            A11y::default().validate(),
+            vec![A11yIssue::MissingRole, A11yIssue::MissingLabel]
+        );
+
+        // The exception holds only while the container is
+        // bare: a role would nest its children inside a
+        // control, and any name or state would be dropped
+        // silently because `apply` stamps nothing on it.
+        let mut node = A11y::container();
+        node.role = Some(Role::Button);
+        assert_eq!(node.validate(), vec![A11yIssue::ContainerCarriesState]);
+        let mut node = A11y::container();
+        node.label = Some("Priority".to_owned());
+        assert_eq!(node.validate(), vec![A11yIssue::ContainerCarriesState]);
+        let mut node = A11y::container();
+        node.hidden = true;
+        assert_eq!(node.validate(), vec![A11yIssue::ContainerCarriesState]);
     }
 
     #[test]

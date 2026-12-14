@@ -6724,9 +6724,12 @@ fn quick_reply_editor_body<T: 'static>(
 /// these stop flags, so the split is data the tests can
 /// lock instead of a shape only the element tree knows.
 struct LabelRowA11y {
-    /// The row container: no role, no name. Stamping it
-    /// marks nothing; giving it a button role would nest
-    /// the two controls inside a third button.
+    /// The row container: the plain-container exception,
+    /// no role and no name, so it is not reported and the
+    /// two controls stand as the nodes themselves. Giving
+    /// it a button role would nest them inside a third
+    /// button; a bare default would be a broken node, not
+    /// a container.
     row: crate::a11y::A11y,
     /// The filter control: the label name and its chat count.
     filter: crate::a11y::A11y,
@@ -6746,7 +6749,7 @@ struct LabelRowA11y {
 /// Build the label row's sibling-button descriptors.
 fn label_row_a11y(row_label: String, edit_label: String) -> LabelRowA11y {
     LabelRowA11y {
-        row: crate::a11y::A11y::default(),
+        row: crate::a11y::A11y::container(),
         filter: crate::a11y::button(row_label),
         edit: crate::a11y::button(edit_label),
         filter_stop: true,
@@ -8461,9 +8464,15 @@ mod tests {
         // instead of shipping unnoticed.
         let a11y =
             label_row_a11y("Priority, 3 chats".to_owned(), "Edit label: Priority".to_owned());
+        assert!(a11y.row.container, "the row is the plain-container exception");
         assert_eq!(a11y.row.role, None, "the row container is not a button");
         assert_eq!(a11y.row.label, None, "the row container carries no name");
         assert!(!a11y.row.hidden);
+        assert!(
+            a11y.row.validate().is_empty(),
+            "the row container is an honest exception, not a broken node: {:?}",
+            a11y.row.validate()
+        );
         assert_eq!(a11y.filter.role, Some(Role::Button));
         assert_eq!(a11y.filter.label.as_deref(), Some("Priority, 3 chats"));
         assert!(a11y.filter.validate().is_empty());
