@@ -751,7 +751,14 @@ mod tests {
             root.join("downloads").join(non_utf8).exists(),
             "a non-UTF-8 name is not swept by resemblance"
         );
-        assert!(root.join("downloads/62812-LINK1.jpg").exists(), "the symlink stands");
+        // The link dangles once its target clears, so
+        // existence is the link itself, not its target.
+        let link_stands = || {
+            root.join("downloads/62812-LINK1.jpg")
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_symlink())
+        };
+        assert!(link_stands(), "the symlink stands");
 
         let outcome = roots.clear(StorageClear::Downloads);
         assert_eq!(
@@ -760,7 +767,7 @@ mod tests {
             "only the verified removal claims its bytes"
         );
         assert_eq!(roots.measure().downloads_bytes, 0, "the folder measures empty after");
-        assert!(root.join("downloads/62812-LINK1.jpg").exists(), "the symlink still stands");
+        assert!(link_stands(), "the symlink still stands");
         let _ = std::fs::remove_dir_all(&root);
     }
 
