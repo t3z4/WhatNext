@@ -31460,6 +31460,15 @@ mod tests {
             cmd_rx.try_recv(),
             Ok(WireCommand::SetLinkPreviews { enabled }) if enabled == link_value
         ));
+        assert_eq!(
+            live.link_previews_synced,
+            Some(link_value),
+            "the marker lands with the dispatch"
+        );
+        // The same linked-and-synced gate asks for
+        // the label rebuild once per link; it is the
+        // only other command the handover may send.
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::RebuildLabels)));
         assert_eq!(cmd_rx.try_iter().count(), 0, "the handover sends once");
         live.apply_wire_event(WireEvent::LoggedOut);
         live.drain_events();
