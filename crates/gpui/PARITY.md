@@ -22583,3 +22583,43 @@ live account behaviour for these seams, status posting
 from a Business linked device, which the server refuses,
 a real GPU window, and Windows and macOS. The parity map
 items stand unchecked; this round claims no 1:1 surface.
+
+## Criticism follow-up integration: gate at 304df4ca
+
+Five follow-up lanes merged in order on top of the
+criticism follow-up integration 1e69fef7: the focused
+filter chip reveal latch covers only the label prefix up
+to the chip, so label changes after it no longer pull the
+strip back from a hand scroll (#761); the composer reads
+its layout mode through the sanitized window size, so a
+viewport below the 320x480 minimums cannot read as
+portrait while the shell stays single-pane (#762); the
+a11y container census derives each case name and carry
+closure from one field registry, and a new field without
+a registry entry fails to compile (#763); the portrait
+ground theme derivation is one shared function used by
+the shell and settings preview behind their guards
+(#764); and the info drawer hero carries the whole
+avatar photo state, photo, loading, or absent, on both
+paint paths (#765). Independent criticism passed all
+five with no blocking finding. Full gate once on
+folk-integrate49 at the exact merge head 304df4ca, read
+whole from the box runner log: fmt exit 0, clippy
+default and headless-shots exit 0, test 1199 passed
+default and 1256 passed headless-shots with 0 failed,
+capture 310 PNG with missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+The same gate at the previous head 1e69fef7 also closed
+green: test 1195 default and 1252 headless-shots,
+capture 310 missing_tiles=0, whatsapp check exit 0.
+Still open: the composer copy of the portrait derivation,
+a live caller that drives the avatar loading state from
+real fetch facts in the shell and model, the common
+group row seat, and the channel directory, which stays
+without a product lane until a live read-only probe on
+the owner session settles its input semantics. Still
+UNVERIFIED: these seams against a live account, status
+posting from a Business linked device, which the server
+refuses, a real GPU window, and Windows and macOS. The
+parity map items stand unchecked; this round claims no
+1:1 surface.
