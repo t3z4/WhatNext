@@ -22886,9 +22886,7 @@ mod tests {
             results.push(live.clear_chat(dm_id, false));
             results.push(live.delete_chat(dm_id));
             results.push(live.send_message(dm_id, "On my way", None, &[]).map(|_| ()));
-            results.push(
-                live.send_comment(community_id, comment_parent_id, "Thanks").map(|_| ()),
-            );
+            results.push(live.send_comment(community_id, comment_parent_id, "Thanks").map(|_| ()));
             results.push(live.resend_failed_message(failed_id));
             results.push(live.send_poll(
                 dm_id,
@@ -22930,12 +22928,7 @@ mod tests {
             results.push(live.mark_status_seen(status_id));
             results.push(live.set_status_reaction(status_id, Some('x')));
             results.push(live.reply_to_status(status_id, "Nice").map(|_| ()));
-            results.push(live.set_status_privacy(
-                StatusAudienceMode::Contacts,
-                &[],
-                None,
-                None,
-            ));
+            results.push(live.set_status_privacy(StatusAudienceMode::Contacts, &[], None, None));
             results.push(live.post_text_status("Weekend plans", 0xff00_0000, 0));
             results.push(live.post_media_status(&OutgoingStatusMedia {
                 video: false,
