@@ -4,17 +4,6 @@
 
 use super::*;
 
-/// The Meta AI system list id, pinned from the protocol
-/// library: whatsapp-rust at the rev `Cargo.lock` carries
-/// (`f326af669b36263a23ecbf682ab64580098b1faa`) names it
-/// `META_AI_LIST_ID` in `wacore/src/types/labels.rs` and
-/// excludes it first in `ChatLabel::is_custom`, before the
-/// list type is read. That constant is private to the
-/// library, so the value is restated here and locked by
-/// the `replace_custom_labels` tests; recheck it against
-/// the library whenever the pinned rev moves.
-const META_AI_LIST_ID: &str = "__meta_ai_list__";
-
 impl Store {
     /// Inserts or replaces a chat row.
     ///
@@ -615,12 +604,13 @@ impl Store {
     ) -> Result<(), StoreError> {
         // The custom predicate over stored columns,
         // mirroring the library filter named above.
+        let meta_ai_list_id = core::model::META_AI_LIST_ID;
         let custom = format!(
-            "id <> '{META_AI_LIST_ID}' AND (list_type = 5 \
+            "id <> '{meta_ai_list_id}' AND (list_type = 5 \
             OR ((list_type IS NULL OR list_type = 0) AND predefined_id IS NULL))"
         );
         let is_custom = |label: &backend::LiveLabel| {
-            label.id != META_AI_LIST_ID
+            label.id != core::model::META_AI_LIST_ID
                 && match label.list_type {
                     Some(5) => true,
                     None | Some(0) => label.predefined_id.is_none(),

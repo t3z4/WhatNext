@@ -637,6 +637,19 @@ impl Message {
 /// values the protocol carries.
 pub const EPHEMERAL_OPTIONS: [u32; 4] = [0, 86_400, 604_800, 7_776_000];
 
+/// The Meta AI system list id, pinned from the protocol
+/// library: whatsapp-rust at the rev `crates/backend/Cargo.toml`
+/// carries (`f326af669b36263a23ecbf682ab64580098b1faa`) names
+/// it `META_AI_LIST_ID` in `wacore/src/types/labels.rs` and
+/// excludes it first in `ChatLabel::is_custom`, before the
+/// list type is read. That constant is private to the
+/// library, so the value is restated here, once, for every
+/// surface that classifies a label as custom or not (the
+/// archive replace and the GPUI model and live adapter);
+/// the tests pin the literal independently. Recheck it
+/// against the library whenever the pinned rev moves.
+pub const META_AI_LIST_ID: &str = "__meta_ai_list__";
+
 /// The only text a view-once message may contribute to
 /// glanceable surfaces (chat-list previews, notification
 /// bodies, starred rows): the placeholder its bubble shows.

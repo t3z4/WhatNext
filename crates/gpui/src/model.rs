@@ -1704,12 +1704,12 @@ impl Label {
     /// and every other kind is a built-in or predefined
     /// business label, never a list the user made. The
     /// Meta AI system list is never custom either, the
-    /// whatsapp-rust `ChatLabel::is_custom` rule
-    /// (`wacore/src/types/labels.rs`, `META_AI_LIST_ID`),
-    /// matching the store predicate.
+    /// whatsapp-rust `ChatLabel::is_custom` rule, matching
+    /// the store predicate over the one shared
+    /// [`core::model::META_AI_LIST_ID`].
     #[must_use]
     pub fn is_custom_list(&self) -> bool {
-        self.id != "__meta_ai_list__"
+        self.id != core::model::META_AI_LIST_ID
             && match self.list_type {
                 Some(5) => true,
                 None | Some(0) => self.predefined_id.is_none(),
