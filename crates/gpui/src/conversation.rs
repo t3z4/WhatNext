@@ -62,7 +62,7 @@ use std::rc::Rc;
 use gpui::{
     canvas, div, img, list, point, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
     FontWeight, HighlightStyle, ImageSource, ListAlignment, ListState, MouseButton, ObjectFit,
-    PathBuilder, Pixels, Stateful, StyledImage, StyledText,
+    PathBuilder, Pixels, Role, Stateful, StyledImage, StyledText,
 };
 
 use crate::a11y;
@@ -212,6 +212,10 @@ struct StreamRoom<'a> {
     /// chip, so the chip leaves only its empty seat in
     /// flow and the day paints once.
     date_chip_suppressed: bool,
+    /// This row's index in the stream snapshot: the
+    /// stable seat a date chip's accessibility node
+    /// keys on, in flow or floating.
+    index: usize,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -1609,7 +1613,7 @@ impl<'a> Conversation<'a> {
             theme.spacing.s3,
         );
         let suppressed_date_chip = floating_chip.map(|(chip_ix, _label)| chip_ix);
-        let floating_date = floating_chip.map(|(_chip_ix, label)| label.to_owned());
+        let floating_date = floating_chip.map(|(chip_ix, label)| (chip_ix, label.to_owned()));
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
             let room = StreamRoom {
@@ -1621,6 +1625,7 @@ impl<'a> Conversation<'a> {
                 locate,
                 search_term: &search_term,
                 date_chip_suppressed: suppressed_date_chip == Some(index),
+                index,
             };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
@@ -1671,8 +1676,8 @@ impl<'a> Conversation<'a> {
                         )
                     })
                     .child(stream)
-                    .when_some(floating_date, |pane, label| {
-                        pane.child(floating_date_pill(theme, &label))
+                    .when_some(floating_date, |pane, (chip_ix, label)| {
+                        pane.child(floating_date_pill(theme, &label, chip_ix))
                     })
                     .when(self.show_scroll_pill, |pane| {
                         pane.child(scroll_pill(
@@ -2483,7 +2488,7 @@ fn row_element<T: 'static>(
             if room.date_chip_suppressed {
                 system_row(theme, room.margin, date_chip_spacer(theme))
             } else {
-                system_row(theme, room.margin, date_chip(theme, label))
+                system_row(theme, room.margin, date_separator(theme, label, room.index))
             }
         }
         ConversationRow::UnreadDivider(count) => {
@@ -2531,10 +2536,38 @@ fn date_chip(theme: Theme, label: &str) -> Div {
     system_chip(theme, label, theme.colors.text_secondary)
 }
 
+/// The one accessibility node a day separator carries:
+/// a static label naming the day, never focusable.
+/// Whichever seat paints the day text carries this
+/// node under the chip row's own element id, the
+/// in-flow chip while it stands whole and the
+/// floating pill while it stands for that chip, so
+/// assistive technology meets the day once, as the
+/// same node moving seats, never as the floating
+/// pill's plain text beside the in-flow chip's. The
+/// pinned gpui-ce has no `aria_hidden` to hide one
+/// painted seat behind the other, and hiding the
+/// floating pill would drop the day from the tree
+/// altogether once its chip row scrolls off, so the
+/// node rides the painted pill instead.
+fn date_separator_a11y(label: &str) -> a11y::A11y {
+    a11y::A11y::new(Role::Label, label.to_owned())
+}
+
+/// A day separator in its painted seat: the date
+/// chip's own surface, carrying the separator's one
+/// accessibility node under the chip row's index.
+fn date_separator(theme: Theme, label: &str, chip_ix: usize) -> Stateful<Div> {
+    date_separator_a11y(label)
+        .apply(date_chip(theme, label).id(("conversation-date-chip", chip_ix)))
+}
+
 /// The empty seat a date chip leaves while the floating
-/// pill stands for it: no paint and no label, at the
-/// chip's own height inside the same system row, so the
-/// row keeps its height and the stream does not jump.
+/// pill stands for it: no paint, no text, and no
+/// accessibility node, at the chip's own height inside
+/// the same system row, so the row keeps its height
+/// and the stream does not jump. The floating pill
+/// carries the day's one node while this seat stands.
 fn date_chip_spacer(theme: Theme) -> Div {
     div().flex_none().h(px(system_chip_height(theme)))
 }
@@ -2603,8 +2636,11 @@ fn floating_date_chip(
 /// in-flow chip's own surface, centred over the stream
 /// at the system row's top pad under the stream's top
 /// edge, so its top stands that pad below the header's
-/// bottom edge and the pill paints whole.
-fn floating_date_pill(theme: Theme, label: &str) -> Div {
+/// bottom edge and the pill paints whole. It carries
+/// the chip row's accessibility node under that row's
+/// own id while it stands for the chip, the day's one
+/// representation in the tree.
+fn floating_date_pill(theme: Theme, label: &str, chip_ix: usize) -> Div {
     div()
         .absolute()
         .top(px(theme.spacing.s3))
@@ -2612,7 +2648,7 @@ fn floating_date_pill(theme: Theme, label: &str) -> Div {
         .right(px(0.0))
         .flex()
         .justify_center()
-        .child(date_chip(theme, label))
+        .child(date_separator(theme, label, chip_ix))
 }
 
 /// The system family's small solid pill in one ink: the date
@@ -6065,6 +6101,57 @@ mod tests {
     }
 
     #[test]
+    fn date_separator_has_one_accessibility_representation_across_seats() {
+        // The node itself: a static label naming the
+        // day, clean under the audit, never hidden and
+        // never a focus stop.
+        let node = date_separator_a11y("Today");
+        assert_eq!(node.validate(), Vec::new());
+        assert_eq!(node.role, Some(Role::Label));
+        assert_eq!(node.label.as_deref(), Some("Today"));
+        assert!(!node.hidden);
+        assert!(!node.is_focusable_role());
+        // Across the scroll range the day text paints
+        // in exactly one seat, and that seat carries
+        // the node: the in-flow chip while it stands
+        // whole, the floating pill, under the same
+        // chip row index, while the in-flow seat is
+        // the empty spacer. Never both seats, never
+        // neither.
+        let rows = vec![
+            ConversationRow::DateChip("Yesterday".to_owned()),
+            ConversationRow::EncryptionNotice,
+            ConversationRow::DateChip("Today".to_owned()),
+            ConversationRow::UnreadDivider(2),
+        ];
+        let pad = Theme::dark().spacing.s3;
+        for (top, offset, chip_ix) in [
+            (0, 0.0, 0),
+            (0, pad, 0),
+            (0, pad + 0.5, 0),
+            (1, 0.0, 0),
+            (2, 0.0, 2),
+            (2, pad, 2),
+            (2, pad + 0.5, 2),
+            (3, 0.0, 2),
+        ] {
+            let state = floating_date_chip(&rows, top, offset, pad);
+            let floating_node = state.map(|(ix, _label)| ix);
+            let in_flow_node = (floating_node != Some(chip_ix)).then_some(chip_ix);
+            let representations =
+                usize::from(floating_node.is_some()) + usize::from(in_flow_node.is_some());
+            assert_eq!(representations, 1, "top {top} offset {offset}");
+            // The floating seat names the exact chip
+            // row it stands for, so the node keeps one
+            // identity across seats instead of a second
+            // node appearing beside the first.
+            if let Some(ix) = floating_node {
+                assert_eq!(ix, chip_ix);
+            }
+        }
+    }
+
+    #[test]
     fn album_groups_consecutive_media_from_one_sender() {
         let model = DemoModel::demo();
         let chat = model.chat(ChatId(1)).unwrap().clone();
@@ -6189,6 +6276,7 @@ mod tests {
             locate: None,
             search_term: "",
             date_chip_suppressed: false,
+            index: 0,
         };
         let row = |meta_ai: bool, kind: MessageKind, body: &str| {
             let mut message = Message::outgoing(1, 1, body, 0);
