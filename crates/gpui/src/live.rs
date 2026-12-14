@@ -1349,18 +1349,54 @@ fn substitute_mentions(
     (display, spans)
 }
 
+/// Whether a display string is a raw wire address
+/// rather than a name: a non-empty user part on one of
+/// the servers a sender can stand on, with no spaces.
+/// A name that merely carries an `@` is not an address.
+fn is_jid_shaped(text: &str) -> bool {
+    let Some((user, server)) = text.rsplit_once('@') else {
+        return false;
+    };
+    !user.is_empty()
+        && !text.chars().any(char::is_whitespace)
+        && matches!(
+            server,
+            "s.whatsapp.net" | "lid" | "g.us" | "newsletter" | "broadcast"
+        )
+}
+
+/// A sender name as it may paint, or `None` when the
+/// string names nobody: blank, a lone push-name marker
+/// (`~` with nothing behind it), a raw JID, or an
+/// unresolved identifier (raw digits, a masked phone).
+/// A usable name stands trimmed and otherwise whole,
+/// the `~` push-name marker included: the native
+/// bubble and preview wear it for an unsaved sender.
+fn usable_sender_name(name: &str) -> Option<&str> {
+    let name = name.trim();
+    let bare = name.strip_prefix('~').map_or(name, str::trim);
+    (!bare.is_empty()
+        && !is_jid_shaped(name)
+        && !is_unresolved_identifier(name)
+        && !is_unresolved_identifier(bare))
+    .then_some(name)
+}
+
 /// The label for one person the wire named by address:
 /// a roster name or a backend-carried name wins, else
 /// the formatted number for a phone address (the
 /// native unsaved-contact label) or the masked
 /// identifier for a LID, the egui
-/// `resolve_person_label` rule. Never a raw JID.
+/// `resolve_person_label` rule. A name that is blank,
+/// a raw JID, or an unresolved identifier names
+/// nobody and falls through; an address that is no
+/// person at all (a group, a channel, a system user)
+/// rests at the unknown label. Never a raw JID.
 fn person_label(roster_name: Option<&str>, backend_name: &str, address: &str) -> String {
-    let backend_name = backend_name.trim();
-    if !backend_name.is_empty() && !backend_name.contains('\u{2022}') {
-        return backend_name.to_owned();
+    if let Some(name) = usable_sender_name(backend_name) {
+        return name.to_owned();
     }
-    if let Some(name) = roster_name.map(str::trim).filter(|name| !name.is_empty()) {
+    if let Some(name) = roster_name.and_then(usable_sender_name) {
         return name.to_owned();
     }
     let user = address.split('@').next().unwrap_or(address);
@@ -1371,11 +1407,82 @@ fn person_label(roster_name: Option<&str>, backend_name: &str, address: &str) ->
     {
         return format!("+{user}");
     }
-    if user.len() >= 7 && user.bytes().all(|byte| byte.is_ascii_digit()) {
-        format!("{} \u{2022}\u{2022}\u{2022} {}", &user[..3], &user[user.len() - 4..])
-    } else {
-        user.to_owned()
+    if address.ends_with("@lid") || !address.contains('@') {
+        if let Some(masked) = masked_digits(user) {
+            return masked;
+        }
     }
+    "Unknown".to_owned()
+}
+
+/// The masked identifier for a digit string long
+/// enough to mask, the egui local form; shorter or
+/// non-digit strings mask to nothing.
+fn masked_digits(user: &str) -> Option<String> {
+    (user.len() >= 7 && user.bytes().all(|byte| byte.is_ascii_digit())).then(|| {
+        format!(
+            "{} \u{2022}\u{2022}\u{2022} {}",
+            &user[..3],
+            &user[user.len() - 4..]
+        )
+    })
+}
+
+/// Whether a name already stands in the local masked
+/// form the identity book mints for a LID author: a
+/// settled fallback display, not a raw identifier, so
+/// it stands when no address can do better.
+fn is_masked_local(name: &str) -> bool {
+    name.split_once(" \u{2022}\u{2022}\u{2022} ").is_some_and(|(head, tail)| {
+        head.len() == 3
+            && head.bytes().all(|byte| byte.is_ascii_digit())
+            && tail.len() == 4
+            && tail.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// The one sender-name fallback every conversation
+/// surface reads through the model's sender string:
+/// the name the backend resolved (saved name over push
+/// name, the identity book's order) when it names
+/// somebody, else the sender address as the formatted
+/// number or masked identifier, else the unknown
+/// label. A group address is never its sender, so a
+/// nameless group sender rests at unknown instead of
+/// painting the group JID; a direct chat's own address
+/// is its peer and stands in. A name that arrived as a
+/// raw JID resolves through that address, never
+/// verbatim.
+fn sender_display_name(
+    name: Option<&str>,
+    sender_jid: Option<&str>,
+    chat_jid: &str,
+) -> String {
+    if let Some(name) = name.and_then(usable_sender_name) {
+        return name.to_owned();
+    }
+    let address = sender_jid
+        .filter(|jid| is_jid_shaped(jid))
+        .or_else(|| name.map(str::trim).filter(|name| is_jid_shaped(name)))
+        .or_else(|| {
+            (chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid"))
+                .then_some(chat_jid)
+        });
+    if let Some(address) = address {
+        return person_label(None, "", address);
+    }
+    // No address stands behind the name: a settled
+    // masked form stands as minted, and archived raw
+    // digits mask in place, so distinct senders stay
+    // distinct without a raw identifier painting.
+    let bare = name.map_or("", |name| {
+        let name = name.trim();
+        name.strip_prefix('~').map_or(name, str::trim)
+    });
+    if is_masked_local(bare) {
+        return bare.to_owned();
+    }
+    masked_digits(bare).unwrap_or_else(|| "Unknown".to_owned())
 }
 
 /// A username as the picker classified it: no `@`,
@@ -3694,7 +3801,15 @@ impl LiveBackend {
                     message: Message {
                         id: message_id,
                         chat_id,
-                        sender: if hit.from_me { Sender::Me } else { Sender::Other(hit.sender) },
+                        sender: if hit.from_me {
+                            Sender::Me
+                        } else {
+                            Sender::Other(sender_display_name(
+                                Some(&hit.sender),
+                                None,
+                                &hit.chat_jid,
+                            ))
+                        },
                         kind: MessageKind::Text,
                         body: hit.body,
                         sent_at: minutes(hit.timestamp),
@@ -8706,12 +8821,11 @@ impl LiveBackend {
         let sender = if live.from_me {
             Sender::Me
         } else {
-            Sender::Other(
-                live.sender
-                    .clone()
-                    .or_else(|| live.sender_jid.clone())
-                    .unwrap_or_else(|| live.chat_jid.clone()),
-            )
+            Sender::Other(sender_display_name(
+                live.sender.as_deref(),
+                live.sender_jid.as_deref(),
+                &live.chat_jid,
+            ))
         };
         let key = (live.chat_jid.clone(), live.id.clone());
         let is_new = !self.messages.contains_key(&key);
@@ -8971,7 +9085,11 @@ impl LiveBackend {
             // does not hold leaves the header empty
             // rather than inventing one; its landing
             // backfills the borrow below.
-            quoted_sender: live.quoted_sender.clone().or_else(|| {
+            quoted_sender: live
+                .quoted_sender
+                .as_deref()
+                .map(|name| sender_display_name(Some(name), None, &live.chat_jid))
+                .or_else(|| {
                 comment_parent
                     .filter(|_| live.quoted_body.is_none())
                     .and_then(|parent| self.messages.values().find(|message| message.id == parent))
@@ -14032,12 +14150,11 @@ impl BackendPort for LiveBackend {
                         sender: if live.from_me {
                             Sender::Me
                         } else {
-                            Sender::Other(
-                                live.sender
-                                    .clone()
-                                    .or_else(|| live.sender_jid.clone())
-                                    .unwrap_or_else(|| live.chat_jid.clone()),
-                            )
+                            Sender::Other(sender_display_name(
+                                live.sender.as_deref(),
+                                live.sender_jid.as_deref(),
+                                &live.chat_jid,
+                            ))
                         },
                         kind,
                         body,
@@ -17371,6 +17488,87 @@ mod tests {
         let id = live.communities()[0].id;
         live.drain_events();
         (live, cmd_rx, id)
+    }
+
+    #[test]
+    fn sender_name_fallback_never_paints_a_raw_jid() {
+        let group = "120363000000000000@g.us";
+        let phone = "15551234567@s.whatsapp.net";
+        let lid = "123456789012345@lid";
+        // A resolved name stands whole, saved and
+        // push-marker forms alike, and a formatted
+        // number is already the native label.
+        assert_eq!(
+            sender_display_name(Some("Sarah Miller"), Some(phone), group),
+            "Sarah Miller"
+        );
+        assert_eq!(
+            sender_display_name(Some("~Ben Carter"), Some(phone), group),
+            "~Ben Carter"
+        );
+        assert_eq!(
+            sender_display_name(Some("+15551234567"), Some(phone), group),
+            "+15551234567"
+        );
+        // Blank, whitespace, and a lone marker name
+        // nobody: the sender address resolves instead,
+        // phone formatted and LID masked.
+        for blank in [None, Some(""), Some("   "), Some("~"), Some("~  ")] {
+            assert_eq!(
+                sender_display_name(blank, Some(phone), group),
+                "+15551234567",
+                "{blank:?}"
+            );
+            assert_eq!(
+                sender_display_name(blank, Some(lid), group),
+                "123 \u{2022}\u{2022}\u{2022} 2345",
+                "{blank:?}"
+            );
+        }
+        // A raw JID in the name slot resolves through
+        // its address, never verbatim; archived raw
+        // digits mask in place; a settled masked form
+        // stands as minted.
+        assert_eq!(
+            sender_display_name(Some(phone), None, group),
+            "+15551234567"
+        );
+        assert_eq!(
+            sender_display_name(Some(lid), None, group),
+            "123 \u{2022}\u{2022}\u{2022} 2345"
+        );
+        assert_eq!(
+            sender_display_name(Some("15551234567"), None, group),
+            "155 \u{2022}\u{2022}\u{2022} 4567"
+        );
+        assert_eq!(
+            sender_display_name(Some("123 \u{2022}\u{2022}\u{2022} 2345"), None, group),
+            "123 \u{2022}\u{2022}\u{2022} 2345"
+        );
+        // A server-masked phone is not a name either.
+        assert_eq!(
+            sender_display_name(Some("+1555\u{2022}\u{2022}\u{2022}"), Some(phone), group),
+            "+15551234567"
+        );
+        // No name and no sender address in a group
+        // rests at the unknown label, never the group
+        // JID; a direct chat's own address is its peer.
+        assert_eq!(sender_display_name(None, None, group), "Unknown");
+        assert_eq!(sender_display_name(Some(""), None, group), "Unknown");
+        assert_eq!(sender_display_name(None, None, phone), "+15551234567");
+        assert_eq!(
+            sender_display_name(None, None, lid),
+            "123 \u{2022}\u{2022}\u{2022} 2345"
+        );
+        // The receipt and member label seam holds the
+        // same line: a JID-shaped or blank name falls
+        // through to the address, and a non-person
+        // address rests at unknown.
+        assert_eq!(person_label(Some(phone), "", phone), "+15551234567");
+        assert_eq!(person_label(None, lid, lid), "123 \u{2022}\u{2022}\u{2022} 2345");
+        assert_eq!(person_label(None, "  ", group), "Unknown");
+        assert_eq!(person_label(None, "", "0@s.whatsapp.net"), "Unknown");
+        assert_eq!(person_label(Some("Sarah Miller"), "", phone), "Sarah Miller");
     }
 
     #[test]
