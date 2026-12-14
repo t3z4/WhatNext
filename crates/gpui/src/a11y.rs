@@ -147,7 +147,7 @@ pub enum LiveRegion {
 /// struct means a surface can be audited ([`A11y::validate`]) and
 /// unit-tested without a window, and the render code stays a
 /// one-liner per control.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct A11y {
     /// AccessKit role. `None` only for the hidden decorative
     /// node and the plain container, neither of which is
@@ -440,28 +440,20 @@ impl A11y {
             // a container: any role, name, or state on it
             // would either nest its children inside a
             // control or be silently dropped by `apply`.
-            if self.role.is_some()
-                || self.label.is_some()
-                || self.description.is_some()
-                || self.accessibility_id.is_some()
-                || self.keyshortcuts.is_some()
-                || self.hidden
-                || self.active_descendant
-                || self.selected.is_some()
-                || self.expanded.is_some()
-                || self.toggled.is_some()
-                || self.disabled.is_some()
-                || self.value.is_some()
-                || self.placeholder.is_some()
-                || self.numeric.is_some()
-                || self.orientation.is_some()
-                || self.level.is_some()
-                || self.position_in_set.is_some()
-                || self.size_of_set.is_some()
-                || self.modal.is_some()
-                || self.live.is_some()
-                || self.live_atomic.is_some()
-            {
+            // Bare is defined by whole-node equality with
+            // [`A11y::container`] instead of a hand-listed
+            // field enumeration, so a field added later is
+            // compared by the derived `PartialEq` the day
+            // it lands, with no check here to remember to
+            // extend. Explicit off and empty values still
+            // count as carried: `Some(false)` and
+            // `Some("")` differ from the bare `None`, and
+            // `apply` would drop them just as silently as
+            // an on value. The one shape equality cannot
+            // see is a carried value equal to the field's
+            // own default, which is indistinguishable from
+            // bare by construction.
+            if *self != Self::container() {
                 issues.push(A11yIssue::ContainerCarriesState);
             }
             return issues;
@@ -1951,14 +1943,19 @@ mod tests {
         // control, and any name or state would be dropped
         // silently because `apply` stamps nothing on it.
         // Every field besides `container` itself gets its
-        // own case below, so dropping any one check from
-        // `validate` fails exactly that field's case.
-        // Explicit off and empty values count as carried
-        // state too: `apply` would drop them just as
-        // silently as an on value. The exhaustive literal
-        // is the field census: adding a field to `A11y`
-        // stops this test compiling until the new field
-        // is named here and given a case of its own.
+        // own case below. Explicit off and empty values
+        // count as carried state too: `apply` would drop
+        // them just as silently as an on value. Two
+        // guards keep that true as fields are added, and
+        // neither is this literal alone: the exhaustive
+        // literal only forces a new field to be named
+        // here, not cased. The census after the cases
+        // binds the case names to the field set parsed
+        // from the struct definition, so a field added
+        // without a case fails that equality; and
+        // `validate` compares the whole node against the
+        // bare container, so carried state on a new
+        // field is flagged even before its case exists.
         let bare = A11y {
             role: None,
             label: None,
@@ -2010,6 +2007,55 @@ mod tests {
             ("live", |node| node.live = Some(LiveRegion::Off)),
             ("live_atomic", |node| node.live_atomic = Some(false)),
         ];
+        // The field census: the names the cases cover,
+        // plus `container` itself, must be exactly the
+        // field set in the struct definition above, read
+        // from this file's own source. A field added to
+        // `A11y` and named in the bare literal but given
+        // no case breaks this equality instead of
+        // slipping through with the suite green.
+        fn field_names(source: &str) -> Vec<&str> {
+            let block = source
+                .split_once("pub struct A11y {")
+                .expect("struct definition in source")
+                .1
+                .split_once("\n}\n")
+                .expect("struct closing brace in source")
+                .0;
+            block
+                .lines()
+                .filter_map(|line| {
+                    let line = line.strip_prefix("    ")?;
+                    if line.starts_with(['/', '#', ' ']) {
+                        return None;
+                    }
+                    let (name, _) = line.split_once(':')?;
+                    let name = name.rsplit(' ').next()?;
+                    (!name.is_empty()
+                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                    .then_some(name)
+                })
+                .collect()
+        }
+        let mut fields = field_names(include_str!(concat!("a11y", ".rs")));
+        fields.sort_unstable();
+        let mut covered: Vec<&str> =
+            cases.iter().map(|(field, _)| *field).chain(["container"]).collect();
+        covered.sort_unstable();
+        assert_eq!(
+            fields, covered,
+            "every A11y field besides container needs a container carry case"
+        );
+        // The census sees a field the cases do not: the
+        // same struct grown by one uncased field no
+        // longer matches the covered set, which is the
+        // failure a real uncased field would trip above.
+        let grown = field_names(
+            "pub struct A11y {\n    pub container: bool,\n    pub future_state: Option<bool>,\n}\n",
+        );
+        assert_eq!(grown, ["container", "future_state"]);
+        assert_ne!(grown, ["container"]);
+
         for (field, carry) in cases {
             let mut node = bare.clone();
             carry(&mut node);
