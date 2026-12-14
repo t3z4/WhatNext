@@ -3800,6 +3800,8 @@ impl LiveBackend {
     /// asking again is the refresh that keeps the settings
     /// surface on the server's copy, not a launch-time guess.
     pub fn request_lists(&mut self) -> BackendResult<()> {
+        self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::FetchChannels)?;
         self.send(WireCommand::FetchParticipatingCommunities)?;
         self.send(WireCommand::FetchOwnProfile)
@@ -18907,8 +18909,6 @@ impl BackendPort for LiveBackend {
     }
 
     fn request_lists(&mut self) -> BackendResult<()> {
-        self.poll();
-        self.refuse_explicit_action_while_logged_out()?;
         LiveBackend::request_lists(self)
     }
 
@@ -34704,6 +34704,9 @@ mod tests {
         assert!(live.pending_channel_votes.is_empty());
         assert!(live.registered_secrets.is_empty());
         let _ = cmd_rx.try_iter().count();
+        // The next session links first; only then does
+        // the archive row register its secret again.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::MessageUpsert(poll_message("p1", false)));
         assert!(
             cmd_rx.try_iter().any(|cmd| matches!(cmd, WireCommand::RegisterPollSecret { .. })),
