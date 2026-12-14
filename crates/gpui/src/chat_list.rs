@@ -310,12 +310,27 @@ pub struct ChatListState {
     /// the focused chip inside the sideways overflow
     /// and the strip holds its place across renders.
     pub chip_scroll: crate::r#virtual::StandingScroll,
-    /// The chip index last revealed for the standing
-    /// keyboard landing: the reveal queues once when
-    /// focus lands on a chip, never again while it
-    /// stays, so a hand scroll of the strip is not
-    /// fought by the ring it already shows.
-    chip_revealed: Cell<Option<usize>>,
+    /// The standing keyboard landing last revealed in
+    /// the chip strip: the reveal queues when focus
+    /// lands on a chip and again when the strip measure
+    /// or a painted label changes under that landing,
+    /// never while both stand unchanged, so a hand
+    /// scroll of the strip is not fought by the ring
+    /// it already shows.
+    chip_revealed: RefCell<Option<ChipRevealLatch>>,
+}
+
+/// The chip landing one reveal queued against: the chip
+/// index plus the strip width and painted labels of
+/// that frame, so a resize that narrows the strip, a
+/// count that widens a chip or a renamed label chip
+/// re-queues the reveal for a ring the change could
+/// clip, while an unchanged landing queues nothing.
+#[derive(Debug, PartialEq)]
+struct ChipRevealLatch {
+    index: usize,
+    strip_width_bits: u32,
+    labels: Vec<String>,
 }
 
 impl ChatListState {
@@ -337,23 +352,38 @@ impl ChatListState {
     /// landing on a chip the overflow clips away queues
     /// the least scroll that shows the whole chip and
     /// its ring, applied against the strip the last
-    /// frame painted. Returns the chip index queued, or
-    /// `None` while focus stands outside the strip or
-    /// on the chip this landing already revealed.
+    /// frame painted. `labels` are the painted chip
+    /// labels in strip order, the standing label chip
+    /// last while it stands. A strip width or label
+    /// change under a standing landing queues the
+    /// reveal again, so a resize, a widened count or a
+    /// renamed label chip cannot leave the ring clipped
+    /// where the first reveal showed it; an unchanged
+    /// landing queues nothing, so a hand scroll stands.
+    /// Returns the chip index queued, or `None` while
+    /// focus stands outside the strip or on the landing
+    /// this strip and labels already revealed.
     pub fn reveal_focused_chip(
         &self,
         focused_stop: Option<&str>,
-        label_chip: bool,
+        strip_width: f32,
+        labels: &[String],
     ) -> Option<usize> {
-        let index = chip_focus_index(focused_stop, label_chip);
-        if index == self.chip_revealed.get() {
+        let Some(index) = chip_focus_index(focused_stop, labels.len() > CHIPS.len()) else {
+            *self.chip_revealed.borrow_mut() = None;
+            return None;
+        };
+        let latch = ChipRevealLatch {
+            index,
+            strip_width_bits: strip_width.to_bits(),
+            labels: labels.to_vec(),
+        };
+        if self.chip_revealed.borrow().as_ref() == Some(&latch) {
             return None;
         }
-        self.chip_revealed.set(index);
-        if let Some(index) = index {
-            self.chip_scroll.handle().scroll_to_item(index);
-        }
-        index
+        *self.chip_revealed.borrow_mut() = Some(latch);
+        self.chip_scroll.handle().scroll_to_item(index);
+        Some(index)
     }
 
     /// The painted bottom edge of `id`'s row in window
@@ -834,19 +864,33 @@ fn filter_chips<T: 'static>(
 ) -> Div {
     // A keyboard landing on a chip outside the strip's
     // sideways viewport scrolls the strip to it before
-    // this frame paints, so the focus ring never rests
-    // clipped away behind the chevron.
+    // this frame paints, and a resize or label change
+    // under a standing landing queues that reveal
+    // again, so the focus ring is shown again rather
+    // than left clipped away behind the chevron. An
+    // unchanged landing queues nothing, so a hand
+    // scroll of the strip stands.
     let label = model.label_filter_label();
-    state.reveal_focused_chip(focused_stop, label.is_some());
+    let mut strip_labels: Vec<String> = chip_labels(model, locale).into();
+    if let Some(label) = &label {
+        strip_labels.push(label.name.clone());
+    }
+    // The strip viewport beside the fixed chevron: the
+    // panel measure less its side pads and right
+    // border, the row gap and the chevron disc.
+    let strip_width =
+        theme.layout.chat_list - 2.0 * theme.spacing.s4 - 1.0 - theme.spacing.s2 - 28.0;
+    state.reveal_focused_chip(focused_stop, strip_width, &strip_labels);
     let colors = theme.colors;
     // The unselected chip's inset ring: the panel mixed toward
     // the ink, 10 percent in dark and 20 in light (ui-kit chip).
     let ring = colors.bg_panel.mix(colors.text_primary, if theme.is_dark() { 0.10 } else { 0.20 });
     let chips: Vec<Stateful<Div>> = CHIPS
         .iter()
-        .map(|&(filter, _key)| {
+        .enumerate()
+        .map(|(index, &(filter, _key))| {
             let selected = model.filter() == filter && model.label_filter().is_none();
-            let label = chip_label(model, filter, locale);
+            let label = strip_labels[index].clone();
             let stop = chip_focus_stop(filter).expect("a chip filter stands a stop");
             let focused = focused_stop == Some(stop);
             let (fill, ink, hover) = if selected {
@@ -2895,27 +2939,74 @@ mod tests {
         // Landing on a chip the sideways strip clips away
         // scrolls it into view the native way, the least
         // move that shows the whole chip and its ring;
-        // staying on the chip never queues the reveal
-        // again, so a hand scroll of the strip stands.
+        // staying on the chip over an unchanged strip
+        // never queues the reveal again, so a hand scroll
+        // of the strip stands.
         let state = ChatListState::new();
+        let labels: Vec<String> =
+            ["All", "Unread 2", "Favorites", "Groups"].map(str::to_owned).into();
         let groups = chip_focus_stop(ChatFilter::Groups);
-        assert_eq!(state.reveal_focused_chip(groups, false), Some(3));
-        assert_eq!(state.reveal_focused_chip(groups, false), None, "same landing");
+        assert_eq!(state.reveal_focused_chip(groups, 337.0, &labels), Some(3));
+        assert_eq!(state.reveal_focused_chip(groups, 337.0, &labels), None, "same landing");
         // Chip to chip reveals each landing, back to the
         // strip start included.
-        assert_eq!(state.reveal_focused_chip(chip_focus_stop(ChatFilter::All), false), Some(0));
+        assert_eq!(
+            state.reveal_focused_chip(chip_focus_stop(ChatFilter::All), 337.0, &labels),
+            Some(0)
+        );
         // Leaving the strip resets the landing, so tabbing
         // back to the same chip reveals it again.
-        assert_eq!(state.reveal_focused_chip(Some(FOCUS_FILTER_CHEVRON), false), None);
-        assert_eq!(state.reveal_focused_chip(groups, false), Some(3));
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_FILTER_CHEVRON), 337.0, &labels), None);
+        assert_eq!(state.reveal_focused_chip(groups, 337.0, &labels), Some(3));
         // The standing label chip rides last in the strip
         // and reveals at its own index while it stands; a
         // stale label stop with no chip painted reveals
         // nothing.
-        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), true), Some(4));
-        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), false), None);
-        assert_eq!(state.reveal_focused_chip(None, false), None);
-        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LIST), false), None);
+        let mut labelled = labels.clone();
+        labelled.push("Work".to_owned());
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 337.0, &labelled), Some(4));
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 337.0, &labels), None);
+        assert_eq!(state.reveal_focused_chip(None, 337.0, &labels), None);
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LIST), 337.0, &labels), None);
+    }
+
+    #[test]
+    fn focused_chip_reveals_again_when_strip_or_labels_change() {
+        // Focus stands still on one chip while the strip
+        // narrows, a count widens an earlier chip or the
+        // label chip is renamed: each change re-queues
+        // the reveal once, so the ring is shown again
+        // instead of resting clipped, and the unchanged
+        // frame after it queues nothing, so a hand scroll
+        // is still never fought.
+        fn labels(unread: &str) -> Vec<String> {
+            ["All", unread, "Favorites", "Groups"].map(str::to_owned).into()
+        }
+        let state = ChatListState::new();
+        let groups = chip_focus_stop(ChatFilter::Groups);
+        assert_eq!(state.reveal_focused_chip(groups, 337.0, &labels("Unread 9")), Some(3));
+        assert_eq!(state.reveal_focused_chip(groups, 337.0, &labels("Unread 9")), None);
+        // The strip narrows under the standing landing.
+        assert_eq!(state.reveal_focused_chip(groups, 300.0, &labels("Unread 9")), Some(3));
+        assert_eq!(state.reveal_focused_chip(groups, 300.0, &labels("Unread 9")), None);
+        // The count widens an earlier chip, pushing the
+        // focused chip toward the clipped edge.
+        assert_eq!(state.reveal_focused_chip(groups, 300.0, &labels("Unread 10")), Some(3));
+        assert_eq!(state.reveal_focused_chip(groups, 300.0, &labels("Unread 10")), None);
+        // The label chip stands, then is renamed wider
+        // under its own standing landing.
+        let mut work = labels("Unread 10");
+        work.push("Work".to_owned());
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &work), Some(4));
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &work), None);
+        let mut renamed = labels("Unread 10");
+        renamed.push("Work projects".to_owned());
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &renamed), Some(4));
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &renamed), None);
+        // A resize under the label landing re-queues it
+        // the same way, once per changed measure.
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 280.0, &renamed), Some(4));
+        assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 280.0, &renamed), None);
     }
 
     #[test]
