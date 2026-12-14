@@ -82,13 +82,14 @@ use gpui::{
 /// Navigation rail width, in points: the native client's
 /// measured width (80 screenshot px at 125 percent scaling).
 pub const RAIL_WIDTH: f32 = 64.0;
-/// The list panel's desktop width floor, in points: the
+/// The list panel's fixed desktop width, in points: the
 /// native panel spans 550 screenshot px at 125 percent
-/// scaling, which is 440 points. Fixed, never draggable.
+/// scaling, which is 440 points. Fixed at every desktop and
+/// medium width, never draggable and never grown by a share
+/// of the window; only the narrow two-pane band below the
+/// conversation floor yields under it (see
+/// [`list_panel_width`]).
 pub const LIST_PANEL_WIDTH: f32 = 440.0;
-/// Past the floor the list panel grows at this share of the
-/// window width, matching the reference client's rule.
-pub const LIST_PANEL_SHARE: f32 = 0.30;
 /// The list panel's narrow floor in the yielding band.
 pub const LIST_PANEL_MIN_WIDTH: f32 = 300.0;
 /// The conversation column's desktop minimum width; also the
@@ -186,20 +187,21 @@ pub fn layout_mode_for_size(width: f32, height: f32) -> LayoutMode {
     }
 }
 
-/// The list panel's width at a window width: its desktop
-/// floor or its share of the window, whichever is wider,
-/// yielding toward its narrow floor when the window cannot
-/// hold the floor plus the conversation's narrow floor. A
-/// pure function of the window width; no stored split
-/// position exists.
+/// The list panel's width at a window width: the fixed
+/// native 440 at every desktop and medium width, yielding
+/// toward its narrow floor only when the window cannot hold
+/// 440 plus the conversation's narrow floor beside the rail.
+/// No share of the window ever grows it past 440, so the
+/// platform rule and the width the shell paints cannot
+/// drift apart at wide windows. A pure function of the
+/// window width; no stored split position exists.
 #[must_use]
 pub fn list_panel_width(window_width: f32) -> f32 {
     if !window_width.is_finite() || window_width <= 0.0 {
         return LIST_PANEL_WIDTH;
     }
-    let grown = (window_width * LIST_PANEL_SHARE).max(LIST_PANEL_WIDTH);
     let yield_cap = window_width - RAIL_WIDTH - CHAT_FLOOR_WIDTH;
-    grown.min(yield_cap).max(LIST_PANEL_MIN_WIDTH)
+    LIST_PANEL_WIDTH.min(yield_cap).max(LIST_PANEL_MIN_WIDTH)
 }
 
 /// The conversation zone's width: what remains beside the
@@ -4301,18 +4303,61 @@ mod tests {
     }
 
     #[test]
-    fn list_panel_floor_share_and_yield() {
-        // Desktop floor holds across ordinary windows.
+    fn list_panel_fixed_width_and_yield() {
+        // The fixed native width holds across ordinary and
+        // wide windows alike; no share rule grows it.
         assert_eq!(list_panel_width(1100.0), LIST_PANEL_WIDTH);
         assert_eq!(list_panel_width(1440.0), LIST_PANEL_WIDTH);
-        // Wide windows grow the panel at its share.
-        assert_eq!(list_panel_width(2000.0), 600.0);
+        assert_eq!(list_panel_width(2000.0), LIST_PANEL_WIDTH);
         // Narrow two-pane band: the panel yields so the
         // conversation keeps its floor.
         assert_eq!(list_panel_width(900.0), 900.0 - RAIL_WIDTH - CHAT_FLOOR_WIDTH);
         // At the breakpoint both narrow floors exactly fit.
         assert_eq!(list_panel_width(SINGLE_PANE_BREAKPOINT), LIST_PANEL_MIN_WIDTH);
         assert_eq!(list_panel_width(f32::INFINITY), LIST_PANEL_WIDTH);
+    }
+
+    #[test]
+    fn list_panel_width_sweep_never_passes_the_fixed_native_width() {
+        // Sweep every two-pane band from the single-pane
+        // breakpoint to a wide desktop: the panel never
+        // passes the fixed 440 beside the 64 rail, it stands
+        // at exactly 440 once the conversation floor fits
+        // beside it, and below that it yields point for point
+        // so the conversation keeps its floor. The zone the
+        // drawer measures is the painted remainder, so a
+        // desktop drawer still pushes at its full 408.
+        let full_panel_from = RAIL_WIDTH + LIST_PANEL_WIDTH + CHAT_FLOOR_WIDTH;
+        let mut width = SINGLE_PANE_BREAKPOINT;
+        while width <= 3840.0 {
+            let panel = list_panel_width(width);
+            assert!(panel <= LIST_PANEL_WIDTH, "window {width} panel {panel}");
+            assert!(panel >= LIST_PANEL_MIN_WIDTH, "window {width} panel {panel}");
+            if width >= full_panel_from {
+                assert_eq!(panel, LIST_PANEL_WIDTH, "window {width}");
+            } else {
+                assert_eq!(panel, width - RAIL_WIDTH - CHAT_FLOOR_WIDTH, "window {width}");
+            }
+            assert_eq!(
+                conversation_zone_width(width, LayoutMode::TwoPane),
+                width - RAIL_WIDTH - panel,
+                "window {width}"
+            );
+            width += 8.0;
+        }
+        assert_eq!(
+            drawer_layout(
+                conversation_zone_width(1920.0, LayoutMode::TwoPane),
+                LayoutMode::TwoPane,
+                true
+            ),
+            DrawerPlacement::Push { width: DRAWER_WIDTH }
+        );
+        // A true 9:16 phone stays single-pane; the fixed
+        // panel rule never pulls it into two panes.
+        let phone = layout_mode_for_size(405.0, 720.0);
+        assert_eq!(phone, LayoutMode::Portrait);
+        assert!(phone.is_single_pane());
     }
 
     #[test]
