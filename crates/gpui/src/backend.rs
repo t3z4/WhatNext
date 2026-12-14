@@ -1867,6 +1867,29 @@ pub fn live_key_decision(
     }
 }
 
+/// Decides whether a live launch may spawn a session at
+/// all. Only a build carrying the real WhatsApp session
+/// (the `whatsapp` feature) may: a build without it
+/// refuses with an honest reason instead of standing a
+/// fake session in for the account, because demo data
+/// belongs behind the explicit `--demo` flag, never on
+/// the default launch path.
+///
+/// # Errors
+/// The user-facing abort reason for a build without the
+/// real session.
+pub fn live_launch_decision(whatsapp_feature: bool) -> Result<(), String> {
+    if whatsapp_feature {
+        Ok(())
+    } else {
+        Err("This build of whatNext does not include a real WhatsApp session, \
+             so it did not connect and no demo data stands in for your account. \
+             Build with the whatsapp feature for a live session, or run with \
+             --demo for the demo shell."
+            .to_owned())
+    }
+}
+
 /// The contract every GPUI surface is sliced against.
 ///
 /// Reads return owned snapshots in render order (chat list pinned
@@ -8832,6 +8855,15 @@ mod tests {
         let abort = live_key_decision(Err("locked".to_owned()), false).unwrap_err();
         assert!(abort.contains("did not connect"));
         assert!(abort.contains("locked"));
+    }
+
+    #[test]
+    fn live_launch_decision_refuses_a_build_without_whatsapp() {
+        assert_eq!(live_launch_decision(true), Ok(()));
+        let abort = live_launch_decision(false).unwrap_err();
+        assert!(abort.contains("does not include a real WhatsApp session"));
+        assert!(abort.contains("did not connect"));
+        assert!(abort.contains("--demo"));
     }
 
     #[test]

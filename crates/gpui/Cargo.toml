@@ -70,10 +70,11 @@ headless-shots = ["gpui/test-support", "dep:gpui_wgpu"]
 # (the default launch in src/main.rs; demo is `--demo`).
 # Off by default for the same reason as the archive
 # feature: the protocol stack stays out of surface builds
-# and gates. Without it, the live shell runs the
-# deterministic FakeBackend through the same live adapter
-# and says so in the log; it never pretends to be a linked
-# account. A real session always carries its archive, so
+# and gates. Without it, a live launch refuses on the
+# failed-start panel with the reason; no fake session
+# stands in for a linked account, and demo data stays
+# behind the explicit --demo flag. A real session always
+# carries its archive, so
 # this feature turns `archive` on with it: the shipping
 # live binary gets store-backed global search and the real
 # database key, never the zero placeholder.
@@ -116,8 +117,9 @@ spell = { path = "../spell" }
 # Backend trait, spawn_backend, and the deterministic
 # FakeBackend. Default features are off on purpose: the default
 # is the whatsapp feature (whatsapp-rust plus diesel, tokio, and
-# friends), and the adapter only needs the contract and the
-# fake. A host that spawns the real session enables
+# friends), and the adapter only needs the contract; the fake
+# serves its tests, never a live launch. A host that spawns
+# the real session enables
 # backend/whatsapp itself; feature unification then turns the
 # real implementation on for this crate too.
 backend = { path = "../backend", default-features = false }

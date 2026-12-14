@@ -49,19 +49,20 @@ cargo run --release -p gpui-app
 cargo run --release -p gpui-app --features whatsapp
 ```
 
-Without the `whatsapp` feature, the live shell runs the
-deterministic `FakeBackend` through the live adapter and
-says so in the log; it is not a linked account. With the
-feature, the real session spawns on a separate `gpui`
-account slot with its encrypted archive attached for
-search, and `whatsapp` turns the `archive` feature on with
-it. The shell starts on the connect screen and moves to
-the chat list once linked. The connect screen paints the
-pairing QR matrix from the live payload the shell syncs
-through the backend port, next to the phone pairing code
-and passkey paths; a live QR scan against a real account
-is still UNVERIFIED, so no pairing is proven yet (see
-PARITY.md).
+Without the `whatsapp` feature, a live launch refuses on
+the failed-start panel with the reason: this build carries
+no real WhatsApp session, and no fake session or demo data
+stands in for a linked account. With the feature, the real
+session spawns on a separate `gpui` account slot with its
+encrypted archive attached for search, and `whatsapp` turns
+the `archive` feature on with it. The shell starts on the
+connect screen and moves to the chat list once linked. The
+connect screen paints the pairing QR matrix from the live
+payload the shell syncs through the backend port, next to
+the phone pairing code and passkey paths; QR pairing
+against a real account is proven live (13 Dec 2026, see
+PARITY.md), with roster, receipt, and restart proof items
+still open there.
 
 The demo shell is opt-in, for shots and surface work:
 
