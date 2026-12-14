@@ -45,7 +45,7 @@
 //! neither vanish from the list nor clear a neighbour.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
 /// The two roots the accounting reads: the data
@@ -224,11 +224,13 @@ impl StorageRoots {
     /// so the file on disk must still stand exactly as
     /// the row says: one plain name component directly
     /// inside its folder (a colon or a backslash inside
-    /// that component is a legal name on the platforms
-    /// that allow it and clears like any other), a
-    /// regular file, still over the threshold, holding
-    /// the reviewed byte count to the byte, and still
-    /// carrying the same stem user part. Anything else
+    /// that component is a legal name on Unix and clears
+    /// like any other; on Windows a colon names an
+    /// alternate data stream, not a plain file, and is
+    /// refused), a regular file, still over the
+    /// threshold, holding the reviewed byte count to
+    /// the byte, and still carrying the same stem user
+    /// part. Anything else
     /// (a name with a path in it, a symlink, a file of
     /// any other size that took the name, a file
     /// already gone) removes nothing and answers
@@ -238,12 +240,7 @@ impl StorageRoots {
     /// bytes actually freed.
     #[must_use]
     pub fn clear_large_media(&self, file: &LargeMediaFile) -> bool {
-        let mut components = Path::new(&file.name).components();
-        let plain = matches!(
-            (components.next(), components.next()),
-            (Some(Component::Normal(name)), None) if name == file.name.as_os_str()
-        );
-        if !plain {
+        if !plain_large_media_name(&file.name, cfg!(windows)) {
             return false;
         }
         let dir = if file.in_video_cache { self.video_cache_dir() } else { self.downloads_dir() };
@@ -261,6 +258,30 @@ impl StorageRoots {
         }
         matches!(remove_verified(&path), Removal::Removed)
     }
+}
+
+/// Whether a reviewed row names one plain file directly
+/// inside its folder, never a path. The platform is a
+/// parameter so the Windows rule stays testable on any
+/// host: on Windows a colon inside the single component
+/// names an alternate data stream (`foo:bar` is a stream
+/// of `foo`, not a file of that name), and folder
+/// enumeration never yields such a name, so only a
+/// fabricated row could carry one and it is refused. On
+/// Unix a colon (and a backslash) is an ordinary name
+/// character and stays legal. The colon check reads the
+/// lossy rendering only to spot the ASCII colon; the
+/// name itself is still compared and joined exactly, so
+/// a non-UTF-8 name keeps its exact bytes.
+fn plain_large_media_name(name: &OsStr, windows: bool) -> bool {
+    if windows && name.to_string_lossy().contains(':') {
+        return false;
+    }
+    let mut components = Path::new(name).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(component)), None) if component == name
+    )
 }
 
 /// The archive files inside the slot: the database and
@@ -695,6 +716,26 @@ mod tests {
         assert!(roots.clear_large_media(&row), "the reviewed byte count clears");
         assert!(!path.exists(), "confirmed gone, so the reviewed bytes are freed");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn windows_ads_names_are_not_plain_large_names() {
+        // On Windows `foo:bar` is one Normal component yet
+        // names an alternate data stream, not a plain file.
+        assert!(!plain_large_media_name(OsStr::new("foo:bar"), true));
+        assert!(!plain_large_media_name(OsStr::new("62812-BIG:1.mp4"), true));
+        assert!(!plain_large_media_name(OsStr::new(":stream"), true));
+        assert!(!plain_large_media_name(OsStr::new("foo:"), true));
+        // The same names stay legal plain names on Unix.
+        assert!(plain_large_media_name(OsStr::new("foo:bar"), false));
+        assert!(plain_large_media_name(OsStr::new("62812-BIG:1.mp4"), false));
+        // Ordinary names pass on both, paths on neither.
+        assert!(plain_large_media_name(OsStr::new("62812-BIG1.mp4"), true));
+        assert!(plain_large_media_name(OsStr::new("62812-BIG1.mp4"), false));
+        assert!(!plain_large_media_name(OsStr::new("../downloads/62812-BIG1.mp4"), true));
+        assert!(!plain_large_media_name(OsStr::new("../downloads/62812-BIG1.mp4"), false));
+        assert!(!plain_large_media_name(OsStr::new(""), true));
+        assert!(!plain_large_media_name(OsStr::new(""), false));
     }
 
     #[cfg(unix)]
