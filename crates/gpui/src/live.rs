@@ -2442,6 +2442,20 @@ pub struct LiveBackend {
     /// the wire `Disconnect` exactly once, the egui
     /// session rule.
     logout_requested: bool,
+    /// A `LoggedOut` ended the session and no new
+    /// session has connected since: the egui session
+    /// object is dropped whole at that point, so its
+    /// avatar fetch-once marks die with it and no
+    /// surface asks again until the relink. This
+    /// adapter outlives the relink on the same
+    /// backend, so the latch stands in for the
+    /// dropped session: the avatar funnels ask
+    /// nothing while it stands, and the next
+    /// `Connected` clears it. A plain connection
+    /// drop and a worker crash never set it; both
+    /// reconnect on the same account, where the
+    /// standing marks still hold.
+    logged_out: bool,
     /// The wire event channel closed: the backend run
     /// ended and every event it queued has been applied.
     /// Set only by `poll` reading the closure, never
@@ -2974,6 +2988,7 @@ impl LiveBackend {
             connected_at: None,
             account: None,
             logout_requested: false,
+            logged_out: false,
             events_closed: false,
             own_jid: String::new(),
             own_lid: String::new(),
@@ -4577,6 +4592,7 @@ impl LiveBackend {
             WireEvent::Connected { account } => {
                 self.connected = true;
                 self.logout_requested = false;
+                self.logged_out = false;
                 self.connected_at = Some(now_unix_seconds());
                 self.qr = None;
                 self.passkey_stage = None;
@@ -4610,6 +4626,7 @@ impl LiveBackend {
                 self.connected_at = None;
                 self.account = None;
                 self.logout_requested = false;
+                self.logged_out = true;
                 self.qr = None;
                 self.passkey_stage = None;
                 self.fail_pending_own_profile("Saving your profile failed: you were logged out.");
@@ -17760,6 +17777,18 @@ impl BackendPort for LiveBackend {
 
     fn request_contact_details(&mut self, ids: &[ChatId]) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink no session
+        // stands to answer: a shown-row ask from the
+        // drain that carried the `LoggedOut` would
+        // mark the row asked and dispatch to the dead
+        // worker, and the mark would suppress the
+        // fresh session's ask when the same backend
+        // relinks without a respawn. The egui session
+        // is dropped whole there, so the ask is a
+        // no-op until the next `Connected`.
+        if self.logged_out {
+            return Ok(());
+        }
         for id in ids {
             let Ok(jid) = self.chat_jid(*id) else { continue };
             // A sender entry standing beside its roster
@@ -17860,6 +17889,19 @@ impl BackendPort for LiveBackend {
 
     fn ensure_sender_avatar(&mut self, jid: &str) -> crate::avatar::AvatarPhotoBytes {
         self.poll();
+        // Between log-out and the relink no session
+        // stands to answer, the contact-details rule:
+        // filing a sender entry here would mark the
+        // identity asked and dispatch to the dead
+        // worker, and the mark would suppress the
+        // fresh session's ask when the same backend
+        // relinks without a respawn. The egui
+        // `ensure_avatar` returns at once with no live
+        // session, and the seat keeps its absent form
+        // until the next `Connected`.
+        if self.logged_out {
+            return crate::avatar::AvatarPhotoBytes::Absent;
+        }
         // A roster row that landed beside the sender
         // entry takes its facts over before the ask,
         // so the seat and the list share one entry
@@ -21192,6 +21234,10 @@ mod tests {
         });
         let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
         assert!(settled.is_some() && settled < logged_out, "settled first: {events:?}");
+        // The re-ask is the relinked session's: while
+        // logged out the funnel asks nothing.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         assert_eq!(sent.len(), 2, "about and avatar re-ask: {sent:?}");
@@ -21216,6 +21262,8 @@ mod tests {
             matches!(events.last(), Some(PortEvent::LoggedOut)),
             "settled snapshots ahead of log-out: {events:?}"
         );
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         assert_eq!(sent.len(), 2, "backoff cleared at log-out: {sent:?}");
@@ -21281,6 +21329,7 @@ mod tests {
         // A roster row for the photographed sender
         // landing after the relink, before any ask,
         // adopts no old photo.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             SENDER_A,
             "Group Member",
@@ -21305,6 +21354,78 @@ mod tests {
         assert!(
             matches!(&sent[1], WireCommand::FetchAvatar { jid, community: false, .. } if jid == SENDER_B)
         );
+    }
+
+    /// Between log-out and the relink the avatar
+    /// funnels ask nothing: the drain that carried
+    /// the `LoggedOut` can remeasure shown rows and
+    /// sender seats against this same backend before
+    /// any respawn, and an entry, mark or dispatch
+    /// filed there would suppress the fresh
+    /// session's ask when the backend relinks as it
+    /// stands. A fetch in flight at log-out and a
+    /// retry gate standing at log-out both release,
+    /// so the relinked session re-asks exactly once.
+    #[test]
+    fn ensure_between_log_out_and_relink_asks_nothing_and_relink_reasks_once() {
+        use crate::avatar::AvatarPhotoBytes;
+        let (mut live, cmd_rx, chat_id) = seeded();
+        const SENDER: &str = "10000000009@s.whatsapp.net";
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        // The sender fetch is in flight when the
+        // session logs out under it.
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // The same drain remeasuring its seats and
+        // shown rows files no sender entry, marks no
+        // roster row and dispatches nothing.
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Absent));
+        assert!(matches!(live.ensure_sender_avatar(DM), AvatarPhotoBytes::Absent));
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
+        assert!(live.sender_avatars.is_empty(), "no sender entry filed while logged out");
+        let row = &live.chats[DM];
+        assert!(!row.about_asked && !row.avatar_asked && !row.chat.photo_loading);
+        // The same backend relinks: each identity
+        // re-asks exactly once, fetch-once from there.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "one fresh sender fetch: {sent:?}");
+        assert!(
+            matches!(&sent[0], WireCommand::FetchAvatar { jid, community: false, .. } if jid == SENDER)
+        );
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-ask stands fetch-once");
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2, "about and avatar re-ask on the relink");
+        // An unavailable answer arms the retry gate,
+        // which holds inside the session; log-out
+        // releases it with the entry, the gated
+        // ensure between files nothing, and the next
+        // relink re-asks exactly once again.
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: SENDER.to_owned(),
+            generation: pending_avatar_generation(&live, SENDER),
+        });
+        live.drain_events();
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Absent));
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the retry gate holds in session");
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Absent));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        assert!(live.sender_avatars.is_empty());
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the retry gate does not suppress the relink");
+        assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
     }
 
     #[test]
@@ -21556,6 +21677,8 @@ mod tests {
         // the next session asks about, info, avatar,
         // verified name and business whole again
         // instead of painting the ended account's.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         live.request_contact_info(chat_id).unwrap();
         live.request_verified_name(Some(chat_id)).unwrap();
@@ -21762,6 +21885,8 @@ mod tests {
         let chat = live.chat(chat_id).unwrap();
         assert!(chat.photo.is_none() && !chat.photo_loading, "abandoned bytes land nothing");
         assert!(live.drain_events().is_empty(), "abandoned bytes emit no snapshot");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         // The log-out reset cleared the identity marks
         // with the loading state, so the fresh session
@@ -21901,6 +22026,8 @@ mod tests {
             LiveChatKind::Dm,
             1_700_000_600,
         )));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 2, "the next account asks again");
