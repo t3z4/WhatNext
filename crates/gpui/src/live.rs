@@ -4481,6 +4481,47 @@ impl LiveBackend {
         }
     }
 
+    /// Forget the ended account's standing mirrors
+    /// beside the identity facts, the egui
+    /// end-of-session teardown for the state a respawn
+    /// would otherwise be the only reset for: the label
+    /// set with its chat and message associations and
+    /// deleted-id ledger, the quick replies, the
+    /// privacy values and exception lists, the parked
+    /// and restored composer drafts, the synced sticker
+    /// favorites, and the lock code with its app-lock
+    /// switch. A survivor paints under the next account
+    /// when this backend is reused without a respawn,
+    /// and the drafts, favorites and lock would be
+    /// written back into the slot document by the next
+    /// persist, resurrecting what the relink teardown
+    /// cleared from it, so each persisted set is
+    /// written back cleared here. The label and quick
+    /// reply id counters stand, so a minted id is never
+    /// reissued against the cleared ledgers, and device
+    /// preferences stand whole: the theme, the
+    /// device-local pack favorites, and the persisted
+    /// link-preview, read-receipt and disappearing
+    /// timer choices the egui settings keep across a
+    /// logout.
+    fn reset_account_mirrors(&mut self) {
+        self.labels.clear();
+        self.chat_labels.clear();
+        self.message_labels.clear();
+        self.deleted_label_ids.clear();
+        self.quick_replies.clear();
+        self.privacy.clear();
+        self.privacy_exceptions.clear();
+        self.drafts.clear();
+        self.restored_drafts.clear();
+        self.persist_drafts();
+        self.synced_sticker_favorites.clear();
+        self.persist_account_sets();
+        self.settings.lock_code = None;
+        self.settings.app_lock_enabled = false;
+        let _ = self.persist_local_settings();
+    }
+
     /// Learn one directory name: only a usable sender
     /// name enters, so a blank, a raw JID, a raw or
     /// masked identifier, and a phone label standing
@@ -4647,6 +4688,7 @@ impl LiveBackend {
                 self.reset_voice_loading(PhotoFetch::Failed);
                 self.reset_avatar_loading();
                 self.reset_identity_facts();
+                self.reset_account_mirrors();
                 self.link_previews_synced = None;
                 self.labels_rebuild_requested = false;
                 // The session ended; the next account
@@ -10166,22 +10208,55 @@ impl LiveBackend {
         person_label(roster, "", jid)
     }
 
-    /// Releases the poll and event state the ended
-    /// session owned, the egui `release_in_flight_state`
-    /// rule: the pending vote, answer, edit and channel
-    /// vote snapshots are settled only by that session's
-    /// outcome events, so a survivor would be spent by
-    /// the next session's first failure and roll back to
-    /// a standing it never made; the registered-secret
-    /// ledger goes too, so a restarted backend is handed
-    /// the archive secrets again on the next upsert, the
-    /// egui per-session registration.
+    /// Releases every in-flight write the ended session
+    /// owned, the egui `release_in_flight_state` rule:
+    /// the pending snapshots and action waits are
+    /// settled only by that session's outcome events, so
+    /// a survivor would be spent by the next session's
+    /// first failure and roll back to a standing it
+    /// never made, and the send paths snapshot
+    /// first-wins, so a stale entry is not even
+    /// overwritten by the next session's own write; the
+    /// registered-secret ledger goes too, so a
+    /// restarted backend is handed the archive secrets
+    /// again on the next upsert, the egui per-session
+    /// registration. A plain connection drop never
+    /// calls this: the reconnect answers for the writes
+    /// dispatched before it.
     fn release_rich_session_state(&mut self) {
+        self.pending_stars.clear();
+        self.pending_reactions.clear();
+        self.pending_pins.clear();
+        self.pending_revokes.clear();
+        self.pending_delete_for_me.clear();
+        self.pending_edits.clear();
         self.pending_poll_votes.clear();
         self.pending_event_rsvps.clear();
         self.pending_event_edits.clear();
-        self.pending_channel_votes.clear();
         self.registered_secrets.clear();
+        self.pending_leave.clear();
+        self.pending_status_reactions.clear();
+        self.pending_channel_follows.clear();
+        self.pending_channel_votes.clear();
+        self.pending_channel_actions.clear();
+        self.pending_label_saves.clear();
+        self.pending_chat_labels.clear();
+        self.pending_message_labels.clear();
+        self.pending_quick_saves.clear();
+        self.pending_group_actions.clear();
+        self.pending_community_actions.clear();
+        self.pending_community_create = None;
+        self.pending_invite_preview = None;
+        self.pending_contact_remove = None;
+        self.pending_blocks.clear();
+        self.pending_timers.clear();
+        self.pending_favorites.clear();
+        self.pending_channel_reactions.clear();
+        self.pending_follower_mutes.clear();
+        self.pending_channel_mutes.clear();
+        self.pending_chat_flags.clear();
+        self.pending_chat_mutes.clear();
+        self.pending_reads.clear();
     }
 
     /// Hands one poll or event creation secret the
@@ -21810,6 +21885,87 @@ mod tests {
         assert!(matches!(&sent[3], WireCommand::FetchVerifiedName { .. }));
         assert!(matches!(&sent[4], WireCommand::FetchOwnBusinessProfile));
         assert!(matches!(&sent[5], WireCommand::FetchBusinessProfile { .. }));
+    }
+
+    #[test]
+    fn logged_out_forgets_account_mirrors_and_pending_writes() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // The ended account's standing mirrors whole,
+        // with device preferences beside them.
+        live.labels.insert(
+            "label-1".to_owned(),
+            LabelEntry {
+                name: "Orders".to_owned(),
+                color: 1,
+                predefined_id: None,
+                list_type: None,
+            },
+        );
+        live.chat_labels.insert(DM.to_owned(), ["label-1".to_owned()].into_iter().collect());
+        live.message_labels
+            .insert((DM.to_owned(), "m1".to_owned()), ["label-1".to_owned()].into_iter().collect());
+        live.deleted_label_ids.insert("label-0".to_owned());
+        live.label_id_counter = 7;
+        live.quick_replies.push(QuickReply {
+            id: "quick-1".to_owned(),
+            shortcut: "thanks".to_owned(),
+            message: "Thank you".to_owned(),
+            keywords: Vec::new(),
+            count: 0,
+        });
+        live.quick_reply_counter = 3;
+        live.privacy.insert("last".to_owned(), "contacts".to_owned());
+        live.privacy_exceptions.insert("last".to_owned(), vec![DM.to_owned()]);
+        live.drafts.insert(DM.to_owned(), "unsent words".to_owned());
+        live.restored_drafts.insert(42, "restored words".to_owned());
+        live.synced_sticker_favorites.insert("hash-1".to_owned());
+        live.local_sticker_favorites = vec![9];
+        live.settings.theme = crate::model::Theme::Light;
+        live.settings.lock_code = core::lockcode::LockCode::try_new("2468");
+        live.settings.app_lock_enabled = true;
+        // One unsettled write of each pending family.
+        live.pending_stars
+            .insert((DM.to_owned(), "m1".to_owned()), [(false, true)].into_iter().collect());
+        live.pending_leave.insert(GROUP.to_owned(), false);
+        live.pending_channel_follows.insert(CHANNEL.to_owned(), false);
+        live.pending_label_saves.insert("label-1".to_owned(), None);
+        live.pending_quick_saves.insert("quick-1".to_owned(), None);
+        live.pending_invite_preview = Some("https://chat.whatsapp.com/code".to_owned());
+        assert_eq!(live.labels().len(), 1);
+        assert_eq!(live.quick_replies().len(), 1);
+        assert_eq!(live.privacy_records().len(), 1);
+        assert_eq!(live.drafts().get(&chat_id).map(String::as_str), Some("unsent words"));
+        // A plain connection drop reconnects on the
+        // same account: every mirror stands.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "drop".to_owned() });
+        live.drain_events();
+        assert_eq!(live.labels().len(), 1, "drop keeps the labels");
+        assert_eq!(live.quick_replies().len(), 1, "drop keeps the quick replies");
+        assert_eq!(live.privacy_records().len(), 1, "drop keeps the privacy standing");
+        assert!(!live.drafts.is_empty(), "drop keeps the drafts");
+        assert!(live.settings.lock_code.is_some(), "drop keeps the lock");
+        assert!(!live.pending_stars.is_empty(), "drop keeps the pending writes");
+        // Log-out ends the account: the mirrors and the
+        // pending writes go whole, so nothing paints,
+        // gates or rolls back under the next account,
+        // and the device preferences stand.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.labels().is_empty() && live.chat_labels.is_empty());
+        assert!(live.message_labels.is_empty() && live.deleted_label_ids.is_empty());
+        assert!(live.quick_replies().is_empty());
+        assert!(live.privacy_records().is_empty() && live.privacy_exceptions.is_empty());
+        assert!(live.drafts().is_empty() && live.restored_drafts.is_empty());
+        assert!(live.synced_sticker_favorites.is_empty());
+        assert_eq!(live.local_sticker_favorites, vec![9], "device favorites stand");
+        assert_eq!(live.settings().theme, crate::model::Theme::Light);
+        assert!(live.settings.lock_code.is_none() && !live.settings.app_lock_enabled);
+        assert!(live.pending_stars.is_empty() && live.pending_leave.is_empty());
+        assert!(live.pending_channel_follows.is_empty());
+        assert!(live.pending_label_saves.is_empty() && live.pending_quick_saves.is_empty());
+        assert!(live.pending_invite_preview.is_none());
+        assert_eq!(live.label_id_counter, 7, "minted label ids are never reissued");
+        assert_eq!(live.quick_reply_counter, 3, "minted reply ids are never reissued");
     }
 
     #[test]
