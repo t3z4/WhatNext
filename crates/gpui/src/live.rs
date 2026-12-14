@@ -1421,13 +1421,26 @@ fn masked_digits(user: &str) -> Option<String> {
 }
 
 /// The label for a chat the roster has not named (or
-/// named with an empty title): the address resolved
+/// named with a blank or raw-JID title): the address resolved
 /// through the person seam, so a direct chat paints
 /// its formatted number, a LID chat its masked
 /// identifier, and a group or channel the unknown
 /// label. Never the raw JID.
 fn chat_address_label(jid: &str) -> String {
     person_label(None, "", jid)
+}
+
+/// A chat title as it may paint: a blank title names
+/// nobody, and a raw JID title (an old archive row
+/// reseeding its address) is no name either, so both
+/// resolve from the address. Any other title stands
+/// whole, a purely numeric group name included.
+fn chat_title_label(title: &str, jid: &str) -> String {
+    if title.trim().is_empty() || is_jid_shaped(title.trim()) {
+        chat_address_label(jid)
+    } else {
+        title.to_owned()
+    }
 }
 
 /// Whether a name already stands in the local masked
@@ -5892,7 +5905,7 @@ impl LiveBackend {
                     if !subgroups.iter().any(|subgroup| subgroup.jid == group.jid) {
                         subgroups.push(CommunitySubgroupInfo {
                             jid: group.jid.clone(),
-                            subject: group.title.clone(),
+                            subject: chat_title_label(&group.title, &group.jid),
                             participant_count: None,
                             is_default_sub_group: false,
                             is_general_chat: false,
@@ -8551,14 +8564,18 @@ impl LiveBackend {
         } else {
             (live.preview.clone(), live.preview_sender.clone())
         };
+        // A roster preview sender names somebody the
+        // same way a message sender does: a raw JID or
+        // blank string from an old archive row resolves
+        // through the sender seam, never verbatim.
+        let preview_sender = preview_sender.and_then(|sender| {
+            (!sender.trim().is_empty())
+                .then(|| sender_display_name(Some(&sender), None, &live.jid))
+        });
         let mut entry = ChatEntry {
             chat: Chat {
                 id,
-                name: if live.title.is_empty() {
-                    chat_address_label(&live.jid)
-                } else {
-                    live.title
-                },
+                name: chat_title_label(&live.title, &live.jid),
                 // The wire kind whole: channel and
                 // broadcast rows keep their own kind, and
                 // a channel's facts also live in the
@@ -10027,7 +10044,11 @@ impl LiveBackend {
                     // contract); the row is this account.
                     "You".to_owned()
                 } else {
-                    live.author_name.clone().unwrap_or_else(|| live.author_jid.clone())
+                    sender_display_name(
+                        live.author_name.as_deref(),
+                        Some(&live.author_jid),
+                        &live.author_jid,
+                    )
                 },
                 author_address: if live.from_me {
                     self.own_jid.clone()
@@ -10241,7 +10262,7 @@ impl LiveBackend {
         let entry = ChannelEntry {
             channel: Channel {
                 id,
-                name: live.name,
+                name: chat_title_label(&live.name, &live.jid),
                 description: live.description.clone(),
                 following: live.role != LiveChannelRole::Guest,
                 role: match live.role {
@@ -10321,9 +10342,13 @@ impl LiveBackend {
         let mut community = Community::bare(
             id,
             live.name
-                .filter(|name| !name.is_empty())
-                .or_else(|| previous.map(|community| community.name.clone()))
-                .unwrap_or_else(|| live.jid.clone()),
+                .filter(|name| !name.trim().is_empty() && !is_jid_shaped(name.trim()))
+                .or_else(|| {
+                    previous
+                        .map(|community| community.name.clone())
+                        .filter(|name| !name.trim().is_empty() && !is_jid_shaped(name.trim()))
+                })
+                .unwrap_or_else(|| chat_address_label(&live.jid)),
         );
         community.description =
             live.description.or_else(|| previous.and_then(|c| c.description.clone()));
@@ -16824,7 +16849,7 @@ impl BackendPort for LiveBackend {
                 peer_name: self
                     .chats
                     .get(chat_jid)
-                    .map_or_else(|| chat_jid.clone(), |chat| chat.chat.name.clone()),
+                    .map_or_else(|| chat_address_label(chat_jid), |chat| chat.chat.name.clone()),
                 item_count: entry.item_count,
                 total_amount_1000: entry.total_amount_1000,
                 currency: entry.currency.clone(),
@@ -17592,6 +17617,68 @@ mod tests {
         )));
         assert_eq!(roster_name(&live, DM), "Sarah Miller");
         assert_eq!(roster_name(&live, GROUP), "Studio");
+
+        // A raw JID title, as an old archive row
+        // reseeds it, names nobody either, padded or
+        // not; a whitespace-only title is blank. Both
+        // resolve from the address like an empty title.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            DM,
+            LiveChatKind::Dm,
+            1_700_000_500,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            GROUP,
+            LiveChatKind::Group,
+            1_700_000_500,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            lid,
+            "   ",
+            LiveChatKind::Dm,
+            1_700_000_500,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "  120207111111111111@newsletter  ",
+            LiveChatKind::Channel,
+            1_700_000_500,
+        )));
+        assert_eq!(roster_name(&live, DM), "+10000000001");
+        assert_eq!(roster_name(&live, GROUP), "Unknown");
+        assert_eq!(roster_name(&live, lid), "123 \u{2022}\u{2022}\u{2022} 2345");
+        assert_eq!(roster_name(&live, CHANNEL), "Unknown");
+        // A purely numeric group name is a real title
+        // and stands whole, never masked.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "123456789012",
+            LiveChatKind::Group,
+            1_700_000_600,
+        )));
+        assert_eq!(roster_name(&live, GROUP), "123456789012");
+        // The same title seam names channels,
+        // communities, and subgroups, so a blank or
+        // raw-JID title there rests at unknown too.
+        assert_eq!(chat_title_label(CHANNEL, CHANNEL), "Unknown");
+        assert_eq!(chat_title_label("  ", GROUP), "Unknown");
+        assert_eq!(chat_title_label("City News", CHANNEL), "City News");
+        // A roster preview sender reseeded as a raw
+        // JID resolves to the formatted number, and a
+        // blank one names nobody.
+        let mut row = live_chat(GROUP, "Studio", LiveChatKind::Group, 1_700_000_700);
+        row.preview_sender = Some(phone.to_owned());
+        live.apply_wire_event(WireEvent::ChatUpsert(row));
+        assert_eq!(
+            live.chats[GROUP].chat.preview_sender.as_deref(),
+            Some("+15551234567")
+        );
+        let mut row = live_chat(GROUP, "Studio", LiveChatKind::Group, 1_700_000_800);
+        row.preview_sender = Some("   ".to_owned());
+        live.apply_wire_event(WireEvent::ChatUpsert(row));
+        assert_eq!(live.chats[GROUP].chat.preview_sender, None);
 
         // Search hits in chats the roster has not named
         // resolve the same way; a roster name stands.
