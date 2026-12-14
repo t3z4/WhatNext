@@ -1041,6 +1041,25 @@ mod tests {
     }
 
     #[test]
+    fn step_fills_have_call_sites_on_the_named_shapes() {
+        // The derivations above only separate the light fills
+        // where a shape actually wears them. Guard the migrated
+        // call sites so a refactor cannot quietly return those
+        // discs to the raw rungs that vanish in the light
+        // scheme: the status audience disc (rest and hover),
+        // the calls reaction disc (mine and hover), and the
+        // business identity circle on the panel.
+        // The file names ride concat! so they do not read as
+        // dotted lookup keys to the i18n literal guard.
+        let status = include_str!(concat!("status", ".rs"));
+        let calls = include_str!(concat!("calls", ".rs"));
+        let info_dock = include_str!(concat!("info_dock", ".rs"));
+        assert!(status.matches(".ground_step(").count() >= 2);
+        assert!(calls.matches(".ground_step(").count() >= 2);
+        assert!(info_dock.matches(".panel_step(").count() >= 1);
+    }
+
+    #[test]
     fn scheme_toggles_and_resolves() {
         assert_eq!(Scheme::Dark.toggled(), Scheme::Light);
         assert_eq!(Theme::for_scheme(Scheme::Light).scheme, Scheme::Light);

@@ -6177,9 +6177,11 @@ fn stage_reactions<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .when(mine, |disc| {
-                    disc.bg(colors.bg_tile_alt.gpui()).border_1().border_color(colors.accent.gpui())
+                    disc.bg(colors.ground_step(0.045, 1.0).gpui())
+                        .border_1()
+                        .border_color(colors.accent.gpui())
                 })
-                .hover(|style| style.bg(colors.bg_tile.gpui()))
+                .hover(|style| style.bg(colors.ground_step(0.045, 1.0).gpui()))
                 .child(div().text_size(px(theme.type_scale.heading)).child(emoji))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, CallsAction::SendReaction(emoji.to_owned()), cx);

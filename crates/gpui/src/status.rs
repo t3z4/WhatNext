@@ -3639,11 +3639,13 @@ fn audience_row<T: 'static>(
     let glyph =
         if mode == AudienceMode::CloseFriends { CLOSE_FRIENDS_PURPLE } else { colors.text_primary };
     let mut disc = div()
+        .id(("status-audience-disc", position))
         .relative()
         .size(px(40.0))
         .flex_none()
         .rounded_full()
-        .bg(colors.bg_search.gpui())
+        .bg(colors.ground_step(0.08, 0.0).gpui())
+        .hover(|style| style.bg(colors.ground_step(0.08, 1.0).gpui()))
         .flex()
         .items_center()
         .justify_center()
