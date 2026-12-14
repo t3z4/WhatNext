@@ -56,6 +56,77 @@ fn renames_heal_bogus_phone_labels_too() {
     assert_eq!(row.title, "WhatsApp", "a name always lands over a bogus label");
 }
 
+/// A group or channel subject is the literal text its owner
+/// typed, so a numeric or masked-looking subject stores and
+/// reads back whole through both rename paths, the roster
+/// rule. The same shapes for a direct chat name nobody: they
+/// stay refused over a resolved title and over a standing
+/// placeholder alike, and the placeholder stays healable.
+#[test]
+fn renames_store_literal_group_and_channel_subjects() {
+    let store = Store::open_in_memory().unwrap();
+    let title_of = |store: &Store, jid: &str| {
+        store.chats().unwrap().into_iter().find(|c| c.jid == jid).unwrap().title
+    };
+
+    let group = "120207000000000000@g.us";
+    store.upsert_chat(&titled_chat(group, "Weekend Hikers")).unwrap();
+    for subject in ["12345", "123456789012", "+0", "+100 \u{2022}\u{2022}\u{2022} 0001"] {
+        assert!(
+            store.rename_chat_authoritative(group, subject).unwrap(),
+            "a literal group subject lands: {subject}"
+        );
+        assert_eq!(title_of(&store, group), subject);
+    }
+    assert!(!store.rename_chat_authoritative(group, "").unwrap(), "a blank subject is refused");
+    assert_eq!(title_of(&store, group), "+100 \u{2022}\u{2022}\u{2022} 0001");
+
+    // The heal path lands a literal subject over the digit-id
+    // placeholder a group rests at before its subject arrives.
+    let fresh_group = "120207111111111111@g.us";
+    store.upsert_chat(&titled_chat(fresh_group, "120207111111111111")).unwrap();
+    assert!(store.rename_chat(fresh_group, "123456789012").unwrap());
+    assert_eq!(title_of(&store, fresh_group), "123456789012");
+
+    let channel = "120207222222222222@newsletter";
+    let mut channel_chat = titled_chat(channel, "Daily News");
+    channel_chat.kind = backend::LiveChatKind::Channel;
+    store.upsert_chat(&channel_chat).unwrap();
+    for subject in ["12345", "+100 \u{2022}\u{2022}\u{2022} 0001"] {
+        assert!(
+            store.rename_chat_authoritative(channel, subject).unwrap(),
+            "a literal channel subject lands: {subject}"
+        );
+        assert_eq!(title_of(&store, channel), subject);
+    }
+
+    let dm = "10000000001@s.whatsapp.net";
+    let mut dm_chat = titled_chat(dm, "+100 \u{2022}\u{2022}\u{2022} 0001");
+    dm_chat.kind = backend::LiveChatKind::Dm;
+    store.upsert_chat(&dm_chat).unwrap();
+    for placeholder in ["99988877766", "+0", "+100 \u{2022}\u{2022}\u{2022} 0001"] {
+        assert!(
+            !store.rename_chat(dm, placeholder).unwrap(),
+            "a direct placeholder is refused: {placeholder}"
+        );
+        assert!(
+            !store.rename_chat_authoritative(dm, placeholder).unwrap(),
+            "an authoritative direct placeholder is refused: {placeholder}"
+        );
+    }
+    assert_eq!(
+        title_of(&store, dm),
+        "+100 \u{2022}\u{2022}\u{2022} 0001",
+        "the standing placeholder is untouched"
+    );
+    assert!(store.rename_chat(dm, "Sarah Miller").unwrap(), "the placeholder stays healable");
+    assert!(
+        !store.rename_chat_authoritative(dm, "99988877766").unwrap(),
+        "a placeholder never downgrades a resolved direct title"
+    );
+    assert_eq!(title_of(&store, dm), "Sarah Miller");
+}
+
 fn labeled_store() -> (Store, String) {
     let store = Store::open_in_memory().unwrap();
     let jid = "123@s.whatsapp.net".to_owned();
