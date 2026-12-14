@@ -22870,3 +22870,50 @@ status posting from a Business linked device, which the
 server refuses, a real GPU window, and Windows and macOS.
 The parity map items stand unchecked; this round claims
 no 1:1 surface.
+
+## Media funnel latch and session boundary integration: gate at e8ee2fe2
+
+Four lanes merged in order on top of the log-out reset
+and funnel latch integration 15bf5508: the voice, video
+and status fetch funnels join the logged-out latch,
+asking nothing between log-out and relink (#795); the
+explicit group and community actions refuse unavailable
+while logged out, filing no dispatch, pending mark or
+optimistic local change against the next session (#796);
+a stray chat deletion or clear after log-out cleans the
+mirror and archive whole but announces nothing and mints
+no fresh chat id the relink roster sequence would skip
+(#797); and channel and community writes settle as
+failed through their ordinary settlement events at
+session boundaries, releasing their form guards instead
+of stranding them on a reused backend, a community exit
+already settled at dispatch settling no second time
+(#798). Independent criticism passed all four lanes with
+no blocking finding; the serial merge conflicts were
+test anchors only, resolved as unions. Full gate once on
+folk-integrate49 at the merge head e8ee2fe2, read whole
+from the box runner log: clippy default and
+headless-shots exit 0, test 1245 passed default and 1303
+passed headless-shots with 0 failed, capture 310 PNG
+with missing_tiles=0 on 310 of 310,
+`cargo check -p gpui-app --features whatsapp` exit 0 and
+the store tests exit 0; the fmt step failed on two blank
+lines left by the test merge, dropped in a54afa13, and
+fmt verified exit 0 on that head in the same box, the
+capture standing because the delta is blank lines only.
+Still open: explicit non-group actions (report, clear
+and delete chat, channel, status, call and send) are not
+yet gated by the logged-out latch, clear and delete
+failure reports can still mint a chat id, other wire
+arms can still mint after log-out, an archive delete
+callback can still arrive stray, a stray PrivacyState
+can still adopt an audience, pending group actions can
+still clear silently without settlement, device settings
+seeding and the orders adapter reset are still owed, and
+the channel directory, which stays without a product
+lane until a live read-only probe on the owner session
+settles its input semantics. Still UNVERIFIED: these
+seams against a live account, status posting from a
+Business linked device, which the server refuses, a real
+GPU window, and Windows and macOS. The parity map items
+stand unchecked; this round claims no 1:1 surface.
