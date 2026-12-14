@@ -21928,7 +21928,12 @@ mod tests {
         live.request_business_order(chat_id, "order-1").unwrap();
         live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
         assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
-        assert!(!live.chats[DM].info_asked, "no contact info mark");
+        // The roster reset took the row whole, so no
+        // contact info mark can stand on it and the
+        // ended id names nothing until the relink
+        // refills the roster under a fresh id.
+        assert!(!live.chats.contains_key(DM), "the ended row leaves with the roster");
+        assert_eq!(live.chat_id_for_jid(DM), None, "the ended id names nothing");
         assert!(live.verified_asked.is_empty(), "no verified name mark");
         assert!(!live.own_verified_pending, "no pending own verified ask");
         assert!(!live.own_business_fetching, "no own profile fetch in flight");
@@ -21944,11 +21949,17 @@ mod tests {
         // The same backend relinks: each funnel
         // dispatches exactly once. The fresh session
         // replays the order message before its ask,
-        // the summary the log out cleared.
+        // the summary the log out cleared, and the row
+        // it lands on carries a fresh id, never the
+        // ended account's, so the asks name that row
+        // the way the shell's new snapshot does.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
         live.apply_wire_event(WireEvent::MessageUpsert(order_message()));
         live.drain_events();
+        let relinked_chat_id = live.chat_id_for_jid(DM).expect("the relinked row stands");
+        assert_ne!(relinked_chat_id, chat_id, "the id counter never reissues");
+        let chat_id = relinked_chat_id;
         live.request_contact_info(chat_id).unwrap();
         live.request_verified_name(Some(chat_id)).unwrap();
         live.request_own_business_profile(false).unwrap();
@@ -22859,16 +22870,20 @@ mod tests {
         assert!(live.chats.get(DM).unwrap().avatar_missing, "the negative stands");
 
         // Across accounts: the fetch is abandoned at
-        // log-out and the row is then deleted and
-        // recreated under the next account. The counter
-        // stands through the log-out, so the new
-        // account's fetch still cannot reissue the
-        // abandoned stamp.
+        // log-out, which takes the row whole with the
+        // roster, and the row is recreated under the
+        // next account under a fresh id, never the
+        // ended account's. The counter stands through
+        // the log-out, so the new account's fetch still
+        // cannot reissue the abandoned stamp.
         live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
         assert_eq!(cmd_rx.try_iter().count(), 1, "the change refetches at once");
         let stale_generation = pending_avatar_generation(&live, DM);
         live.apply_wire_event(WireEvent::LoggedOut);
-        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        live.drain_events();
+        assert!(!live.chats.contains_key(DM), "the ended row leaves with the roster");
+        assert_eq!(live.chat_id_for_jid(DM), None, "the ended id names nothing");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
             "Sarah Miller",
@@ -22876,8 +22891,9 @@ mod tests {
             1_700_000_600,
         )));
         live.drain_events();
-        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
-        live.drain_events();
+        let relinked_chat_id = live.chat_id_for_jid(DM).expect("the relinked row stands");
+        assert_ne!(relinked_chat_id, chat_id, "the id counter never reissues");
+        let chat_id = relinked_chat_id;
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 2, "the next account asks again");
         let fresh_generation = pending_avatar_generation(&live, DM);
