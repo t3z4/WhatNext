@@ -21358,7 +21358,10 @@ mod tests {
         assert!(chat.photo.is_none() && !chat.photo_loading, "abandoned bytes land nothing");
         assert!(live.drain_events().is_empty(), "abandoned bytes emit no snapshot");
         live.request_contact_details(&[chat_id]).unwrap();
-        assert_eq!(cmd_rx.try_iter().count(), 1, "only the avatar re-asks");
+        // The log-out reset cleared the identity marks
+        // with the loading state, so the fresh session
+        // re-asks About beside the avatar.
+        assert_eq!(cmd_rx.try_iter().count(), 2, "about and avatar re-ask");
         assert!(live.chat(chat_id).unwrap().photo_loading, "the fresh fetch loads");
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: DM.to_owned(),
