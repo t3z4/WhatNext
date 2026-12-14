@@ -2058,12 +2058,12 @@ struct Ids {
 
 impl Ids {
     /// The id a chat already holds, if any: a removal
-    /// report for a chat this session never named (a
-    /// stray wire event after log-out cleared the maps,
-    /// say) must not mint a fresh id just to announce a
-    /// deletion no surface can hold, the egui rule that
-    /// deleting a chat the roster never held changes
-    /// nothing there.
+    /// or failure report for a chat this session never
+    /// named (a stray wire event after log-out cleared
+    /// the maps, say) must not mint a fresh id just to
+    /// announce a deletion or failure no surface can
+    /// hold, the egui rule that deleting a chat the
+    /// roster never held changes nothing there.
     fn known_chat(&self, jid: &str) -> Option<ChatId> {
         self.chats.get(jid).copied()
     }
@@ -4709,8 +4709,7 @@ impl LiveBackend {
         self.call_au_resync.clear();
         if let Some(waiting) = self.waiting_call.take() {
             if let Some(call_id) = waiting.call_id {
-                let chat_id =
-                    (!waiting.chat_jid.is_empty()).then(|| self.ids().chat(&waiting.chat_jid));
+                let chat_id = self.ids().known_chat(&waiting.chat_jid);
                 self.pending.push(PortEvent::CallPhaseChanged {
                     call_id,
                     chat_id,
@@ -4738,7 +4737,7 @@ impl LiveBackend {
                 started_at: ended.started_at,
             });
         }
-        let chat_id = (!ended.chat_jid.is_empty()).then(|| self.ids().chat(&ended.chat_jid));
+        let chat_id = self.ids().known_chat(&ended.chat_jid);
         self.pending.push(PortEvent::CallPhaseChanged {
             call_id,
             chat_id,
@@ -5272,13 +5271,26 @@ impl LiveBackend {
                 // retires only the busy notice its own
                 // pending clear armed.
                 self.last_error = Some(message.clone());
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::ChatClearFailed { chat_id, message });
+                // The no-mint rule beside the deletion
+                // above: a stray failure after log-out
+                // cleared the intern maps announces
+                // nothing, since no busy notice or row
+                // in this session can hold it, and burns
+                // no id the relink sequence would skip.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::ChatClearFailed { chat_id, message });
+                }
             }
             WireEvent::DeleteChatFailed { chat_jid, message } => {
                 self.last_error = Some(message.clone());
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::ChatDeleteFailed { chat_id, message });
+                // The clear failure's no-mint rule: a
+                // stray failure for a chat this session
+                // never named announces nothing.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::ChatDeleteFailed { chat_id, message });
+                }
             }
             WireEvent::LeaveGroupFailed { chat_jid, message } => {
                 // A community exit rides LeaveGroup on the
@@ -5359,8 +5371,15 @@ impl LiveBackend {
                         message.link_preview = Some(link_preview_from_wire(preview));
                     }
                 }
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+                // The archive settlement above stands
+                // whole, but the announcement names only
+                // a chat this session already named: a
+                // stray confirmation after log-out mints
+                // no chat id for a row no surface holds.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+                }
             }
             WireEvent::MessageSendFailed { chat_jid, message_id, failure } => {
                 self.flush_archive_writes();
@@ -5866,8 +5885,14 @@ impl LiveBackend {
                     &mut self.receipt_log_order,
                     id,
                 );
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
+                // The cleanup above runs whole, but the
+                // announcement takes the deletion
+                // no-mint rule: a stray delete-for-me
+                // after log-out names no fresh chat id.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
+                }
             }
             WireEvent::MuteChanged { chat_jid, muted, mute_until } => {
                 self.adopt_chat_mute(&chat_jid, muted, mute_until);
@@ -6495,8 +6520,13 @@ impl LiveBackend {
                 }
             }
             WireEvent::SpamReported { chat_jid } => {
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::ChatReported { chat_id });
+                // Announce-only, so the no-mint rule
+                // holds: a stray report for a chat this
+                // session never named speaks nowhere.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::ChatReported { chat_id });
+                }
             }
             WireEvent::SpamReportFailed { message } => {
                 self.last_error = Some(message.clone());
@@ -6753,9 +6783,11 @@ impl LiveBackend {
                 self.community_subgroups.remove(&community_jid);
                 self.community_members.remove(&community_jid);
                 self.community_details_requested.remove(&community_jid);
-                if self.chats.remove(&community_jid).is_some() {
-                    let chat_id = self.ids().chat(&community_jid);
-                    self.pending.push(PortEvent::ChatDeleted(chat_id));
+                if let Some(entry) = self.chats.remove(&community_jid) {
+                    // The removed row's own id announces
+                    // the deletion; minting here could
+                    // name a chat this session never did.
+                    self.pending.push(PortEvent::ChatDeleted(entry.chat.id));
                 }
                 // The community no longer stands, so the
                 // settlement names the id captured before
@@ -7272,7 +7304,7 @@ impl LiveBackend {
                     self.call_au_resync.clear();
                 }
                 self.apply_call_changed(&call_id, &chat_jid, phase, seconds);
-                let chat_id = (!chat_jid.is_empty()).then(|| self.ids().chat(&chat_jid));
+                let chat_id = self.ids().known_chat(&chat_jid);
                 self.pending.push(PortEvent::CallPhaseChanged {
                     call_id,
                     chat_id,
@@ -7311,8 +7343,15 @@ impl LiveBackend {
             }
             WireEvent::CallEndedElsewhere { call_id, chat_jid, answered, at } => {
                 self.apply_call_ended_elsewhere(&call_id, &chat_jid, at);
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::CallEndedElsewhere { call_id, chat_id, answered });
+                // The history filing above stands whole,
+                // but a stray end for a chat this
+                // session never named mints no id just
+                // to announce it; a ringing stage's
+                // caller was named at its incoming call.
+                let known = self.ids().known_chat(&chat_jid);
+                if let Some(chat_id) = known {
+                    self.pending.push(PortEvent::CallEndedElsewhere { call_id, chat_id, answered });
+                }
             }
             WireEvent::CallParticipants { participants } => {
                 let roster = participants
@@ -23420,6 +23459,78 @@ mod tests {
         live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
         assert_eq!(live.drain_events(), vec![PortEvent::ChatDeleted(chat_id)]);
         assert!(live.chat(chat_id).is_err(), "the row leaves with the announcement");
+    }
+
+    #[test]
+    fn stray_clear_delete_failures_after_log_out_emit_nothing_and_mint_nothing() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // A known chat's failures announce under its
+        // standing id, exactly as before.
+        live.apply_wire_event(WireEvent::ClearChatFailed {
+            chat_jid: DM.to_owned(),
+            message: "could not clear".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::DeleteChatFailed {
+            chat_jid: DM.to_owned(),
+            message: "could not delete".to_owned(),
+        });
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::ChatClearFailed {
+            chat_id,
+            message: "could not clear".to_owned(),
+        }));
+        assert!(events.contains(&PortEvent::ChatDeleteFailed {
+            chat_id,
+            message: "could not delete".to_owned(),
+        }));
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // The same failures landing late, after the
+        // roster and intern maps cleared, announce
+        // nothing and burn no id: no busy notice or row
+        // in this session can hold them.
+        live.apply_wire_event(WireEvent::ClearChatFailed {
+            chat_jid: DM.to_owned(),
+            message: "could not clear".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::DeleteChatFailed {
+            chat_jid: DM.to_owned(),
+            message: "could not delete".to_owned(),
+        });
+        assert!(live.drain_events().is_empty(), "stray failures announce nothing");
+        assert!(live.ids().chats.is_empty(), "stray failures intern nothing");
+        // The other announce-only strays beside them
+        // take the same rule: a delete-for-me, a spam
+        // report, and a send confirmation for the
+        // unnamed chat mint no chat id either.
+        live.apply_wire_event(WireEvent::MessageDeletedForMe {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::SpamReported { chat_jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            echo_id: None,
+            link_preview: None,
+        });
+        assert!(live.drain_events().is_empty(), "stray announcements speak nowhere");
+        assert!(live.ids().chats.is_empty(), "stray announcements intern nothing");
+        // The relink roster takes the very next id in
+        // sequence, exactly as if the strays never
+        // landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        assert_eq!(
+            live.chat_id_for_jid(DM),
+            Some(ChatId(chat_id.0 + 1)),
+            "the id sequence skips nothing for the strays"
+        );
     }
 
     #[test]
