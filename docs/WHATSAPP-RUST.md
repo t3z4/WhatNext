@@ -91,11 +91,16 @@ decision, not a bug fix.
   (`crates/store/`), separate from protocol state.
 - **Some surfaces are read through raw MEX requests.**
   Where the typed facade drops data the UI needs (for
-  example numeric follower counts and the recommended
-  channel directory's country field), the backend issues
-  the documented operation through the library's raw
+  example numeric follower counts from `fetch_newsletter`),
+  or has no typed facade for the operation (the business
+  category directory through `biz_get_categories_v2`), the
+  backend issues the operation through the library's raw
   request path and parses the reply itself. Each such site
-  is commented in `crates/backend/src/whatsapp/`.
+  is commented in `crates/backend/src/whatsapp/`. The
+  channel directory is not one of these surfaces: this repo
+  carries no directory contract or fetch, whether the
+  pinned library exposes a directory operation is
+  UNVERIFIED, and the egui shell has no Find Channels page.
 
 ## Checking a feature against the library
 
