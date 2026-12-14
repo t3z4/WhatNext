@@ -502,34 +502,20 @@ fn composer_layout_mode(width: f32, height: f32) -> LayoutMode {
 /// never reaches the field through that path; the mode is
 /// read from the window at render instead, the same bounds
 /// truth the shell mirrors. Only the true 9:16 portrait
-/// mode moves, and it moves exactly as the shell's
-/// portrait ground does: the panel rung takes the mobile
-/// ground (`bg_mobile_ground`, the measured WhatsApp
-/// Android dark ground #0B1014), and in the dark scheme
-/// the chat ground moves with it while the raised rung
-/// the field paints (`bg_panel_alt`) and the search rung
-/// the popup rows highlight with re-derive from that
-/// ground at the desktop step sizes (`panel_step` and
-/// `search_step`). Those derived tones are a ground
-/// derivation UNVERIFIED against a native phone frame,
-/// not a measurement, and no native value is claimed for
-/// them. Light keeps its rungs exactly: the light ground
-/// is the panel white in both shapes, so the field
-/// already rests on it. Two-pane and single-pane keep the
+/// mode moves, through the shared
+/// [`Theme::portrait_ground`] derivation the shell and
+/// settings already paint from, so the field rests on the
+/// same rungs instead of a second copy of the derivation.
+/// Those derived tones remain UNVERIFIED against a native
+/// phone frame, not a measurement, and no native value is
+/// claimed for them. Two-pane and single-pane keep the
 /// desktop rungs exactly.
 fn composer_theme(scheme: Scheme, render_scale: f32, mode: LayoutMode) -> Theme {
-    let mut theme = Theme::for_scheme(scheme).scaled(render_scale);
+    let theme = Theme::for_scheme(scheme).scaled(render_scale);
     if mode != LayoutMode::Portrait {
         return theme;
     }
-    theme.colors.bg_panel = theme.colors.bg_mobile_ground;
-    if theme.scheme == Scheme::Dark {
-        theme.colors.bg_chat = theme.colors.bg_mobile_ground;
-        theme.colors.bg_panel_alt = theme.colors.panel_step();
-        theme.colors.bg_search = theme.colors.search_step();
-        theme.colors.bubble_in = theme.colors.bg_panel_alt;
-    }
-    theme
+    theme.portrait_ground()
 }
 
 /// Widest the mention popup may grow: the chat list width.
@@ -2880,6 +2866,24 @@ mod tests {
         assert_eq!(composer_layout_mode(320.0, 560.0), LayoutMode::Portrait);
         assert_eq!(composer_layout_mode(405.0, 720.0), LayoutMode::Portrait);
         assert_eq!(composer_layout_mode(1440.0, 900.0), LayoutMode::TwoPane);
+        // A non-finite component never clamps and never
+        // passes through: sanitizing falls back to the
+        // 1440x900 defaults for that component alone, so a
+        // corrupt width reads two-pane at any height, while
+        // a corrupt height under a phone width reads the
+        // 900 default and clears the portrait aspect. The
+        // 800-wide case pins the fallback as the finite
+        // default, not an unbounded height: 900 falls short
+        // of the portrait aspect there.
+        assert_eq!(composer_layout_mode(f32::NAN, 720.0), LayoutMode::TwoPane);
+        assert_eq!(composer_layout_mode(f32::INFINITY, 720.0), LayoutMode::TwoPane);
+        assert_eq!(composer_layout_mode(f32::NEG_INFINITY, 720.0), LayoutMode::TwoPane);
+        assert_eq!(composer_layout_mode(405.0, f32::NAN), LayoutMode::Portrait);
+        assert_eq!(composer_layout_mode(405.0, f32::INFINITY), LayoutMode::Portrait);
+        assert_eq!(composer_layout_mode(405.0, f32::NEG_INFINITY), LayoutMode::Portrait);
+        assert_eq!(composer_layout_mode(800.0, f32::NAN), LayoutMode::SinglePane);
+        assert_eq!(composer_layout_mode(f32::NAN, f32::NAN), LayoutMode::TwoPane);
+        assert_eq!(composer_layout_mode(f32::INFINITY, f32::NEG_INFINITY), LayoutMode::TwoPane);
     }
 
     #[test]
