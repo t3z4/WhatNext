@@ -22879,93 +22879,94 @@ mod tests {
         let post_id = live.messages(channel_chat_id).unwrap()[0].id.0.to_string();
         let status_id = live.statuses["st1"].status.id;
         let own_status_id = live.own_statuses["st-own"].status.id;
-        let mut act = |live: &mut LiveBackend| -> Vec<BackendResult<()>> {
-            let mut results = Vec::new();
-            results.push(live.report_chat(dm_id));
-            results.push(live.report_message(message_id));
-            results.push(live.clear_chat(dm_id, false));
-            results.push(live.delete_chat(dm_id));
-            results.push(live.send_message(dm_id, "On my way", None, &[]).map(|_| ()));
-            results.push(live.send_comment(community_id, comment_parent_id, "Thanks").map(|_| ()));
-            results.push(live.resend_failed_message(failed_id));
-            results.push(live.send_poll(
-                dm_id,
-                "Best day?",
-                &["Monday".to_owned(), "Friday".to_owned()],
-                false,
-            ));
-            results.push(live.create_event(
-                dm_id,
-                &EventDraftFields {
-                    name: "Study session".to_owned(),
-                    description: String::new(),
-                    start_wall_minutes: 100,
-                    end_wall_minutes: Some(160),
-                    location: String::new(),
-                    link: String::new(),
-                    extra_guests: false,
-                },
-            ));
-            results.push(
-                live.send_media(
+        let act = |live: &mut LiveBackend| -> Vec<BackendResult<()>> {
+            let mut results = vec![
+                live.report_chat(dm_id),
+                live.report_message(message_id),
+                live.clear_chat(dm_id, false),
+                live.delete_chat(dm_id),
+                live.send_message(dm_id, "On my way", None, &[]).map(|_| ()),
+                live.send_comment(community_id, comment_parent_id, "Thanks").map(|_| ()),
+                live.resend_failed_message(failed_id),
+                live.send_poll(
                     dm_id,
-                    &OutgoingMedia {
-                        kind: OutgoingMediaKind::Photo,
-                        data: vec![0xff, 0xd8, 1],
-                        mime: "image/jpeg".to_owned(),
-                        caption: String::new(),
-                        file_name: None,
-                        seconds: 0,
-                        view_once: false,
-                        waveform: None,
+                    "Best day?",
+                    &["Monday".to_owned(), "Friday".to_owned()],
+                    false,
+                ),
+                live.create_event(
+                    dm_id,
+                    &EventDraftFields {
+                        name: "Study session".to_owned(),
+                        description: String::new(),
+                        start_wall_minutes: 100,
+                        end_wall_minutes: Some(160),
+                        location: String::new(),
+                        link: String::new(),
+                        extra_guests: false,
                     },
-                )
-                .map(|_| ()),
-            );
-            results.push(live.send_location(dm_id, "Campus", 1.0, 2.0).map(|_| ()));
-            results.push(live.send_contact(dm_id, "Sarah Miller", "10000000001").map(|_| ()));
-            results.push(live.forward_message(message_id, group_id));
-            results.push(live.mark_status_seen(status_id));
-            results.push(live.set_status_reaction(status_id, Some('x')));
-            results.push(live.reply_to_status(status_id, "Nice").map(|_| ()));
-            results.push(live.set_status_privacy(StatusAudienceMode::Contacts, &[], None, None));
-            results.push(live.post_text_status("Weekend plans", 0xff00_0000, 0));
-            results.push(live.post_media_status(&OutgoingStatusMedia {
-                video: false,
-                data: vec![0xff, 0xd8, 1],
-                mime: "image/jpeg".to_owned(),
-                caption: String::new(),
-                thumbnail: Vec::new(),
-                seconds: 0,
-            }));
-            results.push(live.delete_status(own_status_id));
-            results.push(live.set_status_author_muted(DM, true));
-            results.push(live.forward_status(status_id, dm_id));
-            results.push(live.download_status_media(status_id));
-            results.push(live.mark_channel_read(channel_id));
-            results.push(live.set_channel_muted(channel_id, true));
-            results.push(live.set_channel_following(channel_id, false));
-            results.push(live.set_channel_reaction(channel_id, &post_id, "x"));
-            results.push(live.set_channel_follower_muted(channel_id, true));
-            results.push(live.set_channel_favorite(channel_id, true));
-            results.push(live.set_channel_blocked(channel_id, true));
-            results.push(live.demote_channel_admin(channel_id, DM));
-            results.push(live.transfer_channel_ownership(channel_id, DM));
-            results.push(live.remove_channel_picture(channel_id));
-            results.push(live.delete_channel_post(channel_id, &post_id));
-            results.push(live.vote_channel_poll(channel_id, &post_id, 0));
-            results.push(live.create_channel("Study Notes", "Class notes"));
-            results.push(live.update_channel_info(channel_id, Some("City News Daily"), None));
-            results.push(live.set_channel_picture(channel_id, vec![0xff, 0xd8, 1]));
-            results.push(live.create_channel_poll(
-                channel_id,
-                "Best day?",
-                &["Monday".to_owned(), "Friday".to_owned()],
-                false,
-            ));
-            results.push(live.edit_channel_post(channel_id, &post_id, "Updated post"));
-            results.push(live.request_call_history());
-            results.push(live.start_call(dm_id, false));
+                ),
+            
+                    live.send_media(
+                        dm_id,
+                        &OutgoingMedia {
+                            kind: OutgoingMediaKind::Photo,
+                            data: vec![0xff, 0xd8, 1],
+                            mime: "image/jpeg".to_owned(),
+                            caption: String::new(),
+                            file_name: None,
+                            seconds: 0,
+                            view_once: false,
+                            waveform: None,
+                        },
+                    )
+                    .map(|_| ()),
+                ,
+                live.send_location(dm_id, "Campus", 1.0, 2.0).map(|_| ()),
+                live.send_contact(dm_id, "Sarah Miller", "10000000001").map(|_| ()),
+                live.forward_message(message_id, group_id),
+                live.mark_status_seen(status_id),
+                live.set_status_reaction(status_id, Some('x')),
+                live.reply_to_status(status_id, "Nice").map(|_| ()),
+                live.set_status_privacy(StatusAudienceMode::Contacts, &[], None, None),
+                live.post_text_status("Weekend plans", 0xff00_0000, 0),
+                live.post_media_status(&OutgoingStatusMedia {
+                    video: false,
+                    data: vec![0xff, 0xd8, 1],
+                    mime: "image/jpeg".to_owned(),
+                    caption: String::new(),
+                    thumbnail: Vec::new(),
+                    seconds: 0,
+                }),
+                live.delete_status(own_status_id),
+                live.set_status_author_muted(DM, true),
+                live.forward_status(status_id, dm_id),
+                live.download_status_media(status_id),
+                live.mark_channel_read(channel_id),
+                live.set_channel_muted(channel_id, true),
+                live.set_channel_following(channel_id, false),
+                live.set_channel_reaction(channel_id, &post_id, "x"),
+                live.set_channel_follower_muted(channel_id, true),
+                live.set_channel_favorite(channel_id, true),
+                live.set_channel_blocked(channel_id, true),
+                live.demote_channel_admin(channel_id, DM),
+                live.transfer_channel_ownership(channel_id, DM),
+                live.remove_channel_picture(channel_id),
+                live.delete_channel_post(channel_id, &post_id),
+                live.vote_channel_poll(channel_id, &post_id, 0),
+                live.create_channel("Study Notes", "Class notes"),
+                live.update_channel_info(channel_id, Some("City News Daily"), None),
+                live.set_channel_picture(channel_id, vec![0xff, 0xd8, 1]),
+                live.create_channel_poll(
+                    channel_id,
+                    "Best day?",
+                    &["Monday".to_owned(), "Friday".to_owned()],
+                    false,
+                ),
+                live.edit_channel_post(channel_id, &post_id, "Updated post"),
+                live.request_call_history(),
+                live.start_call(dm_id, false),
+            ];
             // Each start parks its own standing call;
             // clear it so the next start leg is judged
             // on the latch alone.
