@@ -1450,6 +1450,24 @@ fn title_is_unresolved(title: &str, jid: &str) -> bool {
     title.is_empty() || is_jid_shaped(title) || title == jid_user_part(jid)
 }
 
+/// Whether a standing chat title is still a
+/// placeholder a heal rename may replace, the wire
+/// contract's heal discipline: an unresolved title,
+/// the address label the roster rests at while no
+/// name is known (the formatted number, the masked
+/// identifier, or the unknown label), a masked
+/// stand-in reseeded from the archive, or a phone
+/// label standing in for a direct chat's name. A
+/// resolved name, a numeric group subject included,
+/// is never healable: a heal never downgrades it.
+fn title_is_healable(title: &str, jid: &str) -> bool {
+    let title = title.trim();
+    title_is_unresolved(title, jid)
+        || title == chat_address_label(jid)
+        || is_masked_local(title)
+        || ((jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid")) && is_phone_label(title))
+}
+
 /// A chat title as it may paint: an unresolved
 /// placeholder title names nobody, so it resolves
 /// from the address. Any other title stands whole,
@@ -4086,14 +4104,16 @@ impl LiveBackend {
         }
     }
 
-    /// Learn one directory name, the egui rule: empty
-    /// and unresolved-identifier labels (a raw number
-    /// or masked LID standing in for a name) never
-    /// enter the directory.
+    /// Learn one directory name: only a usable sender
+    /// name enters, so a blank, a raw JID, a raw or
+    /// masked identifier, and a phone label standing
+    /// in for a name never answer for a mention or a
+    /// sender later.
     fn learn_name(&mut self, jid: &str, name: &str) {
-        let name = name.trim();
-        if !name.is_empty() && !name.contains('\u{2022}') && !is_phone_label(name) {
-            self.names.insert(jid.to_owned(), name.to_owned());
+        if let Some(name) = usable_sender_name(name) {
+            if !is_phone_label(name) {
+                self.names.insert(jid.to_owned(), name.to_owned());
+            }
         }
     }
 
@@ -4395,20 +4415,41 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChatRenamed { chat_jid, title, authoritative } => {
-                // A direct chat's title is the contact's
-                // name and joins the directory; a channel
-                // or group title is not a person.
-                if chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid") {
-                    self.learn_name(&chat_jid, &title);
-                }
-                self.flush_archive_writes();
-                if let Some(rename_chat) = &self.archive_rename_chat {
-                    rename_chat(&chat_jid, &title, authoritative);
-                }
-                if let Some(entry) = self.chats.get_mut(&chat_jid) {
-                    entry.chat.name = title;
-                    let snapshot = entry.chat.clone();
-                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                // The wire contract's rename discipline,
+                // the egui rule: a heal applies only
+                // where the standing title is still a
+                // placeholder, so a heal answer landing
+                // after the roster resolved the name
+                // never downgrades it in the roster, the
+                // directory, or the archive. An
+                // authoritative rename replaces the
+                // title outright. A title that names
+                // nobody (blank, a raw JID, the digit-id
+                // placeholder) applies nowhere: it never
+                // paints and never enters the directory.
+                let applies = !title_is_unresolved(&title, &chat_jid)
+                    && (authoritative
+                        || self
+                            .chats
+                            .get(&chat_jid)
+                            .is_none_or(|entry| title_is_healable(&entry.chat.name, &chat_jid)));
+                if applies {
+                    // A direct chat's title is the
+                    // contact's name and joins the
+                    // directory; a channel or group title
+                    // is not a person.
+                    if chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid") {
+                        self.learn_name(&chat_jid, &title);
+                    }
+                    self.flush_archive_writes();
+                    if let Some(rename_chat) = &self.archive_rename_chat {
+                        rename_chat(&chat_jid, &title, authoritative);
+                    }
+                    if let Some(entry) = self.chats.get_mut(&chat_jid) {
+                        entry.chat.name = title;
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
                 }
             }
             WireEvent::ChatCommunity { chat_jid, parent_jid, is_parent } => {
@@ -14175,10 +14216,10 @@ impl BackendPort for LiveBackend {
             .filter(|(_, message)| message.matches_search(&needle))
             .map(|((chat_jid, _), message)| SearchHit {
                 chat_id: message.chat_id,
-                chat_name: self
-                    .chats
-                    .get(chat_jid)
-                    .map_or_else(String::new, |entry| entry.chat.name.clone()),
+                chat_name: self.chats.get(chat_jid).map_or_else(
+                    || chat_address_label(chat_jid),
+                    |entry| entry.chat.name.clone(),
+                ),
                 message: message.clone(),
             })
             .collect();
@@ -14304,10 +14345,10 @@ impl BackendPort for LiveBackend {
                 if message.starred && !unstarred.contains(&message.id) && seen.insert(message.id) {
                     hits.push(SearchHit {
                         chat_id: message.chat_id,
-                        chat_name: self
-                            .chats
-                            .get(chat_jid)
-                            .map_or_else(String::new, |entry| entry.chat.name.clone()),
+                        chat_name: self.chats.get(chat_jid).map_or_else(
+                            || chat_address_label(chat_jid),
+                            |entry| entry.chat.name.clone(),
+                        ),
                         message: message.clone(),
                     });
                 }
@@ -14322,10 +14363,10 @@ impl BackendPort for LiveBackend {
             .filter(|(_, message)| message.starred && !unstarred.contains(&message.id))
             .map(|((chat_jid, _), message)| SearchHit {
                 chat_id: message.chat_id,
-                chat_name: self
-                    .chats
-                    .get(chat_jid)
-                    .map_or_else(String::new, |entry| entry.chat.name.clone()),
+                chat_name: self.chats.get(chat_jid).map_or_else(
+                    || chat_address_label(chat_jid),
+                    |entry| entry.chat.name.clone(),
+                ),
                 message: message.clone(),
             })
             .collect();
@@ -14362,10 +14403,10 @@ impl BackendPort for LiveBackend {
             .filter(|(_, message)| message.sent_at.div_euclid(24 * 60) == day)
             .map(|((chat_jid, _), message)| SearchHit {
                 chat_id: message.chat_id,
-                chat_name: self
-                    .chats
-                    .get(chat_jid)
-                    .map_or_else(String::new, |entry| entry.chat.name.clone()),
+                chat_name: self.chats.get(chat_jid).map_or_else(
+                    || chat_address_label(chat_jid),
+                    |entry| entry.chat.name.clone(),
+                ),
                 message: message.clone(),
             })
             .collect();
@@ -17922,6 +17963,177 @@ mod tests {
             communities: vec![overview("120207222222222222")],
         });
         assert_eq!(live.communities()[0].name, "Computer Science 26");
+    }
+
+    #[test]
+    fn chat_renamed_heal_never_downgrades_a_resolved_title() {
+        // A heal answer can land after the roster
+        // already resolved the name (the resolve was
+        // asked while the title was still the digit
+        // id): the digit id, the formatted number,
+        // and a push name all leave the resolved
+        // title, the directory, and the archive
+        // standing. An authoritative rename replaces
+        // it outright, but an authoritative raw JID
+        // names nobody and applies nowhere.
+        let renamed = Arc::new(Mutex::new(Vec::new()));
+        let rename_sink = renamed.clone();
+        let access = ArchiveAccess {
+            rename_chat: Arc::new(move |chat_jid, title, authoritative| {
+                rename_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    title.to_owned(),
+                    authoritative,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        let rename = |live: &mut LiveBackend, title: &str, authoritative: bool| {
+            live.apply_wire_event(WireEvent::ChatRenamed {
+                chat_jid: DM.to_owned(),
+                title: title.to_owned(),
+                authoritative,
+            });
+        };
+        for heal in ["10000000001", "+10000000001", "~Ben"] {
+            rename(&mut live, heal, false);
+            assert_eq!(live.chats[DM].chat.name, "Sarah Miller", "{heal}");
+            assert_ne!(live.names.get(DM).map(String::as_str), Some(heal), "{heal}");
+        }
+        assert!(renamed.lock().unwrap().is_empty(), "a refused heal never reaches the archive");
+        rename(&mut live, "Sarah M", true);
+        assert_eq!(live.chats[DM].chat.name, "Sarah M");
+        assert_eq!(live.names.get(DM).map(String::as_str), Some("Sarah M"));
+        rename(&mut live, DM, true);
+        assert_eq!(live.chats[DM].chat.name, "Sarah M", "a raw JID never paints");
+        assert_eq!(
+            live.names.get(DM).map(String::as_str),
+            Some("Sarah M"),
+            "a raw JID never enters the directory"
+        );
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [(DM.to_owned(), "Sarah M".to_owned(), true)],
+            "only the applied rename reaches the archive"
+        );
+
+        // A heal does land where the standing title
+        // is still a placeholder: the formatted
+        // number, a phone label, the masked
+        // identifier, and the unknown label all heal
+        // upward, and a numeric group subject is a
+        // resolved title a heal leaves standing.
+        let (mut live, _cmd_rx) = manual();
+        let lid = "123456789012345@lid";
+        let phone = "15551234567@s.whatsapp.net";
+        for (jid, title, kind) in [
+            (DM, "10000000001", LiveChatKind::Dm),
+            (phone, "+1 555 123 4567", LiveChatKind::Dm),
+            (lid, "123456789012345", LiveChatKind::Dm),
+            (GROUP, "120207000000000000", LiveChatKind::Group),
+            (CHANNEL, "123456789012", LiveChatKind::Channel),
+        ] {
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                jid,
+                title,
+                kind,
+                1_700_000_300,
+            )));
+        }
+        assert_eq!(live.chats[DM].chat.name, "+10000000001");
+        assert_eq!(live.chats[GROUP].chat.name, "Unknown");
+        for (jid, healed) in [
+            (DM, "Sarah Miller"),
+            (phone, "Ben Carter"),
+            (lid, "Lid Person"),
+            (GROUP, "Studio"),
+        ] {
+            live.apply_wire_event(WireEvent::ChatRenamed {
+                chat_jid: jid.to_owned(),
+                title: healed.to_owned(),
+                authoritative: false,
+            });
+            assert_eq!(live.chats[jid].chat.name, healed, "{jid}");
+        }
+        // A numeric subject that differs from its
+        // id is a resolved title, and once a title
+        // resolves a later heal leaves it standing.
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: CHANNEL.to_owned(),
+            title: "City News".to_owned(),
+            authoritative: false,
+        });
+        assert_eq!(live.chats[CHANNEL].chat.name, "123456789012");
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: GROUP.to_owned(),
+            title: "Other Studio".to_owned(),
+            authoritative: false,
+        });
+        assert_eq!(live.chats[GROUP].chat.name, "Studio");
+        // An authoritative placeholder over an
+        // unresolved title rests at the address
+        // label, never the raw address.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            COMMUNITY,
+            "120207222222222222",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        for title in [COMMUNITY, "120207222222222222", "   "] {
+            live.apply_wire_event(WireEvent::ChatRenamed {
+                chat_jid: COMMUNITY.to_owned(),
+                title: title.to_owned(),
+                authoritative: true,
+            });
+            assert_eq!(live.chats[COMMUNITY].chat.name, "Unknown", "{title:?}");
+        }
+    }
+
+    #[test]
+    fn cached_hits_name_a_roster_miss_by_address() {
+        // Deactivating a community drops the parent
+        // roster row while its messages stay cached:
+        // search, starred, and jump-to-date hits in
+        // that chat name it by its address label,
+        // never an empty name, on the cache-only
+        // reads and the archive-merged starred read
+        // alike.
+        let (mut live, _cmd_rx, _id) = community_seeded();
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            COMMUNITY,
+            Some("Mike".to_owned()),
+            "parent words",
+            1_700_000_400,
+            false,
+        )));
+        live.apply_wire_event(WireEvent::StarChanged {
+            chat_jid: COMMUNITY.to_owned(),
+            message_id: "m1".to_owned(),
+            starred: true,
+        });
+        live.apply_wire_event(WireEvent::CommunityDeactivated {
+            community_jid: COMMUNITY.to_owned(),
+        });
+        assert!(!live.chats.contains_key(COMMUNITY), "the parent row drops");
+        let label = chat_address_label(COMMUNITY);
+        assert!(!label.is_empty());
+        let hits = live.search_messages("parent");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chat_name, label, "cache search");
+        let starred = live.starred_messages();
+        assert_eq!(starred.len(), 1);
+        assert_eq!(starred[0].chat_name, label, "cache starred");
+        let day = minutes(1_700_000_400).div_euclid(24 * 60);
+        let hits = live.search_messages_on("", Some(day));
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].chat_name, label, "cache jump to date");
+        let live = live.with_archive(archive_access());
+        let starred = live.starred_messages();
+        assert_eq!(starred.len(), 1);
+        assert_eq!(starred[0].chat_name, label, "archive-merged cached star");
     }
 
     #[test]
