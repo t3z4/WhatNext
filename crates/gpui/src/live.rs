@@ -2478,7 +2478,8 @@ pub struct LiveBackend {
     /// adapter outlives the relink on the same
     /// backend, so the latch stands in for the
     /// dropped session: the avatar, contact info,
-    /// verified name, business and order funnels ask
+    /// verified name, business, order, group,
+    /// community, photo and poster funnels ask
     /// nothing while it stands, and the next
     /// `Connected` clears it. A plain connection
     /// drop and a worker crash never set it; both
@@ -8626,6 +8627,14 @@ impl LiveBackend {
     /// spinning, exactly as the egui dispatch does.
     fn fetch_photo_bytes(&mut self, ids: &[MessageId], retry_failed: bool) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no loading mark filed against
+        // the fresh session, and the retry gesture
+        // re-arms no failed fetch there either.
+        if self.logged_out {
+            return Ok(());
+        }
         for id in ids {
             let Some(key) = self.ids().message_wire.get(id).cloned() else {
                 continue;
@@ -14797,6 +14806,13 @@ impl BackendPort for LiveBackend {
 
     fn request_video_posters(&mut self, ids: &[MessageId]) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no loading mark filed against
+        // the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         for id in ids {
             let Some(key) = self.ids().message_wire.get(id).cloned() else {
                 continue;
@@ -16446,6 +16462,13 @@ impl BackendPort for LiveBackend {
 
     fn request_group_info(&mut self, chat_id: ChatId) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
             return Err(BackendError::Invalid("Only a group carries group settings."));
@@ -16884,6 +16907,13 @@ impl BackendPort for LiveBackend {
 
     fn request_community_details(&mut self, id: CommunityId) -> BackendResult<()> {
         self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule: no
+        // dispatch and no fetch-once mark filed
+        // against the fresh session.
+        if self.logged_out {
+            return Ok(());
+        }
         let jid = self.community_jid(id)?;
         if !self.community_details_requested.contains(&jid) {
             // The query side's per-community fetches, once
@@ -21999,6 +22029,157 @@ mod tests {
         live.request_business_collections(Some(chat_id)).unwrap();
         live.request_business_order(chat_id, "order-1").unwrap();
         live.ensure_product_images(vec!["https://shop.example/mug.png".to_owned()]);
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-asks stand fetch-once");
+    }
+
+    /// Between log-out and the relink the group,
+    /// community, photo and poster funnels ask
+    /// nothing: log out empties the roster and the
+    /// messages, but a row or message landing in
+    /// that drain can remeasure its surfaces against
+    /// this same backend before any respawn, and a
+    /// fetch-once or loading mark, a re-armed failed
+    /// photo fetch or a dispatch filed there would
+    /// suppress or duplicate the fresh session's
+    /// ask when the backend relinks as it stands.
+    /// The relinked session asks each funnel
+    /// exactly once, fetch-once from there.
+    #[test]
+    fn group_funnels_between_log_out_and_relink_ask_nothing_and_relink_reasks_once() {
+        fn land(live: &mut LiveBackend) {
+            let mut parent =
+                live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+            parent.is_parent = true;
+            parent.parent_jid = Some(COMMUNITY.to_owned());
+            parent.preview = "Lab session moved".to_owned();
+            live.apply_wire_event(WireEvent::ChatUpsert(parent));
+            let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_200);
+            subgroup.parent_jid = Some(COMMUNITY.to_owned());
+            live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
+            live.apply_wire_event(WireEvent::ParticipatingCommunities {
+                communities: vec![CommunityOverview {
+                    jid: COMMUNITY.to_owned(),
+                    name: Some("Computer Science 26".to_owned()),
+                    description: Some("Komunitas angkatan".to_owned()),
+                    participant_count: Some(114),
+                }],
+            });
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                DM,
+                "Sarah Miller",
+                LiveChatKind::Dm,
+                1_700_000_300,
+            )));
+            let mut photo = media_message("p1", MediaKind::Photo, 1_700_000_400);
+            photo.photo_thumbnail = Some(vec![0xff, 0xd8, 1]);
+            photo.photo_ref = Some(photo_ref());
+            live.apply_wire_event(WireEvent::MessageUpsert(photo));
+            let mut failed = media_message("p2", MediaKind::Photo, 1_700_000_460);
+            failed.photo_thumbnail = Some(vec![0xff, 0xd8, 2]);
+            failed.photo_ref = Some(photo_ref());
+            live.apply_wire_event(WireEvent::MessageUpsert(failed));
+            live.apply_wire_event(WireEvent::MessageUpsert(media_message(
+                "v1",
+                MediaKind::Video,
+                1_700_000_520,
+            )));
+        }
+        let (mut live, cmd_rx) = manual();
+        land(&mut live);
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.chats.is_empty(), "the roster empties at log out");
+        assert!(live.messages.is_empty(), "the messages empty at log out");
+        // Rows and messages landing behind the
+        // `LoggedOut` remeasure against the latch:
+        // every funnel, the forced photo retry
+        // included, is a no-op while it stands.
+        land(&mut live);
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the re-landing dispatches nothing");
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        let community_id = live.communities()[0].id;
+        let shown = live.messages(dm_id).unwrap();
+        assert_eq!(shown.len(), 3);
+        let (photo_id, failed_id, video_id) = (shown[0].id, shown[1].id, shown[2].id);
+        live.message_meta.get_mut(&(DM.to_owned(), "p2".to_owned())).unwrap().photo_fetch =
+            PhotoFetch::Failed;
+        live.request_group_info(group_id).unwrap();
+        live.request_community_details(community_id).unwrap();
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        live.retry_photo_bytes(&[failed_id]).unwrap();
+        live.request_video_posters(&[video_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch to the dead worker");
+        assert!(live.group_members_requested.is_empty(), "no group members mark");
+        assert!(live.community_details_requested.is_empty(), "no community details mark");
+        fn meta<'a>(live: &'a LiveBackend, id: &str) -> &'a MessageMeta {
+            live.message_meta.get(&(DM.to_owned(), id.to_owned())).unwrap()
+        }
+        assert_eq!(meta(&live, "p1").photo_fetch, PhotoFetch::Idle, "no photo loading mark");
+        assert_eq!(
+            meta(&live, "p2").photo_fetch,
+            PhotoFetch::Failed,
+            "the retry re-arms nothing while logged out"
+        );
+        assert_eq!(meta(&live, "v1").poster_fetch, PhotoFetch::Idle, "no poster loading mark");
+        // The same backend relinks over the standing
+        // rows: each funnel dispatches exactly once.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.request_group_info(group_id).unwrap();
+        live.request_community_details(community_id).unwrap();
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        live.retry_photo_bytes(&[failed_id]).unwrap();
+        live.request_video_posters(&[video_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 7, "one fresh ask per funnel: {sent:?}");
+        assert!(
+            matches!(&sent[0], WireCommand::FetchGroupMembers { chat_jid } if chat_jid == GROUP)
+        );
+        assert!(matches!(
+            &sent[1],
+            WireCommand::FetchCommunitySubgroups { community_jid } if community_jid == COMMUNITY
+        ));
+        assert!(matches!(
+            &sent[2],
+            WireCommand::FetchCommunityLinkedParticipants { community_jid }
+                if community_jid == COMMUNITY
+        ));
+        assert!(
+            matches!(&sent[3], WireCommand::FetchGroupMembers { chat_jid } if chat_jid == COMMUNITY)
+        );
+        assert!(matches!(
+            &sent[4],
+            WireCommand::FetchPhoto { chat_jid, message_id, .. }
+                if chat_jid == DM && message_id == "p1"
+        ));
+        assert!(matches!(
+            &sent[5],
+            WireCommand::FetchPhoto { chat_jid, message_id, .. }
+                if chat_jid == DM && message_id == "p2"
+        ));
+        assert!(matches!(
+            &sent[6],
+            WireCommand::FetchVideoPoster { chat_jid, message_id, .. }
+                if chat_jid == DM && message_id == "v1"
+        ));
+        assert!(live.group_members_requested.contains(GROUP));
+        assert!(live.group_members_requested.contains(COMMUNITY));
+        assert!(live.community_details_requested.contains(COMMUNITY));
+        assert_eq!(meta(&live, "p1").photo_fetch, PhotoFetch::Loading);
+        assert_eq!(meta(&live, "p2").photo_fetch, PhotoFetch::Loading);
+        assert_eq!(meta(&live, "v1").poster_fetch, PhotoFetch::Loading);
+        // Fetch-once from there: a second ask of
+        // each funnel dispatches nothing.
+        live.request_group_info(group_id).unwrap();
+        live.request_community_details(community_id).unwrap();
+        live.request_photo_bytes(&[photo_id]).unwrap();
+        live.retry_photo_bytes(&[failed_id]).unwrap();
+        live.request_video_posters(&[video_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-asks stand fetch-once");
     }
 
