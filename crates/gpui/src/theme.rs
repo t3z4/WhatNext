@@ -217,6 +217,11 @@ pub struct Colors {
     pub chip_active: Color,
     /// Phone bottom bar fill (mobile single-pane mode).
     pub bg_nav_bar: Color,
+    /// Phone portrait panel ground. Dark is the WhatsApp
+    /// Android dark ground measured from the frozen native
+    /// frame, not the desktop panel rung; light rests at
+    /// the light panel white.
+    pub bg_mobile_ground: Color,
     /// Selected tab glyph on the phone bottom bar.
     pub nav_selected_glyph: Color,
     /// Chat area ground.
@@ -661,6 +666,7 @@ impl Theme {
                 bg_tile_alt: Color::opaque(0x34_3636),
                 chip_active: Color::opaque(0x10_3529),
                 bg_nav_bar: Color::opaque(0x0b_1014),
+                bg_mobile_ground: Color::opaque(0x0b_1014),
                 nav_selected_glyph: Color::opaque(0xd9_fdd3),
                 bg_chat: Color::opaque(0x16_1717),
                 text_primary: Color::opaque(0xed_eded),
@@ -714,6 +720,7 @@ impl Theme {
                 bg_tile_alt: Color::opaque(0xf0_f2f5),
                 chip_active: Color::opaque(0xd9_fdd3),
                 bg_nav_bar: Color::opaque(0xffffff),
+                bg_mobile_ground: Color::opaque(0xffffff),
                 nav_selected_glyph: Color::opaque(0x05_7e66),
                 bg_chat: Color::opaque(0xf5_f1eb),
                 text_primary: Color::opaque(0x0a_0a0a),

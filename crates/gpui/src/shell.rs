@@ -27681,6 +27681,7 @@ impl Shell {
     }
 
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
+        let theme = panel_theme(theme, self.platform.mode);
         // The chat list paints at the theme's fixed 440
         // measure; on a surface narrower than that (the
         // portrait phone, a yielded two-pane window) the
@@ -32734,6 +32735,22 @@ fn frame_cap_wait(cap: u32, elapsed: Duration) -> Duration {
 /// window keeps a usable conversation instead of clipping it.
 fn two_pane_panel_width(window_width: f32) -> f32 {
     platform::list_panel_width(window_width).min(platform::LIST_PANEL_WIDTH)
+}
+
+/// The theme the panel paints with. Only the true 9:16
+/// portrait mode takes the phone ground: the panel rung
+/// itself moves to `bg_mobile_ground`, so every surface
+/// the panel hosts paints the measured WhatsApp Android
+/// dark ground instead of the desktop panel tone.
+/// Two-pane and single-pane keep the desktop panel rung
+/// exactly.
+fn panel_theme(theme: Theme, mode: LayoutMode) -> Theme {
+    if mode != LayoutMode::Portrait {
+        return theme;
+    }
+    let mut theme = theme;
+    theme.colors.bg_panel = theme.colors.bg_mobile_ground;
+    theme
 }
 
 /// The width the panel actually paints at: the caller's
@@ -43702,6 +43719,26 @@ mod tests {
         assert_eq!(panel_paint_width(Some(396.0), LayoutMode::TwoPane, 900.0), 396.0);
         assert_eq!(panel_paint_width(Some(440.0), LayoutMode::TwoPane, 1440.0), 440.0);
         assert_eq!(panel_paint_width(None, LayoutMode::Portrait, f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn portrait_panel_paints_the_mobile_ground_not_the_desktop_panel() {
+        let dark = Theme::dark();
+        // The measured WhatsApp Android dark ground, pinned
+        // as its own token beside the desktop panel rung.
+        assert_eq!(dark.colors.bg_mobile_ground.hex, 0x0b_1014);
+        assert_eq!(dark.colors.bg_panel.hex, 0x16_1717);
+        // Portrait: the panel rung moves to the mobile
+        // ground, so hosted surfaces paint it too.
+        let portrait = panel_theme(dark, LayoutMode::Portrait);
+        assert_eq!(portrait.colors.bg_panel.hex, 0x0b_1014);
+        // Desktop shapes keep the desktop panel rung.
+        for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane] {
+            assert_eq!(panel_theme(dark, mode).colors.bg_panel.hex, 0x16_1717);
+        }
+        // Light rests at the light panel white in portrait.
+        let light = panel_theme(Theme::light(), LayoutMode::Portrait);
+        assert_eq!(light.colors.bg_panel.hex, 0xffffff);
     }
 
     #[test]
