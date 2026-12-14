@@ -3941,6 +3941,140 @@ impl LiveBackend {
         }
     }
 
+    /// Forget the identity facts the ended session
+    /// learned, the egui end-of-session teardown in
+    /// this adapter's vocabulary: the own addresses and
+    /// profile (name, About, photo, username), the name
+    /// directory and saved-contact book, each row's
+    /// presence, typing, About, username and photo with
+    /// their fetch-once marks, the verified books, the
+    /// business profiles and catalogs, the status feed
+    /// and audience, the group and community member
+    /// rows with their fetch latches, the standing
+    /// group info (description, invite link,
+    /// permissions, join requests, reported messages
+    /// and history retry), the community subgroup
+    /// lists and invite links, and the blocked set
+    /// with each row's blocked flag. A roster upsert
+    /// preserves the row facts whole, so a survivor
+    /// would paint under the next account and its
+    /// fetch-once mark would suppress the fresh ask
+    /// for good. Address-derived facts stand (the Meta
+    /// AI flag and badge, a channel's server badge):
+    /// they name the address, not the session. Device
+    /// preferences in the settings whole stand too;
+    /// only the own-profile fields clear. Each changed
+    /// row emits its snapshot ahead of the `LoggedOut`
+    /// event so the shell repaints it settled. A plain
+    /// connection drop and a worker crash never call
+    /// this: both reconnect on the same account, where
+    /// every fact here still holds.
+    fn reset_identity_facts(&mut self) {
+        self.own_jid.clear();
+        self.own_lid.clear();
+        self.settings.profile_name.clear();
+        self.settings.about.clear();
+        self.settings.about_emoji.clear();
+        self.settings.about_expiry_secs = None;
+        self.settings.own_photo = None;
+        self.settings.username = None;
+        self.names.clear();
+        self.saved_contacts.clear();
+        self.contact_alt_forms.clear();
+        self.pending_contact_remove = None;
+        self.verified_names.clear();
+        self.verified_levels.clear();
+        self.verified_asked.clear();
+        self.own_verified_pending = false;
+        self.own_business_profile = BusinessProfileState::Loading;
+        self.own_business_fetching = false;
+        self.business_profiles.clear();
+        self.business_profile_fetching.clear();
+        self.business_categories = BusinessCategories::default();
+        self.catalogs.clear();
+        self.own_catalog_pending = false;
+        self.product_images.clear();
+        self.statuses.clear();
+        self.own_statuses.clear();
+        self.muted_status_authors.clear();
+        self.status_audience = None;
+        self.status_privacy_asked = false;
+        self.last_status_audience.clear();
+        self.status_post_audiences.clear();
+        self.pending_status_bg_argb = 0;
+        self.pending_status_media = None;
+        self.pending_status_reactions.clear();
+        self.community_members.clear();
+        self.group_members.clear();
+        self.group_own_admin.clear();
+        self.group_own_label.clear();
+        self.group_descriptions.clear();
+        self.group_invite_links.clear();
+        self.group_permissions.clear();
+        self.group_join_requests.clear();
+        self.group_reported.clear();
+        self.group_reported_error.clear();
+        self.group_history_retry.clear();
+        self.community_subgroups.clear();
+        for community in self.communities.values_mut() {
+            community.invite_link = None;
+        }
+        self.community_details_requested.clear();
+        self.group_members_requested.clear();
+        // The blocked set is the ended account's too:
+        // a survivor would paint the next account's
+        // rows blocked and seed every roster upsert
+        // from the old set, so it clears in memory and
+        // in the slot copy a relaunch would seed from.
+        self.blocked_jids.clear();
+        self.persist_account_sets();
+        let mut settled = Vec::new();
+        for entry in self.chats.values_mut() {
+            // The badge a direct row wore came from the
+            // verified book cleared above; the Meta AI
+            // and channel badges name the address and
+            // the channel record, so they stand.
+            let verified = entry.chat.meta_ai
+                || (entry.wire_kind == LiveChatKind::Channel && entry.chat.verified);
+            let changed = !entry.presence.is_empty()
+                || entry.typing
+                || entry.about_asked
+                || entry.info_asked
+                || entry.avatar_asked
+                || entry.avatar_missing
+                || entry.picture_id.is_some()
+                || entry.chat.about.is_some()
+                || entry.chat.username.is_some()
+                || entry.chat.photo.is_some()
+                || entry.chat.verified != verified
+                || entry.chat.saved
+                || entry.chat.own
+                || entry.chat.blocked;
+            entry.presence.clear();
+            entry.typing = false;
+            entry.typing_until = None;
+            entry.about_asked = false;
+            entry.info_asked = false;
+            entry.avatar_asked = false;
+            entry.avatar_missing = false;
+            entry.picture_id = None;
+            entry.chat.about = None;
+            entry.chat.username = None;
+            entry.chat.photo = None;
+            entry.chat.verified = verified;
+            entry.chat.saved = false;
+            entry.chat.own = false;
+            entry.chat.blocked = false;
+            entry.refresh_subtitle();
+            if changed {
+                settled.push(entry.chat.clone());
+            }
+        }
+        for snapshot in settled {
+            self.pending.push(PortEvent::ChatUpserted(snapshot));
+        }
+    }
+
     /// Learn one directory name, the egui rule: empty
     /// and unresolved-identifier labels (a raw number
     /// or masked LID standing in for a name) never
@@ -4103,6 +4237,7 @@ impl LiveBackend {
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
                 self.reset_avatar_loading();
+                self.reset_identity_facts();
                 self.link_previews_synced = None;
                 self.labels_rebuild_requested = false;
                 // The session ended; the next account
@@ -19297,8 +19432,9 @@ mod tests {
         assert!(settled.is_some() && settled < logged_out, "settled first: {events:?}");
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
-        assert_eq!(sent.len(), 1, "only the avatar re-asks: {sent:?}");
-        assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+        assert_eq!(sent.len(), 2, "about and avatar re-ask: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchContactAbout { .. }));
+        assert!(matches!(&sent[1], WireCommand::FetchAvatar { .. }));
         assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
         // The five-minute retry backoff an unavailable
         // answer leaves is a session fact too: it holds
@@ -19310,12 +19446,280 @@ mod tests {
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0, "backoff holds the retry");
         live.apply_wire_event(WireEvent::LoggedOut);
-        assert_eq!(live.drain_events(), vec![PortEvent::LoggedOut]);
+        let events = live.drain_events();
+        assert!(
+            matches!(events.last(), Some(PortEvent::LoggedOut)),
+            "settled snapshots ahead of log-out: {events:?}"
+        );
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
-        assert_eq!(sent.len(), 1, "backoff cleared at log-out: {sent:?}");
-        assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+        assert_eq!(sent.len(), 2, "backoff cleared at log-out: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchContactAbout { .. }));
+        assert!(matches!(&sent[1], WireCommand::FetchAvatar { .. }));
         assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
+    }
+
+    #[test]
+    fn logged_out_forgets_identity_facts_and_keeps_device_preferences() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // The ended session's identity whole: own
+        // profile, saved contact, presence and typing,
+        // About, username, photo, verified badge and
+        // name, business profiles, and a device
+        // preference beside them.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
+            name: "Alex".to_owned(),
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            lid: "10000000000@lid".to_owned(),
+            about: "Building".to_owned(),
+            username: Some("alex".to_owned()),
+            photo: Some(vec![0xff, 0xd8, 0xff, 9]),
+        }));
+        live.settings.about_emoji = "wave".to_owned();
+        live.settings.about_expiry_secs = Some(3600);
+        live.settings.theme = crate::model::Theme::Light;
+        live.local_sticker_favorites = vec![9];
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: DM.to_owned(),
+                name: "Sarah Miller".to_owned(),
+                alt_jids: vec!["10000000001@lid".to_owned()],
+            }],
+        });
+        live.request_contact_details(&[chat_id]).unwrap();
+        live.request_contact_info(chat_id).unwrap();
+        let _ = cmd_rx.try_iter().count();
+        live.apply_wire_event(WireEvent::ContactAbout {
+            chat_jid: DM.to_owned(),
+            about: "Available".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ContactInfo {
+            chat_jid: DM.to_owned(),
+            info: Some(backend::ContactUserInfo {
+                jid: DM.to_owned(),
+                pn_jid: None,
+                lid: None,
+                about: None,
+                picture_id: Some("pic-1".to_owned()),
+                is_business: true,
+                verified_name: Some("Sarah Studio".to_owned()),
+                username: Some("sarah_miller".to_owned()),
+            }),
+        });
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            picture_id: Some("pic-1".to_owned()),
+            bytes: vec![1, 2, 3],
+        });
+        live.apply_wire_event(WireEvent::PresenceReceived {
+            chat_jid: DM.to_owned(),
+            online: true,
+            last_seen: None,
+        });
+        live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: true });
+        let mut envelope = LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "hello",
+            1_700_000_400,
+            false,
+        );
+        envelope.sender_jid = Some(DM.to_owned());
+        envelope.sender_verified_name = Some("Sarah Studio".to_owned());
+        envelope.sender_verified_level = Some("high".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(envelope));
+        live.apply_wire_event(WireEvent::OwnBusinessProfileFetched { profile: None });
+        live.apply_wire_event(WireEvent::BusinessProfileFetched {
+            chat_jid: DM.to_owned(),
+            profile: None,
+        });
+        live.names.insert(DM.to_owned(), "Sarah Miller".to_owned());
+        live.group_members_requested.insert(GROUP.to_owned());
+        live.community_details_requested.insert(COMMUNITY.to_owned());
+        // The standing group and community info and
+        // the blocked set beside the identity facts:
+        // a group row with its description, invite
+        // link, permissions, join requests, reported
+        // messages and history retry, a community
+        // with its invite link and subgroup list, and
+        // the direct row blocked.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "General",
+            LiveChatKind::Group,
+            1_700_000_200,
+        )));
+        let mut parent =
+            live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+        parent.is_parent = true;
+        parent.parent_jid = Some(COMMUNITY.to_owned());
+        live.apply_wire_event(WireEvent::ChatUpsert(parent));
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Computer Science 26".to_owned()),
+                description: Some("Komunitas angkatan".to_owned()),
+                participant_count: Some(114),
+            }],
+        });
+        live.apply_wire_event(WireEvent::GroupInviteLink {
+            chat_jid: GROUP.to_owned(),
+            link: "https://chat.whatsapp.com/group-code".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::GroupInviteLink {
+            chat_jid: COMMUNITY.to_owned(),
+            link: "https://chat.whatsapp.com/community-code".to_owned(),
+        });
+        live.group_descriptions.insert(GROUP.to_owned(), "Group words".to_owned());
+        live.group_permissions.insert(
+            GROUP.to_owned(),
+            GroupPermissions { approval: Some(true), ..GroupPermissions::default() },
+        );
+        live.group_join_requests.insert(
+            GROUP.to_owned(),
+            vec![GroupJoinRequest { address: DM.to_owned(), label: "Sarah".to_owned() }],
+        );
+        live.group_reported.insert(
+            GROUP.to_owned(),
+            vec![GroupReportedMessage {
+                snippet: Some(("Sarah".to_owned(), "reported words".to_owned())),
+                reporters: vec!["Alex".to_owned()],
+            }],
+        );
+        live.group_reported_error.insert(GROUP.to_owned(), "fetch failed".to_owned());
+        live.group_history_retry.insert(GROUP.to_owned());
+        live.community_subgroups.insert(
+            COMMUNITY.to_owned(),
+            vec![CommunitySubgroupInfo {
+                jid: GROUP.to_owned(),
+                subject: "General".to_owned(),
+                participant_count: Some(3),
+                is_default_sub_group: false,
+                is_general_chat: true,
+                is_hidden_group: false,
+            }],
+        );
+        live.apply_wire_event(WireEvent::Blocklist(vec![DM.to_owned()]));
+        let group_id = live.chats[GROUP].chat.id;
+        let group_info = live.group_info(group_id).unwrap();
+        assert_eq!(group_info.description.as_deref(), Some("Group words"));
+        assert_eq!(group_info.invite_link.as_deref(), Some("https://chat.whatsapp.com/group-code"));
+        assert_eq!(group_info.permissions.approval, Some(true));
+        assert!(group_info.join_requests.is_some() && group_info.reported.is_some());
+        assert!(group_info.reported_error.is_some() && group_info.history_retry);
+        assert_eq!(
+            live.communities()[0].invite_link.as_deref(),
+            Some("https://chat.whatsapp.com/community-code")
+        );
+        assert!(live.chat(chat_id).unwrap().blocked);
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.about.as_deref(), Some("Available"));
+        assert_eq!(chat.username.as_deref(), Some("sarah_miller"));
+        assert!(chat.photo.is_some() && chat.verified && chat.saved && chat.typing);
+        assert_eq!(chat.subtitle, "online");
+        assert_eq!(live.verified_name(Some(chat_id)).as_deref(), Some("Sarah Studio"));
+        assert_eq!(live.own_business_profile(), BusinessProfileState::NotBusiness);
+        live.drain_events();
+        // A plain connection drop reconnects on the
+        // same account: every identity fact stands.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "drop".to_owned() });
+        live.drain_events();
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_some() && chat.verified && chat.saved, "drop keeps identity");
+        assert!(chat.blocked, "drop keeps the blocked standing");
+        assert_eq!(
+            live.group_info(group_id).unwrap().invite_link.as_deref(),
+            Some("https://chat.whatsapp.com/group-code"),
+            "drop keeps the group invite link"
+        );
+        assert_eq!(
+            live.communities()[0].invite_link.as_deref(),
+            Some("https://chat.whatsapp.com/community-code"),
+            "drop keeps the community invite link"
+        );
+        assert_eq!(live.settings().profile_name, "Alex");
+        // Log-out ends the account: the facts go whole,
+        // the settled row paints ahead of the event,
+        // and the device preference stands.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let settled = events.iter().position(|event| {
+            matches!(
+                event,
+                PortEvent::ChatUpserted(snapshot)
+                    if snapshot.id == chat_id
+                        && snapshot.photo.is_none()
+                        && snapshot.about.is_none()
+                        && !snapshot.verified
+                        && !snapshot.blocked
+            )
+        });
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert!(settled.is_some() && settled < logged_out, "settled first: {events:?}");
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.about, None);
+        assert_eq!(chat.username, None);
+        assert_eq!(chat.photo, None);
+        assert!(!chat.verified && !chat.saved && !chat.own && !chat.typing);
+        assert_eq!(chat.subtitle, "");
+        assert!(live.own_jid.is_empty() && live.own_lid.is_empty());
+        let settings = live.settings();
+        assert_eq!(settings.profile_name, "");
+        assert_eq!(settings.about, "");
+        assert_eq!(settings.about_emoji, "");
+        assert_eq!(settings.about_expiry_secs, None);
+        assert_eq!(settings.own_photo, None);
+        assert_eq!(settings.username, None);
+        assert_eq!(settings.theme, crate::model::Theme::Light, "device preference stands");
+        assert_eq!(live.local_sticker_favorites, vec![9], "device favorites stand");
+        assert!(live.names.is_empty() && live.saved_contacts.is_empty());
+        assert!(live.contact_alt_forms.is_empty());
+        assert!(live.verified_names.is_empty() && live.verified_levels.is_empty());
+        assert!(live.verified_asked.is_empty());
+        assert_eq!(live.verified_name(Some(chat_id)), None);
+        assert_eq!(live.own_business_profile(), BusinessProfileState::Loading);
+        assert!(live.business_profiles.is_empty());
+        assert!(live.group_members_requested.is_empty());
+        assert!(live.community_details_requested.is_empty());
+        // The standing group and community info and
+        // the blocked set went whole too: no invite
+        // link paints under the next account, and no
+        // row stays blocked from the old set.
+        let group_info = live.group_info(group_id).unwrap();
+        assert_eq!(group_info.description, None);
+        assert_eq!(group_info.invite_link, None);
+        assert_eq!(group_info.permissions, GroupPermissions::default());
+        assert_eq!(group_info.join_requests, None);
+        assert_eq!(group_info.reported, None);
+        assert_eq!(group_info.reported_error, None);
+        assert!(!group_info.history_retry);
+        assert!(live.group_descriptions.is_empty() && live.group_invite_links.is_empty());
+        assert!(live.group_permissions.is_empty() && live.group_join_requests.is_empty());
+        assert!(live.group_reported.is_empty() && live.group_reported_error.is_empty());
+        assert!(live.group_history_retry.is_empty() && live.community_subgroups.is_empty());
+        assert_eq!(live.communities()[0].invite_link, None);
+        assert!(live.blocked_jids.is_empty());
+        assert!(!chat.blocked);
+        assert!(live.blocked_contacts().is_empty());
+        // The fetch-once marks went with the facts:
+        // the next session asks about, info, avatar,
+        // verified name and business whole again
+        // instead of painting the ended account's.
+        live.request_contact_details(&[chat_id]).unwrap();
+        live.request_contact_info(chat_id).unwrap();
+        live.request_verified_name(Some(chat_id)).unwrap();
+        live.request_own_business_profile(false).unwrap();
+        live.request_business_profile(chat_id, false).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 6, "every identity ask re-leaves: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchContactAbout { .. }));
+        assert!(matches!(&sent[1], WireCommand::FetchAvatar { .. }));
+        assert!(matches!(&sent[2], WireCommand::FetchContactInfo { .. }));
+        assert!(matches!(&sent[3], WireCommand::FetchVerifiedName { .. }));
+        assert!(matches!(&sent[4], WireCommand::FetchOwnBusinessProfile));
+        assert!(matches!(&sent[5], WireCommand::FetchBusinessProfile { .. }));
     }
 
     #[test]
