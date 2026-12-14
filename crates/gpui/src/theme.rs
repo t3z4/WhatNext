@@ -217,10 +217,11 @@ pub struct Colors {
     pub chip_active: Color,
     /// Phone bottom bar fill (mobile single-pane mode).
     pub bg_nav_bar: Color,
-    /// Phone portrait panel ground. Dark is the WhatsApp
-    /// Android dark ground measured from the frozen native
-    /// frame, not the desktop panel rung; light rests at
-    /// the light panel white.
+    /// Phone portrait ground for the panel, conversation
+    /// and drawer. Dark is the WhatsApp Android dark ground
+    /// measured from the frozen native frame, not the
+    /// desktop panel rung; light rests at the light panel
+    /// white.
     pub bg_mobile_ground: Color,
     /// Selected tab glyph on the phone bottom bar.
     pub nav_selected_glyph: Color,
