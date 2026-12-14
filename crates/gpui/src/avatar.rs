@@ -381,6 +381,16 @@ pub enum AvatarPhotoBytes<'a> {
     Absent,
 }
 
+impl std::fmt::Debug for AvatarPhotoBytes<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Photo(bytes) => f.debug_tuple("Photo").field(&bytes.len()).finish(),
+            Self::Loading => f.write_str("Loading"),
+            Self::Absent => f.write_str("Absent"),
+        }
+    }
+}
+
 impl<'a> From<Option<&'a [u8]>> for AvatarPhotoBytes<'a> {
     fn from(photo: Option<&'a [u8]>) -> Self {
         photo.map_or(Self::Absent, Self::Photo)
