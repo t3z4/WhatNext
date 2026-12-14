@@ -590,14 +590,9 @@ pub fn community_composite_state(
     };
     let group = match bytes_paint_of(group_photo) {
         BytesPaint::Photo(bytes) => match photo_source(bytes) {
-            Some(source) => seeded(
-                theme,
-                group_name,
-                AvatarKind::Group,
-                Some(&source),
-                circle,
-                group_seed,
-            ),
+            Some(source) => {
+                seeded(theme, group_name, AvatarKind::Group, Some(&source), circle, group_seed)
+            }
             None => composite_circle_default(theme, circle, group_seed),
         },
         BytesPaint::Loading => loading_disc(theme, AvatarKind::Group, circle).into_any_element(),

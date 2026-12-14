@@ -3464,25 +3464,21 @@ mod tests {
         // parent line, so both composite elements load in
         // their own shapes while both fetches stand.
         let mut model = DemoModel::demo();
-        let community_id = model
-            .create_community("Design Community", None)
-            .expect("community created");
+        let community_id =
+            model.create_community("Design Community", None).expect("community created");
         let subgroup_id = model
             .create_community_subgroup(community_id, "Studio Notes")
             .expect("subgroup created");
-        let announcement_id = model.communities()[0]
-            .announcement_chat
-            .expect("announcement chat stands");
+        let announcement_id =
+            model.communities()[0].announcement_chat.expect("announcement chat stands");
         let mut announcement = model.chat(announcement_id).expect("announcement").clone();
         announcement.photo = None;
         announcement.photo_loading = true;
         let parent = parent_data("Design Community", Some(&announcement));
         assert!(parent.photo_loading);
         let rows = snapshot(&model, Locale::En, None, None, None);
-        let mut row = rows
-            .into_iter()
-            .find(|row| row.id == subgroup_id)
-            .expect("subgroup row stands");
+        let mut row =
+            rows.into_iter().find(|row| row.id == subgroup_id).expect("subgroup row stands");
         assert_eq!(
             row.parent.as_ref().map(|parent| parent.name.as_str()),
             Some("Design Community")
