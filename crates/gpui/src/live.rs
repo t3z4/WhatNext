@@ -11460,13 +11460,37 @@ impl BackendPort for LiveBackend {
         }
         let mut filed = false;
         for page in pages.into_iter().rev() {
-            for (live, flags) in page {
+            for (mut live, flags) in page {
                 if live.chat_jid != jid
                     || self.messages.contains_key(&(jid.clone(), live.id.clone()))
                 {
                     continue;
                 }
+                // A restored own echo still standing
+                // Sending was filed before its send
+                // confirmed and no live queue owns it
+                // now, so it settles Failed here: the
+                // bubble gains the resend the failed
+                // rung offers instead of hanging on the
+                // clock forever. The archive row takes
+                // the same rung, and a late receipt
+                // still advances it, Sending and Failed
+                // sharing the floor rank. An echo in
+                // flight this session stands in the
+                // cache already and never reaches this
+                // filing.
+                let restored_pending =
+                    live.from_me && live.delivery == Some(DeliveryState::Sending);
+                if restored_pending {
+                    live.delivery = Some(DeliveryState::Failed);
+                }
+                let message_id = live.id.clone();
                 self.upsert_message_inner(live, Some(flags));
+                if restored_pending {
+                    if let Some(save_delivery) = &self.archive_save_delivery {
+                        save_delivery(&jid, &message_id, DeliveryState::Failed);
+                    }
+                }
                 filed = true;
             }
         }
@@ -23289,6 +23313,63 @@ mod tests {
         assert!(live.page_chat_fully(chat_id), "the next jump retries the page");
         assert_eq!(live.search_failure(), None, "success clears the failure");
         assert_eq!(live.messages(chat_id).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_restored_sending_echo_pages_in_failed_and_resends() {
+        // The restart shape: an own echo archived as
+        // Sending before its confirmation never had a
+        // live queue again, so the page-in settles it
+        // Failed in the mirror and the archive alike,
+        // and the failed resend is its way out. A peer
+        // row standing Sending and an own row already
+        // Sent page in untouched.
+        let (live, cmd_rx, chat_id) = seeded();
+        let mut echo = LiveMessage::text("echo1", DM, None, "never confirmed", 1_700_000_100, true);
+        echo.delivery = Some(DeliveryState::Sending);
+        let mut peer = LiveMessage::text(
+            "peer1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "peer words",
+            1_700_000_150,
+            false,
+        );
+        peer.delivery = Some(DeliveryState::Sending);
+        let mut sent = LiveMessage::text("sent1", DM, None, "confirmed", 1_700_000_200, true);
+        sent.delivery = Some(DeliveryState::Sent);
+        let rows = vec![(echo, 0), (peer, 0), (sent, 0)];
+        let saved = Arc::new(Mutex::new(Vec::new()));
+        let delivery_sink = saved.clone();
+        let access = ArchiveAccess {
+            page: Arc::new(move |_chat_jid, _before_ts, _before_id, _limit| Ok(rows.clone())),
+            save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+                delivery_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    delivery,
+                ));
+            }),
+            ..archive_access()
+        };
+        let mut live = live.with_archive(access);
+        assert!(live.page_chat_fully(chat_id), "the archive pages in");
+        let messages = live.messages(chat_id).unwrap();
+        let by_body = |body: &str| messages.iter().find(|message| message.body == body).unwrap();
+        assert_eq!(by_body("never confirmed").status, MessageStatus::Failed);
+        assert_eq!(by_body("peer words").status, MessageStatus::Sending);
+        assert_eq!(by_body("confirmed").status, MessageStatus::Sent);
+        assert_eq!(
+            *saved.lock().unwrap(),
+            vec![(DM.to_owned(), "echo1".to_owned(), DeliveryState::Failed)],
+            "only the restored echo writes its settled rung back"
+        );
+        let echo_id = by_body("never confirmed").id;
+        live.resend_failed_message(echo_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SendText { ref send_id, .. }) if send_id.as_deref() == Some("echo1")
+        ));
     }
 
     #[test]
