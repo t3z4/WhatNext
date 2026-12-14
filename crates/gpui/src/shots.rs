@@ -2908,9 +2908,10 @@ mod driver {
                     theme,
                     &combobox_state,
                     &options,
-                    "Theme",
+                    "Select theme",
                     256.0,
                     "shot-combobox",
+                    "Theme",
                     cx,
                     ignore_pick,
                 ))
