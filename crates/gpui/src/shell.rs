@@ -326,9 +326,8 @@ fn sender_avatar_chat_id(
     members: Option<&[crate::backend::GroupMember]>,
     chats: &[crate::model::Chat],
 ) -> Option<ChatId> {
-    let direct = |chat: &crate::model::Chat| {
-        chat.kind == ChatKind::Direct && !chat.own && !chat.meta_ai
-    };
+    let direct =
+        |chat: &crate::model::Chat| chat.kind == ChatKind::Direct && !chat.own && !chat.meta_ai;
     if let Some(members) = members {
         let matched: Vec<Option<ChatId>> = members
             .iter()
@@ -6254,9 +6253,8 @@ impl Shell {
         // for a fetch that never left. The ask's upsert
         // refreshes the rows again, which is when a fresh
         // loading mark first paints, the chat list rule.
-        if let Some(chat_id) = self
-            .open_chat
-            .filter(|id| self.model().chat(*id).is_some_and(|chat| chat.is_group()))
+        if let Some(chat_id) =
+            self.open_chat.filter(|id| self.model().chat(*id).is_some_and(|chat| chat.is_group()))
         {
             let members = self
                 .backend

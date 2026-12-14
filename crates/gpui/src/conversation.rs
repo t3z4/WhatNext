@@ -2516,16 +2516,16 @@ const SENDER_AVATAR: f32 = 26.0;
 fn sender_avatar_seat(theme: Theme, row: &MessageRow) -> Div {
     let seat = div().w(px(SENDER_AVATAR_SLOT)).flex_none().flex();
     match (&row.message.sender, row.show_avatar) {
-        (Sender::Other(name), true) => seat.child(div().ml(px(1.0)).mb(px(1.0)).child(
-            crate::avatar::seeded_bytes_state(
+        (Sender::Other(name), true) => {
+            seat.child(div().ml(px(1.0)).mb(px(1.0)).child(crate::avatar::seeded_bytes_state(
                 theme,
                 name,
                 crate::avatar::AvatarKind::Person,
                 &row.sender_photo,
                 SENDER_AVATAR,
                 crate::avatar::seed_for(name),
-            ),
-        )),
+            )))
+        }
         _ => seat,
     }
 }
@@ -6885,10 +6885,10 @@ mod tests {
         // The snapshot alone knows no sender record:
         // every seat stands known-absent until the shell
         // stamps the fetch facts.
-        assert!(rows.iter().flat_map(|row| row.message_rows()).all(|row| matches!(
-            row.sender_photo,
-            AvatarPhotoBytes::Absent
-        )));
+        assert!(rows
+            .iter()
+            .flat_map(|row| row.message_rows())
+            .all(|row| matches!(row.sender_photo, AvatarPhotoBytes::Absent)));
         let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
         let looked_up = std::cell::RefCell::new(Vec::new());
         attach_sender_photos(&mut rows, |name| {
@@ -6922,10 +6922,7 @@ mod tests {
         assert!(matches!(states[3], AvatarPhotoBytes::Loading));
         // The lookup ran only where a seat stands: never
         // for my own bubble.
-        assert_eq!(
-            looked_up.borrow().as_slice(),
-            ["Liam Carter", "Liam Carter", "Sofia Reyes"]
-        );
+        assert_eq!(looked_up.borrow().as_slice(), ["Liam Carter", "Liam Carter", "Sofia Reyes"]);
         // An album stamps every item, because the card's
         // seat clones the first one: a loading sender
         // never falls back to the initial there either.
