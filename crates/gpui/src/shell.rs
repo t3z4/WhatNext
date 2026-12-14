@@ -34927,7 +34927,7 @@ mod tests {
         use crate::backend::GroupMember;
         let model = DemoModel::demo();
         let chats = model.chats();
-        let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel();
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
         let (_evt_tx, evt_rx) = std::sync::mpsc::channel();
         let mut live =
             LiveBackend::new(backend::BackendChannels { commands: cmd_tx, events: evt_rx });
@@ -34950,8 +34950,15 @@ mod tests {
         assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Loading));
         assert!(matches!(states[&senders[1]], AvatarPhotoBytes::Absent));
         // Landed bytes stamp Photo on the next resolve.
+        // The answer echoes the generation stamp the
+        // dispatch carried on the wire.
+        let generation = match cmd_rx.try_recv() {
+            Ok(backend::BackendCommand::FetchAvatar { generation, .. }) => generation,
+            other => panic!("one avatar fetch on the wire: {other:?}"),
+        };
         live.apply_wire_event(backend::BackendEvent::AvatarBytes {
             jid: "10000000009@s.whatsapp.net".to_owned(),
+            generation,
             picture_id: Some("pic-9".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 9],
         });

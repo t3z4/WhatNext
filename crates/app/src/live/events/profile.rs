@@ -223,7 +223,7 @@ pub(super) fn try_apply(
                 }
             }
         }
-        BackendEvent::AvatarBytes { jid, picture_id, bytes } => {
+        BackendEvent::AvatarBytes { jid, picture_id, bytes, .. } => {
             // The request is answered: the in-flight mark
             // clears whatever the bytes turn out to be, or
             // every retry rule below it stays unreachable
@@ -269,7 +269,7 @@ pub(super) fn try_apply(
                 }
             }
         }
-        BackendEvent::AvatarMissing { jid } => {
+        BackendEvent::AvatarMissing { jid, .. } => {
             let now = i64::try_from(crate::state::now_unix()).unwrap_or(0);
             if let Some(session) = &mut app.session.live {
                 if let Some(store) = &session.store {
@@ -282,7 +282,7 @@ pub(super) fn try_apply(
                 session.avatar_missing.insert(jid, now);
             }
         }
-        BackendEvent::AvatarUnavailable { jid } => {
+        BackendEvent::AvatarUnavailable { jid, .. } => {
             // No answer arrived, so nothing is recorded as
             // a miss (and nothing is persisted): the
             // in-flight mark clears and an in-memory

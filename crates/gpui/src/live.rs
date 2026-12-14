@@ -1615,26 +1615,28 @@ struct ChatEntry {
     /// loop at poll cadence. A picture change, a landed
     /// answer, a worker crash, or a log-out clears it.
     avatar_retry_at: Option<std::time::Instant>,
-    /// Avatar fetch generation token. The wire answers
-    /// carry no token and each fetch runs as its own
-    /// backend task, so answers for one identity can
-    /// land out of order: a picture change retires the
-    /// standing fetch and dispatches a newer one while
-    /// the older task still runs. Every dispatch and
-    /// every retirement bumps the generation, the
-    /// pending mark names the generation of the newest
-    /// dispatched fetch still awaiting its answer, and
-    /// the superseded count tracks retired fetches
-    /// whose answers have not landed yet. An
-    /// unavailable answer carries no information, so
-    /// it settles only for the current generation with
-    /// no superseded fetch outstanding; a stale one is
-    /// dropped instead of clearing the newer fetch's
-    /// loading mark or arming the retry gate against
-    /// it.
-    avatar_generation: u64,
+    /// Avatar fetch generation token. Each fetch runs
+    /// as its own backend task, so answers for one
+    /// identity can land out of order: a picture
+    /// change retires the standing fetch and dispatches
+    /// a newer one while the older task still runs.
+    /// Every dispatch stamps a generation from the
+    /// `LiveBackend` session counter on the wire and
+    /// the answer echoes it back; the pending mark
+    /// names the generation of the newest dispatched
+    /// fetch still awaiting its answer, and every
+    /// retirement clears the mark. The stamp is never
+    /// minted here: a counter on the row would restart
+    /// when the row is deleted and recreated (or the
+    /// next account recreates it after log-out), and a
+    /// still-running older fetch would echo the fresh
+    /// row's first stamp and settle in its place. Only
+    /// an answer echoing the pending generation
+    /// settles: a stale bytes, missing, or unavailable
+    /// answer is dropped whole instead of overwriting
+    /// the newer fetch's state, clearing its loading
+    /// mark, or arming the retry gate against it.
     avatar_pending_generation: Option<u64>,
-    avatar_superseded_fetches: u32,
     /// The picture's server id from the last answer, the
     /// change token a `ContactInfo` picture id compares
     /// against before the cached bytes are trusted.
@@ -1651,71 +1653,43 @@ impl ChatEntry {
         self.chat.subtitle = self.presence.clone();
     }
 
-    /// A fetch really left for this identity: it takes
-    /// the next generation, and a fetch still awaiting
-    /// its answer becomes superseded, so its late
-    /// unavailable answer can no longer settle.
-    fn note_avatar_fetch_dispatched(&mut self) {
-        self.avatar_generation = self.avatar_generation.wrapping_add(1);
-        if self.avatar_pending_generation.replace(self.avatar_generation).is_some() {
-            self.avatar_superseded_fetches = self.avatar_superseded_fetches.saturating_add(1);
-        }
+    /// A fetch is about to leave for this identity,
+    /// stamped with `generation` from the session
+    /// counter for the answer to echo; it becomes the
+    /// only pending fetch. A fetch still awaiting its
+    /// answer is superseded by the stamp alone: its
+    /// late answer echoes an older generation and
+    /// settles nothing. The caller retires the stamp
+    /// again when the command never leaves.
+    fn begin_avatar_fetch(&mut self, generation: u64) {
+        self.avatar_pending_generation = Some(generation);
     }
 
-    /// The standing picture was retired (a change
-    /// signal or a picture write landed): the next
-    /// generation starts with no fetch pending, and a
-    /// fetch still in flight becomes superseded, so
-    /// its late unavailable answer cannot arm the
-    /// retry gate against the fresh ask.
+    /// The standing fetch was retired (a change signal
+    /// or a picture write landed, the worker died, or
+    /// the session logged out): no fetch stands
+    /// pending, so a fetch still in flight echoes a
+    /// retired generation when its late answer lands
+    /// and settles nothing against the fresh ask or
+    /// the next account. Clearing the mark is the
+    /// whole retirement: the next dispatch takes a
+    /// fresh stamp from the session counter, which
+    /// differs from every stamp issued before it.
     fn supersede_avatar_fetch(&mut self) {
-        self.avatar_generation = self.avatar_generation.wrapping_add(1);
-        if self.avatar_pending_generation.take().is_some() {
-            self.avatar_superseded_fetches = self.avatar_superseded_fetches.saturating_add(1);
-        }
+        self.avatar_pending_generation = None;
     }
 
-    /// Bytes or a missing answer landed. The answer
-    /// retires the oldest outstanding fetch first, so
-    /// a superseded fetch still counted keeps the
-    /// pending generation standing for its own answer.
-    fn note_avatar_answer_landed(&mut self) {
-        if self.avatar_superseded_fetches > 0 {
-            self.avatar_superseded_fetches -= 1;
-        } else {
-            self.avatar_pending_generation = None;
-        }
-    }
-
-    /// Whether an unavailable answer settles the
-    /// current generation. It settles only when the
-    /// pending fetch is the current generation and no
-    /// superseded fetch is still outstanding; while a
-    /// superseded fetch stands, the answer is counted
-    /// against it and dropped, because the newer
-    /// fetch's own answer still governs the row. With
-    /// no fetch pending at all the answer is stale by
-    /// construction and dropped whole.
-    fn settle_avatar_unavailable(&mut self) -> bool {
-        if self.avatar_superseded_fetches > 0 {
-            self.avatar_superseded_fetches -= 1;
-            return false;
-        }
-        if self.avatar_pending_generation == Some(self.avatar_generation) {
+    /// Whether an answer settles the standing fetch.
+    /// It settles only when it echoes the pending
+    /// generation; a stale answer, or one landing with
+    /// no fetch pending at all, is dropped whole and
+    /// the pending mark stands for its own answer.
+    fn settle_avatar_answer(&mut self, generation: u64) -> bool {
+        if self.avatar_pending_generation == Some(generation) {
             self.avatar_pending_generation = None;
             return true;
         }
         false
-    }
-
-    /// The worker died with fetches in flight: their
-    /// answers will never land, so the generation
-    /// advances and every outstanding mark clears,
-    /// leaving the next dispatch the only pending one.
-    fn abandon_avatar_fetches(&mut self) {
-        self.avatar_generation = self.avatar_generation.wrapping_add(1);
-        self.avatar_pending_generation = None;
-        self.avatar_superseded_fetches = 0;
     }
 }
 
@@ -2469,6 +2443,15 @@ pub struct LiveBackend {
     /// shares the answers: every avatar event files
     /// into both entries.
     sender_avatars: BTreeMap<String, ChatEntry>,
+    /// The avatar fetch generation counter: every
+    /// `FetchAvatar` dispatch takes the next stamp,
+    /// unique across rows for the life of this
+    /// backend. It deliberately never resets, not on
+    /// row deletion, worker crash, or log-out, so a
+    /// recreated row or the next account can never
+    /// reissue a stamp a still-running older fetch
+    /// will echo back.
+    avatar_generation_counter: u64,
     messages: BTreeMap<(String, String), Message>,
     message_meta: BTreeMap<(String, String), MessageMeta>,
     /// The receipt history behind Message info, the
@@ -2969,6 +2952,7 @@ impl LiveBackend {
             ids: Mutex::new(Ids::default()),
             chats: BTreeMap::new(),
             sender_avatars: BTreeMap::new(),
+            avatar_generation_counter: 0,
             messages: BTreeMap::new(),
             message_meta: BTreeMap::new(),
             receipt_log: BTreeMap::new(),
@@ -4070,6 +4054,16 @@ impl LiveBackend {
         }
     }
 
+    /// The next avatar fetch stamp. Monotonic for the
+    /// life of the backend and shared by every row, so
+    /// no two dispatches ever carry the same
+    /// generation, however often a row is deleted and
+    /// recreated or the account changes under it.
+    fn next_avatar_generation(&mut self) -> u64 {
+        self.avatar_generation_counter = self.avatar_generation_counter.wrapping_add(1);
+        self.avatar_generation_counter
+    }
+
     /// Reset avatar fetches whose answer will never
     /// land: the worker crashed under them, or the
     /// session logged out. The loading disc and the
@@ -4080,10 +4074,13 @@ impl LiveBackend {
     /// row that already settled. Each settled row
     /// emits its snapshot so the drawer repaints, and
     /// a later shown-row ask retries against the
-    /// restarted worker or the fresh link. A plain
-    /// connection drop never calls this: the backend
-    /// reconnects on the same link and the standing
-    /// fetch still answers or settles unavailable.
+    /// restarted worker or the fresh link. The
+    /// generation counter stands through the reset, so
+    /// the retry can never reissue a retired stamp. A
+    /// plain connection drop never calls this: the
+    /// backend reconnects on the same link and the
+    /// standing fetch still answers or settles
+    /// unavailable.
     fn reset_avatar_loading(&mut self) {
         let mut settled = Vec::new();
         // A direct row settling restamps the group
@@ -4094,10 +4091,11 @@ impl LiveBackend {
         for (jid, entry) in &mut self.chats {
             entry.avatar_retry_at = None;
             // Every outstanding fetch died with the
-            // worker, loading or not: a superseded fetch
-            // left counted would make the next dispatch
-            // read as stale and drop its own answer.
-            entry.abandon_avatar_fetches();
+            // worker or the session, loading or not:
+            // retiring its generation makes a late
+            // answer echo a retired token and settle
+            // nothing under the next session or account.
+            entry.supersede_avatar_fetch();
             if entry.chat.photo_loading {
                 entry.chat.photo_loading = false;
                 entry.avatar_asked = false;
@@ -4116,7 +4114,7 @@ impl LiveBackend {
         // loading disc into the next session.
         for (jid, entry) in &mut self.sender_avatars {
             entry.avatar_retry_at = None;
-            entry.abandon_avatar_fetches();
+            entry.supersede_avatar_fetch();
             if entry.chat.photo_loading {
                 entry.chat.photo_loading = false;
                 entry.avatar_asked = false;
@@ -4166,17 +4164,23 @@ impl LiveBackend {
         if roster.chat.photo.is_some() || roster.avatar_missing {
             roster.avatar_retry_at = None;
         }
-        // Outstanding fetches merge counted whole: two
-        // pending answers leave one superseded, so a
-        // late unavailable settles only for the last.
-        let pending = u32::from(roster.avatar_pending_generation.is_some())
-            + u32::from(sender.avatar_pending_generation.is_some());
-        roster.avatar_superseded_fetches = roster
-            .avatar_superseded_fetches
-            .saturating_add(sender.avatar_superseded_fetches)
-            .saturating_add(pending.saturating_sub(1));
-        roster.avatar_generation = roster.avatar_generation.max(sender.avatar_generation);
-        roster.avatar_pending_generation = (pending > 0).then_some(roster.avatar_generation);
+        // Outstanding fetches merge under the wire
+        // token: stamps come from the one session
+        // counter, so the newer pending generation is
+        // the larger stamp and only its answer settles;
+        // an older fetch still in flight echoes a
+        // retired generation and drops whole.
+        roster.avatar_pending_generation = match (
+            roster.avatar_pending_generation,
+            sender.avatar_pending_generation,
+        ) {
+            (Some(roster_generation), Some(sender_generation)) => {
+                Some(roster_generation.max(sender_generation))
+            }
+            (roster_generation, sender_generation) => {
+                roster_generation.or(sender_generation)
+            }
+        };
         true
     }
 
@@ -4245,9 +4249,7 @@ impl LiveBackend {
             avatar_asked: false,
             avatar_missing: false,
             avatar_retry_at: None,
-            avatar_generation: 0,
             avatar_pending_generation: None,
-            avatar_superseded_fetches: 0,
             picture_id: None,
         };
         (self.sender_avatars.entry(jid.to_owned()).or_insert(entry), false)
@@ -7098,83 +7100,114 @@ impl LiveBackend {
                 }
                 self.last_error = Some(message);
             }
-            WireEvent::AvatarBytes { jid, picture_id, bytes } => {
-                let photo: crate::model::PhotoBytes = Arc::from(bytes);
-                if jid == self.own_jid {
-                    self.settings.own_photo = Some(photo.clone());
-                    let snapshot = self.settings.clone();
-                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
-                }
-                // The answer files into every entry the
-                // identity stands behind: the roster row
-                // when one exists and the sender facts a
-                // group seat asked through, so neither
-                // surface paints a stale state for the
-                // same person.
-                // A direct row landing restamps the
-                // group seats behind the identity too:
-                // the seat stamped its loading disc off
-                // this entry, and the roster snapshot
-                // alone never remeasures the open
-                // conversation. One event serves both
-                // entries when both stand.
-                let mut sender_restamp = false;
-                if let Some(entry) = self.chats.get_mut(&jid) {
-                    entry.chat.photo = Some(photo.clone());
-                    entry.chat.photo_loading = false;
-                    entry.picture_id = picture_id.clone();
-                    entry.avatar_asked = true;
-                    entry.avatar_missing = false;
-                    entry.avatar_retry_at = None;
-                    entry.note_avatar_answer_landed();
-                    sender_restamp = entry.wire_kind == LiveChatKind::Dm;
-                    let snapshot = entry.chat.clone();
-                    self.pending.push(PortEvent::ChatUpserted(snapshot));
-                }
-                if let Some(entry) = self.sender_avatars.get_mut(&jid) {
-                    entry.chat.photo = Some(photo);
-                    entry.chat.photo_loading = false;
-                    entry.picture_id = picture_id;
-                    entry.avatar_asked = true;
-                    entry.avatar_missing = false;
-                    entry.avatar_retry_at = None;
-                    entry.note_avatar_answer_landed();
-                    sender_restamp = true;
-                }
-                if sender_restamp {
-                    self.pending.push(PortEvent::SenderAvatarChanged { jid });
-                }
-            }
-            WireEvent::AvatarMissing { jid } => {
-                // The known-absent answer settles the
-                // seat's loading disc through the same
-                // restamp the landed bytes ride.
-                let mut sender_restamp = false;
-                if let Some(entry) = self.chats.get_mut(&jid) {
-                    entry.chat.photo = None;
-                    entry.chat.photo_loading = false;
-                    entry.avatar_asked = true;
-                    entry.avatar_missing = true;
-                    entry.avatar_retry_at = None;
-                    entry.note_avatar_answer_landed();
-                    sender_restamp = entry.wire_kind == LiveChatKind::Dm;
-                    let snapshot = entry.chat.clone();
-                    self.pending.push(PortEvent::ChatUpserted(snapshot));
-                }
-                if let Some(entry) = self.sender_avatars.get_mut(&jid) {
-                    entry.chat.photo = None;
-                    entry.chat.photo_loading = false;
-                    entry.avatar_asked = true;
-                    entry.avatar_missing = true;
-                    entry.avatar_retry_at = None;
-                    entry.note_avatar_answer_landed();
-                    sender_restamp = true;
-                }
-                if sender_restamp {
-                    self.pending.push(PortEvent::SenderAvatarChanged { jid });
+            WireEvent::AvatarBytes { jid, generation, picture_id, bytes } => {
+                // Only the standing fetch's answer lands:
+                // a superseded or abandoned fetch answering
+                // late echoes a retired generation and is
+                // dropped whole, own photo included, so it
+                // can neither overwrite the newer fetch's
+                // state nor clear its loading mark. The
+                // one dispatch stamps every entry the
+                // identity stands behind, the roster row
+                // and the sender facts a group seat asked
+                // through, so settling either entry settles
+                // the fetch and the answer files into both:
+                // neither surface paints a stale state for
+                // the same person. An answer for an identity
+                // no entry stands behind has no pending
+                // generation to echo and drops the same way.
+                let roster_settled = self
+                    .chats
+                    .get_mut(&jid)
+                    .is_some_and(|entry| entry.settle_avatar_answer(generation));
+                let sender_settled = self
+                    .sender_avatars
+                    .get_mut(&jid)
+                    .is_some_and(|entry| entry.settle_avatar_answer(generation));
+                if roster_settled || sender_settled {
+                    let photo: crate::model::PhotoBytes = Arc::from(bytes);
+                    if jid == self.own_jid {
+                        self.settings.own_photo = Some(photo.clone());
+                        let snapshot = self.settings.clone();
+                        self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                    }
+                    // A direct row landing restamps the
+                    // group seats behind the identity too:
+                    // the seat stamped its loading disc off
+                    // this entry, and the roster snapshot
+                    // alone never remeasures the open
+                    // conversation. One event serves both
+                    // entries when both stand.
+                    let mut sender_restamp = false;
+                    if let Some(entry) = self.chats.get_mut(&jid) {
+                        entry.chat.photo = Some(photo.clone());
+                        entry.chat.photo_loading = false;
+                        entry.picture_id = picture_id.clone();
+                        entry.avatar_asked = true;
+                        entry.avatar_missing = false;
+                        entry.avatar_retry_at = None;
+                        sender_restamp = entry.wire_kind == LiveChatKind::Dm;
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
+                    if let Some(entry) = self.sender_avatars.get_mut(&jid) {
+                        entry.chat.photo = Some(photo);
+                        entry.chat.photo_loading = false;
+                        entry.picture_id = picture_id;
+                        entry.avatar_asked = true;
+                        entry.avatar_missing = false;
+                        entry.avatar_retry_at = None;
+                        sender_restamp = true;
+                    }
+                    if sender_restamp {
+                        self.pending.push(PortEvent::SenderAvatarChanged { jid });
+                    }
                 }
             }
-            WireEvent::AvatarUnavailable { jid } => {
+            WireEvent::AvatarMissing { jid, generation } => {
+                // The negative settles only for the
+                // standing fetch, the bytes rule whole: a
+                // stale missing answer must not erase a
+                // picture the newer fetch already landed
+                // or latch the session negative against
+                // it. The known-absent answer files into
+                // both entries and settles the seat's
+                // loading disc through the same restamp
+                // the landed bytes ride.
+                let roster_settled = self
+                    .chats
+                    .get_mut(&jid)
+                    .is_some_and(|entry| entry.settle_avatar_answer(generation));
+                let sender_settled = self
+                    .sender_avatars
+                    .get_mut(&jid)
+                    .is_some_and(|entry| entry.settle_avatar_answer(generation));
+                if roster_settled || sender_settled {
+                    let mut sender_restamp = false;
+                    if let Some(entry) = self.chats.get_mut(&jid) {
+                        entry.chat.photo = None;
+                        entry.chat.photo_loading = false;
+                        entry.avatar_asked = true;
+                        entry.avatar_missing = true;
+                        entry.avatar_retry_at = None;
+                        sender_restamp = entry.wire_kind == LiveChatKind::Dm;
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
+                    if let Some(entry) = self.sender_avatars.get_mut(&jid) {
+                        entry.chat.photo = None;
+                        entry.chat.photo_loading = false;
+                        entry.avatar_asked = true;
+                        entry.avatar_missing = true;
+                        entry.avatar_retry_at = None;
+                        sender_restamp = true;
+                    }
+                    if sender_restamp {
+                        self.pending.push(PortEvent::SenderAvatarChanged { jid });
+                    }
+                }
+            }
+            WireEvent::AvatarUnavailable { jid, generation } => {
                 // Retryable, never cached as a negative,
                 // but rate-limited to one retry per five
                 // minutes of display, the egui rule: an
@@ -7187,14 +7220,25 @@ impl LiveBackend {
                 // event the shell drain returns early and
                 // never refreshes the view, so the disc
                 // would strand on screen. Only the
-                // current generation settles, though: a
-                // superseded fetch answering late is
-                // dropped whole, so it can neither clear
-                // the newer fetch's loading mark nor arm
-                // the retry gate against the fresh ask.
-                let mut sender_restamp = false;
-                if let Some(entry) = self.chats.get_mut(&jid) {
-                    if entry.settle_avatar_unavailable() {
+                // standing generation settles, though: a
+                // superseded fetch answering late echoes
+                // a retired generation and is dropped
+                // whole, so it can neither clear the newer
+                // fetch's loading mark nor arm the retry
+                // gate against the fresh ask. Both entries
+                // the identity stands behind settle under
+                // the one stamp, the bytes rule whole.
+                let roster_settled = self
+                    .chats
+                    .get_mut(&jid)
+                    .is_some_and(|entry| entry.settle_avatar_answer(generation));
+                let sender_settled = self
+                    .sender_avatars
+                    .get_mut(&jid)
+                    .is_some_and(|entry| entry.settle_avatar_answer(generation));
+                if roster_settled || sender_settled {
+                    let mut sender_restamp = false;
+                    if let Some(entry) = self.chats.get_mut(&jid) {
                         entry.avatar_asked = false;
                         entry.avatar_retry_at =
                             Some(std::time::Instant::now() + std::time::Duration::from_secs(300));
@@ -7205,13 +7249,7 @@ impl LiveBackend {
                             self.pending.push(PortEvent::ChatUpserted(snapshot));
                         }
                     }
-                }
-                // The sender entry settles under its own
-                // generation, the roster rule whole: a
-                // fetch the seat dispatched strands no
-                // loading disc, and a stale answer drops.
-                if let Some(entry) = self.sender_avatars.get_mut(&jid) {
-                    if entry.settle_avatar_unavailable() {
+                    if let Some(entry) = self.sender_avatars.get_mut(&jid) {
                         entry.avatar_asked = false;
                         entry.avatar_retry_at =
                             Some(std::time::Instant::now() + std::time::Duration::from_secs(300));
@@ -7220,9 +7258,9 @@ impl LiveBackend {
                             sender_restamp = true;
                         }
                     }
-                }
-                if sender_restamp {
-                    self.pending.push(PortEvent::SenderAvatarChanged { jid });
+                    if sender_restamp {
+                        self.pending.push(PortEvent::SenderAvatarChanged { jid });
+                    }
                 }
             }
             WireEvent::AvatarChanged { jid } => {
@@ -7265,17 +7303,40 @@ impl LiveBackend {
                     entry.supersede_avatar_fetch();
                 }
                 if let Some(community) = refetch {
-                    let sent = self.send(WireCommand::FetchAvatar { jid: jid.clone(), community });
+                    // The refetch takes the next stamp
+                    // from the session counter, pending on
+                    // every entry the identity stands
+                    // behind before it leaves on the wire,
+                    // so the one answer settles both; a
+                    // command that never leaves retires
+                    // the stamp again below.
+                    let generation = self.next_avatar_generation();
+                    if let Some(entry) = self.chats.get_mut(&jid) {
+                        entry.begin_avatar_fetch(generation);
+                    }
+                    if let Some(entry) = self.sender_avatars.get_mut(&jid) {
+                        entry.begin_avatar_fetch(generation);
+                    }
+                    let sent = self.send(WireCommand::FetchAvatar {
+                        jid: jid.clone(),
+                        community,
+                        generation,
+                    });
                     if sent.is_ok() {
                         if let Some(entry) = self.chats.get_mut(&jid) {
                             entry.avatar_asked = true;
                             entry.chat.photo_loading = true;
-                            entry.note_avatar_fetch_dispatched();
                         }
                         if let Some(entry) = self.sender_avatars.get_mut(&jid) {
                             entry.avatar_asked = true;
                             entry.chat.photo_loading = true;
-                            entry.note_avatar_fetch_dispatched();
+                        }
+                    } else {
+                        if let Some(entry) = self.chats.get_mut(&jid) {
+                            entry.supersede_avatar_fetch();
+                        }
+                        if let Some(entry) = self.sender_avatars.get_mut(&jid) {
+                            entry.supersede_avatar_fetch();
                         }
                     }
                 }
@@ -8960,12 +9021,13 @@ impl LiveBackend {
         let avatar_asked = previous.is_some_and(|entry| entry.avatar_asked);
         let avatar_missing = previous.is_some_and(|entry| entry.avatar_missing);
         let avatar_retry_at = previous.and_then(|entry| entry.avatar_retry_at);
-        // The fetch generation rides with the marks it
-        // guards: an upsert mid-fetch must not reset the
-        // token and let a superseded answer settle.
-        let avatar_generation = previous.map_or(0, |entry| entry.avatar_generation);
+        // The pending fetch token rides with the marks
+        // it guards: an upsert mid-fetch must not drop
+        // it and strand the standing fetch's answer. A
+        // row with no previous entry starts with none;
+        // its first dispatch still takes a fresh stamp
+        // from the session counter, never a reused one.
         let avatar_pending_generation = previous.and_then(|entry| entry.avatar_pending_generation);
-        let avatar_superseded_fetches = previous.map_or(0, |entry| entry.avatar_superseded_fetches);
         let picture_id = previous.and_then(|entry| entry.picture_id.clone());
         // The exact activity stamp never moves
         // backwards: a stale upsert keeps the newest
@@ -9109,9 +9171,7 @@ impl LiveBackend {
             avatar_asked,
             avatar_missing,
             avatar_retry_at,
-            avatar_generation,
             avatar_pending_generation,
-            avatar_superseded_fetches,
             picture_id,
         };
         entry.refresh_subtitle();
@@ -9280,9 +9340,7 @@ impl LiveBackend {
                 avatar_asked: false,
                 avatar_missing: false,
                 avatar_retry_at: None,
-                avatar_generation: 0,
                 avatar_pending_generation: None,
-                avatar_superseded_fetches: 0,
                 picture_id: None,
             };
             self.chats.insert(live.chat_jid.clone(), entry);
@@ -17652,7 +17710,7 @@ impl BackendPort for LiveBackend {
             // the command never left: a dead channel must
             // not strand the fetch-once mark for the session.
             let (ask_about, ask_avatar, community) = {
-                let Some(entry) = self.chats.get_mut(&jid) else { continue };
+                let Some(entry) = self.chats.get(&jid) else { continue };
                 // About is a direct-chat fact; the photo
                 // funnel serves groups and communities too,
                 // keyed by the same JID (a community parent
@@ -17664,28 +17722,46 @@ impl BackendPort for LiveBackend {
                     && entry
                         .avatar_retry_at
                         .is_none_or(|retry_at| retry_at <= std::time::Instant::now());
+                (ask_about, ask_avatar, entry.is_parent)
+            };
+            // The fetch takes its generation stamp from
+            // the session counter with the mark, so the
+            // wire command below carries the token its
+            // answer echoes; a command that never leaves
+            // retires it. The stamp is minted only for a
+            // dispatch that will actually be attempted.
+            let avatar_generation = ask_avatar.then(|| self.next_avatar_generation());
+            {
+                let Some(entry) = self.chats.get_mut(&jid) else { continue };
                 if ask_about {
                     entry.about_asked = true;
                 }
-                if ask_avatar {
+                if let Some(generation) = avatar_generation {
                     entry.avatar_asked = true;
                     entry.avatar_retry_at = None;
+                    entry.begin_avatar_fetch(generation);
                 }
-                (ask_about, ask_avatar, entry.is_parent)
-            };
+            }
             if ask_about
                 && self.send(WireCommand::FetchContactAbout { chat_jid: jid.clone() }).is_err()
             {
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.about_asked = false;
                     entry.avatar_asked = false;
+                    if avatar_generation.is_some() {
+                        entry.supersede_avatar_fetch();
+                    }
                 }
                 return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
             }
-            if ask_avatar {
-                if self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_err() {
+            if let Some(generation) = avatar_generation {
+                if self
+                    .send(WireCommand::FetchAvatar { jid: jid.clone(), community, generation })
+                    .is_err()
+                {
                     if let Some(entry) = self.chats.get_mut(&jid) {
                         entry.avatar_asked = false;
+                        entry.supersede_avatar_fetch();
                     }
                     return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
                 }
@@ -17695,7 +17771,6 @@ impl BackendPort for LiveBackend {
                 // as Loading on this same turn; an ask that
                 // changed nothing emits nothing.
                 if let Some(entry) = self.chats.get_mut(&jid) {
-                    entry.note_avatar_fetch_dispatched();
                     if entry.chat.photo.is_none() && !entry.chat.photo_loading {
                         entry.chat.photo_loading = true;
                         // The seat behind a direct row
@@ -17749,7 +17824,30 @@ impl BackendPort for LiveBackend {
             (ask_avatar, entry.is_parent)
         };
         if ask_avatar {
-            if self.send(WireCommand::FetchAvatar { jid: jid.to_owned(), community }).is_err() {
+            // The fetch takes its generation stamp from
+            // the session counter, pending on every entry
+            // the identity stands behind before it leaves
+            // on the wire, so the one answer settles both
+            // the roster row and the sender facts; a
+            // command that never leaves retires the stamp
+            // again with the fetch-once mark.
+            let generation = self.next_avatar_generation();
+            if let Some(entry) = self.chats.get_mut(jid) {
+                entry.begin_avatar_fetch(generation);
+            }
+            if let Some(entry) = self.sender_avatars.get_mut(jid) {
+                entry.begin_avatar_fetch(generation);
+            }
+            if self
+                .send(WireCommand::FetchAvatar { jid: jid.to_owned(), community, generation })
+                .is_err()
+            {
+                if let Some(entry) = self.chats.get_mut(jid) {
+                    entry.supersede_avatar_fetch();
+                }
+                if let Some(entry) = self.sender_avatars.get_mut(jid) {
+                    entry.supersede_avatar_fetch();
+                }
                 let (entry, _) = self.avatar_entry_mut(jid);
                 entry.avatar_asked = false;
             } else {
@@ -17763,7 +17861,6 @@ impl BackendPort for LiveBackend {
                 // rides `SenderAvatarChanged`.
                 let snapshot = {
                     let (entry, roster) = self.avatar_entry_mut(jid);
-                    entry.note_avatar_fetch_dispatched();
                     if entry.chat.photo.is_none() && !entry.chat.photo_loading {
                         entry.chat.photo_loading = true;
                         roster.then(|| entry.chat.clone())
@@ -17994,9 +18091,7 @@ impl BackendPort for LiveBackend {
                 avatar_asked: false,
                 avatar_missing: false,
                 avatar_retry_at: None,
-                avatar_generation: 0,
                 avatar_pending_generation: None,
-                avatar_superseded_fetches: 0,
                 picture_id: None,
             };
             self.chats.insert(jid.clone(), entry);
@@ -18033,6 +18128,21 @@ mod tests {
     const GROUP: &str = "120207000000000000@g.us";
     const CHANNEL: &str = "120207111111111111@newsletter";
     const COMMUNITY: &str = "120207222222222222@g.us";
+
+    /// The generation the standing avatar fetch for
+    /// `jid` was stamped with, for answering it the way
+    /// the backend echo would.
+    fn pending_avatar_generation(live: &LiveBackend, jid: &str) -> u64 {
+        live.chats
+            .get(jid)
+            .and_then(|entry| entry.avatar_pending_generation)
+            .or_else(|| {
+                live.sender_avatars
+                    .get(jid)
+                    .and_then(|entry| entry.avatar_pending_generation)
+            })
+            .unwrap()
+    }
 
     fn manual() -> (LiveBackend, MpscReceiver<WireCommand>) {
         let (cmd_tx, cmd_rx) = channel();
@@ -20260,7 +20370,7 @@ mod tests {
         assert_eq!(sent.len(), 2, "one About fetch and one avatar fetch: {sent:?}");
         assert!(matches!(&sent[0], WireCommand::FetchContactAbout { chat_jid } if chat_jid == DM));
         assert!(
-            matches!(&sent[1], WireCommand::FetchAvatar { jid, community: false } if jid == DM)
+            matches!(&sent[1], WireCommand::FetchAvatar { jid, community: false, .. } if jid == DM)
         );
         // The ask that really left marks the row loading
         // and emits the snapshot the drawer repaints from.
@@ -20291,6 +20401,7 @@ mod tests {
         });
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
             picture_id: Some("pic-1".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 1, 2, 3],
         });
@@ -20325,7 +20436,10 @@ mod tests {
         assert_eq!(cmd_rx.try_iter().count(), 0);
         // A missing answer is a session negative; an
         // unavailable answer is retryable.
-        live.apply_wire_event(WireEvent::AvatarMissing { jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+        });
         let chat = live.chat(chat_id).unwrap();
         assert!(chat.photo.is_none() && !chat.photo_loading, "known absent settles");
         live.request_contact_details(&[chat_id]).unwrap();
@@ -20345,7 +20459,7 @@ mod tests {
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         assert_eq!(sent.len(), 1, "one avatar fetch, no About ask: {sent:?}");
         assert!(
-            matches!(&sent[0], WireCommand::FetchAvatar { jid, community: false } if jid == SENDER)
+            matches!(&sent[0], WireCommand::FetchAvatar { jid, community: false, .. } if jid == SENDER)
         );
         // Fetch-once while in flight, and no phantom
         // row joins the roster for the sender.
@@ -20358,6 +20472,7 @@ mod tests {
         live.drain_events();
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: SENDER.to_owned(),
+            generation: pending_avatar_generation(&live, SENDER),
             picture_id: Some("pic-9".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 9],
         });
@@ -20375,7 +20490,10 @@ mod tests {
         live.apply_wire_event(WireEvent::AvatarChanged { jid: SENDER.to_owned() });
         assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 1);
-        live.apply_wire_event(WireEvent::AvatarMissing { jid: SENDER.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: SENDER.to_owned(),
+            generation: pending_avatar_generation(&live, SENDER),
+        });
         assert!(matches!(live.ensure_sender_avatar(SENDER), AvatarPhotoBytes::Absent));
         assert_eq!(cmd_rx.try_iter().count(), 0);
         // An unavailable answer settles the loading
@@ -20384,7 +20502,10 @@ mod tests {
         const OTHER: &str = "10000000010@s.whatsapp.net";
         assert!(matches!(live.ensure_sender_avatar(OTHER), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 1);
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: OTHER.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: OTHER.to_owned(),
+            generation: pending_avatar_generation(&live, OTHER),
+        });
         assert!(matches!(live.ensure_sender_avatar(OTHER), AvatarPhotoBytes::Absent));
         assert_eq!(cmd_rx.try_iter().count(), 0);
         // The roster sender reads the roster entry's
@@ -20411,6 +20532,7 @@ mod tests {
         live.drain_events();
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
             picture_id: Some("pic-1".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 1],
         });
@@ -20433,7 +20555,10 @@ mod tests {
             .contains(&PortEvent::SenderAvatarChanged { jid: DM.to_owned() }));
         assert!(matches!(live.ensure_sender_avatar(DM), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 1);
-        live.apply_wire_event(WireEvent::AvatarMissing { jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+        });
         assert!(live
             .drain_events()
             .contains(&PortEvent::SenderAvatarChanged { jid: DM.to_owned() }));
@@ -20452,7 +20577,10 @@ mod tests {
         assert!(matches!(live.ensure_sender_avatar(OTHER_DM), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 1);
         live.drain_events();
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: OTHER_DM.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: OTHER_DM.to_owned(),
+            generation: pending_avatar_generation(&live, OTHER_DM),
+        });
         assert!(live
             .drain_events()
             .contains(&PortEvent::SenderAvatarChanged { jid: OTHER_DM.to_owned() }));
@@ -20475,6 +20603,7 @@ mod tests {
         assert_eq!(cmd_rx.try_iter().count(), 1);
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: SENDER.to_owned(),
+            generation: pending_avatar_generation(&live, SENDER),
             picture_id: Some("pic-9".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 9],
         });
@@ -20519,7 +20648,10 @@ mod tests {
         const ABSENT: &str = "10000000012@s.whatsapp.net";
         assert!(matches!(live.ensure_sender_avatar(ABSENT), AvatarPhotoBytes::Loading));
         assert_eq!(cmd_rx.try_iter().count(), 1);
-        live.apply_wire_event(WireEvent::AvatarMissing { jid: ABSENT.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: ABSENT.to_owned(),
+            generation: pending_avatar_generation(&live, ABSENT),
+        });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             ABSENT,
             "No Picture",
@@ -20576,6 +20708,7 @@ mod tests {
         live.drain_events();
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: SENDER.to_owned(),
+            generation: pending_avatar_generation(&live, SENDER),
             picture_id: Some("pic-9".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 9],
         });
@@ -20643,7 +20776,10 @@ mod tests {
         assert!(chat.about.is_none());
         assert!(live.chat(chat_id).unwrap().photo_loading, "fetch in flight");
         live.drain_events();
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+        });
         assert!(
             !live.chat(chat_id).unwrap().photo_loading,
             "a retryable failure never strands loading"
@@ -20750,7 +20886,10 @@ mod tests {
         // answer leaves is a session fact too: it holds
         // inside the session and clears at log-out, so
         // the next account is not gated by it.
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+        });
         assert!(!live.chat(chat_id).unwrap().photo_loading);
         live.drain_events();
         live.request_contact_details(&[chat_id]).unwrap();
@@ -20819,6 +20958,7 @@ mod tests {
         });
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
             picture_id: Some("pic-1".to_owned()),
             bytes: vec![1, 2, 3],
         });
@@ -21038,6 +21178,7 @@ mod tests {
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 2);
         assert!(live.chat(chat_id).unwrap().photo_loading, "first fetch in flight");
+        let stale_generation = pending_avatar_generation(&live, DM);
         live.drain_events();
         // The picture changes mid-fetch: the standing
         // fetch is superseded and a newer generation is
@@ -21048,12 +21189,16 @@ mod tests {
         assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
         assert!(live.chat(chat_id).unwrap().photo_loading, "newer fetch loads");
         live.drain_events();
-        // The superseded fetch answers unavailable late.
-        // It settles nothing: the newer fetch keeps
-        // loading, no retry gate arms against it, no
-        // snapshot repaints the row settled, and a
-        // shown-row ask still sends nothing new.
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        // The superseded fetch answers unavailable late,
+        // echoing its retired generation. It settles
+        // nothing: the newer fetch keeps loading, no
+        // retry gate arms against it, no snapshot
+        // repaints the row settled, and a shown-row ask
+        // still sends nothing new.
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+        });
         assert!(
             live.chat(chat_id).unwrap().photo_loading,
             "a stale unavailable never settles the newer generation"
@@ -21065,6 +21210,7 @@ mod tests {
         // The newer generation's own answer lands whole.
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
             picture_id: Some("pic-2".to_owned()),
             bytes: vec![0xff, 0xd8, 0xff, 4, 5, 6],
         });
@@ -21079,7 +21225,10 @@ mod tests {
         assert_eq!(cmd_rx.try_iter().count(), 1);
         assert!(live.chat(chat_id).unwrap().photo_loading, "refetch loads again");
         live.drain_events();
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+        });
         assert!(!live.chat(chat_id).unwrap().photo_loading, "current generation settles");
         assert!(live.chats.get(DM).unwrap().avatar_retry_at.is_some());
         // A picture write retiring a fetch in flight
@@ -21098,10 +21247,14 @@ mod tests {
         live.request_contact_details(&[group_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 1, "only the avatar fetch");
         assert!(live.chat(group_id).unwrap().photo_loading, "group fetch in flight");
+        let retired_generation = pending_avatar_generation(&live, GROUP);
         live.apply_wire_event(WireEvent::GroupPictureChanged { chat_jid: GROUP.to_owned() });
         assert!(!live.chat(group_id).unwrap().photo_loading, "the write retires loading");
         live.drain_events();
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: GROUP.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: GROUP.to_owned(),
+            generation: retired_generation,
+        });
         assert!(
             live.chats.get(GROUP).unwrap().avatar_retry_at.is_none(),
             "a retired fetch arms no retry gate"
@@ -21111,6 +21264,260 @@ mod tests {
         assert_eq!(sent.len(), 1, "the fresh ask leaves at once: {sent:?}");
         assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
         assert!(live.chat(group_id).unwrap().photo_loading, "the fresh fetch loads");
+    }
+
+    #[test]
+    fn stale_avatar_bytes_and_missing_never_settle_the_newer_generation() {
+        // Bytes: the superseded fetch answers late with
+        // the old picture. It is dropped whole: the
+        // newer fetch keeps loading, no snapshot repaints
+        // the row settled, and the fresh answer then
+        // lands as the standing picture.
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        let stale_generation = pending_avatar_generation(&live, DM);
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the change refetches at once");
+        assert!(live.chat(chat_id).unwrap().photo_loading, "newer fetch loads");
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+            picture_id: Some("pic-old".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 1],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "stale bytes settle nothing");
+        assert!(live.drain_events().is_empty(), "stale bytes emit no snapshot");
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+            picture_id: Some("pic-new".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 2],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 2][..]));
+        assert!(!chat.photo_loading, "fresh bytes settle loading");
+        // A stale missing answer landing after the fresh
+        // bytes must not erase the picture or latch the
+        // session negative against it.
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_some() && !chat.photo_loading, "stale missing erases nothing");
+        assert!(!live.chats.get(DM).unwrap().avatar_missing);
+        assert!(live.drain_events().is_empty(), "stale missing emits no snapshot");
+
+        // Missing: the superseded fetch answers missing
+        // while the newer fetch still loads. The negative
+        // is dropped whole, and the fresh missing answer
+        // then settles as the session negative.
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        let stale_generation = pending_avatar_generation(&live, DM);
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the change refetches at once");
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "stale missing settles nothing");
+        assert!(!live.chats.get(DM).unwrap().avatar_missing, "no negative latches");
+        assert!(live.drain_events().is_empty(), "stale missing emits no snapshot");
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && !chat.photo_loading, "fresh missing settles");
+        assert!(live.chats.get(DM).unwrap().avatar_missing, "the negative stands");
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "the negative is not re-asked");
+    }
+
+    #[test]
+    fn avatar_answer_after_log_out_settles_nothing() {
+        // The fetch was abandoned at log-out, so its late
+        // answer echoes a retired generation: it lands
+        // nothing under the next session, and the fresh
+        // shown-row ask still leaves and settles.
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        let abandoned_generation = pending_avatar_generation(&live, DM);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: abandoned_generation,
+            picture_id: Some("pic-old".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 1],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && !chat.photo_loading, "abandoned bytes land nothing");
+        assert!(live.drain_events().is_empty(), "abandoned bytes emit no snapshot");
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 1, "only the avatar re-asks");
+        assert!(live.chat(chat_id).unwrap().photo_loading, "the fresh fetch loads");
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+            picture_id: Some("pic-new".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 2],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 2][..]));
+        assert!(!chat.photo_loading, "fresh bytes settle loading");
+    }
+
+    #[test]
+    fn avatar_stamp_is_never_reused_when_the_row_is_recreated() {
+        // The fetch is still running when its row is
+        // deleted and the same contact reappears as a
+        // fresh row. The recreated row's fetch must not
+        // reissue the deleted row's stamp: the older
+        // task's late answer would echo it and settle in
+        // the fresh fetch's place, and the fresh answer
+        // would then be dropped as stale.
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        let stale_generation = pending_avatar_generation(&live, DM);
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.drain_events();
+        live.request_contact_details(&[chat_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 2, "the recreated row asks again: {sent:?}");
+        let fresh_generation = pending_avatar_generation(&live, DM);
+        assert_ne!(fresh_generation, stale_generation, "the stamp is never reissued");
+        assert!(sent.iter().any(|command| matches!(
+            command,
+            WireCommand::FetchAvatar { generation, .. } if *generation == fresh_generation
+        )));
+        assert!(live.chat(chat_id).unwrap().photo_loading, "the fresh fetch loads");
+        live.drain_events();
+        // The deleted row's fetch answers late, bytes
+        // first and then missing: both echo the retired
+        // stamp and settle nothing on the recreated row.
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+            picture_id: Some("pic-old".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 1],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "stale bytes settle nothing");
+        assert!(live.drain_events().is_empty(), "stale bytes emit no snapshot");
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "stale missing settles nothing");
+        assert!(!live.chats.get(DM).unwrap().avatar_missing, "no negative latches");
+        assert!(live.drain_events().is_empty(), "stale missing emits no snapshot");
+        // The recreated row's own answer lands whole.
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: fresh_generation,
+            picture_id: Some("pic-new".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 2],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 2][..]));
+        assert!(!chat.photo_loading, "fresh bytes settle loading");
+
+        // The same recreation with a missing answer
+        // standing: a change refetch is running when the
+        // row is deleted and recreated, its late missing
+        // answer drops, and the fresh missing answer
+        // settles as the session negative.
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the change refetches at once");
+        let stale_generation = pending_avatar_generation(&live, DM);
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_500,
+        )));
+        live.drain_events();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2, "the recreated row asks again");
+        let fresh_generation = pending_avatar_generation(&live, DM);
+        assert_ne!(fresh_generation, stale_generation, "the stamp is never reissued");
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "stale missing settles nothing");
+        assert!(!live.chats.get(DM).unwrap().avatar_missing, "no negative latches");
+        assert!(live.drain_events().is_empty(), "stale missing emits no snapshot");
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: DM.to_owned(),
+            generation: fresh_generation,
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && !chat.photo_loading, "fresh missing settles");
+        assert!(live.chats.get(DM).unwrap().avatar_missing, "the negative stands");
+
+        // Across accounts: the fetch is abandoned at
+        // log-out and the row is then deleted and
+        // recreated under the next account. The counter
+        // stands through the log-out, so the new
+        // account's fetch still cannot reissue the
+        // abandoned stamp.
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert_eq!(cmd_rx.try_iter().count(), 1, "the change refetches at once");
+        let stale_generation = pending_avatar_generation(&live, DM);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_600,
+        )));
+        live.drain_events();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2, "the next account asks again");
+        let fresh_generation = pending_avatar_generation(&live, DM);
+        assert_ne!(fresh_generation, stale_generation, "log-out never resets the stamp");
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: stale_generation,
+            picture_id: Some("pic-old".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 1],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "abandoned bytes settle nothing");
+        assert!(live.drain_events().is_empty(), "abandoned bytes emit no snapshot");
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: fresh_generation,
+            picture_id: Some("pic-new".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 2],
+        });
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 2][..]));
+        assert!(!chat.photo_loading, "fresh bytes settle loading");
     }
 
     #[test]
@@ -27395,7 +27802,7 @@ mod tests {
         ));
         assert!(matches!(
             cmd_rx.try_recv(),
-            Ok(WireCommand::FetchAvatar { ref jid, community: false }) if jid == DM
+            Ok(WireCommand::FetchAvatar { ref jid, community: false, .. }) if jid == DM
         ));
         // Second display asks nothing again.
         live.request_contact_details(&[chat_id]).unwrap();
@@ -27407,6 +27814,7 @@ mod tests {
         });
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
             picture_id: Some("pic-1".to_owned()),
             bytes: vec![1, 2, 3],
         });
@@ -27437,7 +27845,10 @@ mod tests {
         // retry, rate-limited to once per five minutes:
         // the immediate shown-row ask sends nothing, the
         // ask after the window retries.
-        live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        live.apply_wire_event(WireEvent::AvatarUnavailable {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+        });
         live.request_contact_details(&[chat_id]).unwrap();
         assert!(cmd_rx.try_recv().is_err(), "backoff holds the retry");
         live.chats.get_mut(DM).unwrap().avatar_retry_at =
