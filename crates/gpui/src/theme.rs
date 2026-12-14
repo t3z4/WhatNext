@@ -375,6 +375,26 @@ impl Colors {
     pub fn panel_step(self) -> Color {
         self.bg_panel.mix(self.bg_panel.hover_step(), 0.5)
     }
+
+    /// The dark search rung derived from the ground it rests
+    /// on: the panel tone stepped 11 percent toward the ink.
+    /// From the desktop panel (#161717) the step lands on the
+    /// measured search rung (#2E2F2F) exactly, the same
+    /// derivation the chat list selected wash stands on, so a
+    /// caller whose panel rung has moved to another ground
+    /// (the portrait phone ground) gets the search tone of
+    /// that ground at the desktop step size instead of the
+    /// neutral desktop grey slab over it. The derived tone
+    /// on any ground but the desktop panel is UNVERIFIED
+    /// against a native frame; it is a ground derivation,
+    /// not a measurement. Dark only: the light search rung
+    /// rests on the same white ground in every shape and
+    /// keeps its table value, so light callers must not
+    /// re-derive it with this step.
+    #[must_use]
+    pub fn search_step(self) -> Color {
+        self.bg_panel.mix(self.text_primary, 0.11)
+    }
 }
 
 /// Corner radii, the WDS shape ladder. There is no 20 step in
@@ -1046,6 +1066,33 @@ mod tests {
         assert_ne!(light.panel_step(), light.bg_panel_alt);
         // A non-finite step rests on the ground, never black.
         assert_eq!(light.ground_step(f32::NAN, 0.0), light.bg_app);
+    }
+
+    #[test]
+    fn search_step_reproduces_the_desktop_rung_and_follows_the_ground() {
+        let dark = Theme::dark().colors;
+        // From the desktop panel the step is the measured
+        // search rung exactly, so deriving it there moves
+        // nothing.
+        assert_eq!(dark.search_step(), dark.bg_search);
+        assert_eq!(dark.search_step().hex, 0x2e_2f2f);
+        // From the measured mobile ground the raised and
+        // search steps keep the desktop step sizes (about
+        // 15 then 10 units per channel) and the ground hue,
+        // instead of the neutral desktop tones. Derived,
+        // UNVERIFIED against a native phone frame.
+        let mut mobile = dark;
+        mobile.bg_panel = mobile.bg_mobile_ground;
+        assert_eq!(mobile.panel_step().hex, 0x1a_1f22);
+        assert_eq!(mobile.search_step().hex, 0x24_282c);
+        assert_ne!(mobile.panel_step(), dark.bg_panel_alt);
+        assert_ne!(mobile.search_step(), dark.bg_search);
+        for shift in [16, 8, 0] {
+            let ground = (mobile.bg_panel.hex >> shift) & 0xff;
+            let raised = (mobile.panel_step().hex >> shift) & 0xff;
+            let search = (mobile.search_step().hex >> shift) & 0xff;
+            assert!(ground < raised && raised < search, "rungs ascend per channel");
+        }
     }
 
     #[test]
