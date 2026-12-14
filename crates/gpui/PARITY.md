@@ -22503,3 +22503,36 @@ from a Business linked device, which the server
 refuses, a real GPU window, and Windows and macOS. The
 parity map items stand unchecked; this round claims no
 1:1 surface.
+
+## Criticism follow-up integration: gate at cc7c3420
+
+Five follow-up lanes merged in order on top of the live
+gap follow-up integration f336153b: storage clear
+verifies exact bytes and exact large names including
+colon, backslash, and non-UTF-8 names (#731), the whole
+business label row filters including its padding with
+the edit disc stopping propagation (#732), the language
+field focus label matches the combobox name without
+announcing the choice twice (#733), the status audience
+disc lights with its row on hover (#734), and pending
+label writes survive a rebuild snapshot that predates
+them (#735). Independent criticism passed all five with
+no blocking finding; its non-blocking notes became the
+next lane wave. Full gate once on folk-integrate49 at
+the exact merge head cc7c3420, read whole from the box
+runner log: fmt exit 0, clippy default and
+headless-shots exit 0, test 1173 passed default and
+1230 passed headless-shots with 0 failed, capture 310
+PNG with missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+Still open: the channel directory, which stays without
+a product lane until a live read-only probe on the
+owner session settles its input semantics, and the
+live session restore, which stopped answering on
+14 Dec 2026 and may need a fresh QR scan by the owner.
+Still UNVERIFIED: label rebuild and storage clear
+against a live account and real files outside tests,
+status posting from a Business linked device, which
+the server refuses, a real GPU window, and Windows
+and macOS. The parity map items stand unchecked; this
+round claims no 1:1 surface.
