@@ -22536,3 +22536,50 @@ status posting from a Business linked device, which
 the server refuses, a real GPU window, and Windows
 and macOS. The parity map items stand unchecked; this
 round claims no 1:1 surface.
+
+## Criticism follow-up integration: gate at 19a87360
+
+Twenty follow-up lanes merged in order on top of the
+criticism follow-up integration a7e3fb23: status audience
+hover test, Windows alternate data stream refusal in
+storage clear, business label sibling buttons, toggle-only
+orphan label drop on rebuild, and language field title
+registration (#736-740); portrait panel, conversation, and
+drawer on the measured mobile dark ground, business label
+row structure test, list panel locked at the fixed native
+440 pt, and language menu row registration test
+(#741-744); language row wording derived from its choice,
+filter chips scroll with the selected wash grounded,
+portrait conversation and drawer ground, business label
+row stamped a plain a11y container, floating date pill
+pinned below the conversation header, and emoji fonts
+judged by color tables not family name (#745-750, three
+blocking criticism findings fixed on their lanes: light
+row washes back on the measured rung, the floating pill
+no longer duplicating the in-flow chip, and unknown
+family color fonts accepted); portrait raised and search
+rungs derived from the mobile ground with the incoming
+bubble on the raised rung so discs inside it stay visible,
+focused filter chip revealed inside the strip, floating
+date pill carrying the one accessibility node, emoji font
+table offsets checked against overflow, and every
+container field covered in the a11y audit (#751-755, one
+blocking finding fixed on its lane). Independent
+criticism passed all twenty; the stale platform share
+rule sentence above is superseded by the fixed 440 pt
+panel lock. Full gate once on folk-integrate49 at the
+exact merge head 19a87360, read whole from the box runner
+log: fmt exit 0, clippy default and headless-shots exit 0,
+test 1191 passed default and 1248 passed headless-shots
+with 0 failed, capture 310 PNG with missing_tiles=0 on
+310 of 310, and `cargo check -p gpui-app --features
+whatsapp` exit 0. Portrait rung tones beyond the measured
+mobile ground are ground derivations at desktop step
+sizes, UNVERIFIED against a native phone frame. Still
+open: the channel directory, which stays without a
+product lane until a live read-only probe on the owner
+session settles its input semantics. Still UNVERIFIED:
+live account behaviour for these seams, status posting
+from a Business linked device, which the server refuses,
+a real GPU window, and Windows and macOS. The parity map
+items stand unchecked; this round claims no 1:1 surface.
