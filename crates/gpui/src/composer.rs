@@ -26,6 +26,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use crate::i18n::{self, Locale};
+use crate::model::MessageId;
 
 // ---------------------------------------------------------------------------
 // Configuration and small value types
@@ -1676,9 +1677,68 @@ fn emoticon_mapped_offset(text: &str, offset: usize) -> usize {
     new_start
 }
 
+/// Where one composer submit goes, decided by the
+/// targets standing over it: an armed edit replaces
+/// the send, an armed comment target sends a comment
+/// on its announcement post, a broadcast list sends
+/// through its own verb, and anything else is the
+/// plain send. The order is the egui composer submit
+/// whole: edit first, then the comment target, never
+/// a plain announcement post in a comment's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComposerSendRoute {
+    Edit(MessageId),
+    Comment(MessageId),
+    Broadcast,
+    Plain,
+}
+
+/// The route one submit takes from the standing
+/// targets. A comment target never routes to the
+/// plain send, whatever chat stands open: the shell
+/// parks it per chat and the backend refuses a
+/// target that no longer resolves, so the words can
+/// never publish as an ordinary post behind the
+/// comment bar's back.
+#[must_use]
+pub fn composer_send_route(
+    editing: Option<MessageId>,
+    comment_target: Option<MessageId>,
+    broadcast: bool,
+) -> ComposerSendRoute {
+    if let Some(editing) = editing {
+        ComposerSendRoute::Edit(editing)
+    } else if let Some(parent) = comment_target {
+        ComposerSendRoute::Comment(parent)
+    } else if broadcast {
+        ComposerSendRoute::Broadcast
+    } else {
+        ComposerSendRoute::Plain
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn send_route_puts_the_comment_target_ahead_of_the_plain_send() {
+        let post = MessageId(7);
+        // An armed comment target sends a comment on
+        // its post, never the plain send, in a
+        // broadcast list or anywhere else.
+        assert_eq!(composer_send_route(None, Some(post), false), ComposerSendRoute::Comment(post));
+        assert_eq!(composer_send_route(None, Some(post), true), ComposerSendRoute::Comment(post));
+        // Cancelling the target returns the submit to
+        // the plain send, the bar's whole contract.
+        assert_eq!(composer_send_route(None, None, false), ComposerSendRoute::Plain);
+        assert_eq!(composer_send_route(None, None, true), ComposerSendRoute::Broadcast);
+        // An armed edit still replaces the send whole.
+        assert_eq!(
+            composer_send_route(Some(MessageId(3)), Some(post), false),
+            ComposerSendRoute::Edit(MessageId(3))
+        );
+    }
 
     fn state(text: &str) -> ComposerState {
         ComposerState::from_text(text)

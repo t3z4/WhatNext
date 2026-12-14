@@ -284,6 +284,14 @@ pub type ArchiveMessageBodyWriter = Arc<dyn Fn(&str, &str, &str, bool) + Send + 
 /// resurrect.
 pub type ArchiveMessageDeleter = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
+/// One pending archive row renamed to the protocol id
+/// the library assigned its send, mirroring
+/// `Store::rekey_message`: a comment echo files under a
+/// minted id, and the confirmation migrates that row to
+/// the assigned id whole, linkage included, instead of
+/// leaving a Sending row no later write can advance.
+pub type ArchiveMessageRekeyer = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
+
 /// One message's reaction tally and my own reaction
 /// into the archive, mirroring
 /// `Store::set_message_reactions`: reactions arrive
@@ -320,6 +328,7 @@ pub struct ArchiveAccess {
     pub save_message_flag: ArchiveMessageFlagWriter,
     pub save_message_body: ArchiveMessageBodyWriter,
     pub delete_message: ArchiveMessageDeleter,
+    pub rekey_message: ArchiveMessageRekeyer,
     pub save_message_reactions: ArchiveMessageReactionWriter,
     pub delete_chat: ArchiveChatDeleter,
     pub rename_chat: ArchiveChatRenamer,
@@ -576,6 +585,7 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
     let flag_store = store.clone();
     let body_store = store.clone();
     let message_delete_store = store.clone();
+    let message_rekey_store = store.clone();
     let reaction_store = store.clone();
     let delete_store = store.clone();
     ArchiveAccess {
@@ -659,6 +669,13 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 message_delete_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.delete_message(chat_jid, message_id) {
                 eprintln!("whatNext-gpui: archive message delete failed: {error}");
+            }
+        }),
+        rekey_message: Arc::new(move |chat_jid, old_id, new_id| {
+            let store =
+                message_rekey_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Err(error) = store.rekey_message(chat_jid, old_id, new_id) {
+                eprintln!("whatNext-gpui: archive message rekey failed: {error}");
             }
         }),
         save_message_reactions: Arc::new(move |chat_jid, message_id, reactions, my_reaction| {
@@ -2054,11 +2071,22 @@ struct EchoArchive {
     document_name: Option<String>,
     gif_playback: bool,
     quote: Option<(String, String, String)>,
+    /// The wire parent post of a community comment echo:
+    /// the archive row carries the linkage, never a
+    /// quote pair, so a restart pages the comment back
+    /// threaded under its post instead of quoting it.
+    comment_parent_id: Option<String>,
 }
 
 impl EchoArchive {
     fn new(kind: LiveMessageKind) -> Self {
-        Self { kind, document_name: None, gif_playback: false, quote: None }
+        Self {
+            kind,
+            document_name: None,
+            gif_playback: false,
+            quote: None,
+            comment_parent_id: None,
+        }
     }
 }
 
@@ -2578,6 +2606,9 @@ pub struct LiveBackend {
     /// Message-row archive delete, attached with
     /// `search`.
     archive_delete_message: Option<ArchiveMessageDeleter>,
+    /// Pending-row archive rekey, attached with
+    /// `search`.
+    archive_rekey_message: Option<ArchiveMessageRekeyer>,
     /// Reaction-tally archive write, attached with
     /// `search`.
     archive_save_message_reactions: Option<ArchiveMessageReactionWriter>,
@@ -2769,6 +2800,7 @@ impl LiveBackend {
             archive_save_message_flag: None,
             archive_save_message_body: None,
             archive_delete_message: None,
+            archive_rekey_message: None,
             archive_save_message_reactions: None,
             archive_delete_chat: None,
             archive_rename_chat: None,
@@ -2841,6 +2873,7 @@ impl LiveBackend {
         self.archive_save_message_flag = Some(access.save_message_flag);
         self.archive_save_message_body = Some(access.save_message_body);
         self.archive_delete_message = Some(access.delete_message);
+        self.archive_rekey_message = Some(access.rekey_message);
         self.archive_save_message_reactions = Some(access.save_message_reactions);
         self.archive_delete_chat = Some(access.delete_chat);
         self.archive_rename_chat = Some(access.rename_chat);
@@ -4187,7 +4220,15 @@ impl LiveBackend {
                 }
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
-            WireEvent::MessageSent { chat_jid, message_id, link_preview, .. } => {
+            WireEvent::MessageSent { chat_jid, message_id, echo_id, link_preview } => {
+                // A correlated confirmation (a comment,
+                // whose protocol id the library assigned)
+                // binds its minted echo to that id first,
+                // so the settlement below and every later
+                // receipt name the one row.
+                if let Some(echo_id) = &echo_id {
+                    self.bind_sent_echo(&chat_jid, &message_id, echo_id);
+                }
                 let id = self.ids().message(&chat_jid, &message_id);
                 // The confirmation settles the archived
                 // echo's delivery rung, so a restart reads
@@ -8091,6 +8132,20 @@ impl LiveBackend {
         let id = self.ids().message(&live.chat_jid, &live.id);
         let reply_to =
             live.quoted_id.as_deref().map(|quoted| self.ids().message(&live.chat_jid, quoted));
+        // The comment linkage resolves into this chat's
+        // id space, the `reply_to` resolution whole. A
+        // re-upsert stating no parent keeps the standing
+        // linkage, the voice-played preservation rule: a
+        // bare receipt echo must not unthread a comment.
+        let comment_parent = live
+            .comment_parent_id
+            .as_deref()
+            .map(|parent| self.ids().message(&live.chat_jid, parent))
+            .or_else(|| {
+                self.messages
+                    .get(&(live.chat_jid.clone(), live.id.clone()))
+                    .and_then(|message| message.comment_parent)
+            });
         if let LiveMessageKind::Order {
             order_id,
             token,
@@ -8371,8 +8426,29 @@ impl LiveBackend {
             deleted: self.messages.get(&key).is_some_and(|message| message.deleted)
                 || archive_flags.is_some_and(|flags| flags & 4 != 0),
             reply_to,
-            comment_parent: None,
-            quoted_sender: live.quoted_sender.clone(),
+            comment_parent,
+            // A comment with no quote of its own borrows
+            // its parent post's identity for the quote
+            // header, the egui `borrow_comment_quote`:
+            // the header names the post it comments on
+            // in the quote grammar every bubble speaks,
+            // while the linkage stays on `comment_parent`
+            // alone. The excerpt is the parent's
+            // sealed-safe preview, so a deleted or
+            // view-once parent states its placeholder,
+            // never its raw body. A parent the mirror
+            // does not hold leaves the header empty
+            // rather than inventing one; its landing
+            // backfills the borrow below.
+            quoted_sender: live.quoted_sender.clone().or_else(|| {
+                comment_parent
+                    .filter(|_| live.quoted_body.is_none())
+                    .and_then(|parent| self.messages.values().find(|message| message.id == parent))
+                    .map(|parent| match &parent.sender {
+                        Sender::Me => "You".to_owned(),
+                        Sender::Other(name) => name.clone(),
+                    })
+            }),
             // A loaded original that stands deleted or
             // view-once states no excerpt here; the bubble
             // paints its sealed-safe preview instead. An
@@ -8388,7 +8464,19 @@ impl LiveBackend {
                 {
                     None
                 }
-                _ => live.quoted_body.clone(),
+                _ => live.quoted_body.clone().or_else(|| {
+                    // The borrow stands only for a comment
+                    // carrying no quote of its own.
+                    if live.quoted_id.is_some() {
+                        return None;
+                    }
+                    comment_parent.and_then(|parent| {
+                        self.messages
+                            .values()
+                            .find(|message| message.id == parent)
+                            .map(|parent| parent.preview())
+                    })
+                }),
             },
             reactions: live.reactions.clone(),
             my_reaction: live.my_reaction.clone(),
@@ -8514,7 +8602,59 @@ impl LiveBackend {
                 },
             },
         );
+        // An own comment upsert under the library-assigned
+        // id retires its pending minted echo, the egui
+        // parentage rule: body and comment parent must
+        // both match, so a comment upsert never retires a
+        // plain echo of the same words and a plain upsert
+        // never retires a comment echo. Without this the
+        // comment stands twice until the confirmation
+        // binds, and forever when the upsert lands first.
+        if live.from_me && is_new && comment_parent.is_some() {
+            let echo_key = self
+                .messages
+                .iter()
+                .find(|((jid, wire_id), candidate)| {
+                    jid == &live.chat_jid
+                        && wire_id != &live.id
+                        && candidate.sender == Sender::Me
+                        && candidate.status == MessageStatus::Sending
+                        && candidate.body == message.body
+                        && candidate.comment_parent == comment_parent
+                })
+                .map(|(key, _)| key.clone());
+            if let Some(echo_key) = echo_key {
+                self.messages.remove(&echo_key);
+                self.message_meta.remove(&echo_key);
+                self.flush_archive_writes();
+                if let Some(delete_message) = &self.archive_delete_message {
+                    delete_message(&echo_key.0, &echo_key.1);
+                }
+            }
+        }
         self.messages.insert(key.clone(), message.clone());
+        // A parent post landing after its comments
+        // backfills their borrowed quote headers, the
+        // borrow's second chance: a comment filed before
+        // the post loaded paints the header once the
+        // post stands, never an invented one before.
+        {
+            let sender = match &message.sender {
+                Sender::Me => "You".to_owned(),
+                Sender::Other(name) => name.clone(),
+            };
+            let excerpt = message.preview();
+            for candidate in self.messages.values_mut() {
+                if candidate.chat_id == chat_id
+                    && candidate.comment_parent == Some(id)
+                    && candidate.reply_to.is_none()
+                    && candidate.quoted_body.is_none()
+                {
+                    candidate.quoted_sender = Some(sender.clone());
+                    candidate.quoted_body = Some(excerpt.clone());
+                }
+            }
+        }
         let filed_preview = message.preview();
         let filed_sender = match &message.sender {
             Sender::Other(sender) => Some(sender.clone()),
@@ -10418,6 +10558,55 @@ impl LiveBackend {
             .ok_or(BackendError::UnknownChat(id))
     }
 
+    /// Whether one chat is a community announcement
+    /// (parent) group: the community record stands
+    /// under the parent group's own JID, and the roster
+    /// row states `is_parent` beside it. Either fact
+    /// alone names the announcement group; a subgroup,
+    /// a plain group and a direct chat state neither.
+    fn is_announcement_jid(&self, jid: &str) -> bool {
+        self.communities.contains_key(jid)
+            || self.chats.get(jid).is_some_and(|entry| entry.is_parent)
+    }
+
+    /// The parent post one comment names, resolved at
+    /// send time against the chat it must stand in, the
+    /// egui `live_comment_target` whole: its wire key,
+    /// its author's JID and its own flag. A parent
+    /// outside the chat or gone from the mirror refuses
+    /// by name, so a comment can never land in the
+    /// wrong chat or fall back to a plain message. A
+    /// parent that is itself a comment refuses too: a
+    /// comment threads under a post, never under
+    /// another comment. A system row (a notice, the
+    /// unsupported line, the undecryptable placeholder)
+    /// carries no post to comment on. A deleted parent
+    /// still resolves, the egui target rule: the menu
+    /// never arms a tombstone, but a post deleted after
+    /// the target armed keeps its captured secret and
+    /// the comment still threads under it.
+    fn comment_parent_target(
+        &self,
+        jid: &str,
+        parent: MessageId,
+    ) -> BackendResult<((String, String), Option<String>, bool)> {
+        let (key, sender_jid, from_me) = self.message_target(parent)?;
+        if key.0 != jid {
+            return Err(BackendError::UnknownMessage(parent));
+        }
+        let post = &self.messages[&key];
+        if post.comment_parent.is_some() {
+            return Err(BackendError::Invalid("A comment cannot be commented on."));
+        }
+        if matches!(
+            post.kind,
+            MessageKind::Notice | MessageKind::Unsupported | MessageKind::Unavailable
+        ) {
+            return Err(BackendError::Invalid("This message cannot be commented on."));
+        }
+        Ok((key, sender_jid, from_me))
+    }
+
     fn channel_jid(&self, id: ChannelId) -> BackendResult<String> {
         self.ids()
             .channel_wire
@@ -10639,6 +10828,7 @@ impl LiveBackend {
         view_once: bool,
         is_photo: bool,
         archive: EchoArchive,
+        comment: Option<(MessageId, String, String)>,
     ) -> MessageId {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -10658,9 +10848,14 @@ impl LiveBackend {
             forwarding_score: 0,
             deleted: false,
             reply_to: None,
-            comment_parent: None,
-            quoted_sender: None,
-            quoted_body: None,
+            // A comment echo threads under its post and
+            // borrows the post's identity for the quote
+            // header, the egui borrow: the linkage stands
+            // on `comment_parent` alone, the header is
+            // display, and `reply_to` stays empty.
+            comment_parent: comment.as_ref().map(|(parent, _, _)| *parent),
+            quoted_sender: comment.as_ref().map(|(_, sender, _)| sender.clone()),
+            quoted_body: comment.as_ref().map(|(_, _, excerpt)| excerpt.clone()),
             reactions: Vec::new(),
             my_reaction: None,
             media_bytes: if view_once { None } else { media_bytes },
@@ -10735,6 +10930,7 @@ impl LiveBackend {
                 archived.quoted_body = Some(excerpt);
                 archived.quoted_id = Some(quoted_id);
             }
+            archived.comment_parent_id = archive.comment_parent_id;
             let ephemeral_secs = self.ephemeral_secs(jid);
             if ephemeral_secs > 0 {
                 archived.expires_at = now + i64::from(ephemeral_secs);
@@ -10760,6 +10956,64 @@ impl LiveBackend {
         self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(jid);
         id
+    }
+
+    /// Binds one pending echo to the protocol id its
+    /// send went out under, the egui correlated
+    /// confirmation: a comment files its echo under a
+    /// minted id and the library assigns the real one,
+    /// so the confirmation names the echo as its
+    /// `echo_id` and this binds that echo alone, never
+    /// the oldest pending echo of the chat. The mirror
+    /// row and its meta rekey whole, parent linkage
+    /// included, and the pending archive row migrates
+    /// with them. An assigned row already standing (the
+    /// confirming upsert landed first and retired the
+    /// echo, or a second confirmation) leaves nothing
+    /// to bind, and a confirmation naming an echo the
+    /// mirror does not hold binds nothing either: the
+    /// pending echo beside it belongs to a different
+    /// send.
+    fn bind_sent_echo(&mut self, chat_jid: &str, message_id: &str, echo_id: &str) {
+        if echo_id == message_id {
+            return;
+        }
+        let echo_key = (chat_jid.to_owned(), echo_id.to_owned());
+        let assigned_key = (chat_jid.to_owned(), message_id.to_owned());
+        if !self.messages.contains_key(&echo_key) {
+            return;
+        }
+        self.flush_archive_writes();
+        if self.messages.contains_key(&assigned_key) {
+            self.messages.remove(&echo_key);
+            self.message_meta.remove(&echo_key);
+            if let Some(delete_message) = &self.archive_delete_message {
+                delete_message(chat_jid, echo_id);
+            }
+            return;
+        }
+        // The minted row advances to Sent before the
+        // rekey, the egui order: a stop between the two
+        // writes leaves a Sent row under the minted id
+        // instead of a Sending row nothing can advance,
+        // and the rekey carries the rung to the
+        // assigned id whole.
+        if let Some(save_delivery) = &self.archive_save_delivery {
+            save_delivery(chat_jid, echo_id, DeliveryState::Sent);
+        }
+        if let Some(rekey_message) = &self.archive_rekey_message {
+            rekey_message(chat_jid, echo_id, message_id);
+        }
+        if let Some(mut message) = self.messages.remove(&echo_key) {
+            message.id = self.ids().message(chat_jid, message_id);
+            if matches!(message.status, MessageStatus::Sending | MessageStatus::Failed) {
+                message.status = MessageStatus::Sent;
+            }
+            self.messages.insert(assigned_key.clone(), message);
+        }
+        if let Some(meta) = self.message_meta.remove(&echo_key) {
+            self.message_meta.insert(assigned_key, meta);
+        }
     }
 
     fn ephemeral_secs(&self, jid: &str) -> u32 {
@@ -11727,6 +11981,82 @@ impl BackendPort for LiveBackend {
         Ok(id)
     }
 
+    fn send_comment(
+        &mut self,
+        chat_id: ChatId,
+        parent: MessageId,
+        body: &str,
+    ) -> BackendResult<MessageId> {
+        self.poll();
+        let jid = self.chat_jid(chat_id)?;
+        let body = body.trim();
+        if body.is_empty() {
+            return Err(BackendError::EmptyMessage);
+        }
+        // Only a community announcement group takes a
+        // comment; anything else refuses by name instead
+        // of filing an ordinary message in its place,
+        // the demo gate whole.
+        if !self.is_announcement_jid(&jid) {
+            return Err(BackendError::Invalid(
+                "Comments belong to a community announcement group.",
+            ));
+        }
+        let (parent_key, parent_sender_jid, parent_from_me) =
+            self.comment_parent_target(&jid, parent)?;
+        let (parent_sender, parent_excerpt) = {
+            let post = &self.messages[&parent_key];
+            (
+                match &post.sender {
+                    Sender::Me => "You".to_owned(),
+                    Sender::Other(name) => name.clone(),
+                },
+                post.preview(),
+            )
+        };
+        // The comment send accepts no caller-minted
+        // protocol id, so the echo files under a minted
+        // id and that id rides as the command's
+        // `send_id` for the failure answer alone; the
+        // confirmation binds the echo to the
+        // library-assigned id through its `echo_id`, the
+        // egui comment echo discipline. Dispatch first:
+        // a dead worker leaves no echo for a comment
+        // that never left.
+        let wire_id = mint_message_id();
+        self.send(WireCommand::SendComment {
+            chat_jid: jid.clone(),
+            send_id: Some(wire_id.clone()),
+            parent_id: parent_key.1.clone(),
+            parent_sender_jid,
+            parent_from_me,
+            body: body.to_owned(),
+        })?;
+        let mut archive = EchoArchive::new(LiveMessageKind::Text);
+        archive.comment_parent_id = Some(parent_key.1.clone());
+        let id = self.file_send_echo(
+            chat_id,
+            &jid,
+            wire_id,
+            MessageKind::Text,
+            body.to_owned(),
+            None,
+            false,
+            false,
+            archive,
+            Some((parent, parent_sender, parent_excerpt)),
+        );
+        // The sent draft leaves the persisted set with
+        // the send, the text send's rule.
+        let parked = self.drafts.remove(&jid).is_some();
+        let restored = self.restored_drafts.remove(&draft_document_key(&jid)).is_some();
+        if parked || restored {
+            self.persist_drafts();
+            self.pending.push(PortEvent::DraftChanged { chat_id, draft: String::new() });
+        }
+        Ok(id)
+    }
+
     fn resend_failed_message(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
         let (key, _, from_me) = self.message_target(id)?;
@@ -11742,55 +12072,80 @@ impl BackendPort for LiveBackend {
             return Err(BackendError::Invalid("This message cannot be resent."));
         }
         let ephemeral_secs = self.ephemeral_secs(&key.0);
-        // The retry goes out under the echo's own wire
-        // id, the id its key already names, so a
-        // failure that landed after the write dedupes
-        // at the recipient instead of doubling. The
-        // quote context is not retained in wire form,
-        // so a resent text goes out plain, the egui
-        // rule; its mentions ride from the meta table
-        // the send filed them in. Media keeps no bytes
-        // to re-dispatch and refuses.
-        let command = match message.kind {
-            MessageKind::Text => WireCommand::SendText {
+        // A failed comment resends as a comment, never
+        // as the plain text its kind alone would name:
+        // the parent resolves again at resend time, and
+        // a parent gone from the mirror refuses the
+        // resend whole, the echo keeping its Failed
+        // standing instead of publishing as an ordinary
+        // announcement post. The echo's own minted id
+        // rides as `send_id` again, so the confirmation
+        // binds it through `echo_id` as the first send's
+        // would have.
+        let comment_parent = message.comment_parent;
+        let body = message.body.clone();
+        let command = if let Some(parent) = comment_parent {
+            let (parent_key, parent_sender_jid, parent_from_me) =
+                self.comment_parent_target(&key.0, parent)?;
+            WireCommand::SendComment {
                 chat_jid: key.0.clone(),
                 send_id: Some(key.1.clone()),
-                body: message.body.clone(),
-                mentions: self
-                    .message_meta
-                    .get(&key)
-                    .map_or_else(Vec::new, |meta| meta.mentions.clone()),
-                quoted: None,
-                ephemeral_secs,
-            },
-            MessageKind::Location => {
-                let Some((latitude, longitude)) =
-                    self.message_meta.get(&key).and_then(|meta| meta.location_coords)
-                else {
-                    return Err(BackendError::Invalid("This message cannot be resent."));
-                };
-                WireCommand::SendLocation {
+                parent_id: parent_key.1,
+                parent_sender_jid,
+                parent_from_me,
+                body,
+            }
+        } else {
+            // The retry goes out under the echo's own wire
+            // id, the id its key already names, so a
+            // failure that landed after the write dedupes
+            // at the recipient instead of doubling. The
+            // quote context is not retained in wire form,
+            // so a resent text goes out plain, the egui
+            // rule; its mentions ride from the meta table
+            // the send filed them in. Media keeps no bytes
+            // to re-dispatch and refuses.
+            match message.kind {
+                MessageKind::Text => WireCommand::SendText {
                     chat_jid: key.0.clone(),
                     send_id: Some(key.1.clone()),
-                    name: message.body.clone(),
-                    latitude,
-                    longitude,
+                    body: message.body.clone(),
+                    mentions: self
+                        .message_meta
+                        .get(&key)
+                        .map_or_else(Vec::new, |meta| meta.mentions.clone()),
+                    quoted: None,
                     ephemeral_secs,
+                },
+                MessageKind::Location => {
+                    let Some((latitude, longitude)) =
+                        self.message_meta.get(&key).and_then(|meta| meta.location_coords)
+                    else {
+                        return Err(BackendError::Invalid("This message cannot be resent."));
+                    };
+                    WireCommand::SendLocation {
+                        chat_jid: key.0.clone(),
+                        send_id: Some(key.1.clone()),
+                        name: message.body.clone(),
+                        latitude,
+                        longitude,
+                        ephemeral_secs,
+                    }
                 }
-            }
-            MessageKind::Contact => {
-                let Some(contact) = &message.contact else {
-                    return Err(BackendError::Invalid("This message cannot be resent."));
-                };
-                WireCommand::SendContact {
-                    chat_jid: key.0.clone(),
-                    send_id: Some(key.1.clone()),
-                    name: contact.name.clone(),
-                    phone: contact.phone.clone(),
-                    ephemeral_secs,
+                MessageKind::Contact => {
+                    let Some(contact) = &message.contact else {
+                        return Err(BackendError::Invalid("This message cannot be resent."));
+                    };
+                    WireCommand::SendContact {
+                        chat_jid: key.0.clone(),
+                        send_id: Some(key.1.clone()),
+                        name: contact.name.clone(),
+                        phone: contact.phone.clone(),
+                        ephemeral_secs,
+                    }
                 }
+                _ => return Err(BackendError::Invalid("This message cannot be resent.")),
             }
-            _ => return Err(BackendError::Invalid("This message cannot be resent.")),
         };
         // Dispatch first: flipping the echo to Sending
         // before the command left would strand it
@@ -12354,6 +12709,7 @@ impl BackendPort for LiveBackend {
             media.view_once,
             media.kind == OutgoingMediaKind::Photo,
             archive,
+            None,
         );
         if matches!(media.kind, OutgoingMediaKind::Video | OutgoingMediaKind::Gif)
             && !media.view_once
@@ -12442,6 +12798,7 @@ impl BackendPort for LiveBackend {
                 latitude,
                 longitude,
             }),
+            None,
         );
         // The echo files its coordinates beside it at
         // once, so a failed location resends the place
@@ -12520,6 +12877,7 @@ impl BackendPort for LiveBackend {
                 name: name.trim().to_owned(),
                 phone: phone.to_owned(),
             }),
+            None,
         );
         // The echo paints the card at once, name and
         // number standing, the egui live contact echo;
@@ -13468,6 +13826,7 @@ impl BackendPort for LiveBackend {
             false,
             false,
             archive,
+            None,
         ))
     }
 
@@ -16281,6 +16640,7 @@ mod tests {
             save_message_flag: Arc::new(|_chat_jid, _message_id, _bit, _on| {}),
             save_message_body: Arc::new(|_chat_jid, _message_id, _body, _edited| {}),
             delete_message: Arc::new(|_chat_jid, _message_id| {}),
+            rekey_message: Arc::new(|_chat_jid, _old_id, _new_id| {}),
             save_message_reactions: Arc::new(|_chat_jid, _message_id, _reactions, _mine| {}),
             delete_chat: Arc::new(|_chat_jid| {}),
             rename_chat: Arc::new(|_chat_jid, _title, _authoritative| {}),
@@ -19438,6 +19798,262 @@ mod tests {
             }
             other => panic!("expected resent SendLocation, got {other:?}"),
         }
+    }
+
+    /// One announcement post standing in the community
+    /// parent group, with its chat and message ids.
+    fn announcement_post(live: &mut LiveBackend) -> (ChatId, MessageId) {
+        let mut post = LiveMessage::text(
+            "post-1",
+            COMMUNITY,
+            Some("Sarah Miller".to_owned()),
+            "Lab session moved",
+            1_700_000_400,
+            false,
+        );
+        post.sender_jid = Some(DM.to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(post));
+        let post_id = live.ids().message(COMMUNITY, "post-1");
+        let chat_id = live.messages[&(COMMUNITY.to_owned(), "post-1".to_owned())].chat_id;
+        live.drain_events();
+        (chat_id, post_id)
+    }
+
+    #[test]
+    fn comment_send_echoes_parented_and_binds_on_confirmation() {
+        // The live comment whole: the dispatch names the
+        // parent post, its author and its own flag; the
+        // minted echo files Sending, parented, with the
+        // borrowed quote header and no reply linkage; the
+        // correlated confirmation binds that echo alone
+        // to the library-assigned id and migrates its
+        // pending archive row with it.
+        let (mut live, cmd_rx, _community) = community_seeded();
+        let rekeys = Arc::new(Mutex::new(Vec::new()));
+        let rekey_sink = rekeys.clone();
+        let access = ArchiveAccess {
+            rekey_message: Arc::new(move |chat_jid, old_id, new_id| {
+                rekey_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    old_id.to_owned(),
+                    new_id.to_owned(),
+                ));
+            }),
+            ..archive_access()
+        };
+        live = live.with_archive(access);
+        let (chat_id, post_id) = announcement_post(&mut live);
+        // Outside an announcement group the send refuses
+        // by name and dispatches nothing.
+        let (mut dm_live, dm_rx, dm_chat) = seeded();
+        let dm_post = dm_live.ids().message(DM, "m1");
+        assert!(matches!(
+            dm_live.send_comment(dm_chat, dm_post, "first"),
+            Err(BackendError::Invalid("Comments belong to a community announcement group."))
+        ));
+        assert!(dm_rx.try_recv().is_err(), "no command for the refusal");
+
+        let echo_id = live.send_comment(chat_id, post_id, "  Count me in.  ").unwrap();
+        let minted = match cmd_rx.try_recv() {
+            Ok(WireCommand::SendComment {
+                chat_jid,
+                send_id,
+                parent_id,
+                parent_sender_jid,
+                parent_from_me,
+                body,
+            }) => {
+                assert_eq!(chat_jid, COMMUNITY);
+                assert_eq!(parent_id, "post-1");
+                assert_eq!(parent_sender_jid.as_deref(), Some(DM));
+                assert!(!parent_from_me);
+                assert_eq!(body, "Count me in.");
+                send_id.unwrap()
+            }
+            other => panic!("expected SendComment, got {other:?}"),
+        };
+        let echo = &live.messages[&(COMMUNITY.to_owned(), minted.clone())];
+        assert_eq!(echo.id, echo_id);
+        assert_eq!(echo.status, MessageStatus::Sending);
+        assert_eq!(echo.comment_parent, Some(post_id));
+        assert_eq!(echo.reply_to, None);
+        assert_eq!(echo.quoted_sender.as_deref(), Some("Sarah Miller"));
+        assert_eq!(echo.quoted_body.as_deref(), Some("Lab session moved"));
+        // A comment cannot itself be commented on.
+        assert!(live.send_comment(chat_id, echo_id, "nested").is_err());
+        assert!(cmd_rx.try_recv().is_err(), "no command for the nested refusal");
+
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: COMMUNITY.to_owned(),
+            message_id: "assigned-1".to_owned(),
+            echo_id: Some(minted.clone()),
+            link_preview: None,
+        });
+        assert!(
+            !live.messages.contains_key(&(COMMUNITY.to_owned(), minted.clone())),
+            "the minted row rekeys whole"
+        );
+        let bound = &live.messages[&(COMMUNITY.to_owned(), "assigned-1".to_owned())];
+        assert_eq!(bound.status, MessageStatus::Sent);
+        assert_eq!(bound.comment_parent, Some(post_id), "linkage rides the rekey");
+        assert_eq!(
+            *rekeys.lock().unwrap(),
+            vec![(COMMUNITY.to_owned(), minted, "assigned-1".to_owned())],
+            "the pending archive row migrates with the echo"
+        );
+    }
+
+    #[test]
+    fn incoming_comment_files_under_its_post_in_upsert_and_page_in() {
+        // The upsert mapping: an incoming comment files
+        // threaded under its parent post with the
+        // borrowed header, a comment landing before its
+        // post backfills the header when the post lands,
+        // and a bare re-upsert never unthreads it. The
+        // archive page-in files the same linkage.
+        let (mut live, _cmd_rx, _community) = community_seeded();
+        let (_chat_id, post_id) = announcement_post(&mut live);
+        let mut comment = LiveMessage::text(
+            "comment-1",
+            COMMUNITY,
+            Some("Alex Chen".to_owned()),
+            "See you there",
+            1_700_000_500,
+            false,
+        );
+        comment.comment_parent_id = Some("post-1".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(comment));
+        let filed = &live.messages[&(COMMUNITY.to_owned(), "comment-1".to_owned())];
+        assert_eq!(filed.comment_parent, Some(post_id));
+        assert_eq!(filed.reply_to, None);
+        assert_eq!(filed.quoted_sender.as_deref(), Some("Sarah Miller"));
+        assert_eq!(filed.quoted_body.as_deref(), Some("Lab session moved"));
+        // A bare re-upsert stating no parent keeps the
+        // standing linkage.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "comment-1",
+            COMMUNITY,
+            Some("Alex Chen".to_owned()),
+            "See you there",
+            1_700_000_500,
+            false,
+        )));
+        assert_eq!(
+            live.messages[&(COMMUNITY.to_owned(), "comment-1".to_owned())].comment_parent,
+            Some(post_id)
+        );
+        // A comment landing before its post: linkage
+        // stands, header empty until the post lands.
+        let mut early = LiveMessage::text(
+            "comment-2",
+            COMMUNITY,
+            Some("Alex Chen".to_owned()),
+            "First",
+            1_700_000_600,
+            false,
+        );
+        early.comment_parent_id = Some("post-2".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(early));
+        let early_id = live.ids().message(COMMUNITY, "post-2");
+        let filed = &live.messages[&(COMMUNITY.to_owned(), "comment-2".to_owned())];
+        assert_eq!(filed.comment_parent, Some(early_id));
+        assert_eq!(filed.quoted_sender, None);
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "post-2",
+            COMMUNITY,
+            Some("Sarah Miller".to_owned()),
+            "Second announcement",
+            1_700_000_550,
+            false,
+        )));
+        let filed = &live.messages[&(COMMUNITY.to_owned(), "comment-2".to_owned())];
+        assert_eq!(filed.quoted_sender.as_deref(), Some("Sarah Miller"));
+        assert_eq!(filed.quoted_body.as_deref(), Some("Second announcement"));
+
+        // The archive page-in: post and comment page in
+        // together and the comment files threaded.
+        let (live, _cmd_rx, _community) = community_seeded();
+        let post = LiveMessage::text(
+            "post-9",
+            COMMUNITY,
+            Some("Sarah Miller".to_owned()),
+            "Archived announcement",
+            1_700_000_100,
+            false,
+        );
+        let mut archived_comment = LiveMessage::text(
+            "comment-9",
+            COMMUNITY,
+            Some("Alex Chen".to_owned()),
+            "Archived comment",
+            1_700_000_200,
+            false,
+        );
+        archived_comment.comment_parent_id = Some("post-9".to_owned());
+        let rows = vec![(post, 0), (archived_comment, 0)];
+        let access = ArchiveAccess {
+            page: Arc::new(move |_chat_jid, _before_ts, _before_id, _limit| Ok(rows.clone())),
+            ..archive_access()
+        };
+        let mut live = live.with_archive(access);
+        let paged_chat = live
+            .chats(ChatFilter::All, "")
+            .into_iter()
+            .find(|chat| chat.name == "Computer Science 26")
+            .unwrap()
+            .id;
+        assert!(live.page_chat_fully(paged_chat), "the archive pages in");
+        let paged = &live.messages[&(COMMUNITY.to_owned(), "comment-9".to_owned())];
+        assert_eq!(paged.comment_parent, Some(live.ids().message(COMMUNITY, "post-9")));
+        assert_eq!(paged.quoted_sender.as_deref(), Some("Sarah Miller"));
+        assert_eq!(paged.quoted_body.as_deref(), Some("Archived announcement"));
+    }
+
+    #[test]
+    fn own_comment_upsert_retires_its_minted_echo_and_failed_resends_as_comment() {
+        // The confirming upsert under the assigned id
+        // retires the pending minted echo (body and
+        // parent both matching), so the comment never
+        // stands twice; a failed comment resends as a
+        // comment under its own minted id, never as the
+        // plain text its kind alone would name.
+        let (mut live, cmd_rx, _community) = community_seeded();
+        let (chat_id, post_id) = announcement_post(&mut live);
+        let echo_id = live.send_comment(chat_id, post_id, "Count me in.").unwrap();
+        let minted = match cmd_rx.try_recv() {
+            Ok(WireCommand::SendComment { send_id, .. }) => send_id.unwrap(),
+            other => panic!("expected SendComment, got {other:?}"),
+        };
+        let mut own =
+            LiveMessage::text("assigned-2", COMMUNITY, None, "Count me in.", 1_700_000_500, true);
+        own.comment_parent_id = Some("post-1".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(own));
+        assert!(
+            !live.messages.contains_key(&(COMMUNITY.to_owned(), minted)),
+            "the minted echo retires"
+        );
+        let bound = &live.messages[&(COMMUNITY.to_owned(), "assigned-2".to_owned())];
+        assert_eq!(bound.comment_parent, Some(post_id));
+        assert_ne!(bound.id, echo_id);
+
+        // A failed comment resends as a comment.
+        let failed_id = live.send_comment(chat_id, post_id, "Second try.").unwrap();
+        let minted = match cmd_rx.try_recv() {
+            Ok(WireCommand::SendComment { send_id, .. }) => send_id.unwrap(),
+            other => panic!("expected SendComment, got {other:?}"),
+        };
+        live.messages.get_mut(&(COMMUNITY.to_owned(), minted.clone())).unwrap().status =
+            MessageStatus::Failed;
+        live.resend_failed_message(failed_id).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::SendComment { send_id, parent_id, body, .. }) => {
+                assert_eq!(send_id.as_deref(), Some(minted.as_str()), "the echo's own id");
+                assert_eq!(parent_id, "post-1");
+                assert_eq!(body, "Second try.");
+            }
+            other => panic!("expected resent SendComment, got {other:?}"),
+        }
+        assert_eq!(live.messages[&(COMMUNITY.to_owned(), minted)].status, MessageStatus::Sending);
     }
 
     #[test]

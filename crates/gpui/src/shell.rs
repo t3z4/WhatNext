@@ -3383,6 +3383,13 @@ pub struct Shell {
     /// chat's reply bar standing for its return, and a
     /// target never crosses chats.
     reply_targets: HashMap<ChatId, MessageId>,
+    /// Armed comment targets parked per chat, the
+    /// reply parking whole: the announcement post the
+    /// next send comments on, never crossing chats,
+    /// and mutually exclusive with the chat's reply
+    /// target and the standing edit, the egui composer
+    /// target rule.
+    comment_targets: HashMap<ChatId, MessageId>,
     /// The message the full reaction picker stands over,
     /// opened from the menu strip's expand affordance or
     /// its React row.
@@ -3897,6 +3904,7 @@ impl Shell {
             recording_timer: None,
             editing: None,
             reply_targets: HashMap::new(),
+            comment_targets: HashMap::new(),
             reaction_picker: None,
             picker_highlight: None,
             msg_choice: None,
@@ -4654,6 +4662,7 @@ impl Shell {
         self.recording_timer = None;
         self.editing = None;
         self.reply_targets.clear();
+        self.comment_targets.clear();
         self.safety_card_dismissed.clear();
         self.reaction_picker = None;
         self.picker_highlight = None;
@@ -5110,6 +5119,14 @@ impl Shell {
                     // overlays naming it close with it.
                     if self.reply_targets.get(&chat_id) == Some(&message_id) {
                         self.reply_targets.remove(&chat_id);
+                    }
+                    // A comment target deleted for me is
+                    // gone from the mirror and leaves no
+                    // bar standing over it; a revoked
+                    // parent keeps its target below, the
+                    // egui target rule.
+                    if self.comment_targets.get(&chat_id) == Some(&message_id) {
+                        self.comment_targets.remove(&chat_id);
                     }
                     if self.reaction_picker == Some(message_id) {
                         self.reaction_picker = None;
@@ -8702,6 +8719,9 @@ impl Shell {
                 .as_ref()
                 .is_some_and(|info| info.permissions.allow_admin_reports == Some(true)),
             editable: self.message_editable(id),
+            in_announcement: self
+                .open_chat
+                .is_some_and(|chat_id| self.model().is_announcement_chat(chat_id)),
         }
     }
 
@@ -8735,8 +8755,12 @@ impl Shell {
         self.editing = None;
         // The reply composer takes the typing: the
         // caption edit ends instead of painting focused
-        // beside the reply bar.
+        // beside the reply bar. Arming the reply clears
+        // the chat's comment target, the egui menu rule,
+        // so a later submit can never act on a stale
+        // target left armed behind it.
         self.leave_caption_edit("composer");
+        self.comment_targets.remove(&chat_id);
         self.reply_targets.insert(chat_id, id);
         self.pending_focus = PendingFocus::Composer;
         cx.notify();
@@ -8746,6 +8770,49 @@ impl Shell {
         self.leave_caption_edit("composer");
         if let Some(chat_id) = self.open_chat {
             self.reply_targets.remove(&chat_id);
+        }
+        cx.notify();
+    }
+
+    /// Arm the comment bar for one announcement post
+    /// in the open chat: the target parks per chat, an
+    /// armed edit and the chat's reply target clear
+    /// (one composer target at a time), and the
+    /// composer takes focus for the comment. The pick
+    /// revalidates the menu gate whole, so a stale row
+    /// after the chat or the post changed arms nothing.
+    fn start_comment(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if !self.conversation_painted() {
+            return;
+        }
+        let Some(chat_id) = self.open_chat else { return };
+        if !self.model().is_announcement_chat(chat_id) {
+            return;
+        }
+        let Some(message) = self.open_message(id) else { return };
+        if message.deleted
+            || message.comment_parent.is_some()
+            || matches!(
+                message.kind,
+                crate::model::MessageKind::Notice
+                    | crate::model::MessageKind::Unsupported
+                    | crate::model::MessageKind::Unavailable
+            )
+        {
+            return;
+        }
+        self.editing = None;
+        self.leave_caption_edit("composer");
+        self.reply_targets.remove(&chat_id);
+        self.comment_targets.insert(chat_id, id);
+        self.pending_focus = PendingFocus::Composer;
+        cx.notify();
+    }
+
+    fn cancel_comment(&mut self, cx: &mut Context<Self>) {
+        self.leave_caption_edit("composer");
+        if let Some(chat_id) = self.open_chat {
+            self.comment_targets.remove(&chat_id);
         }
         cx.notify();
     }
@@ -9145,6 +9212,7 @@ impl Shell {
         }
         match row {
             MessageMenuRow::Reply => self.start_reply(id, cx),
+            MessageMenuRow::Comment => self.start_comment(id, cx),
             MessageMenuRow::React => {
                 self.reaction_picker = Some(id);
                 self.picker_highlight = None;
@@ -20309,6 +20377,23 @@ impl Shell {
             cx.notify();
             return;
         }
+        // A comment target is armed: staged files have
+        // no comment form (the comment send carries text
+        // only), so sending them now would publish them
+        // as standalone posts in the announcement group,
+        // not as comments on the post the bar names.
+        // Refuse before anything is taken: the stage,
+        // its caption and the armed target all stay in
+        // place for the user to resolve, the egui guard.
+        if self.open_chat.is_some_and(|chat_id| self.comment_targets.contains_key(&chat_id)) {
+            self.toast(
+                ToastKind::Info,
+                i18n::t("attach.comment_target_files", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         // Hard backstop behind the per-chat parking,
         // the egui rule: a stage that belongs to
         // another chat (a switch path that did not
@@ -23608,6 +23693,22 @@ impl Shell {
             self.toast_select_chat_first(cx);
             return;
         };
+        // A comment target is armed: a voice note has
+        // no comment form (the comment send carries text
+        // only), so recording one now could only send
+        // it as a standalone post in the announcement
+        // group, not as a comment on the post the bar
+        // names. Refuse up front, the same refusal
+        // `send_staged` makes, the egui guard.
+        if self.comment_targets.contains_key(&chat_id) {
+            self.toast(
+                ToastKind::Info,
+                i18n::t("attach.comment_target_voice", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         match voice::Recorder::start() {
             Ok(recorder) => {
                 self.recorder = Some(recorder);
@@ -23738,6 +23839,26 @@ impl Shell {
         // SendPtt chord rule at the door itself.
         // Cancelling stays allowed everywhere.
         if self.opening_blocked() {
+            return;
+        }
+        // The finish-time half of the `start_recording`
+        // guard: a comment target armed after the
+        // recording started must not let the take go
+        // out as an ordinary voice post. The take stays
+        // standing, before it is taken, so the user can
+        // remove the target and finish, or cancel, the
+        // egui guard.
+        if self
+            .recording
+            .as_ref()
+            .is_some_and(|state| self.comment_targets.contains_key(&state.chat_id))
+        {
+            self.toast(
+                ToastKind::Info,
+                i18n::t("attach.comment_target_voice", self.locale).to_owned(),
+                None,
+                cx,
+            );
             return;
         }
         // The send disc blurs a caption re-armed
@@ -24034,6 +24155,7 @@ impl Shell {
         // message body.
         self.leave_caption_edit("composer");
         self.reply_targets.remove(&chat_id);
+        self.comment_targets.remove(&chat_id);
         self.editing = Some(id);
         // An armed edit offers no mentions, the egui
         // chooser rule; the refresh feeds the emptied
@@ -24149,7 +24271,50 @@ impl Shell {
             ComposerEvent::Send { text, mentions } => {
                 self.end_caption_edit();
                 self.sync_typing(false);
-                if let Some(editing) = self.editing.take() {
+                // The standing targets route the submit,
+                // the egui composer order whole: edit,
+                // then the armed comment target, then
+                // the broadcast verb, then the plain
+                // send. A comment target never falls
+                // through to a plain announcement post.
+                let broadcast = self
+                    .open_chat
+                    .and_then(|id| self.model().chat(id))
+                    .is_some_and(|chat| chat.is_broadcast());
+                let route = crate::composer::composer_send_route(
+                    self.editing,
+                    self.open_chat.and_then(|id| self.comment_targets.get(&id).copied()),
+                    broadcast,
+                );
+                if let crate::composer::ComposerSendRoute::Comment(parent) = route {
+                    if let Some(id) = self.open_chat {
+                        match self.backend.send_comment(id, parent, &text) {
+                            Ok(_) => {
+                                self.comment_targets.remove(&id);
+                                self.drain_backend_events();
+                                self.refresh_rows(RowsRefresh::Append);
+                                conversation::scroll_to_bottom(&self.list_state);
+                            }
+                            Err(error) => {
+                                // The comment refused (its
+                                // post left the chat, or the
+                                // chat is no announcement
+                                // group): the target and the
+                                // words both stay standing,
+                                // the egui blocked send, so
+                                // the user cancels comment
+                                // mode explicitly instead of
+                                // the text publishing as an
+                                // ordinary post.
+                                composer.update(cx, |composer, cx| {
+                                    composer.set_text(&text, cx);
+                                    composer.restore_mentions(&mentions);
+                                });
+                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            }
+                        }
+                    }
+                } else if let Some(editing) = self.editing.take() {
                     // The composer submit takes the edit
                     // first, the egui target rule.
                     self.mention_roster_dirty = true;
@@ -24171,8 +24336,9 @@ impl Shell {
                     // its own port verb: demo files it,
                     // live refuses before any echo, since
                     // the backend rejects broadcast sends
-                    // on a linked device.
-                    let broadcast = self.model().chat(id).is_some_and(|chat| chat.is_broadcast());
+                    // on a linked device. The route above
+                    // already settled the comment target,
+                    // so this leg is broadcast or plain.
                     // The parked reply rides the send; a
                     // broadcast list has no quote target, so
                     // its reply stays parked for the chat.
@@ -24838,6 +25004,11 @@ impl Shell {
             && self.open_chat.is_some_and(|chat_id| self.reply_targets.contains_key(&chat_id))
         {
             self.cancel_reply(cx);
+            return;
+        } else if self.conversation_painted()
+            && self.open_chat.is_some_and(|chat_id| self.comment_targets.contains_key(&chat_id))
+        {
+            self.cancel_comment(cx);
             return;
         } else if self.drawer_painted() && self.drawer_subpage != InfoSubpage::Root {
             // The egui dock peel: Escape on a drilled
@@ -27920,6 +28091,89 @@ impl Shell {
         )
     }
 
+    /// The comment bar above the composer: the reply
+    /// bar's treatment whole, its heading naming the
+    /// act ("Commenting on {name}") because a comment
+    /// is not a quote, the post's excerpt as it stands
+    /// now through `preview`, and the cancel X, the
+    /// egui comment bar. A target that left the chat
+    /// paints no bar; the send still refuses by name
+    /// until the user cancels comment mode.
+    fn comment_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let chat_id = self.open_chat?;
+        let target = *self.comment_targets.get(&chat_id)?;
+        let message = self.open_message(target)?;
+        let colors = theme.colors;
+        let sender = match &message.sender {
+            Sender::Me => i18n::t("common.you", self.locale).to_owned(),
+            Sender::Other(name) => name.clone(),
+        };
+        let heading = i18n::tf("composer.commenting_on", self.locale, &[("name", &sender)]);
+        let excerpt: String = message.preview().chars().take(64).collect();
+        Some(
+            div()
+                .flex_none()
+                .mx(px(theme.spacing.s4))
+                .mb(px(theme.spacing.s2))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .rounded(px(theme.radius.sheet))
+                .bg(colors.bg_panel_alt.gpui())
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .w(px(3.0))
+                        .h(px(30.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(colors.accent.gpui()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_color(colors.accent.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(heading),
+                        )
+                        .child(
+                            div()
+                                .text_color(colors.text_secondary.gpui())
+                                .text_size(px(theme.type_scale.caption))
+                                .child(excerpt),
+                        ),
+                )
+                .child(
+                    a11y::button(self.label("common.cancel", "Cancel"))
+                        .apply(
+                            div()
+                                .id("comment-cancel")
+                                .size(px(28.0))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .child(icons::element_resting(
+                                    Icon::X,
+                                    icons::SIZE_ROW,
+                                    colors.text_secondary,
+                                )),
+                        )
+                        .on_click(cx.listener(|shell, _event, _window, cx| {
+                            shell.cancel_comment(cx);
+                        })),
+                ),
+        )
+    }
+
     /// The pinned banner's reveal click, a direct
     /// handler outside the conversation funnel: the
     /// caption blurs like every funnel click blurs
@@ -28194,6 +28448,9 @@ impl Shell {
                 column = column.child(bar);
             }
             if let Some(bar) = self.reply_bar(theme, cx) {
+                column = column.child(bar);
+            }
+            if let Some(bar) = self.comment_bar(theme, cx) {
                 column = column.child(bar);
             }
             let column = column.child(
@@ -28927,6 +29184,7 @@ impl Shell {
                         admin_can_delete,
                         admin_reports_allowed: false,
                         editable: false,
+                        in_announcement: false,
                     },
                 );
                 if message.deleted
