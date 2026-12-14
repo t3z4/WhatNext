@@ -1004,9 +1004,20 @@ pub struct LiveChat {
     /// [`BackendEvent::PinChanged`] instead.
     pub pinned: bool,
     /// Disappearing-messages timer in seconds (`0` is off), as
-    /// persisted in the archive. Message-arrival upserts do not
-    /// learn the timer from the wire, so the app treats this
-    /// field as authoritative only from the archive and from
+    /// persisted in the archive. History upserts carry the
+    /// payload's timer, and group upserts whose metadata is
+    /// already in hand (group create, join by link, community
+    /// subgroup create and join) carry the expiration that
+    /// metadata reports. Every other upsert does not learn the
+    /// timer from the wire: a message arrival, a channel row
+    /// and a direct-chat row file `0`, and so does group
+    /// metadata whose ephemeral node was absent or empty,
+    /// where the response simply did not say. A non-history
+    /// `0` is therefore not proof the timer is off (an
+    /// explicit expiration of `0` files the same value), so
+    /// the app keeps the timer it already knows across such
+    /// an upsert and treats this field as authoritative only
+    /// from the archive, from a reported expiration, and from
     /// [`BackendEvent::DisappearingChanged`].
     pub ephemeral_secs: u32,
     /// Muted (notifications silenced), as persisted in the
