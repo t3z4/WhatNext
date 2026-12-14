@@ -22667,3 +22667,48 @@ live account, status posting from a Business linked
 device, which the server refuses, a real GPU window,
 and Windows and macOS. The parity map items stand
 unchecked; this round claims no 1:1 surface.
+
+## Avatar follow-up integration: gate at f3bd5d47
+
+Four follow-up lanes merged in order on top of the
+avatar loading integration 35cafbfe: the common group
+row derives its avatar state from the chat record alone,
+so no second copy of the picture can drift from it
+(#774); the group sender seat carries the whole fetch
+state, resolving the sender through loaded member facts
+before any name fallback and never borrowing a same-name
+direct chat when the member facts are ambiguous or carry
+no roster chat (#773); avatar loading settles on log-out
+ahead of the LoggedOut event, with the retry backoff
+cleared for every row while a plain connection drop
+keeps the standing fetch loading (#775); and a stale
+unavailable answer from a superseded fetch is dropped
+whole instead of settling the newer generation or arming
+its retry gate, tracked by per-entry generation tokens
+(#776). The two live.rs lanes met at the reset seam and
+merged as a union: the reset clears the retry backoff
+and abandons every outstanding fetch token. A fifth
+lane audited the list panel width rule and landed no
+change: the fixed native 440 lock and its sweep test
+already stand since 887d5182. Independent criticism
+passed all five focuses with no blocking finding. Full
+gate once on folk-integrate49 at the merge head
+f3bd5d47, read whole from the box runner log: fmt exit
+0, clippy default and headless-shots exit 0, test 1210
+passed default and 1267 passed headless-shots with 0
+failed, capture 310 PNG with missing_tiles=0 on 310 of
+310, and `cargo check -p gpui-app --features whatsapp`
+exit 0. Still open: session identity facts beyond
+loading are not reset on log-out, picture answers carry
+no wire token so a stale bytes or missing answer can
+still land, a group sender whose member has no roster
+chat keeps the absent seat because the model carries no
+sender JID, the info dock hero picture copy, and the
+channel directory, which stays without a product lane
+until a live read-only probe on the owner session
+settles its input semantics. Still UNVERIFIED: these
+seams against a live account, status posting from a
+Business linked device, which the server refuses, a
+real GPU window, and Windows and macOS. The parity map
+items stand unchecked; this round claims no 1:1
+surface.
