@@ -1480,6 +1480,26 @@ fn title_is_healable(title: &str, jid: &str) -> bool {
         || ((jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid")) && is_phone_label(title))
 }
 
+/// Whether an incoming rename title names nobody for
+/// its chat, so it applies nowhere: an unresolved
+/// placeholder for any chat, and for a direct chat
+/// also a masked or bogus stand-in or raw digits
+/// standing in for the contact's name, the egui
+/// `apply_chat_renamed` guard whole. The store and
+/// the name directory refuse those direct forms too,
+/// so painting one would split the roster from the
+/// archive until a later heal or upsert. A group,
+/// channel, or community title is a literal subject
+/// its owner typed, so a numeric or phone-shaped one
+/// still paints whole, the way the native subject
+/// does; only a blank, a raw JID, or the digit-id
+/// placeholder names nobody there.
+fn rename_title_names_nobody(title: &str, jid: &str) -> bool {
+    title_is_unresolved(title, jid)
+        || ((jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid"))
+            && is_unresolved_identifier(title.trim()))
+}
+
 /// A chat title as it may paint: an unresolved
 /// placeholder title names nobody, so it resolves
 /// from the address. Any other title stands whole,
@@ -4755,10 +4775,16 @@ impl LiveBackend {
                 // directory, or the archive. An
                 // authoritative rename replaces the
                 // title outright. A title that names
-                // nobody (blank, a raw JID, the digit-id
-                // placeholder) applies nowhere: it never
-                // paints and never enters the directory.
-                let applies = !title_is_unresolved(&title, &chat_jid)
+                // nobody applies nowhere: blank, a raw
+                // JID, or the digit-id placeholder for
+                // any chat, and a masked, bogus, or
+                // raw-digit stand-in for a direct chat,
+                // the egui guard. It never paints, never
+                // enters the directory, and never reaches
+                // the archive, so a resolved title stands
+                // and a placeholder title stays healable.
+                // A literal group subject stands whole.
+                let applies = !rename_title_names_nobody(&title, &chat_jid)
                     && (authoritative
                         || self
                             .chats
@@ -18848,6 +18874,85 @@ mod tests {
                 (bogus.to_owned(), "WhatsApp".to_owned(), false),
             ],
             "only the applied heals reach the archive"
+        );
+    }
+
+    #[test]
+    fn authoritative_placeholder_titles_never_paint_a_direct_chat() {
+        // An authoritative rename carrying a masked,
+        // bogus, or raw-digit stand-in names nobody for
+        // a direct chat, the egui guard: the roster
+        // rests at the address label, the directory and
+        // the archive hear nothing, and the standing
+        // placeholder stays healable, so the next heal
+        // lands whole. Over a resolved title the same
+        // shapes never downgrade it. A literal group
+        // subject in those same shapes is the subject
+        // its owner typed and paints whole.
+        let renamed = Arc::new(Mutex::new(Vec::new()));
+        let rename_sink = renamed.clone();
+        let access = ArchiveAccess {
+            rename_chat: Arc::new(move |chat_jid, title, authoritative| {
+                rename_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    title.to_owned(),
+                    authoritative,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        for (jid, title, kind) in [
+            (DM, "10000000001", LiveChatKind::Dm),
+            (GROUP, "120207000000000000", LiveChatKind::Group),
+        ] {
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                jid,
+                title,
+                kind,
+                1_700_000_300,
+            )));
+        }
+        assert_eq!(live.chats[DM].chat.name, "+10000000001");
+        let rename = |live: &mut LiveBackend, jid: &str, title: &str, authoritative: bool| {
+            live.apply_wire_event(WireEvent::ChatRenamed {
+                chat_jid: jid.to_owned(),
+                title: title.to_owned(),
+                authoritative,
+            });
+        };
+        for title in [
+            "+100 \u{2022}\u{2022}\u{2022} 0001",
+            "+1000\u{2022}\u{2022}\u{2022}01",
+            "+0",
+            "99988877766",
+        ] {
+            rename(&mut live, DM, title, true);
+            assert_eq!(live.chats[DM].chat.name, "+10000000001", "{title}");
+            assert_eq!(live.names.get(DM), None, "{title}");
+        }
+        assert!(renamed.lock().unwrap().is_empty(), "a refused rename never reaches the archive");
+        rename(&mut live, DM, "Sarah Miller", false);
+        assert_eq!(live.chats[DM].chat.name, "Sarah Miller", "the heal still lands");
+        assert_eq!(live.names.get(DM).map(String::as_str), Some("Sarah Miller"));
+        for title in ["+100 \u{2022}\u{2022}\u{2022} 0001", "+0", "99988877766"] {
+            rename(&mut live, DM, title, true);
+            assert_eq!(live.chats[DM].chat.name, "Sarah Miller", "{title}");
+        }
+        for subject in ["123456789012", "+0", "+100 \u{2022}\u{2022}\u{2022} 0001"] {
+            rename(&mut live, GROUP, subject, true);
+            assert_eq!(live.chats[GROUP].chat.name, subject, "{subject}");
+        }
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [
+                (DM.to_owned(), "Sarah Miller".to_owned(), false),
+                (GROUP.to_owned(), "123456789012".to_owned(), true),
+                (GROUP.to_owned(), "+0".to_owned(), true),
+                (GROUP.to_owned(), "+100 \u{2022}\u{2022}\u{2022} 0001".to_owned(), true),
+            ],
+            "only the applied renames reach the archive"
         );
     }
 
