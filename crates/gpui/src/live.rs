@@ -10660,8 +10660,7 @@ impl LiveBackend {
         self.pending_chat_mutes.clear();
         self.pending_reads.clear();
         let loading_before = self.order_loads.len();
-        self.order_loads
-            .retain(|_, load| !matches!(load, BusinessOrderLoad::Loading));
+        self.order_loads.retain(|_, load| !matches!(load, BusinessOrderLoad::Loading));
         if announce_order_settlement && self.order_loads.len() != loading_before {
             self.pending.push(PortEvent::BusinessChanged);
         }
@@ -23695,10 +23694,7 @@ mod tests {
         live.apply_wire_event(fetched("order-1"));
         live.request_business_order(chat_id, "order-2").unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 2, "both detail asks dispatch");
-        assert_eq!(
-            live.business_order_load(chat_id, "order-2"),
-            Some(BusinessOrderLoad::Loading)
-        );
+        assert_eq!(live.business_order_load(chat_id, "order-2"), Some(BusinessOrderLoad::Loading));
         live.drain_events();
         // A worker crash releases the loading detail
         // ahead of the crash event, the egui dialog
