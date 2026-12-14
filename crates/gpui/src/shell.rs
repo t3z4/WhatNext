@@ -3721,9 +3721,8 @@ impl Shell {
         let settings_state = settings_seed(&view);
         let spell_personal_text = view.settings.spell_personal.join(", ");
         // The persisted language choice stands from the
-        // first paint: an explicit choice wins, System
-        // resolves through the POSIX locale variables.
-        let locale = view.settings.language.or_else(Locale::system).unwrap_or_default();
+        // first paint.
+        let locale = seeded_locale(&view.settings);
         crate::asset_cache::set_cache_scale(view.settings.advanced_cache_scale);
         crate::asset_cache::set_display_photo_cap(view.settings.advanced_media_cap);
         // Lock on launch, the egui rule: an enabled app
@@ -4576,8 +4575,10 @@ impl Shell {
     /// and every in-flight flag whose settlement belonged
     /// to the dead run, the egui end-of-session teardown
     /// in this shell's vocabulary. Device and app state
-    /// stands: window, tray, locale, update standing and
-    /// queued notices are not the account's. The fresh
+    /// stands: window, tray, update standing and
+    /// queued notices are not the account's, and the
+    /// device preferences seed again from the fresh
+    /// backend's document below. The fresh
     /// backend's own mirror starts empty by construction,
     /// so nothing of the old account can paint, notify
     /// or submit under the next link.
@@ -4630,9 +4631,18 @@ impl Shell {
         self.composer_reset_pending = true;
         // Settings seed from the fresh snapshot: local
         // preferences the host kept, no account values.
+        // The shell side effects seed with the paint
+        // rows, the launch rule whole: a respawn into
+        // another slot reads that slot's document, so
+        // its language and advanced cache caps stand
+        // from the first paint instead of the ended
+        // slot's standing beside the fresh rows.
         let fresh = self.backend.snapshot();
         self.scheme = resolved_scheme(&fresh.settings);
         self.settings_state = settings_seed(&fresh);
+        self.locale = seeded_locale(&fresh.settings);
+        crate::asset_cache::set_cache_scale(fresh.settings.advanced_cache_scale);
+        crate::asset_cache::set_display_photo_cap(fresh.settings.advanced_media_cap);
         self.spell_personal_text = fresh.settings.spell_personal.join(", ");
         self.settings_search.clear();
         self.profile_editor = settings_deep::ProfileEditorState::default();
@@ -32779,6 +32789,14 @@ fn reseeded_settings_state(current: SettingsDeepState, standing: &DemoModel) -> 
     seeded
 }
 
+/// The shell locale one settings standing seeds: an
+/// explicit language choice wins, System resolves
+/// through the POSIX locale variables, the launch
+/// rule the respawn reset seeds by as well.
+fn seeded_locale(settings: &crate::model::Settings) -> Locale {
+    settings.language.or_else(Locale::system).unwrap_or_default()
+}
+
 fn settings_seed(model: &DemoModel) -> SettingsDeepState {
     let settings = &model.settings;
     SettingsDeepState {
@@ -42608,6 +42626,31 @@ mod tests {
         assert!(!sync_connect_qr(&mut linked, Some("2@LATE".to_owned())));
         assert_eq!(linked.qr_payload, None);
         assert_eq!(linked.phase, platform::ConnectPhase::Linked);
+    }
+
+    #[test]
+    fn device_settings_seed_the_shell_locale_and_rows() {
+        // The respawn seed reads the fresh slot's
+        // document whole: its language choice seeds
+        // the shell locale beside the paint rows, so
+        // the settings page and the shell never paint
+        // two languages after a slot switch, and the
+        // advanced caps seed with the rows the reset
+        // applies to the asset cache.
+        let mut model = DemoModel::demo();
+        model.settings.language = Some(Locale::Id);
+        model.settings.advanced_cache_scale = 200;
+        model.settings.advanced_media_cap = 2048;
+        model.settings.advanced_render_scale = 125;
+        assert_eq!(seeded_locale(&model.settings), Locale::Id);
+        let seeded = settings_seed(&model);
+        assert_eq!(seeded.language, LanguageChoice::Indonesian);
+        assert_eq!(seeded.cache_scale, 200);
+        assert_eq!(seeded.media_quality_px, 2048);
+        assert_eq!(seeded.render_scale, 125);
+        model.settings.language = Some(Locale::En);
+        assert_eq!(seeded_locale(&model.settings), Locale::En);
+        assert_eq!(settings_seed(&model).language, LanguageChoice::English);
     }
 
     #[test]

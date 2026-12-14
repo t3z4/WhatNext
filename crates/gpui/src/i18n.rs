@@ -17335,7 +17335,7 @@ mod tests {
             ("live.rs", "loop.gif", 1),
             ("live.rs", "missing.json", 1),
             ("live.rs", "s.whatsapp.net", 2),
-            ("live.rs", "settings.json", 8),
+            ("live.rs", "settings.json", 9),
             ("live.rs", "wallpaper.jpg", 5),
             ("main.rs", "archive.db", 1),
             ("main.rs", "settings.json", 2),
@@ -17678,8 +17678,11 @@ mod tests {
         // test lane: the seeded slot document names its
         // wallpaper file three more times and its
         // settings document once more (+4), no catalog
-        // row added.
-        assert_eq!(checked, 7393, "key-shaped literal sites scanned");
+        // row added. 7394 at the orders reset and
+        // settings seed lane: the relink seed test
+        // names its settings document once more (+1),
+        // no catalog row added.
+        assert_eq!(checked, 7394, "key-shaped literal sites scanned");
     }
 
     #[test]
