@@ -2068,6 +2068,15 @@ impl Ids {
         self.chats.get(jid).copied()
     }
 
+    /// The id a message already holds, if any: the
+    /// `known_chat` rule for a removal report, so a
+    /// stray delete-for-me behind the `LoggedOut`
+    /// mints no fresh id just to announce a deletion
+    /// no surface can hold.
+    fn known_message(&self, chat_jid: &str, message_id: &str) -> Option<MessageId> {
+        self.messages.get(&(chat_jid.to_owned(), message_id.to_owned())).copied()
+    }
+
     fn chat(&mut self, jid: &str) -> ChatId {
         if let Some(id) = self.chats.get(jid) {
             return *id;
@@ -5163,16 +5172,25 @@ impl LiveBackend {
                 let parked = self.drafts.remove(&chat_jid).is_some();
                 let restored =
                     self.restored_drafts.remove(&draft_document_key(&chat_jid)).is_some();
-                if parked || restored {
+                // Behind the `LoggedOut` the in-memory
+                // cleanup below still runs whole, but no
+                // persisted state moves: the draft
+                // document and the archive row belong to
+                // the next session's seed, and the egui
+                // session this stray belonged to is
+                // already discarded whole.
+                if (parked || restored) && !self.logged_out {
                     self.persist_drafts(false);
                 }
                 self.pending_leave.remove(&chat_jid);
                 // The archive row and its messages leave
                 // with the chat, or the roster seed would
                 // resurrect a deleted chat at restart.
-                self.flush_archive_writes();
-                if let Some(delete_chat) = &self.archive_delete_chat {
-                    delete_chat(&chat_jid);
+                if !self.logged_out {
+                    self.flush_archive_writes();
+                    if let Some(delete_chat) = &self.archive_delete_chat {
+                        delete_chat(&chat_jid);
+                    }
                 }
                 self.chats.remove(&chat_jid);
                 // The chat's messages leave the mirror
@@ -5852,22 +5870,44 @@ impl LiveBackend {
                 // row with the mirror row, or the
                 // restart page-in resurrects a message
                 // deleted for me on another device.
-                self.archive_delete_message(&chat_jid, &message_id);
+                // Behind the `LoggedOut` the archive
+                // callback stays uncalled, nothing
+                // announces to the reset surface, and no
+                // fresh id mints: the archive row is the
+                // next session's seed and the egui
+                // session this stray belonged to is
+                // already discarded whole. The mirror
+                // cleanup still runs, and a receipt
+                // history a known id holds still leaves
+                // with it.
+                if !self.logged_out {
+                    self.archive_delete_message(&chat_jid, &message_id);
+                }
                 pop_pending(
                     &mut self.pending_delete_for_me,
                     &(chat_jid.clone(), message_id.clone()),
                 );
-                let id = self.ids().message(&chat_jid, &message_id);
+                let id = if self.logged_out {
+                    self.ids().known_message(&chat_jid, &message_id)
+                } else {
+                    Some(self.ids().message(&chat_jid, &message_id))
+                };
                 self.messages.remove(&(chat_jid.clone(), message_id.clone()));
                 self.message_meta.remove(&(chat_jid.clone(), message_id));
                 self.clear_preview_if_cache_empty(&chat_jid);
-                crate::msginfo::forget_receipt(
-                    &mut self.receipt_log,
-                    &mut self.receipt_log_order,
-                    id,
-                );
-                let chat_id = self.ids().chat(&chat_jid);
-                self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
+                if let Some(id) = id {
+                    crate::msginfo::forget_receipt(
+                        &mut self.receipt_log,
+                        &mut self.receipt_log_order,
+                        id,
+                    );
+                }
+                if !self.logged_out {
+                    if let Some(id) = id {
+                        let chat_id = self.ids().chat(&chat_jid);
+                        self.pending.push(PortEvent::MessageDeleted { chat_id, message_id: id });
+                    }
+                }
             }
             WireEvent::MuteChanged { chat_jid, muted, mute_until } => {
                 self.adopt_chat_mute(&chat_jid, muted, mute_until);
@@ -12045,6 +12085,17 @@ impl LiveBackend {
     }
 
     fn apply_privacy(&mut self, state: BTreeMap<String, String>) {
+        // Between log-out and the relink no session
+        // stands to adopt into, the egui teardown rule:
+        // the reset cleared the audience, the privacy
+        // mirrors and the fetch-once mark, so a stray
+        // state landing behind the `LoggedOut` adopts
+        // nothing, announces nothing, persists no
+        // settings change, and leaves the fresh
+        // session's own ask unspent.
+        if self.logged_out {
+            return;
+        }
         // The status audience rides this map in its own
         // keys (an app-state record, not a privacy-IQ
         // category): adopt it when present, resolved to
@@ -12077,8 +12128,7 @@ impl LiveBackend {
             });
             self.status_privacy_asked = true;
             self.pending.push(PortEvent::StatusAudienceChanged);
-        } else if !self.logged_out
-            && !self.status_privacy_asked
+        } else if !self.status_privacy_asked
             && self.send(WireCommand::FetchStatusPrivacy).is_ok()
         {
             // The fetch-once mark stands only when the
@@ -23404,6 +23454,137 @@ mod tests {
             live.chat_id_for_jid(DM),
             Some(ChatId(chat_id.0 + 1)),
             "the id sequence skips nothing for the strays"
+        );
+    }
+
+    #[test]
+    fn stray_privacy_state_after_log_out_adopts_nothing_and_relink_adopts() {
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let _ = cmd_rx.try_iter().count();
+        let last_seen = live.settings.last_seen_privacy;
+        let read_receipts = live.settings.read_receipts;
+        let state = || {
+            let mut state = BTreeMap::new();
+            state.insert("statusprivacy".to_owned(), "except".to_owned());
+            state.insert("statusprivacy_list".to_owned(), "999@lid".to_owned());
+            state.insert("statusprivacy_share_fb".to_owned(), "true".to_owned());
+            state.insert("last".to_owned(), "none".to_owned());
+            state.insert("readreceipts".to_owned(), "none".to_owned());
+            state.insert("profile".to_owned(), "contact_blacklist".to_owned());
+            state.insert("profile_exceptions".to_owned(), "999@lid".to_owned());
+            state
+        };
+        // A privacy state for the ended account lands
+        // late, after the reset cleared the audience
+        // and the mirrors: it adopts nothing, spends
+        // no fetch-once mark, moves no setting, and
+        // announces nothing to the reset surface.
+        live.apply_wire_event(WireEvent::PrivacyState(state()));
+        assert!(live.drain_events().is_empty(), "stray privacy announces nothing");
+        assert!(live.status_audience.is_none(), "stray privacy files no audience");
+        assert!(!live.status_privacy_asked, "stray privacy spends no fetch-once mark");
+        assert!(live.privacy.is_empty(), "stray privacy adopts no values");
+        assert!(live.privacy_exceptions.is_empty(), "stray privacy adopts no exceptions");
+        assert_eq!(live.settings.last_seen_privacy, last_seen, "no setting moves");
+        assert_eq!(live.settings.read_receipts, read_receipts, "no setting moves");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray privacy dispatches nothing");
+        // The same state after the relink adopts whole,
+        // exactly as if the stray never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::PrivacyState(state()));
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::StatusAudienceChanged), "{events:?}");
+        assert!(events.contains(&PortEvent::PrivacyChanged), "{events:?}");
+        let record = live.status_audience().unwrap();
+        assert_eq!(record.mode, StatusAudienceMode::Except);
+        assert!(record.share_facebook);
+        assert!(live.status_privacy_asked, "the relinked adoption spends the mark");
+        assert_eq!(live.privacy.get("last").map(String::as_str), Some("none"));
+        assert_eq!(live.settings.last_seen_privacy, Privacy::Nobody);
+    }
+
+    #[test]
+    fn stray_archive_deletes_after_log_out_touch_no_archive_and_relink_deletes() {
+        let deleted_chats = Arc::new(Mutex::new(Vec::new()));
+        let deleted_messages = Arc::new(Mutex::new(Vec::new()));
+        let chat_sink = deleted_chats.clone();
+        let message_sink = deleted_messages.clone();
+        let access = ArchiveAccess {
+            delete_chat: Arc::new(move |chat_jid| {
+                chat_sink.lock().unwrap().push(chat_jid.to_owned());
+            }),
+            delete_message: Arc::new(move |chat_jid, message_id| {
+                message_sink
+                    .lock()
+                    .unwrap()
+                    .push((chat_jid.to_owned(), message_id.to_owned()));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // Both archive-delete reports for the ended
+        // account land late: neither callback fires
+        // against the next session's seed, nothing
+        // announces, and no fresh id mints.
+        live.apply_wire_event(WireEvent::MessageDeletedForMe {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        assert!(live.drain_events().is_empty(), "stray deletes announce nothing");
+        assert!(deleted_messages.lock().unwrap().is_empty(), "no archive message delete");
+        assert!(deleted_chats.lock().unwrap().is_empty(), "no archive chat delete");
+        assert!(live.ids().chats.is_empty(), "stray deletes intern no chat");
+        assert!(live.ids().messages.is_empty(), "stray deletes intern no message");
+        // The same reports after the relink settle in
+        // the archive and announce, exactly as if the
+        // strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_400,
+            false,
+        )));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::MessageDeletedForMe {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+        });
+        let events = live.drain_events();
+        assert!(
+            events.iter().any(|event| matches!(event, PortEvent::MessageDeleted { .. })),
+            "the relinked delete announces: {events:?}"
+        );
+        assert_eq!(
+            deleted_messages.lock().unwrap().as_slice(),
+            [(DM.to_owned(), "m1".to_owned())],
+            "the relinked delete reaches the archive"
+        );
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: DM.to_owned() });
+        let events = live.drain_events();
+        assert!(
+            events.iter().any(|event| matches!(event, PortEvent::ChatDeleted(_))),
+            "the relinked chat delete announces: {events:?}"
+        );
+        assert_eq!(
+            deleted_chats.lock().unwrap().as_slice(),
+            [DM.to_owned()],
+            "the relinked chat delete reaches the archive"
         );
     }
 
