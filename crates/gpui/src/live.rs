@@ -1359,10 +1359,7 @@ fn is_jid_shaped(text: &str) -> bool {
     };
     !user.is_empty()
         && !text.chars().any(char::is_whitespace)
-        && matches!(
-            server,
-            "s.whatsapp.net" | "lid" | "g.us" | "newsletter" | "broadcast"
-        )
+        && matches!(server, "s.whatsapp.net" | "lid" | "g.us" | "newsletter" | "broadcast")
 }
 
 /// A sender name as it may paint, or `None` when the
@@ -1419,13 +1416,18 @@ fn person_label(roster_name: Option<&str>, backend_name: &str, address: &str) ->
 /// enough to mask, the egui local form; shorter or
 /// non-digit strings mask to nothing.
 fn masked_digits(user: &str) -> Option<String> {
-    (user.len() >= 7 && user.bytes().all(|byte| byte.is_ascii_digit())).then(|| {
-        format!(
-            "{} \u{2022}\u{2022}\u{2022} {}",
-            &user[..3],
-            &user[user.len() - 4..]
-        )
-    })
+    (user.len() >= 7 && user.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| format!("{} \u{2022}\u{2022}\u{2022} {}", &user[..3], &user[user.len() - 4..]))
+}
+
+/// The label for a chat the roster has not named (or
+/// named with an empty title): the address resolved
+/// through the person seam, so a direct chat paints
+/// its formatted number, a LID chat its masked
+/// identifier, and a group or channel the unknown
+/// label. Never the raw JID.
+fn chat_address_label(jid: &str) -> String {
+    person_label(None, "", jid)
 }
 
 /// Whether a name already stands in the local masked
@@ -1453,11 +1455,7 @@ fn is_masked_local(name: &str) -> bool {
 /// is its peer and stands in. A name that arrived as a
 /// raw JID resolves through that address, never
 /// verbatim.
-fn sender_display_name(
-    name: Option<&str>,
-    sender_jid: Option<&str>,
-    chat_jid: &str,
-) -> String {
+fn sender_display_name(name: Option<&str>, sender_jid: Option<&str>, chat_jid: &str) -> String {
     if let Some(name) = name.and_then(usable_sender_name) {
         return name.to_owned();
     }
@@ -3794,10 +3792,10 @@ impl LiveBackend {
                 let cached = self.messages.get(&(hit.chat_jid.clone(), hit.message_id.clone()));
                 SearchHit {
                     chat_id,
-                    chat_name: self
-                        .chats
-                        .get(&hit.chat_jid)
-                        .map_or_else(|| hit.chat_jid.clone(), |entry| entry.chat.name.clone()),
+                    chat_name: self.chats.get(&hit.chat_jid).map_or_else(
+                        || chat_address_label(&hit.chat_jid),
+                        |entry| entry.chat.name.clone(),
+                    ),
                     message: Message {
                         id: message_id,
                         chat_id,
@@ -8556,7 +8554,11 @@ impl LiveBackend {
         let mut entry = ChatEntry {
             chat: Chat {
                 id,
-                name: if live.title.is_empty() { live.jid.clone() } else { live.title },
+                name: if live.title.is_empty() {
+                    chat_address_label(&live.jid)
+                } else {
+                    live.title
+                },
                 // The wire kind whole: channel and
                 // broadcast rows keep their own kind, and
                 // a channel's facts also live in the
@@ -9090,14 +9092,16 @@ impl LiveBackend {
                 .as_deref()
                 .map(|name| sender_display_name(Some(name), None, &live.chat_jid))
                 .or_else(|| {
-                comment_parent
-                    .filter(|_| live.quoted_body.is_none())
-                    .and_then(|parent| self.messages.values().find(|message| message.id == parent))
-                    .map(|parent| match &parent.sender {
-                        Sender::Me => "You".to_owned(),
-                        Sender::Other(name) => name.clone(),
-                    })
-            }),
+                    comment_parent
+                        .filter(|_| live.quoted_body.is_none())
+                        .and_then(|parent| {
+                            self.messages.values().find(|message| message.id == parent)
+                        })
+                        .map(|parent| match &parent.sender {
+                            Sender::Me => "You".to_owned(),
+                            Sender::Other(name) => name.clone(),
+                        })
+                }),
             // A loaded original that stands deleted or
             // view-once states no excerpt here; the bubble
             // paints its sealed-safe preview instead. An
@@ -14140,10 +14144,10 @@ impl BackendPort for LiveBackend {
                 let (kind, body) = message_kind_and_body(&live);
                 hits.push(SearchHit {
                     chat_id,
-                    chat_name: self
-                        .chats
-                        .get(&live.chat_jid)
-                        .map_or_else(|| live.chat_jid.clone(), |entry| entry.chat.name.clone()),
+                    chat_name: self.chats.get(&live.chat_jid).map_or_else(
+                        || chat_address_label(&live.chat_jid),
+                        |entry| entry.chat.name.clone(),
+                    ),
                     message: Message {
                         id: message_id,
                         chat_id,
@@ -17498,27 +17502,14 @@ mod tests {
         // A resolved name stands whole, saved and
         // push-marker forms alike, and a formatted
         // number is already the native label.
-        assert_eq!(
-            sender_display_name(Some("Sarah Miller"), Some(phone), group),
-            "Sarah Miller"
-        );
-        assert_eq!(
-            sender_display_name(Some("~Ben Carter"), Some(phone), group),
-            "~Ben Carter"
-        );
-        assert_eq!(
-            sender_display_name(Some("+15551234567"), Some(phone), group),
-            "+15551234567"
-        );
+        assert_eq!(sender_display_name(Some("Sarah Miller"), Some(phone), group), "Sarah Miller");
+        assert_eq!(sender_display_name(Some("~Ben Carter"), Some(phone), group), "~Ben Carter");
+        assert_eq!(sender_display_name(Some("+15551234567"), Some(phone), group), "+15551234567");
         // Blank, whitespace, and a lone marker name
         // nobody: the sender address resolves instead,
         // phone formatted and LID masked.
         for blank in [None, Some(""), Some("   "), Some("~"), Some("~  ")] {
-            assert_eq!(
-                sender_display_name(blank, Some(phone), group),
-                "+15551234567",
-                "{blank:?}"
-            );
+            assert_eq!(sender_display_name(blank, Some(phone), group), "+15551234567", "{blank:?}");
             assert_eq!(
                 sender_display_name(blank, Some(lid), group),
                 "123 \u{2022}\u{2022}\u{2022} 2345",
@@ -17529,10 +17520,7 @@ mod tests {
         // its address, never verbatim; archived raw
         // digits mask in place; a settled masked form
         // stands as minted.
-        assert_eq!(
-            sender_display_name(Some(phone), None, group),
-            "+15551234567"
-        );
+        assert_eq!(sender_display_name(Some(phone), None, group), "+15551234567");
         assert_eq!(
             sender_display_name(Some(lid), None, group),
             "123 \u{2022}\u{2022}\u{2022} 2345"
@@ -17556,10 +17544,7 @@ mod tests {
         assert_eq!(sender_display_name(None, None, group), "Unknown");
         assert_eq!(sender_display_name(Some(""), None, group), "Unknown");
         assert_eq!(sender_display_name(None, None, phone), "+15551234567");
-        assert_eq!(
-            sender_display_name(None, None, lid),
-            "123 \u{2022}\u{2022}\u{2022} 2345"
-        );
+        assert_eq!(sender_display_name(None, None, lid), "123 \u{2022}\u{2022}\u{2022} 2345");
         // The receipt and member label seam holds the
         // same line: a JID-shaped or blank name falls
         // through to the address, and a non-person
@@ -17569,6 +17554,113 @@ mod tests {
         assert_eq!(person_label(None, "  ", group), "Unknown");
         assert_eq!(person_label(None, "", "0@s.whatsapp.net"), "Unknown");
         assert_eq!(person_label(Some("Sarah Miller"), "", phone), "Sarah Miller");
+    }
+
+    #[test]
+    fn chat_name_fallback_never_paints_a_raw_jid() {
+        let phone = "15551234567@s.whatsapp.net";
+        let lid = "123456789012345@lid";
+        // An empty title resolves from the address: the
+        // formatted number for a direct chat, the masked
+        // identifier for a LID, the unknown label for a
+        // group or channel. A real title stands whole.
+        let (mut live, _cmd_rx) = manual();
+        for (jid, kind) in [
+            (phone, LiveChatKind::Dm),
+            (lid, LiveChatKind::Dm),
+            (GROUP, LiveChatKind::Group),
+            (CHANNEL, LiveChatKind::Channel),
+        ] {
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(jid, "", kind, 1_700_000_300)));
+        }
+        let roster_name = |live: &LiveBackend, jid: &str| live.chats[jid].chat.name.clone();
+        assert_eq!(roster_name(&live, phone), "+15551234567");
+        assert_eq!(roster_name(&live, lid), "123 \u{2022}\u{2022}\u{2022} 2345");
+        assert_eq!(roster_name(&live, GROUP), "Unknown");
+        assert_eq!(roster_name(&live, CHANNEL), "Unknown");
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_400,
+        )));
+        assert_eq!(roster_name(&live, DM), "Sarah Miller");
+        assert_eq!(roster_name(&live, GROUP), "Studio");
+
+        // Search hits in chats the roster has not named
+        // resolve the same way; a roster name stands.
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let hit = |chat_jid: &str, body: &str, timestamp: i64| ArchiveHit {
+            chat_jid: chat_jid.to_owned(),
+            message_id: body.to_owned(),
+            sender: "Mike".to_owned(),
+            body: body.to_owned(),
+            timestamp,
+            from_me: false,
+        };
+        let live = live.with_search(Arc::new(move |_query, _limit| {
+            Ok(vec![
+                hit(CHANNEL, "channel words", 1_700_001_400),
+                hit(GROUP, "group words", 1_700_001_300),
+                hit(lid, "lid words", 1_700_001_200),
+                hit(phone, "phone words", 1_700_001_100),
+                hit(DM, "known words", 1_700_001_000),
+            ])
+        }));
+        let hits = live.search_messages("words");
+        let search_name = |body: &str| {
+            hits.iter().find(|hit| hit.message.body == body).unwrap().chat_name.clone()
+        };
+        assert_eq!(search_name("known words"), "Sarah Miller");
+        assert_eq!(search_name("phone words"), "+15551234567");
+        assert_eq!(search_name("lid words"), "123 \u{2022}\u{2022}\u{2022} 2345");
+        assert_eq!(search_name("group words"), "Unknown");
+        assert_eq!(search_name("channel words"), "Unknown");
+
+        // Starred rows in unnamed chats resolve the same
+        // way; a roster name stands.
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let access = ArchiveAccess {
+            starred: Arc::new(move || {
+                let row = |chat_jid: &str, body: &str, timestamp: i64| {
+                    (
+                        LiveMessage::text(
+                            body,
+                            chat_jid,
+                            Some("Mike".to_owned()),
+                            body,
+                            timestamp,
+                            false,
+                        ),
+                        8,
+                    )
+                };
+                Ok(vec![
+                    row(CHANNEL, "channel star", 1_700_001_400),
+                    row(GROUP, "group star", 1_700_001_300),
+                    row(lid, "lid star", 1_700_001_200),
+                    row(phone, "phone star", 1_700_001_100),
+                    row(DM, "known star", 1_700_001_000),
+                ])
+            }),
+            ..archive_access()
+        };
+        let live = live.with_archive(access);
+        let starred = live.starred_messages();
+        let starred_name = |body: &str| {
+            starred.iter().find(|hit| hit.message.body == body).unwrap().chat_name.clone()
+        };
+        assert_eq!(starred_name("known star"), "Sarah Miller");
+        assert_eq!(starred_name("phone star"), "+15551234567");
+        assert_eq!(starred_name("lid star"), "123 \u{2022}\u{2022}\u{2022} 2345");
+        assert_eq!(starred_name("group star"), "Unknown");
+        assert_eq!(starred_name("channel star"), "Unknown");
     }
 
     #[test]
@@ -25994,8 +26086,9 @@ mod tests {
         assert_eq!(hits[0].chat_id, chat_id);
         assert_eq!(hits[0].chat_name, "Sarah Miller");
         // A chat the roster has not named yet still gets a
-        // stable id and its JID as the honest name.
-        assert_eq!(hits[1].chat_name, GROUP);
+        // stable id, and its name resolves from the
+        // address instead of painting the raw JID.
+        assert_eq!(hits[1].chat_name, "Unknown");
         let again = live.search_messages("notes");
         assert_eq!(again[1].chat_id, hits[1].chat_id);
         assert_eq!(again[1].message.id, hits[1].message.id);
