@@ -146,11 +146,12 @@ pub(super) fn participant_refusals(
 /// not say, so both file `0` rather than inventing a value.
 /// A filed `0` in such a non-history upsert is not proof
 /// the timer is off (an explicit expiration of `0` files
-/// the same value as an unreported timer); the app keeps
-/// the timer it already knows across it, while a history
-/// upsert filing `0` clears the known timer, and outside
-/// that history seed an authoritative off arrives through
-/// [`BackendEvent::DisappearingChanged`].
+/// the same value as an unreported timer); both app merges
+/// keep the timer they already know across it. They diverge
+/// on a history upsert filing `0`, which clears the known
+/// timer in the GPUI merge and keeps it in the egui merge,
+/// and outside that GPUI history seed an authoritative off
+/// arrives through [`BackendEvent::DisappearingChanged`].
 pub(super) fn group_ephemeral_secs(
     ephemeral: Option<&whatsapp_rust::GroupEphemeralSettings>,
 ) -> u32 {

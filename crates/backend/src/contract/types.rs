@@ -1012,19 +1012,21 @@ pub struct LiveChat {
     /// timer from the wire: a message arrival, a channel row
     /// and a direct-chat row file `0`, and so does group
     /// metadata whose ephemeral node was absent or empty,
-    /// where the response simply did not say. The merge
-    /// therefore splits on `from_history`: a non-history
+    /// where the response simply did not say. A non-history
     /// upsert filing `0` is not proof the timer is off (an
     /// explicit expiration of `0` files the same value as an
-    /// unreported timer), so the app keeps the timer it
-    /// already knows across it, while a history upsert
-    /// carries the payload's timer whole, so its `0`,
-    /// explicit or from a payload with no expiration, clears
-    /// the known timer. Only a reported nonzero expiration,
-    /// the archive, a history upsert, and
+    /// unreported timer), so both app merges keep the timer
+    /// they already know across it. The merges diverge on a
+    /// history upsert, which carries the payload's timer
+    /// whole: the GPUI merge takes its `0`, explicit or from
+    /// a payload with no expiration, as clearing the known
+    /// timer, while the egui merge keeps the known timer
+    /// across any upsert filing `0`, history included. Of
+    /// the reported standings, only a nonzero expiration,
+    /// the archive, a GPUI history upsert, and
     /// [`BackendEvent::DisappearingChanged`] move the timer,
     /// and only `DisappearingChanged` reports an
-    /// authoritative off outside that history seed.
+    /// authoritative off outside that GPUI history seed.
     pub ephemeral_secs: u32,
     /// Muted (notifications silenced), as persisted in the
     /// archive. Like the timer, a message-arrival upsert does
