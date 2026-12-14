@@ -22307,3 +22307,42 @@ colors the egui table marks unverified, the native seed
 assignment rule, a live profile photo end to end, and
 color emoji pixels on a real device in a GPU window. The
 parity map avatar and emoji items stand unchecked.
+
+## Icons lane: settings inventory matches the settings pages
+
+The WDS and Material audit found the path tables sound:
+the ten WDS stems match the egui generated table state
+for state, every Material name matches the egui glyph
+table, and the 106 subset outlines in the generated
+path table reproduce the bundled subset fonts glyph for
+glyph in both fill states. One gap stood in the settings
+subset: the settings surface inventory missed five marks
+both settings shells draw (the advanced row gear, the
+notification category chat bubble, the blocked list add
+action, the custom theme send action and the dropdown
+chevron) and claimed a shield no settings page in either
+shell draws. Independent criticism then caught the
+inventory still short of the whole settings surface: the
+GPUI settings page also draws contrast, database, search,
+edit and more. The inventory now names all forty marks
+the two shells draw (thirty-nine from the GPUI page plus
+the egui left chevron; the egui pointing hand has no
+GPUI mark yet), and a test pins the list whole and
+checks every mark paints paths in both states. The module notes
+also counted ten glyphs outside the bundled subset fonts;
+the count is twelve, the settings contrast, database and
+history trio included, and the notes now say so. The
+Communities mark was not touched. No i18n string or
+lookup site was added, so the pin delta is zero. Lane
+gate once on a fresh Upstash box (folk-gpui-icons15,
+enhanced-panda-76742, rust large aarch64, https clone of
+the pushed branch, system link libraries and cmake
+installed on the box, paused after; the assigned box
+folk-upstash-61 refused resume twice): fmt `--all
+--check` exit 0, clippy `-p gpui-app --all-targets -- -D
+warnings` exit 0, `cargo test -p gpui-app` 1142 passed
+and 0 failed. Still UNVERIFIED: the twelve upstream-only
+outlines against a freshly extracted official variable
+font, every icon painted in a real GPU window, and the
+per-surface path audit against WhatsApp Web. The parity
+map icons item stands unchecked.

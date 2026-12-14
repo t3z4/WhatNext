@@ -7,8 +7,9 @@
 //! (`crates/ui-kit/assets/fonts/material-symbols.ttf`, FILL 0,
 //! and `material-symbols-filled.ttf`, FILL 1; GRAD 0, opsz 24,
 //! wght 500, built by `packaging/material-icons.py` from
-//! google/material-design-icons). The last ten rows (the
-//! emoji category and ten-second seek set, not in the subset
+//! google/material-design-icons). The last twelve rows (the
+//! settings contrast, database and history trio, the emoji
+//! category and the ten-second seek set, not in the subset
 //! yet) were extracted by the identical route from the
 //! official variable font that script downloads, pinned to
 //! the same axes, with codepoints read from its shipped
