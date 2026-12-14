@@ -25372,12 +25372,13 @@ impl Shell {
             return;
         }
 
-        // A pointer-opened menu with no highlight leaves
-        // Tab, Shift+Tab, Home and End to the surface
-        // behind it, the egui menu rule: the menu state
-        // answers None for those keys and the press
-        // falls through to the chat-list walk and the
-        // focus registry below instead of being held.
+        // A pointer-opened menu with no row or strip
+        // highlight leaves Tab, Shift+Tab, Home and End
+        // to the surface behind it, the egui menu rule:
+        // the menu state answers None for those keys
+        // and the press falls through to the chat-list
+        // walk and the focus registry below instead of
+        // being held.
         let mut menu_fallthrough = false;
         let menu = if top_layer == Some(EscapeLayer::Menu) { self.menu } else { None };
         if let Some(kind) = menu {
@@ -25508,7 +25509,7 @@ impl Shell {
                     primitives::MenuOutcome::None => {}
                 }
                 self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
-                if menu_none_falls_through(nav, outcome) {
+                if menu_none_falls_through(nav, outcome, self.strip_highlight) {
                     menu_fallthrough = true;
                 } else {
                     cx.stop_propagation();
@@ -32926,14 +32927,24 @@ fn text_target_answers(
 /// Whether a menu press the menu state left untouched
 /// falls through to the surface behind the menu. Only
 /// Tab, Shift+Tab, Home and End do, and only on a
-/// `None` outcome, which the menu state answers while
-/// no highlight stands: those keys keep their surface
+/// `None` outcome with no row or strip highlight
+/// standing: the menu state answers `None` while no
+/// row highlight stands, but the reaction strip keeps
+/// its own highlight over a message menu, and while
+/// that wash stands the press stays with the menu
+/// instead of walking the surface behind it. With no
+/// highlight at all those keys keep their surface
 /// meaning behind a pointer-opened menu, the egui
 /// `menus_nav` rule. Every other untouched press
 /// stays held, Enter with no highlight and Right on a
 /// standing highlight, the submenu key, included.
-fn menu_none_falls_through(nav: NavKey, outcome: primitives::MenuOutcome) -> bool {
+fn menu_none_falls_through(
+    nav: NavKey,
+    outcome: primitives::MenuOutcome,
+    strip_highlight: Option<usize>,
+) -> bool {
     outcome == primitives::MenuOutcome::None
+        && strip_highlight.is_none()
         && matches!(nav, NavKey::Tab | NavKey::BackTab | NavKey::Home | NavKey::End)
 }
 
@@ -44032,14 +44043,28 @@ mod tests {
         use primitives::MenuOutcome;
         // Tab, Shift+Tab, Home and End the menu state
         // left untouched keep their surface meaning
-        // behind a pointer-opened menu.
+        // behind a pointer-opened menu with no row or
+        // strip highlight standing.
         for nav in [NavKey::Tab, NavKey::BackTab, NavKey::Home, NavKey::End] {
-            assert!(menu_none_falls_through(nav, MenuOutcome::None), "{nav:?} must fall through");
-            // Once a highlight stands the menu answers
-            // the same keys itself and holds the press.
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Highlighted));
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Picked(0)));
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Closed));
+            assert!(
+                menu_none_falls_through(nav, MenuOutcome::None, None),
+                "{nav:?} must fall through"
+            );
+            // Once a row highlight stands the menu
+            // answers the same keys itself and holds
+            // the press.
+            assert!(!menu_none_falls_through(nav, MenuOutcome::Highlighted, None));
+            assert!(!menu_none_falls_through(nav, MenuOutcome::Picked(0), None));
+            assert!(!menu_none_falls_through(nav, MenuOutcome::Closed, None));
+            // A standing reaction strip highlight holds
+            // the press too, even though the menu state
+            // still answers None with no row highlighted:
+            // focus never walks the surface behind the
+            // washed strip.
+            assert!(
+                !menu_none_falls_through(nav, MenuOutcome::None, Some(0)),
+                "{nav:?} must hold while the strip highlight stands"
+            );
         }
         // Every other untouched press stays held:
         // Enter with no highlight, Right on a standing
@@ -44056,7 +44081,7 @@ mod tests {
             NavKey::Escape,
             NavKey::Char('a'),
         ] {
-            assert!(!menu_none_falls_through(nav, MenuOutcome::None), "{nav:?} must hold");
+            assert!(!menu_none_falls_through(nav, MenuOutcome::None, None), "{nav:?} must hold");
         }
     }
 
