@@ -330,10 +330,6 @@ fn looks_like_font(bytes: &[u8]) -> bool {
     matches!(bytes.get(0..4), Some([0x00, 0x01, 0x00, 0x00] | b"true" | b"OTTO" | b"ttcf"))
 }
 
-/// True when the bytes carry a color glyph table:
-/// CBDT/CBLC (Noto), sbix (Apple), SVG, or COLR with CPAL
-/// (Segoe, Twemoji). Monochrome files have none. Only
-/// tags are read; painting stays UNVERIFIED (module note).
 /// The byte range `len` long starting `delta` past
 /// `offset`, or `None` when that arithmetic overflows.
 /// Face offsets come from the file as u32 values, so on
@@ -348,6 +344,10 @@ fn checked_range(offset: usize, delta: usize, len: usize) -> Option<std::ops::Ra
     Some(start..start.checked_add(len)?)
 }
 
+/// True when the bytes carry a color glyph table:
+/// CBDT/CBLC (Noto), sbix (Apple), SVG, or COLR with CPAL
+/// (Segoe, Twemoji). Monochrome files have none. Only
+/// tags are read; painting stays UNVERIFIED (module note).
 fn has_color_glyph_tables(bytes: &[u8]) -> bool {
     fn face_has_color(bytes: &[u8], offset: usize) -> bool {
         let Some(count) = checked_range(offset, 4, 2)
@@ -681,6 +681,23 @@ mod tests {
         collection.extend_from_slice(&[0; 4]);
         collection.extend_from_slice(&1u32.to_be_bytes());
         collection.extend_from_slice(&16u32.to_be_bytes());
+        collection.extend_from_slice(&face_with_tags(&[b"sbix"]));
+        assert!(has_color_glyph_tables(&collection));
+    }
+
+    #[test]
+    fn collection_passes_when_a_later_face_has_color_tables() {
+        // The first face offset is hostile, at the u32
+        // ceiling, and must reject that face alone. The
+        // second face is valid and carries a color table,
+        // so the collection as a whole still passes: faces
+        // are judged with `any`, not by the first entry.
+        let mut collection = b"ttcf".to_vec();
+        collection.extend_from_slice(&[0; 4]);
+        collection.extend_from_slice(&2u32.to_be_bytes());
+        collection.extend_from_slice(&u32::MAX.to_be_bytes());
+        // Header is 12 bytes plus two 4 byte face offsets.
+        collection.extend_from_slice(&20u32.to_be_bytes());
         collection.extend_from_slice(&face_with_tags(&[b"sbix"]));
         assert!(has_color_glyph_tables(&collection));
     }
