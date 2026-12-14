@@ -37,9 +37,16 @@
 //! largest first, and clears alone. The single-file
 //! clear re-checks the file on disk first, so a stale
 //! row never deletes a smaller file that took the name.
+//! Every clear verifies its result the same way: bytes
+//! are only claimed for a file measured before removal
+//! and confirmed gone after it, and a large row only
+//! clears the exact name and byte count it reviewed,
+//! so odd names (a colon, bytes that are not UTF-8)
+//! neither vanish from the list nor clear a neighbour.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
 
 /// The two roots the accounting reads: the data
 /// directory (shared media folders) and this account
@@ -78,11 +85,15 @@ pub const LARGE_MEDIA_THRESHOLD_BYTES: u64 = 5 * 1024 * 1024;
 /// single-item clear takes. The name is the plain file
 /// name inside its folder, never a path: the clear
 /// joins it back onto the folder it came from and
-/// refuses anything else.
+/// refuses anything else. It stays an `OsString` so a
+/// name that is not UTF-8 reviews and clears as itself;
+/// a lossy rendering is for painting only and must
+/// never be joined back onto the folder, where it
+/// would miss the file or hit a different one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LargeMediaFile {
-    /// Plain file name inside the folder.
-    pub name: String,
+    /// Plain file name inside the folder, exact bytes.
+    pub name: OsString,
     /// Bytes the file held at measure time.
     pub bytes: u64,
     /// Chat user part from the stem, when the name
@@ -210,21 +221,29 @@ impl StorageRoots {
 
     /// Removes one reviewed large file, and only that
     /// file. The row is a claim about a past measure,
-    /// so the file on disk must still stand as the row
-    /// says: a plain name directly inside its folder, a
-    /// regular file, still over the threshold, still
+    /// so the file on disk must still stand exactly as
+    /// the row says: one plain name component directly
+    /// inside its folder (a colon or a backslash inside
+    /// that component is a legal name on the platforms
+    /// that allow it and clears like any other), a
+    /// regular file, still over the threshold, holding
+    /// the reviewed byte count to the byte, and still
     /// carrying the same stem user part. Anything else
-    /// (a name with a path in it, a symlink, a smaller
-    /// file that took the name, a file already gone)
-    /// removes nothing and answers false; the next
-    /// measure paints what stands.
+    /// (a name with a path in it, a symlink, a file of
+    /// any other size that took the name, a file
+    /// already gone) removes nothing and answers
+    /// false; the next measure paints what stands. A
+    /// true answer means the file was confirmed gone
+    /// after removal, so the reviewed bytes are the
+    /// bytes actually freed.
     #[must_use]
     pub fn clear_large_media(&self, file: &LargeMediaFile) -> bool {
-        if file.name.is_empty()
-            || file.name.contains(['/', '\\', ':'])
-            || file.name == "."
-            || file.name == ".."
-        {
+        let mut components = Path::new(&file.name).components();
+        let plain = matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(name)), None) if name == file.name.as_os_str()
+        );
+        if !plain {
             return false;
         }
         let dir = if file.in_video_cache { self.video_cache_dir() } else { self.downloads_dir() };
@@ -232,13 +251,15 @@ impl StorageRoots {
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
             return false;
         };
+        let stem_user = file.name.to_str().and_then(stem_user_part).map(str::to_owned);
         if !meta.is_file()
             || meta.len() <= LARGE_MEDIA_THRESHOLD_BYTES
-            || stem_user_part(&file.name).map(str::to_owned) != file.user_part
+            || meta.len() != file.bytes
+            || stem_user != file.user_part
         {
             return false;
         }
-        std::fs::remove_file(&path).is_ok()
+        matches!(remove_verified(&path), Removal::Removed)
     }
 }
 
@@ -327,10 +348,23 @@ fn measure_media_dir(
         if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
         }
-        let len = entry.metadata().map_or(0, |meta| meta.len());
+        // A file whose size cannot be read is skipped
+        // whole: counting it as zero bytes would fold a
+        // phantom row into a chat and understate the
+        // folder, and the next measure retries it.
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let len = meta.len();
         total += len;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let user = stem_user_part(&name).map(str::to_owned);
+        let name = entry.file_name();
+        // Only a UTF-8 name can carry the stem contract
+        // (an ASCII user part and message id), so a name
+        // that is not UTF-8 is a loose file: it counts,
+        // it reviews when large under its exact name,
+        // and it is never folded into a chat by a lossy
+        // rendering.
+        let user = name.to_str().and_then(stem_user_part).map(str::to_owned);
         if let Some(user) = &user {
             let row = per_chat.entry(user.clone()).or_insert_with(|| ChatMediaUsage {
                 user_part: user.clone(),
@@ -347,22 +381,71 @@ fn measure_media_dir(
     total
 }
 
+/// What one verified removal actually did.
+enum Removal {
+    /// The file was removed and confirmed gone.
+    Removed,
+    /// The file was already gone, whoever took it:
+    /// no bytes are claimed and nothing failed.
+    AlreadyGone,
+    /// The file still stands after the attempt.
+    Failed,
+}
+
+/// Removes `path` and verifies the result instead of
+/// trusting the removal call: success only counts when
+/// the name is confirmed absent afterwards, so a file
+/// recreated under the same name in the same instant
+/// is never reported as freed bytes while the next
+/// measure still shows it standing.
+fn remove_verified(path: &Path) -> Removal {
+    let gone = || {
+        matches!(
+            std::fs::symlink_metadata(path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound
+        )
+    };
+    match std::fs::remove_file(path) {
+        Ok(()) if gone() => Removal::Removed,
+        Ok(()) => Removal::Failed,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound || gone() => {
+            Removal::AlreadyGone
+        }
+        Err(_) => Removal::Failed,
+    }
+}
+
 /// Removes every regular file directly inside `dir`.
+/// Bytes are claimed only for a file sized before its
+/// removal and confirmed gone after it; a file that
+/// vanished on its own claims nothing and fails
+/// nothing, and a file whose size cannot be read is a
+/// failure, never a zero-byte success.
 fn clear_media_dir(dir: &Path) -> ClearOutcome {
     let mut outcome = ClearOutcome::default();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return outcome;
     };
     for entry in entries.flatten() {
-        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+        let path = entry.path();
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                outcome.failed += 1;
+                continue;
+            }
+        };
+        if !meta.is_file() {
             continue;
         }
-        let len = entry.metadata().map_or(0, |meta| meta.len());
-        if std::fs::remove_file(entry.path()).is_ok() {
-            outcome.files += 1;
-            outcome.bytes += len;
-        } else {
-            outcome.failed += 1;
+        match remove_verified(&path) {
+            Removal::Removed => {
+                outcome.files += 1;
+                outcome.bytes += meta.len();
+            }
+            Removal::AlreadyGone => {}
+            Removal::Failed => outcome.failed += 1,
         }
     }
     outcome
@@ -376,7 +459,14 @@ fn clear_chat_in(dir: &Path, user_part: &str) -> usize {
     };
     let mut removed = 0;
     for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
+        // The stem contract is ASCII, so a name that is
+        // not UTF-8 cannot be this chat's download; a
+        // lossy rendering must never sweep it by
+        // resemblance.
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
         let Some(rest) = name.strip_prefix(&prefix) else {
             continue;
         };
@@ -385,7 +475,7 @@ fn clear_chat_in(dir: &Path, user_part: &str) -> usize {
             continue;
         }
         if entry.file_type().is_ok_and(|kind| kind.is_file())
-            && std::fs::remove_file(entry.path()).is_ok()
+            && matches!(remove_verified(&entry.path()), Removal::Removed)
         {
             removed += 1;
         }
@@ -519,7 +609,7 @@ mod tests {
         .unwrap();
 
         let row = |name: &str, bytes: u64, user: Option<&str>, cached: bool| LargeMediaFile {
-            name: name.to_owned(),
+            name: OsString::from(name),
             bytes,
             user_part: user.map(str::to_owned),
             in_video_cache: cached,
@@ -546,7 +636,7 @@ mod tests {
 
         let big3 = report.large_media[2].clone();
         let traversal =
-            LargeMediaFile { name: "../downloads/62814-BIG3.mp4".to_owned(), ..big3.clone() };
+            LargeMediaFile { name: OsString::from("../downloads/62814-BIG3.mp4"), ..big3.clone() };
         assert!(!roots.clear_large_media(&traversal), "a path in the name removes nothing");
         assert!(root.join("downloads/62814-BIG3.mp4").exists());
 
@@ -560,6 +650,124 @@ mod tests {
         sparse(&root.join("downloads/62814-BIG3.mp4"), 10);
         assert!(!roots.clear_large_media(&big3), "a shrunk file is not the reviewed file");
         assert!(root.join("downloads/62814-BIG3.mp4").exists(), "the smaller file stands");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn large_threshold_is_exactly_five_mib_and_one_byte_over_clears() {
+        assert_eq!(LARGE_MEDIA_THRESHOLD_BYTES, 5_242_880, "5 MiB, not 5,000,000 bytes");
+        let (root, roots) = roots("threshold");
+        sparse(&root.join("downloads/62812-ONE1.mp4"), LARGE_MEDIA_THRESHOLD_BYTES + 1);
+        sparse(&root.join("downloads/62812-EXACT1.mp4"), LARGE_MEDIA_THRESHOLD_BYTES);
+        let report = roots.measure();
+        assert_eq!(report.large_media.len(), 1, "one byte over reviews, exactly 5 MiB does not");
+        let one_over = report.large_media[0].clone();
+        assert_eq!(one_over.bytes, LARGE_MEDIA_THRESHOLD_BYTES + 1);
+        assert!(roots.clear_large_media(&one_over), "one byte over clears");
+        assert!(!root.join("downloads/62812-ONE1.mp4").exists());
+        let exact = LargeMediaFile {
+            name: OsString::from("62812-EXACT1.mp4"),
+            bytes: LARGE_MEDIA_THRESHOLD_BYTES,
+            user_part: Some("62812".to_owned()),
+            in_video_cache: false,
+        };
+        assert!(!roots.clear_large_media(&exact), "exactly 5 MiB never clears as large");
+        assert!(root.join("downloads/62812-EXACT1.mp4").exists(), "the exact file stands");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn large_clear_refuses_any_size_but_the_reviewed_bytes() {
+        let (root, roots) = roots("bytes");
+        let path = root.join("downloads/62812-SIZED1.mp4");
+        sparse(&path, LARGE_MEDIA_THRESHOLD_BYTES + 100);
+        let row = roots.measure().large_media[0].clone();
+        sparse(&path, LARGE_MEDIA_THRESHOLD_BYTES + 999);
+        assert!(!roots.clear_large_media(&row), "a grown file is not the reviewed file");
+        assert!(path.exists(), "the grown file stands");
+        sparse(&path, LARGE_MEDIA_THRESHOLD_BYTES + 1);
+        assert!(
+            !roots.clear_large_media(&row),
+            "a shrunk file still over the threshold is not the reviewed file either"
+        );
+        assert!(path.exists(), "the shrunk file stands");
+        sparse(&path, LARGE_MEDIA_THRESHOLD_BYTES + 100);
+        assert!(roots.clear_large_media(&row), "the reviewed byte count clears");
+        assert!(!path.exists(), "confirmed gone, so the reviewed bytes are freed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn large_names_with_colon_backslash_and_non_utf8_clear_exactly() {
+        use std::os::unix::ffi::OsStrExt;
+        let (root, roots) = roots("odd-names");
+        let over = LARGE_MEDIA_THRESHOLD_BYTES;
+        sparse(&root.join("downloads/62812-BIG:1.mp4"), over + 30);
+        sparse(&root.join("downloads/62812-BIG\\2.mp4"), over + 20);
+        let non_utf8 = std::ffi::OsStr::from_bytes(b"62812-BIG\xff.mp4");
+        sparse(&root.join("downloads").join(non_utf8), over + 10);
+        // The file a lossy rendering of the non-UTF-8
+        // name would point at: it must never be the one
+        // a clear removes.
+        std::fs::write(root.join("downloads/62812-BIG\u{fffd}.mp4"), vec![0u8; 7]).unwrap();
+
+        let report = roots.measure();
+        assert_eq!(report.large_media.len(), 3, "every odd name reviews: {:?}", report.large_media);
+        assert_eq!(
+            report.per_chat,
+            vec![ChatMediaUsage { user_part: "62812".to_owned(), bytes: 2 * over + 57, files: 3 }],
+            "colon, backslash and lookalike fold in; the non-UTF-8 file folds into no chat row"
+        );
+        for row in &report.large_media {
+            assert!(roots.clear_large_media(row), "odd name clears: {:?}", row.name);
+            assert!(!root.join("downloads").join(&row.name).exists(), "gone: {:?}", row.name);
+        }
+        assert!(
+            root.join("downloads/62812-BIG\u{fffd}.mp4").exists(),
+            "the lossy lookalike stands untouched"
+        );
+        assert_eq!(roots.measure().downloads_bytes, 7, "only the lookalike remains");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_and_chat_clears_verify_bytes_and_skip_odd_neighbours() {
+        use std::os::unix::ffi::OsStrExt;
+        let (root, roots) = roots("verify");
+        std::fs::write(root.join("downloads/62812-AAA.jpg"), vec![0u8; 30]).unwrap();
+        let non_utf8 = std::ffi::OsStr::from_bytes(b"62812-\xff.jpg");
+        std::fs::write(root.join("downloads").join(non_utf8), vec![0u8; 11]).unwrap();
+        std::fs::write(root.join("downloads/62812-BIG:1.mp4"), vec![0u8; 13]).unwrap();
+        std::os::unix::fs::symlink(
+            root.join("downloads/62812-AAA.jpg"),
+            root.join("downloads/62812-LINK1.jpg"),
+        )
+        .unwrap();
+
+        assert_eq!(roots.clear_chat_media("62812"), 2, "the chat sweep takes its contract files");
+        assert!(
+            root.join("downloads").join(non_utf8).exists(),
+            "a non-UTF-8 name is not swept by resemblance"
+        );
+        // The link dangles once its target clears, so
+        // existence is the link itself, not its target.
+        let link_stands = || {
+            root.join("downloads/62812-LINK1.jpg")
+                .symlink_metadata()
+                .is_ok_and(|meta| meta.file_type().is_symlink())
+        };
+        assert!(link_stands(), "the symlink stands");
+
+        let outcome = roots.clear(StorageClear::Downloads);
+        assert_eq!(
+            outcome,
+            ClearOutcome { files: 1, bytes: 11, failed: 0 },
+            "only the verified removal claims its bytes"
+        );
+        assert_eq!(roots.measure().downloads_bytes, 0, "the folder measures empty after");
+        assert!(link_stands(), "the symlink still stands");
         let _ = std::fs::remove_dir_all(&root);
     }
 
