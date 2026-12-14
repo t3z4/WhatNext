@@ -4264,8 +4264,10 @@ impl LiveBackend {
     /// group info (description, invite link,
     /// permissions, join requests, reported messages
     /// and history retry), the community subgroup
-    /// lists and invite links, and the blocked set
-    /// with each row's blocked flag. A roster upsert
+    /// lists and invite links, the blocked set with
+    /// each row's blocked flag, and the sender avatar
+    /// seats filed behind addresses with no roster
+    /// row. A roster upsert
     /// preserves the row facts whole, so a survivor
     /// would paint under the next account and its
     /// fetch-once mark would suppress the fresh ask
@@ -4338,6 +4340,23 @@ impl LiveBackend {
         // in the slot copy a relaunch would seed from.
         self.blocked_jids.clear();
         self.persist_account_sets();
+        // A sender entry is a session fact whole, so
+        // the map clears instead of resetting fields
+        // on a retained entry: its blocked, saved and
+        // own flags were seeded from the ended session
+        // when the entry was created and a survivor
+        // would never be re-seeded, while landed bytes
+        // or a known-absent mark would paint under the
+        // next account, suppress the fresh ask, and
+        // retire into a roster row landing after the
+        // relink. Each cleared seat restamps ahead of
+        // the roster snapshots and the `LoggedOut`
+        // event, the same settled-first order.
+        let cleared_senders: Vec<String> = self.sender_avatars.keys().cloned().collect();
+        self.sender_avatars.clear();
+        for jid in cleared_senders {
+            self.pending.push(PortEvent::SenderAvatarChanged { jid });
+        }
         let mut settled = Vec::new();
         for entry in self.chats.values_mut() {
             // The badge a direct row wore came from the
@@ -20902,6 +20921,89 @@ mod tests {
         assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
     }
 
+    /// Sender avatar facts behind addresses with no
+    /// roster row are the ended session's whole: a
+    /// landed photo and a known-absent mark both clear
+    /// at log-out with a seat restamp ahead of the
+    /// `LoggedOut` event, a roster row landing after
+    /// the relink adopts neither, and the fresh
+    /// session asks both identities again.
+    #[test]
+    fn logged_out_clears_sender_avatar_seats_and_the_next_session_reasks() {
+        use crate::avatar::AvatarPhotoBytes;
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        const SENDER_A: &str = "10000000009@s.whatsapp.net";
+        const SENDER_B: &str = "10000000010@s.whatsapp.net";
+        assert!(live.chat_id_for_jid(SENDER_A).is_none());
+        assert!(live.chat_id_for_jid(SENDER_B).is_none());
+        // One sender settles with landed bytes, the
+        // other known-absent, neither behind a roster
+        // row and neither asked a second time.
+        assert!(matches!(live.ensure_sender_avatar(SENDER_A), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: SENDER_A.to_owned(),
+            generation: pending_avatar_generation(&live, SENDER_A),
+            picture_id: Some("pic-9".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 9],
+        });
+        assert!(matches!(
+            live.ensure_sender_avatar(SENDER_A),
+            AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 9]
+        ));
+        assert!(matches!(live.ensure_sender_avatar(SENDER_B), AvatarPhotoBytes::Loading));
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: SENDER_B.to_owned(),
+            generation: pending_avatar_generation(&live, SENDER_B),
+        });
+        assert!(matches!(live.ensure_sender_avatar(SENDER_B), AvatarPhotoBytes::Absent));
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        live.drain_events();
+        // Log-out clears both sender entries and
+        // restamps both seats ahead of the event.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert!(live.sender_avatars.is_empty(), "no sender fact survives log-out");
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        for sender in [SENDER_A, SENDER_B] {
+            let restamped = events.iter().position(
+                |event| matches!(event, PortEvent::SenderAvatarChanged { jid } if jid == sender),
+            );
+            assert!(
+                restamped.is_some() && restamped < logged_out,
+                "seat {sender} restamps first: {events:?}"
+            );
+        }
+        // A roster row for the photographed sender
+        // landing after the relink, before any ask,
+        // adopts no old photo.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            SENDER_A,
+            "Group Member",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let sender_chat = live.chat_id_for_jid(SENDER_A).expect("roster row landed");
+        let row = live.chat(sender_chat).unwrap();
+        assert!(row.photo.is_none() && !row.photo_loading, "no old photo adopted");
+        live.drain_events();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // The fresh session asks both identities
+        // again: the roster sender through its row and
+        // the known-absent sender by address.
+        assert!(matches!(live.ensure_sender_avatar(SENDER_A), AvatarPhotoBytes::Loading));
+        assert!(matches!(live.ensure_sender_avatar(SENDER_B), AvatarPhotoBytes::Loading));
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 2, "one fresh fetch per sender: {sent:?}");
+        assert!(
+            matches!(&sent[0], WireCommand::FetchAvatar { jid, community: false, .. } if jid == SENDER_A)
+        );
+        assert!(
+            matches!(&sent[1], WireCommand::FetchAvatar { jid, community: false, .. } if jid == SENDER_B)
+        );
+    }
+
     #[test]
     fn logged_out_forgets_identity_facts_and_keeps_device_preferences() {
         let (mut live, cmd_rx, chat_id) = seeded();
@@ -21361,7 +21463,12 @@ mod tests {
         // The log-out reset cleared the identity marks
         // with the loading state, so the fresh session
         // re-asks About beside the avatar.
-        assert_eq!(cmd_rx.try_iter().count(), 2, "about and avatar re-ask");
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 2, "about and avatar re-ask: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchContactAbout { chat_jid } if chat_jid == DM));
+        assert!(
+            matches!(&sent[1], WireCommand::FetchAvatar { jid, community: false, .. } if jid == DM)
+        );
         assert!(live.chat(chat_id).unwrap().photo_loading, "the fresh fetch loads");
         live.apply_wire_event(WireEvent::AvatarBytes {
             jid: DM.to_owned(),
