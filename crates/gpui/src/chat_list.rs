@@ -44,7 +44,8 @@
 //! resolve through `i18n` for the caller's locale, interactive
 //! nodes carry `a11y` roles and labels, the avatar paints
 //! through the shared avatar facade (a delivered photo as
-//! itself, otherwise the native default form, the Meta AI
+//! itself, the plain loading disc while its fetch is in
+//! flight, otherwise the native default form, the Meta AI
 //! gradient flower included),
 //! a standing search query marks its matches in the accent
 //! ink on the title and the preview alone, the egui
@@ -1163,6 +1164,12 @@ struct RowData {
     /// the delivered picture and a photo-less identity
     /// keeps its backend seed.
     photo: Option<crate::model::PhotoBytes>,
+    /// The profile picture fetch is still in flight, the
+    /// chat's fact snapshotted with the row: with no
+    /// delivered bytes yet the avatar paints the plain
+    /// loading disc, never the default form, the egui
+    /// `paint_chat_avatar_state` dispatch.
+    photo_loading: bool,
     avatar_seed: u8,
     /// The community this group belongs to, when it stands
     /// as a joined subgroup: its name paints as the parent
@@ -1330,6 +1337,7 @@ impl RowData {
             verified: chat.verified,
             own: chat.own,
             photo: chat.photo.clone(),
+            photo_loading: chat.photo_loading,
             avatar_seed: chat.avatar_seed,
             parent: parent_of(model, chat),
             preview,
@@ -1764,14 +1772,32 @@ fn chat_row<T: 'static>(
     })
 }
 
+/// The picture state a plain row paints from its
+/// snapshotted bytes and loading flag, the egui
+/// `paint_chat_avatar_state` dispatch whole: delivered
+/// bytes win over a stale loading flag, no bytes with
+/// the fetch in flight is loading, and no bytes with no
+/// fetch standing is known-absent.
+fn avatar_photo_state(
+    photo: Option<&[u8]>,
+    photo_loading: bool,
+) -> crate::avatar::AvatarPhotoBytes<'_> {
+    match photo {
+        Some(bytes) => crate::avatar::AvatarPhotoBytes::Photo(bytes),
+        None if photo_loading => crate::avatar::AvatarPhotoBytes::Loading,
+        None => crate::avatar::AvatarPhotoBytes::Absent,
+    }
+}
+
 /// The 49 pt avatar in its seat, through the shared facade:
-/// a delivered profile photo paints as itself, otherwise a
-/// named person paints one initial letter in the identity
-/// tint pair, a bare number the silhouette, a group the
-/// group glyph in its pair, a channel the channel glyph
-/// and the self chat the silhouette in the neutral pair,
-/// and the Meta AI bot the WDS flower in its measured
-/// gradient. The seat keeps the
+/// a delivered profile photo paints as itself, a fetch
+/// still in flight paints the plain loading disc whatever
+/// the kind, otherwise a named person paints one initial
+/// letter in the identity tint pair, a bare number the
+/// silhouette, a group the group glyph in its pair, a
+/// channel the channel glyph and the self chat the
+/// silhouette in the neutral pair, and the Meta AI bot the
+/// WDS flower in its measured gradient. The seat keeps the
 /// text column at [`TEXT_X`] exactly as before.
 fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     // The egui dispatch order whole: Meta AI, group,
@@ -1803,11 +1829,11 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
             surface,
         )
         .into_any_element(),
-        None => crate::avatar::seeded_bytes(
+        None => crate::avatar::seeded_bytes_state(
             theme,
             &row.name,
             kind,
-            row.photo.as_deref(),
+            avatar_photo_state(row.photo.as_deref(), row.photo_loading),
             theme.layout.avatar_list,
             row.avatar_seed,
         ),
@@ -3346,6 +3372,36 @@ mod tests {
         let (hover, selected) = row_washes(portrait);
         assert_eq!(hover.hex, 0xf7_f8fa);
         assert_eq!(selected.hex, 0xf0_f2f5);
+    }
+
+    #[test]
+    fn avatar_photo_state_carries_loading_whole() {
+        use crate::avatar::AvatarPhotoBytes;
+        // The three states whole, and delivered bytes
+        // winning over a stale loading flag: loading
+        // never stands in for a landed picture, and a
+        // fetch in flight never paints the default form.
+        let bytes: &[u8] = &[0xff, 0xd8, 0xff];
+        assert!(matches!(avatar_photo_state(Some(bytes), false), AvatarPhotoBytes::Photo(_)));
+        assert!(matches!(avatar_photo_state(Some(bytes), true), AvatarPhotoBytes::Photo(_)));
+        assert!(matches!(avatar_photo_state(None, true), AvatarPhotoBytes::Loading));
+        assert!(matches!(avatar_photo_state(None, false), AvatarPhotoBytes::Absent));
+        // The snapshot carries the flag off the chat: a
+        // demo chat with its fetch in flight and no
+        // bytes yet snapshots as loading, and the plain
+        // demo roster snapshots known-absent throughout.
+        let model = DemoModel::demo();
+        let mut chat = model.chat(ChatId(1)).expect("demo chat").clone();
+        chat.photo = None;
+        chat.photo_loading = true;
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert!(row.photo_loading);
+        assert!(matches!(
+            avatar_photo_state(row.photo.as_deref(), row.photo_loading),
+            AvatarPhotoBytes::Loading
+        ));
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        assert!(rows.iter().all(|row| !row.photo_loading));
     }
 
     #[test]
