@@ -153,8 +153,12 @@ pub fn font_fallbacks() -> FontFallbacks {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EmojiFontStatus {
     /// The backend already resolves this family, so
-    /// nothing was read or registered. Owned, because it
-    /// can be the fontconfig answer, not a known entry.
+    /// nothing was registered. A candidate file may still
+    /// have been read first: an unrecognized family name
+    /// earns this outcome only after its color glyph
+    /// tables were validated from the bytes. Owned,
+    /// because it can be the fontconfig answer, not a
+    /// known entry.
     AlreadyAvailable(String),
     /// The device font at this path was read, validated
     /// and registered with the text system.
@@ -330,17 +334,36 @@ fn looks_like_font(bytes: &[u8]) -> bool {
 /// CBDT/CBLC (Noto), sbix (Apple), SVG, or COLR with CPAL
 /// (Segoe, Twemoji). Monochrome files have none. Only
 /// tags are read; painting stays UNVERIFIED (module note).
+/// The byte range `len` long starting `delta` past
+/// `offset`, or `None` when that arithmetic overflows.
+/// Face offsets come from the file as u32 values, so on
+/// a 32-bit target a hostile or corrupt offset near
+/// `u32::MAX` makes plain `offset + delta` panic in
+/// debug builds and wrap onto unrelated bytes in
+/// release builds. Every offset computation in the
+/// table parser goes through here (or a `checked_mul`
+/// feeding it) so overflow is a plain rejection.
+fn checked_range(offset: usize, delta: usize, len: usize) -> Option<std::ops::Range<usize>> {
+    let start = offset.checked_add(delta)?;
+    Some(start..start.checked_add(len)?)
+}
+
 fn has_color_glyph_tables(bytes: &[u8]) -> bool {
     fn face_has_color(bytes: &[u8], offset: usize) -> bool {
-        let Some(count) = bytes
-            .get(offset + 4..offset + 6)
+        let Some(count) = checked_range(offset, 4, 2)
+            .and_then(|range| bytes.get(range))
             .map(|raw| u16::from_be_bytes([raw[0], raw[1]]) as usize)
         else {
             return false;
         };
         let (mut colr, mut cpal) = (false, false);
         for index in 0..count {
-            let Some(tag) = bytes.get(offset + 12 + index * 16..offset + 16 + index * 16) else {
+            let Some(delta) = index.checked_mul(16).and_then(|step| 12usize.checked_add(step))
+            else {
+                return false;
+            };
+            let Some(tag) = checked_range(offset, delta, 4).and_then(|range| bytes.get(range))
+            else {
                 return false;
             };
             match tag {
@@ -356,14 +379,18 @@ fn has_color_glyph_tables(bytes: &[u8]) -> bool {
         return face_has_color(bytes, 0);
     }
     // Collection: u32 face count at 8, then face offsets.
-    let Some(count) =
-        bytes.get(8..12).map(|raw| u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize)
+    let Some(count) = checked_range(8, 0, 4)
+        .and_then(|range| bytes.get(range))
+        .map(|raw| u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize)
     else {
         return false;
     };
     (0..count.min(64)).any(|index| {
-        bytes
-            .get(12 + index * 4..16 + index * 4)
+        let Some(delta) = index.checked_mul(4) else {
+            return false;
+        };
+        checked_range(12, delta, 4)
+            .and_then(|range| bytes.get(range))
             .map(|raw| u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize)
             .is_some_and(|offset| face_has_color(bytes, offset))
     })
@@ -516,7 +543,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
 #[cfg(test)]
 mod tests {
     use super::{
-        already_available, fallback_families, fc_match_action, font_fallbacks,
+        already_available, checked_range, fallback_families, fc_match_action, font_fallbacks,
         has_color_glyph_tables, is_color_emoji_family, linux_candidate_paths, looks_like_font,
         macos_candidate_paths, newly_registered_family, parse_fc_match, parse_fc_match_family,
         windows_candidate_paths, FcMatchAction, EMOJI_FAMILIES,
@@ -656,6 +683,62 @@ mod tests {
         collection.extend_from_slice(&16u32.to_be_bytes());
         collection.extend_from_slice(&face_with_tags(&[b"sbix"]));
         assert!(has_color_glyph_tables(&collection));
+    }
+
+    #[test]
+    fn checked_range_rejects_overflowing_offsets() {
+        // The exact boundary stays usable, one step past
+        // it is a rejection instead of a wrap onto low
+        // bytes. On a 32-bit target `usize::MAX` is the
+        // u32 face offset a corrupt collection can carry.
+        assert_eq!(checked_range(12, 4, 4), Some(16..20));
+        assert_eq!(checked_range(usize::MAX - 8, 4, 4), Some(usize::MAX - 4..usize::MAX));
+        assert_eq!(checked_range(usize::MAX - 7, 4, 4), None);
+        assert_eq!(checked_range(usize::MAX, 4, 2), None);
+        assert_eq!(checked_range(usize::MAX, 0, 4), None);
+        assert_eq!(checked_range(0, usize::MAX, 4), None);
+    }
+
+    #[test]
+    fn truncated_and_overflowing_table_offsets_are_rejected() {
+        // Table count field itself cut short.
+        assert!(!has_color_glyph_tables(&face_with_tags(&[b"CBDT"])[..5]));
+        // Count promises a second record the bytes do
+        // not carry, even though the first is COLR.
+        let mut overpromised = face_with_tags(&[b"COLR"]);
+        overpromised[4..6].copy_from_slice(&2u16.to_be_bytes());
+        assert!(!has_color_glyph_tables(&overpromised));
+        // Second record tag cut in half: CPAL never
+        // completes, so COLR alone does not pass.
+        let pair = face_with_tags(&[b"COLR", b"CPAL"]);
+        assert!(!has_color_glyph_tables(&pair[..30]));
+        assert!(has_color_glyph_tables(&pair));
+        // Collection header cut before the face count
+        // and before the first face offset completes.
+        let mut collection = b"ttcf".to_vec();
+        collection.extend_from_slice(&[0; 4]);
+        collection.extend_from_slice(&1u32.to_be_bytes());
+        assert!(!has_color_glyph_tables(&collection));
+        collection.extend_from_slice(&[0, 0]);
+        assert!(!has_color_glyph_tables(&collection));
+        // A face offset at the u32 ceiling must reject
+        // cleanly, never wrap back onto the header bytes
+        // (which would read as a table count) and never
+        // panic, on 32-bit and 64-bit targets alike.
+        let mut hostile = b"ttcf".to_vec();
+        hostile.extend_from_slice(&[0; 4]);
+        hostile.extend_from_slice(&1u32.to_be_bytes());
+        hostile.extend_from_slice(&u32::MAX.to_be_bytes());
+        hostile.extend_from_slice(&face_with_tags(&[b"CBDT"]));
+        assert!(!has_color_glyph_tables(&hostile));
+        // Same for an offset landing inside the file but
+        // too close to its end for a table count.
+        let mut tail = b"ttcf".to_vec();
+        tail.extend_from_slice(&[0; 4]);
+        tail.extend_from_slice(&1u32.to_be_bytes());
+        tail.extend_from_slice(&18u32.to_be_bytes());
+        tail.extend_from_slice(&[0; 6]);
+        assert!(!has_color_glyph_tables(&tail));
     }
 
     #[test]
