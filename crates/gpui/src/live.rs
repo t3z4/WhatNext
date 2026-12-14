@@ -12547,7 +12547,12 @@ impl LiveBackend {
     /// (channel JID, server ID): the channels pills reach
     /// it through the minted channel id above, a
     /// conversation menu pick through the post JID, and
-    /// both stand on the same pending queue.
+    /// both stand on the same pending queue. The
+    /// logged-out latch stands here, at the head of the
+    /// settlement, so neither entry can dispatch, move
+    /// the tally, or file a pending wait while logged
+    /// out; the channels entry refusing again before it
+    /// is the same pure check and changes nothing.
     fn settle_channel_reaction(
         &mut self,
         jid: &str,
@@ -22878,7 +22883,8 @@ mod tests {
         let message_id = live.messages(dm_id).unwrap()[0].id;
         let failed_id = live.messages(dm_id).unwrap()[1].id;
         let comment_parent_id = live.messages(community_id).unwrap()[0].id;
-        let post_id = live.messages(channel_chat_id).unwrap()[0].id.0.to_string();
+        let post_message_id = live.messages(channel_chat_id).unwrap()[0].id;
+        let post_id = post_message_id.0.to_string();
         let status_id = live.statuses["st1"].status.id;
         let own_status_id = live.own_statuses["st-own"].status.id;
         let act = |live: &mut LiveBackend| -> Vec<BackendResult<()>> {
@@ -22946,6 +22952,11 @@ mod tests {
                 live.set_channel_muted(channel_id, true),
                 live.set_channel_following(channel_id, false),
                 live.set_channel_reaction(channel_id, &post_id, "x"),
+                // The chat list route to the same post:
+                // a different pick, so the relinked leg
+                // dispatches instead of standing as the
+                // no-op the channels pick already made.
+                live.set_message_reaction(post_message_id, Some("y")),
                 live.set_channel_follower_muted(channel_id, true),
                 live.set_channel_favorite(channel_id, true),
                 live.set_channel_blocked(channel_id, true),
@@ -22991,7 +23002,7 @@ mod tests {
             results
         };
         let refused = act(&mut live);
-        assert_eq!(refused.len(), 58);
+        assert_eq!(refused.len(), 59);
         for (at, result) in refused.iter().enumerate() {
             assert_eq!(
                 result,
@@ -23019,6 +23030,16 @@ mod tests {
         );
         assert!(live.pending_channel_actions.is_empty(), "no pending channel mark");
         assert!(live.pending_channel_reactions.is_empty(), "no pending channel reaction");
+        assert!(live.pending_reactions.is_empty(), "no pending message reaction");
+        assert_eq!(
+            live.messages[&(CHANNEL.to_owned(), "p1".to_owned())].my_reaction,
+            None,
+            "the channel post tally stands"
+        );
+        assert!(
+            live.messages[&(CHANNEL.to_owned(), "p1".to_owned())].reactions.is_empty(),
+            "no optimistic channel tally files"
+        );
         assert!(live.pending_channel_votes.is_empty(), "no pending channel vote");
         assert!(live.pending_channel_mutes.is_empty(), "no pending channel mute");
         assert!(live.pending_channel_follows.is_empty(), "no pending channel follow");
@@ -23036,7 +23057,27 @@ mod tests {
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         // One dispatch per action leg; the call
         // history retry repaints without one.
-        assert_eq!(sent.len(), 57, "one dispatch per action leg: {sent:?}");
+        assert_eq!(sent.len(), 58, "one dispatch per action leg: {sent:?}");
+        assert!(
+            sent.iter().any(|command| matches!(
+                command,
+                WireCommand::ReactToChannelUpdate { jid, server_id: 42, emoji }
+                    if jid == CHANNEL && emoji == "y"
+            )),
+            "the chat list reaction dispatches after the relink: {sent:?}"
+        );
+        assert_eq!(
+            live.messages[&(CHANNEL.to_owned(), "p1".to_owned())].my_reaction.as_deref(),
+            Some("y"),
+            "the chat list pick stands after the relink"
+        );
+        assert_eq!(
+            live.messages[&(CHANNEL.to_owned(), "p1".to_owned())].reactions,
+            vec![("y".to_owned(), 1)],
+            "the tally moves to the chat list pick"
+        );
+        assert_eq!(live.pending_channel_reactions.len(), 1, "the reaction wait files once");
+        assert!(live.pending_reactions.is_empty(), "no second reaction snapshot files");
         assert_eq!(live.pending_channel_actions.len(), 6, "the channel waits file once");
         assert!(live.live_call.is_some(), "the link join stands after the relink");
     }
