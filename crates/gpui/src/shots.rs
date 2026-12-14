@@ -2792,6 +2792,7 @@ mod driver {
                         chat: standing,
                         caption: caption.as_deref(),
                         members_line,
+                        avatar_photo: info_dock::avatar_photo_state(standing),
                     })
                 })
                 .collect();

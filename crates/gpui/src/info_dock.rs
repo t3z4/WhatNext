@@ -506,6 +506,25 @@ pub struct CommonGroup<'a> {
     pub chat: &'a Chat,
     pub caption: Option<&'a str>,
     pub members_line: &'a str,
+    /// The group avatar's picture state, whole: a
+    /// landed photo, a fetch still in flight, or a
+    /// picture known absent, the facade's three
+    /// states. The row paints it through
+    /// `seeded_bytes_state`, so a loading group never
+    /// folds into the default form standing in.
+    /// Callers derive it with [`avatar_photo_state`].
+    pub avatar_photo: crate::avatar::AvatarPhotoBytes,
+}
+
+/// The avatar picture state a chat record stands in,
+/// whole: landed bytes win, an empty photo with its
+/// fetch still in flight reads loading, and anything
+/// else reads known-absent. Pure, so every caller
+/// filling a row seat derives the one state the same
+/// way instead of folding loading into absent.
+#[must_use]
+pub fn avatar_photo_state(chat: &Chat) -> crate::avatar::AvatarPhotoBytes {
+    crate::avatar::avatar_photo_state(chat.photo.as_ref(), chat.photo_loading)
 }
 
 /// The community a group belongs to, caller-resolved
@@ -2146,11 +2165,11 @@ fn common_group_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(crate::avatar::seeded_bytes(
+        .child(crate::avatar::seeded_bytes_state(
             theme,
             &group.chat.name,
             crate::avatar::AvatarKind::for_chat(group.chat),
-            group.chat.photo.as_deref(),
+            &group.avatar_photo,
             44.0,
             group.chat.avatar_seed,
         ))
@@ -4741,6 +4760,39 @@ mod tests {
                 ))
             );
         }
+    }
+
+    /// The common-group row seat carries the picture
+    /// state whole, never an option that folds loading
+    /// into absent: the helper reads landed bytes as
+    /// photo (bytes win over a stale loading flag), an
+    /// empty photo with its fetch in flight as loading,
+    /// and an empty settled photo as known-absent, and
+    /// the row record holds that state beside its
+    /// caption and member line.
+    #[test]
+    fn common_group_avatar_photo_carries_the_three_states() {
+        use crate::avatar::AvatarPhotoBytes;
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model.chat(ChatId(2)).expect("demo group chat").clone();
+        chat.photo = Some(PhotoBytes::from(crate::model::DEMO_PHOTO_PNG));
+        chat.photo_loading = true;
+        assert!(matches!(avatar_photo_state(&chat), AvatarPhotoBytes::Photo(bytes)
+            if std::sync::Arc::ptr_eq(&bytes, chat.photo.as_ref().unwrap())));
+        chat.photo = None;
+        assert!(matches!(avatar_photo_state(&chat), AvatarPhotoBytes::Loading));
+        chat.photo_loading = false;
+        assert!(matches!(avatar_photo_state(&chat), AvatarPhotoBytes::Absent));
+        chat.photo_loading = true;
+        let group = CommonGroup {
+            chat: &chat,
+            caption: Some("Computer Science 26"),
+            members_line: "Emma, Liam",
+            avatar_photo: avatar_photo_state(&chat),
+        };
+        assert!(matches!(group.avatar_photo, AvatarPhotoBytes::Loading));
+        assert_eq!(group.caption, Some("Computer Science 26"));
+        assert_eq!(group.members_line, "Emma, Liam");
     }
 
     /// The `@username` line stands for a direct chat
