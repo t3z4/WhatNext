@@ -2787,22 +2787,6 @@ fn icon_button<T: 'static>(
     icon_button_enabled(theme, id, icon, label, true, false, action, weak, on_action)
 }
 
-/// [`icon_button`] nested inside a pressable row: the tap
-/// stops here so the row under it never also fires, the
-/// search label row's split.
-#[allow(clippy::too_many_arguments)]
-fn icon_button_in_row<T: 'static>(
-    theme: Theme,
-    id: impl Into<gpui::ElementId>,
-    icon: Icon,
-    label: &'static str,
-    action: BusinessAction,
-    weak: &gpui::WeakEntity<T>,
-    on_action: BusinessHandler<T>,
-) -> Stateful<Div> {
-    icon_button_enabled(theme, id, icon, label, true, true, action, weak, on_action)
-}
-
 /// [`icon_button`] with its enabled state: a disabled
 /// control rests faint and answers no click, so a stepper
 /// at its cap looks capped instead of silently refusing.
@@ -6731,21 +6715,44 @@ fn quick_reply_editor_body<T: 'static>(
 // Labels
 // ----------------------------------------------------------------
 
-/// The label row's accessibility split: the filter control
+/// The label row's structure split: the filter control
 /// and the edit control stand as sibling buttons, never a
 /// button inside a button. The row around them carries no
-/// role, so assistive technology meets the two controls
-/// themselves, each named for its own action.
+/// role and no name, so assistive technology meets the
+/// two controls themselves, each named for its own
+/// action. The render stamps these descriptors and wires
+/// these stop flags, so the split is data the tests can
+/// lock instead of a shape only the element tree knows.
 struct LabelRowA11y {
+    /// The row container: no role, no name. Stamping it
+    /// marks nothing; giving it a button role would nest
+    /// the two controls inside a third button.
+    row: crate::a11y::A11y,
     /// The filter control: the label name and its chat count.
     filter: crate::a11y::A11y,
     /// The edit control: the edit verb and the label name.
     edit: crate::a11y::A11y,
+    /// A tap on the filter control stops there, so one
+    /// tap filters once instead of also firing the row.
+    filter_stop: bool,
+    /// A tap on the edit control stops there, so opening
+    /// the editor never also filters through the row.
+    edit_stop: bool,
+    /// A tap the row itself answers, the padding and gap
+    /// strips the controls do not cover, bubbles on.
+    row_stop: bool,
 }
 
 /// Build the label row's sibling-button descriptors.
 fn label_row_a11y(row_label: String, edit_label: String) -> LabelRowA11y {
-    LabelRowA11y { filter: crate::a11y::button(row_label), edit: crate::a11y::button(edit_label) }
+    LabelRowA11y {
+        row: crate::a11y::A11y::default(),
+        filter: crate::a11y::button(row_label),
+        edit: crate::a11y::button(edit_label),
+        filter_stop: true,
+        edit_stop: true,
+        row_stop: false,
+    }
 }
 
 /// The labels list: the new-label row first, then labels in
@@ -6785,7 +6792,7 @@ fn label_row<T: 'static>(
     // filters once, and the edit control stops its tap so
     // opening the editor cannot also filter the chat list
     // and leave the page.
-    div()
+    let row = div()
         .id(("business-label", index))
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
@@ -6844,14 +6851,16 @@ fn label_row<T: 'static>(
                     weak,
                     on_action,
                     BusinessAction::FilterByLabel(filter_id.clone()),
-                    true,
+                    a11y.filter_stop,
                 )),
         )
-        .child(a11y.edit.apply(icon_button_in_row(
+        .child(a11y.edit.apply(icon_button_enabled(
             theme,
             ("business-label-edit", index),
             Icon::Edit,
             text("labels.edit", locale, "Edit label"),
+            true,
+            a11y.edit_stop,
             BusinessAction::EditLabel(Some(edit_id)),
             weak,
             on_action,
@@ -6860,8 +6869,9 @@ fn label_row<T: 'static>(
             weak,
             on_action,
             BusinessAction::FilterByLabel(filter_id),
-            false,
-        ))
+            a11y.row_stop,
+        ));
+    a11y.row.apply(row)
 }
 
 /// The labels content revision: label identities,
@@ -8440,17 +8450,29 @@ mod tests {
 
     #[test]
     fn label_row_filter_and_edit_are_sibling_buttons() {
-        // The filter and edit controls each stand as their
-        // own button with its own name; the row around them
-        // carries no role, so no button nests in a button.
+        // The row container carries no role and no name, so
+        // no button nests in a button: the filter and edit
+        // controls each stand as their own button with its
+        // own name. Both controls stop their tap, so the
+        // row handler only answers the padding and gap
+        // strips, and that tap bubbles on. The render
+        // stamps and wires exactly this descriptor, so a
+        // re-nested row or a flipped stop flag fails here
+        // instead of shipping unnoticed.
         let a11y =
             label_row_a11y("Priority, 3 chats".to_owned(), "Edit label: Priority".to_owned());
+        assert_eq!(a11y.row.role, None, "the row container is not a button");
+        assert_eq!(a11y.row.label, None, "the row container carries no name");
+        assert!(!a11y.row.hidden);
         assert_eq!(a11y.filter.role, Some(Role::Button));
         assert_eq!(a11y.filter.label.as_deref(), Some("Priority, 3 chats"));
         assert!(a11y.filter.validate().is_empty());
         assert_eq!(a11y.edit.role, Some(Role::Button));
         assert_eq!(a11y.edit.label.as_deref(), Some("Edit label: Priority"));
         assert!(a11y.edit.validate().is_empty());
+        assert!(a11y.filter_stop, "one filter tap filters once");
+        assert!(a11y.edit_stop, "opening the editor never filters");
+        assert!(!a11y.row_stop, "the padding tap bubbles on");
     }
 
     #[test]
