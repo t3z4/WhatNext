@@ -1609,6 +1609,8 @@ pub enum BackendEvent {
         /// JID the picture belongs to (the JID the app asked
         /// for, which is the identity the picture labels).
         jid: String,
+        /// The fetch generation of the dispatch it answers.
+        generation: u64,
         /// The picture's server-side ID, for change detection.
         picture_id: Option<String>,
         /// The picture bytes (JPEG as served).
@@ -1621,6 +1623,8 @@ pub enum BackendEvent {
     AvatarMissing {
         /// JID that was looked up.
         jid: String,
+        /// The fetch generation of the dispatch it answers.
+        generation: u64,
     },
     /// A profile picture lookup could not be answered at all
     /// (a transport failure, or an identity form the lookup
@@ -1631,6 +1635,8 @@ pub enum BackendEvent {
     AvatarUnavailable {
         /// JID that was looked up.
         jid: String,
+        /// The fetch generation of the dispatch it answers.
+        generation: u64,
     },
     /// A group join asked through an invite link is waiting
     /// for an admin's approval: a successful outcome, not an

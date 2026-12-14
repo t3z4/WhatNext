@@ -1320,7 +1320,14 @@ pub enum BackendCommand {
     /// picture provably belongs to the identity it labels. A
     /// channel's picture is not served by the picture lookup;
     /// the backend reads it from the channel metadata and
-    /// downloads the signed CDN path it carries.
+    /// downloads the signed CDN path it carries. Each fetch
+    /// runs as its own backend task, so answers for one
+    /// identity can land out of order: `generation` is the
+    /// caller's per-identity fetch counter for this dispatch,
+    /// echoed in the answer so a late answer to a superseded
+    /// or abandoned fetch cannot be mistaken for the standing
+    /// one, the `SaveContact` request counter's rule. A caller
+    /// that tracks no generations stamps 0 and ignores the echo.
     FetchAvatar {
         /// JID of the contact, group, community, or channel.
         jid: String,
@@ -1328,6 +1335,8 @@ pub enum BackendCommand {
         /// served under the library's Community target, not the
         /// Group target every other @g.us uses.
         community: bool,
+        /// The caller's fetch generation for this dispatch.
+        generation: u64,
     },
     /// Ask for one identity's certified business name (the usync business query). Answered with
     /// [`BackendEvent::VerifiedNameResult`]; a transport

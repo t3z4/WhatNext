@@ -200,7 +200,9 @@ impl crate::state::App {
         if session
             .channels
             .commands
-            .send(BackendCommand::FetchAvatar { jid: jid.to_owned(), community })
+            // The egui funnel tracks no fetch generation,
+            // so it stamps 0 and ignores the echo.
+            .send(BackendCommand::FetchAvatar { jid: jid.to_owned(), community, generation: 0 })
             .is_err()
         {
             session.avatar_requested.remove(jid);

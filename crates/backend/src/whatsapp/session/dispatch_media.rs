@@ -546,7 +546,7 @@ pub(super) async fn try_handle_media(
                 }
             });
         }
-        BackendCommand::FetchAvatar { jid, community } => {
+        BackendCommand::FetchAvatar { jid, community, generation } => {
             // Profile picture lookup (see the command's
             // docs). Runs as its own task: the lookup and
             // the CDN download take network time, and the
@@ -557,13 +557,18 @@ pub(super) async fn try_handle_media(
                 use super::super::profile::AvatarOutcome;
                 match super::super::profile::fetch_avatar(&client, &jid, community).await {
                     AvatarOutcome::Bytes { picture_id, bytes } => {
-                        events.emit(BackendEvent::AvatarBytes { jid, picture_id, bytes });
+                        events.emit(BackendEvent::AvatarBytes {
+                            jid,
+                            generation,
+                            picture_id,
+                            bytes,
+                        });
                     }
                     AvatarOutcome::Missing => {
-                        events.emit(BackendEvent::AvatarMissing { jid });
+                        events.emit(BackendEvent::AvatarMissing { jid, generation });
                     }
                     AvatarOutcome::Unavailable => {
-                        events.emit(BackendEvent::AvatarUnavailable { jid });
+                        events.emit(BackendEvent::AvatarUnavailable { jid, generation });
                     }
                 }
             });

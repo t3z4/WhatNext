@@ -1405,10 +1405,15 @@ fn group_picture_set_and_remove_show_in_fetch_avatar() {
         "the set confirms"
     );
     ch.commands
-        .send(BackendCommand::FetchAvatar { jid: FAKE_GROUP_JID.to_owned(), community: false })
+        .send(BackendCommand::FetchAvatar {
+            jid: FAKE_GROUP_JID.to_owned(),
+            community: false,
+            generation: 7,
+        })
         .unwrap();
     match next(&ch) {
-        BackendEvent::AvatarBytes { bytes, picture_id, .. } => {
+        BackendEvent::AvatarBytes { bytes, picture_id, generation, .. } => {
+            assert_eq!(generation, 7, "the answer echoes the dispatch generation");
             assert_eq!(bytes, picture, "the fetch serves the picture that was set");
             assert_eq!(picture_id.as_deref(), Some("fake-picture-set"));
         }
@@ -1419,10 +1424,14 @@ fn group_picture_set_and_remove_show_in_fetch_avatar() {
         .unwrap();
     assert!(matches!(next(&ch), BackendEvent::GroupPictureChanged { .. }), "the remove confirms");
     ch.commands
-        .send(BackendCommand::FetchAvatar { jid: FAKE_GROUP_JID.to_owned(), community: false })
+        .send(BackendCommand::FetchAvatar {
+            jid: FAKE_GROUP_JID.to_owned(),
+            community: false,
+            generation: 8,
+        })
         .unwrap();
     assert!(
-        matches!(next(&ch), BackendEvent::AvatarMissing { .. }),
+        matches!(next(&ch), BackendEvent::AvatarMissing { generation: 8, .. }),
         "after removal the group has no picture in test mode"
     );
     // A group the fake does not know refuses honestly.
@@ -1450,7 +1459,11 @@ fn meta_ai_bot_picture_flows_through_fetch_avatar() {
     let ch = start(FakeBackend::demo());
     linked(&ch);
     ch.commands
-        .send(BackendCommand::FetchAvatar { jid: FAKE_META_AI_JID.to_owned(), community: false })
+        .send(BackendCommand::FetchAvatar {
+            jid: FAKE_META_AI_JID.to_owned(),
+            community: false,
+            generation: 9,
+        })
         .unwrap();
     // The demo script plays its own scheduled events on the
     // same channel, so collect until the fetch's answer lands
