@@ -10807,22 +10807,28 @@ impl LiveBackend {
         Ok((key, sender_jid, from_me))
     }
 
-    /// The channel post gate every send path that can
-    /// land a post in a channel reads before dispatch:
-    /// only an admin or owner posts, the native rule
-    /// the shell composer and drop gate paint. A
-    /// newsletter address whose channel record has not
-    /// landed reads as a guest, one-way until the role
-    /// proves otherwise, so a non-shell caller cannot
-    /// post around the shell guard. Non-channel
-    /// addresses pass untouched.
-    fn ensure_channel_post_allowed(&self, jid: &str) -> BackendResult<()> {
+    /// The channel role gate every write path that can
+    /// land, edit or delete a channel update reads
+    /// before dispatch or any optimistic apply: only
+    /// an admin or owner writes, the native rule the
+    /// shell composer and drop gate paint, with the
+    /// refusal naming the action refused. A newsletter
+    /// address whose channel record has not landed
+    /// reads as a guest, one-way until the role proves
+    /// otherwise, so a non-shell caller cannot write
+    /// around the shell guard. Non-channel addresses
+    /// pass untouched.
+    fn ensure_channel_role_allowed(&self, jid: &str, refusal: &'static str) -> BackendResult<()> {
         if jid.ends_with("@newsletter")
             && !self.channels.get(jid).is_some_and(|entry| entry.channel.role.can_post())
         {
-            return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+            return Err(BackendError::Invalid(refusal));
         }
         Ok(())
+    }
+
+    fn ensure_channel_post_allowed(&self, jid: &str) -> BackendResult<()> {
+        self.ensure_channel_role_allowed(jid, "Only channel admins can post to the channel.")
     }
 
     fn channel_jid(&self, id: ChannelId) -> BackendResult<String> {
@@ -12435,6 +12441,10 @@ impl BackendPort for LiveBackend {
             return Err(BackendError::Invalid("This message was already deleted."));
         }
         if key.0.ends_with("@newsletter") {
+            self.ensure_channel_role_allowed(
+                &key.0,
+                "Only channel admins can delete channel updates.",
+            )?;
             // A channel post revokes through the channel
             // contract and stands until
             // `ChannelUpdateRevoked` confirms, the
@@ -13158,6 +13168,13 @@ impl BackendPort for LiveBackend {
         // its failure settles through the channel
         // settlement the channels lane already wires.
         if chat_jid.ends_with("@newsletter") {
+            // The role gate stands before dispatch and
+            // the optimistic apply below it, so a refused
+            // edit leaves the standing body whole.
+            self.ensure_channel_role_allowed(
+                &chat_jid,
+                "Only channel admins can edit channel updates.",
+            )?;
             self.send(WireCommand::EditChannelUpdate {
                 jid: chat_jid.clone(),
                 message_id: message_id.clone(),
@@ -14615,7 +14632,13 @@ impl BackendPort for LiveBackend {
 
     fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
         self.poll();
-        let jid = self.channel_jid(id)?;
+        // The wire address resolves before the record
+        // check `channel_jid` folds in, so a channel
+        // whose record has not landed answers the role
+        // refusal itself instead of reading as unknown.
+        let jid =
+            self.ids().channel_wire.get(&id).cloned().ok_or(BackendError::UnknownChannel(id))?;
+        self.ensure_channel_role_allowed(&jid, "Only channel admins can delete channel updates.")?;
         let (_, message_id) = self.channel_post_key(&jid, post_id)?;
         // Dispatch only: the post stands until
         // `ChannelUpdateRevoked` confirms the revoke,
@@ -21377,6 +21400,214 @@ mod tests {
             assert!(matches!(
                 cmd_rx.try_recv(),
                 Ok(WireCommand::CreateChannelPoll { ref jid, .. }) if jid == CHANNEL
+            ));
+        }
+    }
+
+    #[test]
+    fn channel_edit_and_delete_refuse_non_admin_roles_at_the_adapter() {
+        // Editing or deleting a channel update is an
+        // admin write on every surface that reaches it:
+        // the message menu edit, the message menu
+        // delete for everyone and the channels surface
+        // delete. Followers, guests and a channel whose
+        // record has not landed refuse before dispatch,
+        // the standing body keeps its words, and admins
+        // and owners dispatch as before.
+        let seed = |role: Option<backend::LiveChannelRole>| {
+            let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                CHANNEL,
+                "City News",
+                LiveChatKind::Channel,
+                1_700_000_100,
+            )));
+            if let Some(role) = role {
+                live.apply_wire_event(WireEvent::ChannelsListed {
+                    channels: vec![LiveChannel {
+                        jid: CHANNEL.to_owned(),
+                        name: "City News".to_owned(),
+                        description: String::new(),
+                        followers: 10,
+                        verified: false,
+                        role,
+                        muted: false,
+                        follower_muted: false,
+                        invite_code: None,
+                        created_at: 0,
+                    }],
+                });
+            }
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "post1",
+                CHANNEL,
+                Some("City News".to_owned()),
+                "Original",
+                1_700_000_200,
+                true,
+            )));
+            let channel_chat = live.chat_id_for_jid(CHANNEL).unwrap();
+            let post = live.messages(channel_chat).unwrap()[0].clone();
+            let channel_id = live.ids().channel(CHANNEL);
+            live.drain_events();
+            (live, cmd_rx, channel_chat, channel_id, post)
+        };
+        let edit_refused = BackendError::Invalid("Only channel admins can edit channel updates.");
+        let delete_refused =
+            BackendError::Invalid("Only channel admins can delete channel updates.");
+        for role in
+            [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
+        {
+            let (mut live, cmd_rx, channel_chat, channel_id, post) = seed(role);
+            assert_eq!(
+                live.edit_message(post.id, "Rewritten"),
+                Err(edit_refused.clone()),
+                "{role:?} message edit"
+            );
+            assert_eq!(
+                live.delete_message_for_everyone(post.id),
+                Err(delete_refused.clone()),
+                "{role:?} message delete"
+            );
+            assert_eq!(
+                live.delete_channel_post(channel_id, &post.id.0.to_string()),
+                Err(delete_refused.clone()),
+                "{role:?} channel post delete"
+            );
+            assert!(cmd_rx.try_recv().is_err(), "{role:?} sent no command");
+            let standing = &live.messages(channel_chat).unwrap()[0];
+            assert_eq!(standing.body, "Original", "{role:?} body stands");
+            assert!(!standing.edited && !standing.deleted, "{role:?} no optimistic apply");
+        }
+        for role in [backend::LiveChannelRole::Admin, backend::LiveChannelRole::Owner] {
+            let (mut live, cmd_rx, channel_chat, channel_id, post) = seed(Some(role));
+            live.edit_message(post.id, "Rewritten").unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::EditChannelUpdate { ref jid, ref message_id, ref text })
+                    if jid == CHANNEL && message_id == "post1" && text == "Rewritten"
+            ));
+            let standing = &live.messages(channel_chat).unwrap()[0];
+            assert_eq!(standing.body, "Rewritten", "{role:?} optimistic edit");
+            assert!(standing.edited);
+            live.delete_channel_post(channel_id, &post.id.0.to_string()).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::RevokeChannelUpdate { ref jid, ref message_id })
+                    if jid == CHANNEL && message_id == "post1"
+            ));
+            live.delete_message_for_everyone(post.id).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::RevokeChannelUpdate { ref jid, ref message_id })
+                    if jid == CHANNEL && message_id == "post1"
+            ));
+        }
+    }
+
+    #[test]
+    fn channel_resend_and_status_forward_refuse_non_admin_roles() {
+        // The two remaining send paths into a channel:
+        // resending a failed own echo standing in the
+        // channel and forwarding a status into it. Both
+        // read the post gate, so followers, guests and
+        // a channel without a landed record refuse with
+        // nothing on the wire and the echo keeps its
+        // Failed standing; admins and owners dispatch.
+        let seed = |role: Option<backend::LiveChannelRole>| {
+            let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                CHANNEL,
+                "City News",
+                LiveChatKind::Channel,
+                1_700_000_100,
+            )));
+            if let Some(role) = role {
+                live.apply_wire_event(WireEvent::ChannelsListed {
+                    channels: vec![LiveChannel {
+                        jid: CHANNEL.to_owned(),
+                        name: "City News".to_owned(),
+                        description: String::new(),
+                        followers: 10,
+                        verified: false,
+                        role,
+                        muted: false,
+                        follower_muted: false,
+                        invite_code: None,
+                        created_at: 0,
+                    }],
+                });
+            }
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "failed1",
+                CHANNEL,
+                None,
+                "Unsent update",
+                1_700_000_200,
+                true,
+            )));
+            live.messages.get_mut(&(CHANNEL.to_owned(), "failed1".to_owned())).unwrap().status =
+                MessageStatus::Failed;
+            live.apply_wire_event(WireEvent::StatusReceived {
+                status: Box::new(LiveStatus {
+                    id: "st1".to_owned(),
+                    author_jid: DM.to_owned(),
+                    author_name: Some("Sarah Miller".to_owned()),
+                    body: "studio light".to_owned(),
+                    timestamp: 1_700_000_300,
+                    from_me: false,
+                    kind: LiveMessageKind::Text,
+                    background_argb: None,
+                    reactions: Vec::new(),
+                    my_reaction: None,
+                    photo_ref: None,
+                    photo_thumbnail: None,
+                    video_ref: None,
+                    video_thumbnail: None,
+                    poster_ref: None,
+                    video_width: None,
+                    video_height: None,
+                }),
+            });
+            let channel_chat = live.chat_id_for_jid(CHANNEL).unwrap();
+            let failed = live.messages(channel_chat).unwrap()[0].id;
+            let status = live.statuses()[0].id;
+            live.drain_events();
+            (live, cmd_rx, channel_chat, failed, status)
+        };
+        let refused = BackendError::Invalid("Only channel admins can post to the channel.");
+        for role in
+            [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
+        {
+            let (mut live, cmd_rx, channel_chat, failed, status) = seed(role);
+            assert_eq!(live.resend_failed_message(failed), Err(refused.clone()), "{role:?} resend");
+            assert_eq!(
+                live.forward_status(status, channel_chat),
+                Err(refused.clone()),
+                "{role:?} status forward"
+            );
+            assert!(cmd_rx.try_recv().is_err(), "{role:?} sent no command");
+            assert_eq!(
+                live.messages(channel_chat).unwrap()[0].status,
+                MessageStatus::Failed,
+                "{role:?} echo keeps its standing"
+            );
+        }
+        for role in [backend::LiveChannelRole::Admin, backend::LiveChannelRole::Owner] {
+            let (mut live, cmd_rx, channel_chat, failed, status) = seed(Some(role));
+            live.resend_failed_message(failed).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::SendText { ref chat_jid, ref body, .. })
+                    if chat_jid == CHANNEL && body == "Unsent update"
+            ));
+            live.forward_status(status, channel_chat).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::ForwardMessage { ref from_chat_jid, ref message_id, ref to_chat_jid })
+                    if from_chat_jid == STATUS_BROADCAST_JID
+                        && message_id == "st1"
+                        && to_chat_jid == CHANNEL
             ));
         }
     }
