@@ -2928,12 +2928,14 @@ pub trait BackendPort {
 
     /// Mutes or unmutes a channel's follower-activity
     /// notifications (admins and owners). The live
-    /// adapter sends the wire `SetChannelFollowerMuted`,
-    /// flips optimistically (egui waits for the answer
-    /// before painting; the settled result is the same)
-    /// and rolls back on `ChannelFollowerMuteFailed`.
-    /// The demo backend applies locally. The default
-    /// refuses.
+    /// adapter refuses a follower, guest or
+    /// not-yet-landed channel record before dispatch;
+    /// for an admin or owner it sends the wire
+    /// `SetChannelFollowerMuted`, flips optimistically
+    /// (egui waits for the answer before painting; the
+    /// settled result is the same) and rolls back on
+    /// `ChannelFollowerMuteFailed`. The demo backend
+    /// applies locally. The default refuses.
     fn set_channel_follower_muted(&mut self, _id: ChannelId, _muted: bool) -> BackendResult<()> {
         Err(BackendError::Unsupported("channel follower mute"))
     }
