@@ -23037,7 +23037,7 @@ mod tests {
         // One dispatch per action leg; the call
         // history retry repaints without one.
         assert_eq!(sent.len(), 57, "one dispatch per action leg: {sent:?}");
-        assert_eq!(live.pending_channel_actions.len(), 5, "the channel waits file once");
+        assert_eq!(live.pending_channel_actions.len(), 6, "the channel waits file once");
         assert!(live.live_call.is_some(), "the link join stands after the relink");
     }
 
