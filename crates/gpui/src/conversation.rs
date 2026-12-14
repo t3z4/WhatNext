@@ -208,6 +208,10 @@ struct StreamRoom<'a> {
     /// trimmed; empty while no strip stands, so no
     /// bubble paints a mark, the egui published term.
     search_term: &'a str,
+    /// The floating date pill stands for this row's day
+    /// chip, so the chip leaves only its empty seat in
+    /// flow and the day paints once.
+    date_chip_suppressed: bool,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -1590,6 +1594,22 @@ impl<'a> Conversation<'a> {
         // in owned, the picked set's own pattern.
         let search_term = self.search_term.to_owned();
         let focused_stop = self.focused_stop;
+        // Once the in-flow day chip scrolls past the
+        // stream's top edge, the native floating pill
+        // stands whole below the header in its place.
+        // The chip it stands for stops painting in flow
+        // at the same moment, so the two never show the
+        // same day twice while the chip row is still
+        // partly under the stream's top edge.
+        let scroll_top = self.list_state.logical_scroll_top();
+        let floating_chip = floating_date_chip(
+            &self.rows,
+            scroll_top.item_ix,
+            f32::from(scroll_top.offset_in_item),
+            theme.spacing.s3,
+        );
+        let suppressed_date_chip = floating_chip.map(|(chip_ix, _label)| chip_ix);
+        let floating_date = floating_chip.map(|(_chip_ix, label)| label.to_owned());
         let stream = list(self.list_state.clone(), move |index, _window, _app| {
             let row = &rows[index];
             let room = StreamRoom {
@@ -1600,6 +1620,7 @@ impl<'a> Conversation<'a> {
                 focused_pick,
                 locate,
                 search_term: &search_term,
+                date_chip_suppressed: suppressed_date_chip == Some(index),
             };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
@@ -1650,6 +1671,9 @@ impl<'a> Conversation<'a> {
                         )
                     })
                     .child(stream)
+                    .when_some(floating_date, |pane, label| {
+                        pane.child(floating_date_pill(theme, &label))
+                    })
                     .when(self.show_scroll_pill, |pane| {
                         pane.child(scroll_pill(
                             theme,
@@ -2455,7 +2479,13 @@ fn row_element<T: 'static>(
     gif_frame: Option<&(MessageId, ImageSource)>,
 ) -> Div {
     match row {
-        ConversationRow::DateChip(label) => system_row(theme, room.margin, date_chip(theme, label)),
+        ConversationRow::DateChip(label) => {
+            if room.date_chip_suppressed {
+                system_row(theme, room.margin, date_chip_spacer(theme))
+            } else {
+                system_row(theme, room.margin, date_chip(theme, label))
+            }
+        }
         ConversationRow::UnreadDivider(count) => {
             unread_divider_row(theme, room.margin, *count, locale)
         }
@@ -2501,6 +2531,90 @@ fn date_chip(theme: Theme, label: &str) -> Div {
     system_chip(theme, label, theme.colors.text_secondary)
 }
 
+/// The empty seat a date chip leaves while the floating
+/// pill stands for it: no paint and no label, at the
+/// chip's own height inside the same system row, so the
+/// row keeps its height and the stream does not jump.
+fn date_chip_spacer(theme: Theme) -> Div {
+    div().flex_none().h(px(system_chip_height(theme)))
+}
+
+/// The painted height of a system chip: its vertical
+/// padding and hairline borders around one caption line.
+/// The caption leading is pinned on the chip itself, so
+/// this number is the layout height, not an estimate.
+#[must_use]
+pub fn system_chip_height(theme: Theme) -> f32 {
+    2.0 * theme.spacing.s1_5 + 2.0 + theme.type_scale.leading_caption
+}
+
+/// The day label the floating date pill carries, or
+/// `None` while the in-flow chip stands whole.
+#[must_use]
+pub fn floating_date_label(
+    rows: &[ConversationRow],
+    top_item_ix: usize,
+    offset_in_item: f32,
+    clip_offset: f32,
+) -> Option<&str> {
+    floating_date_chip(rows, top_item_ix, offset_in_item, clip_offset)
+        .map(|(_chip_ix, label)| label)
+}
+
+/// The chip row the floating date pill stands for, with
+/// the day label it carries, or `None` while the in-flow
+/// chip stands whole. Header and stream are column
+/// siblings, so the chip clips at the stream's top edge
+/// once its row scrolls past it, the clipped pill in
+/// the batch fifty-four shot. Native WhatsApp pins the
+/// same pill below the header carrying the topmost
+/// visible day; it stands down while that day's chip is
+/// whole in flow, the chip row on top with the offset
+/// still inside its top pad (`clip_offset`). Past that
+/// pad the floating pill stands and the named chip row
+/// stops painting in flow: the chip would otherwise
+/// stay partly visible under the stream's top edge
+/// until the offset passes the pad plus the chip
+/// height, showing the same day twice for that stretch
+/// of scroll. The row keeps its height through
+/// `date_chip_spacer`, so only the paint changes.
+fn floating_date_chip(
+    rows: &[ConversationRow],
+    top_item_ix: usize,
+    offset_in_item: f32,
+    clip_offset: f32,
+) -> Option<(usize, &str)> {
+    if rows.is_empty() || !offset_in_item.is_finite() {
+        return None;
+    }
+    let top = top_item_ix.min(rows.len() - 1);
+    let (chip_ix, label) =
+        rows[..=top].iter().enumerate().rev().find_map(|(ix, row)| match row {
+            ConversationRow::DateChip(label) => Some((ix, label.as_str())),
+            _ => None,
+        })?;
+    if chip_ix == top && offset_in_item <= clip_offset {
+        return None;
+    }
+    Some((chip_ix, label))
+}
+
+/// The floating date pill pinned below the header: the
+/// in-flow chip's own surface, centred over the stream
+/// at the system row's top pad under the stream's top
+/// edge, so its top stands that pad below the header's
+/// bottom edge and the pill paints whole.
+fn floating_date_pill(theme: Theme, label: &str) -> Div {
+    div()
+        .absolute()
+        .top(px(theme.spacing.s3))
+        .left(px(0.0))
+        .right(px(0.0))
+        .flex()
+        .justify_center()
+        .child(date_chip(theme, label))
+}
+
 /// The system family's small solid pill in one ink: the date
 /// chip in the secondary tone, the unread divider's pill in
 /// the accent, the egui `paint_system_pill` date surface.
@@ -2517,6 +2631,7 @@ fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
         .shadow_sm()
         .text_color(ink.gpui())
         .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
         .child(label.to_owned())
 }
 
@@ -5835,6 +5950,121 @@ mod tests {
     }
 
     #[test]
+    fn floating_date_pill_stands_whole_below_the_header() {
+        // Points: header 64, stream at its bottom edge,
+        // pill top pad 12, chip 30 tall (6 + 6 padding,
+        // 1 + 1 border, 16 caption leading). The pill
+        // stands at 76..106 from the pane top, clear of
+        // the header's 0..64 and of the stream edge.
+        let theme = Theme::dark();
+        assert_eq!(theme.layout.header, 64.0);
+        assert_eq!(theme.spacing.s3, 12.0);
+        assert_eq!(system_chip_height(theme), 30.0);
+        let pill_top = theme.layout.header + theme.spacing.s3;
+        assert_eq!(pill_top, 76.0);
+        assert_eq!(pill_top + system_chip_height(theme), 106.0);
+        assert!(pill_top >= theme.layout.header);
+    }
+
+    #[test]
+    fn floating_date_label_follows_the_topmost_visible_day() {
+        let rows = vec![
+            ConversationRow::DateChip("Yesterday".to_owned()),
+            ConversationRow::EncryptionNotice,
+            ConversationRow::DateChip("Today".to_owned()),
+            ConversationRow::UnreadDivider(2),
+        ];
+        let pad = Theme::dark().spacing.s3;
+        // Chip row on top, offset inside its pad: the
+        // in-flow pill is whole, no floating duplicate.
+        assert_eq!(floating_date_label(&rows, 0, 0.0, pad), None);
+        assert_eq!(floating_date_label(&rows, 0, pad, pad), None);
+        // Past the pad the pill itself clips at the
+        // stream edge and the floating pill takes over.
+        assert_eq!(floating_date_label(&rows, 0, pad + 1.0, pad), Some("Yesterday"));
+        // A later row on top carries its most recent day.
+        assert_eq!(floating_date_label(&rows, 1, 0.0, pad), Some("Yesterday"));
+        assert_eq!(floating_date_label(&rows, 2, 0.0, pad), None);
+        assert_eq!(floating_date_label(&rows, 3, 0.0, pad), Some("Today"));
+        // A stale index clamps; empty or non-finite
+        // scroll state shows nothing.
+        assert_eq!(floating_date_label(&rows, 99, 0.0, pad), Some("Today"));
+        assert_eq!(floating_date_label(&[], 0, 0.0, pad), None);
+        assert_eq!(floating_date_label(&rows, 1, f32::NAN, pad), None);
+    }
+
+    #[test]
+    fn floating_date_pill_never_duplicates_the_in_flow_chip() {
+        let rows = vec![
+            ConversationRow::DateChip("Yesterday".to_owned()),
+            ConversationRow::EncryptionNotice,
+            ConversationRow::DateChip("Today".to_owned()),
+            ConversationRow::UnreadDivider(2),
+        ];
+        let theme = Theme::dark();
+        let pad = theme.spacing.s3;
+        let chip_height = system_chip_height(theme);
+        // The chip row is 46 pt: the 12 pt top pad, the
+        // 30 pt chip, the 4 pt bottom pad. The floating
+        // pill spans 12..42 under the stream's top edge,
+        // and the in-flow chip's bottom edge sits at
+        // 42 minus the scroll offset, so without
+        // suppression the same day would paint twice for
+        // every offset in 12..42.
+        assert_eq!(pad, 12.0);
+        assert_eq!(chip_height, 30.0);
+        assert_eq!(pad + chip_height + theme.spacing.s1, 46.0);
+        assert_eq!(pad + chip_height, 42.0);
+        // Painted pills for one chip row under the render
+        // rule: the floating pill when the state stands,
+        // plus the in-flow chip unless the state names
+        // that exact row as the one it stands for.
+        let painted = |state: Option<(usize, &str)>, chip_ix: usize| {
+            usize::from(state.is_some())
+                + usize::from(state.map(|(ix, _label)| ix) != Some(chip_ix))
+        };
+        // Before the window the chip stands whole in flow
+        // (its top edge at or below the stream's top
+        // edge) and no floating pill stands.
+        for offset in [0.0, 6.0, pad] {
+            assert!(pad - offset >= 0.0);
+            let state = floating_date_chip(&rows, 0, offset, pad);
+            assert_eq!(state, None);
+            assert_eq!(painted(state, 0), 1);
+        }
+        // Inside the window the floating pill stands for
+        // row 0 while that chip would still be partly
+        // visible in flow, down to its bottom edge flush
+        // with the stream's top edge at offset 42. The
+        // state names row 0, so its in-flow paint is the
+        // empty spacer and exactly one pill paints. The
+        // spacer carries the chip height inside the same
+        // system row pads, keeping the row at 46 pt.
+        for offset in [pad + 0.5, 27.0, 41.5, 42.0] {
+            assert!(pad + chip_height - offset >= 0.0);
+            let state = floating_date_chip(&rows, 0, offset, pad);
+            assert_eq!(state, Some((0, "Yesterday")));
+            assert_eq!(painted(state, 0), 1);
+        }
+        // After the window the chip row has passed and
+        // the floating pill stands alone for it.
+        let state = floating_date_chip(&rows, 1, 0.0, pad);
+        assert_eq!(state, Some((0, "Yesterday")));
+        assert_eq!(painted(state, 0), 1);
+        // The next day's chip then stands whole in flow
+        // with no floating pill, and past its own pad the
+        // floating pill stands for that exact row.
+        for offset in [0.0, pad] {
+            let state = floating_date_chip(&rows, 2, offset, pad);
+            assert_eq!(state, None);
+            assert_eq!(painted(state, 2), 1);
+        }
+        let state = floating_date_chip(&rows, 2, pad + 0.5, pad);
+        assert_eq!(state, Some((2, "Today")));
+        assert_eq!(painted(state, 2), 1);
+    }
+
+    #[test]
     fn album_groups_consecutive_media_from_one_sender() {
         let model = DemoModel::demo();
         let chat = model.chat(ChatId(1)).unwrap().clone();
@@ -5958,6 +6188,7 @@ mod tests {
             focused_pick: None,
             locate: None,
             search_term: "",
+            date_chip_suppressed: false,
         };
         let row = |meta_ai: bool, kind: MessageKind, body: &str| {
             let mut message = Message::outgoing(1, 1, body, 0);
