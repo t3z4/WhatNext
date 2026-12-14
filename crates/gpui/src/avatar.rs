@@ -521,7 +521,10 @@ pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
 /// it falls (the owner override recorded on
 /// [`composite_glyph_geometry`]); the circle's glyph
 /// spans 0.58 of its diameter. A delivered photo paints
-/// as itself in either element.
+/// as itself in either element. `None` reads as
+/// known-absent for either element; a caller whose fetch
+/// may still be in flight owes
+/// [`community_composite_state`] instead.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn community_composite(
@@ -535,32 +538,70 @@ pub fn community_composite(
     size: f32,
     surface: Color,
 ) -> gpui::Div {
+    community_composite_state(
+        theme,
+        community_name,
+        community_photo.into(),
+        community_seed,
+        group_name,
+        group_photo.into(),
+        group_seed,
+        size,
+        surface,
+    )
+}
+
+/// [`community_composite`] with both picture states whole,
+/// the egui `paint_community_composite_state` dispatch: a
+/// loading community picture paints the plain loading
+/// square and a loading group picture the plain loading
+/// circle, each in its element's shape; the glyph forms
+/// are only for elements known to have no picture, and
+/// bytes no format claims paint the glyph form too, the
+/// failed-decode honesty of the other seats.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn community_composite_state(
+    theme: Theme,
+    community_name: &str,
+    community_photo: AvatarPhotoBytes<'_>,
+    community_seed: u8,
+    group_name: &str,
+    group_photo: AvatarPhotoBytes<'_>,
+    group_seed: u8,
+    size: f32,
+    surface: Color,
+) -> gpui::Div {
     let (side, circle, offset) = composite_geometry(size);
-    let square = match community_photo.and_then(photo_source) {
-        Some(source) => seeded(
-            theme,
-            community_name,
-            AvatarKind::Community,
-            Some(&source),
-            side,
-            community_seed,
-        ),
-        None => {
-            let pair = pair_for(theme, AvatarKind::Community, community_seed);
-            let (glyph_origin, glyph_size) = composite_glyph_geometry(side);
-            div()
-                .size(px(side))
-                .flex_none()
-                .rounded(px(AvatarKind::Community.radius(side)))
-                .bg(pair.disc.gpui())
-                .relative()
-                .child(div().absolute().left(px(glyph_origin)).top(px(glyph_origin)).child(glyph(
-                    Icon::Group,
-                    glyph_size,
-                    pair,
-                )))
-                .into_any_element()
-        }
+    let square = match bytes_paint_of(community_photo) {
+        BytesPaint::Photo(bytes) => match photo_source(bytes) {
+            Some(source) => seeded(
+                theme,
+                community_name,
+                AvatarKind::Community,
+                Some(&source),
+                side,
+                community_seed,
+            ),
+            None => composite_square_default(theme, side, community_seed),
+        },
+        BytesPaint::Loading => loading_disc(theme, AvatarKind::Community, side).into_any_element(),
+        BytesPaint::Default => composite_square_default(theme, side, community_seed),
+    };
+    let group = match bytes_paint_of(group_photo) {
+        BytesPaint::Photo(bytes) => match photo_source(bytes) {
+            Some(source) => seeded(
+                theme,
+                group_name,
+                AvatarKind::Group,
+                Some(&source),
+                circle,
+                group_seed,
+            ),
+            None => composite_circle_default(theme, circle, group_seed),
+        },
+        BytesPaint::Loading => loading_disc(theme, AvatarKind::Group, circle).into_any_element(),
+        BytesPaint::Default => composite_circle_default(theme, circle, group_seed),
     };
     div()
         .relative()
@@ -584,30 +625,46 @@ pub fn community_composite(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(match group_photo.and_then(photo_source) {
-                    Some(source) => seeded(
-                        theme,
-                        group_name,
-                        AvatarKind::Group,
-                        Some(&source),
-                        circle,
-                        group_seed,
-                    ),
-                    None => {
-                        let pair = pair_for(theme, AvatarKind::Group, group_seed);
-                        div()
-                            .size(px(circle))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(pair.disc.gpui())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(glyph(Icon::Group, circle * 0.58, pair))
-                            .into_any_element()
-                    }
-                }),
+                .child(group),
         )
+}
+
+/// The composite square's photo-less form: the group
+/// glyph centered in the square in the community seed's
+/// tint pair, the construction [`community_composite`]
+/// records.
+fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
+    let pair = pair_for(theme, AvatarKind::Community, seed);
+    let (glyph_origin, glyph_size) = composite_glyph_geometry(side);
+    div()
+        .size(px(side))
+        .flex_none()
+        .rounded(px(AvatarKind::Community.radius(side)))
+        .bg(pair.disc.gpui())
+        .relative()
+        .child(div().absolute().left(px(glyph_origin)).top(px(glyph_origin)).child(glyph(
+            Icon::Group,
+            glyph_size,
+            pair,
+        )))
+        .into_any_element()
+}
+
+/// The composite circle's photo-less form: the group
+/// glyph at 0.58 of the diameter in the group seed's
+/// tint pair.
+fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
+    let pair = pair_for(theme, AvatarKind::Group, seed);
+    div()
+        .size(px(circle))
+        .flex_none()
+        .rounded_full()
+        .bg(pair.disc.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(glyph(Icon::Group, circle * 0.58, pair))
+        .into_any_element()
 }
 
 /// The photo-less form: the kind's mark on its disc (or the

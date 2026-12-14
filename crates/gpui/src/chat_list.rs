@@ -1219,14 +1219,32 @@ struct RowData {
 
 /// One parent line's owned paint data: the community's
 /// name, and its avatar inputs (the announcement chat's
-/// delivered photo and seed when the roster carries it,
-/// otherwise the name's stable facade seed, the same inputs
-/// the communities tile paints from).
+/// delivered photo, loading flag and seed when the roster
+/// carries it, otherwise the name's stable facade seed
+/// and no fetch standing, the same inputs the communities
+/// tile paints from).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ParentData {
     name: String,
     photo: Option<crate::model::PhotoBytes>,
+    /// The announcement chat's picture fetch is still in
+    /// flight: with no delivered bytes yet the composite
+    /// square paints the plain loading square, never the
+    /// glyph form, the egui composite dispatch.
+    photo_loading: bool,
     avatar_seed: u8,
+}
+
+/// One parent line's data from the community's name and
+/// its announcement chat when the roster carries it.
+fn parent_data(name: &str, announcement: Option<&Chat>) -> ParentData {
+    ParentData {
+        name: name.to_owned(),
+        photo: announcement.and_then(|chat| chat.photo.clone()),
+        photo_loading: announcement.is_some_and(|chat| chat.photo_loading),
+        avatar_seed: announcement
+            .map_or_else(|| crate::avatar::seed_for(name), |chat| chat.avatar_seed),
+    }
 }
 
 /// The parent a chat row carries, the egui
@@ -1244,12 +1262,7 @@ fn parent_of(model: &DemoModel, chat: &Chat) -> Option<ParentData> {
             && community.groups.contains(&chat.id)
     })?;
     let announcement = community.announcement_chat.and_then(|id| model.chat(id));
-    Some(ParentData {
-        name: community.name.clone(),
-        photo: announcement.and_then(|chat| chat.photo.clone()),
-        avatar_seed: announcement
-            .map_or_else(|| crate::avatar::seed_for(&community.name), |chat| chat.avatar_seed),
-    })
+    Some(parent_data(&community.name, announcement))
 }
 
 fn snapshot(
@@ -1789,10 +1802,29 @@ fn avatar_photo_state(
     }
 }
 
+/// The two picture states a parent-line row paints, the
+/// community square's first and the group circle's
+/// second, each whole from its own snapshotted bytes and
+/// loading flag: delivered bytes win over a stale flag on
+/// either element, and a fetch in flight on either paints
+/// that element's loading shape, never its glyph form,
+/// the egui `paint_community_composite_state` dispatch.
+fn parent_line_photo_states<'a>(
+    row: &'a RowData,
+    parent: &'a ParentData,
+) -> (crate::avatar::AvatarPhotoBytes<'a>, crate::avatar::AvatarPhotoBytes<'a>) {
+    (
+        avatar_photo_state(parent.photo.as_deref(), parent.photo_loading),
+        avatar_photo_state(row.photo.as_deref(), row.photo_loading),
+    )
+}
+
 /// The 49 pt avatar in its seat, through the shared facade:
 /// a delivered profile photo paints as itself, a fetch
 /// still in flight paints the plain loading disc whatever
-/// the kind, otherwise a named person paints one initial
+/// the kind (on a parent-line row, each composite element
+/// loads in its own shape, the square and the circle),
+/// otherwise a named person paints one initial
 /// letter in the identity tint pair, a bare number the
 /// silhouette, a group the group glyph in its pair, a
 /// channel the channel glyph and the self chat the
@@ -1817,18 +1849,21 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     // community square behind, the group circle over its
     // bottom right, ringed in the row's surface.
     let mark = match &row.parent {
-        Some(parent) => crate::avatar::community_composite(
-            theme,
-            &parent.name,
-            parent.photo.as_deref(),
-            parent.avatar_seed,
-            &row.name,
-            row.photo.as_deref(),
-            row.avatar_seed,
-            theme.layout.avatar_list,
-            surface,
-        )
-        .into_any_element(),
+        Some(parent) => {
+            let (community_photo, group_photo) = parent_line_photo_states(row, parent);
+            crate::avatar::community_composite_state(
+                theme,
+                &parent.name,
+                community_photo,
+                parent.avatar_seed,
+                &row.name,
+                group_photo,
+                row.avatar_seed,
+                theme.layout.avatar_list,
+                surface,
+            )
+            .into_any_element()
+        }
         None => crate::avatar::seeded_bytes_state(
             theme,
             &row.name,
@@ -3402,6 +3437,71 @@ mod tests {
         ));
         let rows = snapshot(&model, Locale::En, None, None, None);
         assert!(rows.iter().all(|row| !row.photo_loading));
+    }
+
+    #[test]
+    fn snapshot_parent_line_carries_loading_for_both_elements() {
+        use crate::avatar::AvatarPhotoBytes;
+        // The demo subgroup with its own fetch in flight:
+        // the row snapshots loading for the group circle,
+        // and the demo community carries no announcement
+        // chat, so no community fetch is invented for the
+        // square.
+        let model = DemoModel::demo();
+        let mut subgroup = model.chat(ChatId(2)).expect("demo subgroup").clone();
+        subgroup.photo = None;
+        subgroup.photo_loading = true;
+        let row = RowData::from_chat(&model, &subgroup, Locale::En, None, None, None);
+        let parent = row.parent.clone().expect("parent line stands");
+        assert!(row.photo_loading);
+        assert!(!parent.photo_loading);
+        let (community, group) = parent_line_photo_states(&row, &parent);
+        assert!(matches!(community, AvatarPhotoBytes::Absent));
+        assert!(matches!(group, AvatarPhotoBytes::Loading));
+
+        // A community whose announcement chat the roster
+        // carries: its loading flag snapshots onto the
+        // parent line, so both composite elements load in
+        // their own shapes while both fetches stand.
+        let mut model = DemoModel::demo();
+        let community_id = model
+            .create_community("Design Community", None)
+            .expect("community created");
+        let subgroup_id = model
+            .create_community_subgroup(community_id, "Studio Notes")
+            .expect("subgroup created");
+        let announcement_id = model.communities()[0]
+            .announcement_chat
+            .expect("announcement chat stands");
+        let mut announcement = model.chat(announcement_id).expect("announcement").clone();
+        announcement.photo = None;
+        announcement.photo_loading = true;
+        let parent = parent_data("Design Community", Some(&announcement));
+        assert!(parent.photo_loading);
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        let mut row = rows
+            .into_iter()
+            .find(|row| row.id == subgroup_id)
+            .expect("subgroup row stands");
+        assert_eq!(
+            row.parent.as_ref().map(|parent| parent.name.as_str()),
+            Some("Design Community")
+        );
+        row.photo = None;
+        row.photo_loading = true;
+        let (community, group) = parent_line_photo_states(&row, &parent);
+        assert!(matches!(community, AvatarPhotoBytes::Loading));
+        assert!(matches!(group, AvatarPhotoBytes::Loading));
+
+        // Delivered bytes win over a stale loading flag
+        // on either element: a landed picture never
+        // repaints as its loading shape.
+        announcement.photo = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
+        let parent = parent_data("Design Community", Some(&announcement));
+        row.photo = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
+        let (community, group) = parent_line_photo_states(&row, &parent);
+        assert!(matches!(community, AvatarPhotoBytes::Photo(_)));
+        assert!(matches!(group, AvatarPhotoBytes::Photo(_)));
     }
 
     #[test]
