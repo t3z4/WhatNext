@@ -688,6 +688,19 @@ pub struct MessageRow {
     /// last message of an incoming group run, bottom-aligned
     /// with its bubble (the egui stream's `show_avatar`).
     pub show_avatar: bool,
+    /// The group sender's profile picture state whole,
+    /// stamped by the shell from the sender record's fetch
+    /// facts ([`attach_sender_photos`]): landed bytes paint
+    /// the photo, a fetch still in flight paints the plain
+    /// loading disc, and only a sender known to have no
+    /// picture (or no record the fetch stands behind)
+    /// paints the native default form, the egui
+    /// `paint_person_avatar_state` dispatch. Stands on
+    /// every avatar-column row, not only the disc row, so
+    /// an album card cloning its first item for the seat
+    /// carries the same state. [`build_rows`] alone knows
+    /// no sender record, so it stamps `Absent`.
+    pub sender_photo: crate::avatar::AvatarPhotoBytes,
     /// Resolved reply quote, when the message replies to one.
     pub quote: Option<Quote>,
     /// Encoded media bytes for an image or location
@@ -1025,6 +1038,7 @@ pub fn build_rows_localized(
             sender_color_slot,
             avatar_column,
             show_avatar: avatar_column && last_in_run,
+            sender_photo: crate::avatar::AvatarPhotoBytes::Absent,
             quote,
             // The tile bytes come from the model, not a
             // caller lookup: the thumbnail the wire
@@ -1173,6 +1187,38 @@ pub fn attach_photo_bytes(
             if row.message.kind == MessageKind::Image && !row.message.view_once {
                 if let Some(bytes) = lookup(row.message.id) {
                     row.photo = Some(bytes);
+                }
+            }
+        }
+    }
+}
+
+/// Stamp each group sender seat with the sender record's
+/// picture state whole, keyed by the sender display name
+/// (the only author key this model carries, the
+/// sender-color rule): landed bytes, a fetch still in
+/// flight, or known-absent, exactly as the caller's
+/// lookup resolved it from the fetch facts. Every
+/// avatar-column row takes the stamp, album items
+/// included, because the album seat clones the first
+/// item; rows with no seat (direct chats, own messages,
+/// notices) keep `Absent` and the lookup never runs for
+/// them, so no fetch fact is invented where no disc
+/// paints.
+pub fn attach_sender_photos(
+    rows: &mut [ConversationRow],
+    lookup: impl Fn(&str) -> crate::avatar::AvatarPhotoBytes,
+) {
+    for row in rows {
+        let items: &mut [MessageRow] = match row {
+            ConversationRow::Message(row) => std::slice::from_mut(row.as_mut()),
+            ConversationRow::Album(items) => items,
+            _ => continue,
+        };
+        for row in items {
+            if row.avatar_column {
+                if let Sender::Other(name) = &row.message.sender {
+                    row.sender_photo = lookup(name);
                 }
             }
         }
@@ -2458,22 +2504,28 @@ const SENDER_AVATAR_SLOT: f32 = 36.0;
 const SENDER_AVATAR: f32 = 26.0;
 
 /// The reserved sender-avatar column: the disc paints only
-/// on the run's last bubble, bottom-aligned with it, in the
-/// sender's own tint pair through the shared facade; the
-/// other bubbles of the run keep the empty seat so their
-/// edges align.
+/// on the run's last bubble, bottom-aligned with it,
+/// through the shared facade with the sender record's
+/// picture state whole: the photo when it landed, the
+/// plain tile disc while its fetch is still in flight,
+/// and the sender's initial (or silhouette) in their own
+/// tint pair only when no picture stands behind the seat,
+/// the egui `paint_sender_avatar` dispatch. The other
+/// bubbles of the run keep the empty seat so their edges
+/// align.
 fn sender_avatar_seat(theme: Theme, row: &MessageRow) -> Div {
     let seat = div().w(px(SENDER_AVATAR_SLOT)).flex_none().flex();
     match (&row.message.sender, row.show_avatar) {
-        (Sender::Other(name), true) => {
-            seat.child(div().ml(px(1.0)).mb(px(1.0)).child(crate::avatar::element(
+        (Sender::Other(name), true) => seat.child(div().ml(px(1.0)).mb(px(1.0)).child(
+            crate::avatar::seeded_bytes_state(
                 theme,
                 name,
                 crate::avatar::AvatarKind::Person,
-                None,
+                &row.sender_photo,
                 SENDER_AVATAR,
-            )))
-        }
+                crate::avatar::seed_for(name),
+            ),
+        )),
         _ => seat,
     }
 }
@@ -6296,6 +6348,7 @@ mod tests {
                 sender_color_slot: None,
                 avatar_column: false,
                 show_avatar: false,
+                sender_photo: crate::avatar::AvatarPhotoBytes::Absent,
                 quote: None,
                 photo: None,
                 voice_speed: VoiceSpeed::default(),
@@ -6820,6 +6873,77 @@ mod tests {
             })
             .collect();
         assert_eq!(seats, vec![(true, false), (true, true), (false, false), (true, true)]);
+    }
+
+    #[test]
+    fn group_sender_seats_carry_the_fetch_state_whole() {
+        use crate::avatar::AvatarPhotoBytes;
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(2)).unwrap().clone();
+        let messages = model.messages_for(ChatId(2));
+        let mut rows = build_rows(&chat, &messages, model.now_minutes(), None);
+        // The snapshot alone knows no sender record:
+        // every seat stands known-absent until the shell
+        // stamps the fetch facts.
+        assert!(rows.iter().flat_map(|row| row.message_rows()).all(|row| matches!(
+            row.sender_photo,
+            AvatarPhotoBytes::Absent
+        )));
+        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
+        let looked_up = std::cell::RefCell::new(Vec::new());
+        attach_sender_photos(&mut rows, |name| {
+            looked_up.borrow_mut().push(name.to_owned());
+            match name {
+                "Liam Carter" => AvatarPhotoBytes::Photo(bytes.clone()),
+                "Sofia Reyes" => AvatarPhotoBytes::Loading,
+                _ => AvatarPhotoBytes::Absent,
+            }
+        });
+        let states: Vec<&AvatarPhotoBytes> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(&row.sender_photo),
+                _ => None,
+            })
+            .collect();
+        // Both of Liam's run rows carry the landed photo
+        // behind the one shared allocation, my own row
+        // keeps absent, and Sofia's seat loads instead of
+        // painting her initial while the fetch stands.
+        assert!(matches!(
+            states[0],
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        assert!(matches!(
+            states[1],
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        assert!(matches!(states[2], AvatarPhotoBytes::Absent));
+        assert!(matches!(states[3], AvatarPhotoBytes::Loading));
+        // The lookup ran only where a seat stands: never
+        // for my own bubble.
+        assert_eq!(
+            looked_up.borrow().as_slice(),
+            ["Liam Carter", "Liam Carter", "Sofia Reyes"]
+        );
+        // An album stamps every item, because the card's
+        // seat clones the first one: a loading sender
+        // never falls back to the initial there either.
+        let album = |id: u64, sent_at: i64| {
+            let mut message = Message::outgoing(id, 2, "", sent_at);
+            message.sender = Sender::Other("Sofia Reyes".to_owned());
+            message.kind = MessageKind::Image;
+            message
+        };
+        let messages = [album(21, 100), album(22, 101)];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let mut rows = build_rows(&chat, &refs, 200, None);
+        attach_sender_photos(&mut rows, |_| AvatarPhotoBytes::Loading);
+        let items: Vec<&MessageRow> = rows.iter().flat_map(|row| row.message_rows()).collect();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|row| {
+            row.avatar_column && matches!(row.sender_photo, AvatarPhotoBytes::Loading)
+        }));
     }
 
     #[test]

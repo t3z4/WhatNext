@@ -50,7 +50,11 @@
 //! The drawer seats are the bytes seat (the identity
 //! hero) and the name seat (member, request and add
 //! rows), so both carry the state too:
-//! [`seeded_bytes_state`] and [`element_state`].
+//! [`seeded_bytes_state`] and [`element_state`]. The
+//! group sender seat is a bytes seat as well, stamped
+//! from the sender record's fetch facts, so a sender
+//! whose picture is still loading paints the plain disc
+//! instead of their initial standing in.
 
 use std::sync::Arc;
 
