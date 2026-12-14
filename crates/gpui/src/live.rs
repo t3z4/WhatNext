@@ -1470,6 +1470,14 @@ struct ChatEntry {
     /// retries, caller-driven, never a per-paint storm).
     avatar_asked: bool,
     avatar_missing: bool,
+    /// Earliest retry after an `AvatarUnavailable`
+    /// answer, the egui five-minute rate limit: the
+    /// failure is retryable, but an identity the backend
+    /// cannot resolve yet answers unavailable at once,
+    /// so an ungated re-ask on every roster move would
+    /// loop at poll cadence. A picture change, a landed
+    /// answer, or a worker crash clears it.
+    avatar_retry_at: Option<std::time::Instant>,
     /// The picture's server id from the last answer, the
     /// change token a `ContactInfo` picture id compares
     /// against before the cached bytes are trusted.
@@ -3812,6 +3820,28 @@ impl LiveBackend {
         }
     }
 
+    /// Reset avatar fetches dispatched to a worker that
+    /// just crashed: the task died without an answer, so
+    /// the loading disc and the fetch-once mark must not
+    /// strand the row for the session. Each settled row
+    /// emits its snapshot so the drawer repaints, and a
+    /// later shown-row ask retries against the restarted
+    /// worker.
+    fn reset_avatar_loading(&mut self) {
+        let mut settled = Vec::new();
+        for entry in self.chats.values_mut() {
+            if entry.chat.photo_loading {
+                entry.chat.photo_loading = false;
+                entry.avatar_asked = false;
+                entry.avatar_retry_at = None;
+                settled.push(entry.chat.clone());
+            }
+        }
+        for snapshot in settled {
+            self.pending.push(PortEvent::ChatUpserted(snapshot));
+        }
+    }
+
     /// Learn one directory name, the egui rule: empty
     /// and unresolved-identifier labels (a raw number
     /// or masked LID standing in for a name) never
@@ -4018,6 +4048,7 @@ impl LiveBackend {
                 self.release_rich_session_state();
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Idle);
+                self.reset_avatar_loading();
                 self.link_previews_synced = None;
                 self.labels_rebuild_requested = false;
                 // The link died with the crash: forget
@@ -5418,8 +5449,10 @@ impl LiveBackend {
                 // bytes as server state.
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.chat.photo = None;
+                    entry.chat.photo_loading = false;
                     entry.avatar_asked = false;
                     entry.avatar_missing = false;
+                    entry.avatar_retry_at = None;
                 }
                 if let Some(snapshot) = self.channel_snapshot(&jid) {
                     self.pending.push(PortEvent::ChannelUpdated(snapshot));
@@ -5480,8 +5513,10 @@ impl LiveBackend {
                 // notice, the picture itself shows it.
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.photo = None;
+                    entry.chat.photo_loading = false;
                     entry.avatar_asked = false;
                     entry.avatar_missing = false;
+                    entry.avatar_retry_at = None;
                 }
                 self.push_chat_upsert(&chat_jid);
             }
@@ -6441,9 +6476,13 @@ impl LiveBackend {
                             && entry.picture_id != info.picture_id
                         {
                             entry.chat.photo = None;
+                            entry.chat.photo_loading = false;
                             entry.avatar_asked = false;
                             entry.avatar_missing = false;
+                            entry.avatar_retry_at = None;
                             entry.picture_id = info.picture_id;
+                            let snapshot = entry.chat.clone();
+                            self.pending.push(PortEvent::ChatUpserted(snapshot));
                         }
                     }
                 } else if let Some(entry) = self.chats.get_mut(&target) {
@@ -6470,9 +6509,11 @@ impl LiveBackend {
                 }
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.chat.photo = Some(photo);
+                    entry.chat.photo_loading = false;
                     entry.picture_id = picture_id;
                     entry.avatar_asked = true;
                     entry.avatar_missing = false;
+                    entry.avatar_retry_at = None;
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
@@ -6480,16 +6521,36 @@ impl LiveBackend {
             WireEvent::AvatarMissing { jid } => {
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.chat.photo = None;
+                    entry.chat.photo_loading = false;
                     entry.avatar_asked = true;
                     entry.avatar_missing = true;
+                    entry.avatar_retry_at = None;
                     let snapshot = entry.chat.clone();
                     self.pending.push(PortEvent::ChatUpserted(snapshot));
                 }
             }
             WireEvent::AvatarUnavailable { jid } => {
-                // Retryable, never cached as a negative.
+                // Retryable, never cached as a negative,
+                // but rate-limited to one retry per five
+                // minutes of display, the egui rule: an
+                // identity the backend cannot resolve yet
+                // answers unavailable at once, and the
+                // snapshot below moves the roster, whose
+                // shown-row ask would otherwise re-ask at
+                // poll cadence and blink the disc. The
+                // snapshot itself stays: without a port
+                // event the shell drain returns early and
+                // never refreshes the view, so the disc
+                // would strand on screen.
                 if let Some(entry) = self.chats.get_mut(&jid) {
                     entry.avatar_asked = false;
+                    entry.avatar_retry_at =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(300));
+                    if entry.chat.photo_loading {
+                        entry.chat.photo_loading = false;
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
                 }
             }
             WireEvent::AvatarChanged { jid } => {
@@ -6503,20 +6564,26 @@ impl LiveBackend {
                         refetch = Some(entry.is_parent);
                     }
                     entry.chat.photo = None;
+                    entry.chat.photo_loading = false;
                     entry.picture_id = None;
                     entry.avatar_asked = false;
                     entry.avatar_missing = false;
-                    let snapshot = entry.chat.clone();
-                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    entry.avatar_retry_at = None;
                 }
                 if let Some(community) = refetch {
                     let sent = self.send(WireCommand::FetchAvatar { jid: jid.clone(), community });
                     if sent.is_ok() {
                         if let Some(entry) = self.chats.get_mut(&jid) {
                             entry.avatar_asked = true;
+                            entry.chat.photo_loading = true;
                         }
                     }
                 }
+                // One snapshot after the refetch decision, so
+                // the shell paints Loading exactly when the
+                // fetch really left and the default form
+                // otherwise, never a stale loading disc.
+                self.push_chat_upsert(&jid);
             }
             WireEvent::OwnProfile(profile) => {
                 // A save in flight settles success only on a
@@ -8180,10 +8247,16 @@ impl LiveBackend {
         let about = previous.and_then(|entry| entry.chat.about.clone());
         let username = previous.and_then(|entry| entry.chat.username.clone());
         let photo = previous.and_then(|entry| entry.chat.photo.clone());
+        // The loading mark rides with the photo it waits
+        // for: a roster upsert mid-fetch keeps painting
+        // Loading, and a landed photo never loads.
+        let photo_loading =
+            photo.is_none() && previous.is_some_and(|entry| entry.chat.photo_loading);
         let about_asked = previous.is_some_and(|entry| entry.about_asked);
         let info_asked = previous.is_some_and(|entry| entry.info_asked);
         let avatar_asked = previous.is_some_and(|entry| entry.avatar_asked);
         let avatar_missing = previous.is_some_and(|entry| entry.avatar_missing);
+        let avatar_retry_at = previous.and_then(|entry| entry.avatar_retry_at);
         let picture_id = previous.and_then(|entry| entry.picture_id.clone());
         // The exact activity stamp never moves
         // backwards: a stale upsert keeps the newest
@@ -8267,6 +8340,7 @@ impl LiveBackend {
                 username,
                 avatar_seed: avatar_seed(&live.jid),
                 photo,
+                photo_loading,
                 // The Meta AI flag comes from the address
                 // alone (bot server or classic assistant
                 // number), never the display name.
@@ -8298,6 +8372,7 @@ impl LiveBackend {
             info_asked,
             avatar_asked,
             avatar_missing,
+            avatar_retry_at,
             picture_id,
         };
         entry.refresh_subtitle();
@@ -8425,6 +8500,7 @@ impl LiveBackend {
                     username: None,
                     avatar_seed: avatar_seed(&live.chat_jid),
                     photo: None,
+                    photo_loading: false,
                     meta_ai: is_meta_ai_jid(&live.chat_jid),
                     verified: self.chat_verified(&live.chat_jid, live_kind_of(&live.chat_jid)),
                     unread_count: 0,
@@ -8453,6 +8529,7 @@ impl LiveBackend {
                 info_asked: false,
                 avatar_asked: false,
                 avatar_missing: false,
+                avatar_retry_at: None,
                 picture_id: None,
             };
             self.chats.insert(live.chat_jid.clone(), entry);
@@ -16774,12 +16851,17 @@ impl BackendPort for LiveBackend {
                 // is flagged so the backend reads the
                 // Community target).
                 let ask_about = entry.wire_kind == LiveChatKind::Dm && !entry.about_asked;
-                let ask_avatar = !entry.avatar_asked && !entry.avatar_missing;
+                let ask_avatar = !entry.avatar_asked
+                    && !entry.avatar_missing
+                    && entry
+                        .avatar_retry_at
+                        .is_none_or(|retry_at| retry_at <= std::time::Instant::now());
                 if ask_about {
                     entry.about_asked = true;
                 }
                 if ask_avatar {
                     entry.avatar_asked = true;
+                    entry.avatar_retry_at = None;
                 }
                 (ask_about, ask_avatar, entry.is_parent)
             };
@@ -16792,13 +16874,25 @@ impl BackendPort for LiveBackend {
                 }
                 return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
             }
-            if ask_avatar
-                && self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_err()
-            {
-                if let Some(entry) = self.chats.get_mut(&jid) {
-                    entry.avatar_asked = false;
+            if ask_avatar {
+                if self.send(WireCommand::FetchAvatar { jid: jid.clone(), community }).is_err() {
+                    if let Some(entry) = self.chats.get_mut(&jid) {
+                        entry.avatar_asked = false;
+                    }
+                    return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
                 }
-                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+                // The ask really left: the row loads until
+                // the answer lands, the egui ensure-then-read
+                // rule. The snapshot repaints the drawer hero
+                // as Loading on this same turn; an ask that
+                // changed nothing emits nothing.
+                if let Some(entry) = self.chats.get_mut(&jid) {
+                    if entry.chat.photo.is_none() && !entry.chat.photo_loading {
+                        entry.chat.photo_loading = true;
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
+                }
             }
         }
         Ok(())
@@ -16986,6 +17080,7 @@ impl BackendPort for LiveBackend {
                     username: None,
                     avatar_seed: avatar_seed(&jid),
                     photo: self.settings.own_photo.clone(),
+                    photo_loading: false,
                     meta_ai: false,
                     verified: false,
                     unread_count: 0,
@@ -17016,6 +17111,7 @@ impl BackendPort for LiveBackend {
                 info_asked: false,
                 avatar_asked: false,
                 avatar_missing: false,
+                avatar_retry_at: None,
                 picture_id: None,
             };
             let snapshot = entry.chat.clone();
@@ -18887,9 +18983,29 @@ mod tests {
         assert!(
             matches!(&sent[1], WireCommand::FetchAvatar { jid, community: false } if jid == DM)
         );
-        // Fetch-once: a second shown-row ask sends nothing.
+        // The ask that really left marks the row loading
+        // and emits the snapshot the drawer repaints from.
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "fetch in flight");
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChatUpserted(snapshot) if snapshot.id == chat_id && snapshot.photo_loading
+        )));
+        // Fetch-once: a second shown-row ask sends nothing
+        // and emits no second loading snapshot.
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0);
+        assert!(live.drain_events().is_empty());
+        // A roster upsert mid-fetch keeps the loading mark
+        // with the photo it waits for.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_350,
+        )));
+        assert!(live.chat(chat_id).unwrap().photo_loading, "upsert keeps loading");
+        live.drain_events();
         live.apply_wire_event(WireEvent::ContactAbout {
             chat_jid: DM.to_owned(),
             about: "  Available (test contact)  ".to_owned(),
@@ -18902,6 +19018,7 @@ mod tests {
         let chat = live.chat(chat_id).unwrap();
         assert_eq!(chat.about.as_deref(), Some("Available (test contact)"));
         assert_eq!(chat.photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 1, 2, 3][..]));
+        assert!(!chat.photo_loading, "landed bytes settle loading");
         // A roster upsert keeps the identity details.
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
@@ -18911,12 +19028,17 @@ mod tests {
         )));
         let chat = live.chat(chat_id).unwrap();
         assert_eq!(chat.about.as_deref(), Some("Available (test contact)"));
-        assert!(chat.photo.is_some());
+        assert!(chat.photo.is_some() && !chat.photo_loading);
         // AvatarChanged retires the bytes; an identity
         // already asked about refetches at once, and a
         // shown-row ask afterwards sends nothing again.
         live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
-        assert!(live.chat(chat_id).unwrap().photo.is_none());
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "refetch loads again");
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChatUpserted(snapshot) if snapshot.id == chat_id && snapshot.photo_loading
+        )));
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         assert_eq!(sent.len(), 1);
         assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
@@ -18925,6 +19047,8 @@ mod tests {
         // A missing answer is a session negative; an
         // unavailable answer is retryable.
         live.apply_wire_event(WireEvent::AvatarMissing { jid: DM.to_owned() });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && !chat.photo_loading, "known absent settles");
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 0);
     }
@@ -18942,11 +19066,74 @@ mod tests {
         // presence line relabelled as About.
         let chat = live.chat(chat_id).unwrap();
         assert!(chat.about.is_none());
+        assert!(live.chat(chat_id).unwrap().photo_loading, "fetch in flight");
+        live.drain_events();
         live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        assert!(
+            !live.chat(chat_id).unwrap().photo_loading,
+            "a retryable failure never strands loading"
+        );
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::ChatUpserted(snapshot) if snapshot.id == chat_id && !snapshot.photo_loading
+        )));
+        // The unavailable snapshot moves the roster, and
+        // the shown-row ask that follows it must not
+        // re-ask at once: the egui five-minute rate limit
+        // stands, so no poll-cadence retry loop can form.
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "backoff holds the retry");
+        assert!(!live.chat(chat_id).unwrap().photo_loading);
+        // Once the rate-limit window passes, the retry
+        // asks again and loads again.
+        live.chats.get_mut(DM).unwrap().avatar_retry_at =
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
         live.request_contact_details(&[chat_id]).unwrap();
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         assert_eq!(sent.len(), 1, "only the avatar retries: {sent:?}");
         assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+        assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
+    }
+
+    #[test]
+    fn avatar_changed_never_asked_stays_lazy_and_never_loads() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && !chat.photo_loading, "never asked, never loading");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no refetch for a lazy identity");
+    }
+
+    #[test]
+    fn crash_mid_avatar_fetch_settles_loading_and_releases_the_ask() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        assert!(live.chat(chat_id).unwrap().photo_loading, "fetch in flight");
+        live.drain_events();
+        // The fetch task died with the worker and no
+        // answer will land: loading settles, the snapshot
+        // repaints the drawer, and the ask releases.
+        live.apply_wire_event(WireEvent::Crashed {
+            summary: "boom".to_owned(),
+            restarted: true,
+        });
+        assert!(!live.chat(chat_id).unwrap().photo_loading, "crash settles loading");
+        let events = live.drain_events();
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::ChatUpserted(snapshot) if snapshot.id == chat_id && !snapshot.photo_loading
+        )));
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, PortEvent::WorkerCrashed { restarted: true, .. })));
+        // The next shown-row ask reaches the restarted
+        // worker instead of being refused for the session.
+        live.request_contact_details(&[chat_id]).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "only the avatar re-asks: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchAvatar { .. }));
+        assert!(live.chat(chat_id).unwrap().photo_loading, "the retry loads again");
     }
 
     #[test]
@@ -25230,8 +25417,15 @@ mod tests {
             cmd_rx.try_recv(),
             Ok(WireCommand::FetchAvatar { ref jid, .. }) if jid == DM
         ));
-        // An unanswerable lookup clears the mark for a retry.
+        // An unanswerable lookup clears the mark for a
+        // retry, rate-limited to once per five minutes:
+        // the immediate shown-row ask sends nothing, the
+        // ask after the window retries.
         live.apply_wire_event(WireEvent::AvatarUnavailable { jid: DM.to_owned() });
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "backoff holds the retry");
+        live.chats.get_mut(DM).unwrap().avatar_retry_at =
+            Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
         live.request_contact_details(&[chat_id]).unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchAvatar { .. })));
     }
