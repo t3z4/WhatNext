@@ -410,6 +410,26 @@ impl From<Option<&PhotoBytes>> for AvatarPhotoBytes {
     }
 }
 
+/// The picture state whole from the model facts, the egui
+/// `avatar_state` dispatch every seat shares: landed bytes
+/// win over a stale loading flag and ride out as a shared
+/// clone, never a byte copy; no bytes with the fetch in
+/// flight is loading; no bytes with no fetch standing is
+/// known-absent. The `From` impls above seed a photo alone
+/// and read `None` as absent, so a seat that knows the
+/// loading fact goes through here instead.
+#[must_use]
+pub fn avatar_photo_state(
+    photo: Option<&PhotoBytes>,
+    photo_loading: bool,
+) -> AvatarPhotoBytes {
+    match photo {
+        Some(bytes) => AvatarPhotoBytes::Photo(bytes.clone()),
+        None if photo_loading => AvatarPhotoBytes::Loading,
+        None => AvatarPhotoBytes::Absent,
+    }
+}
+
 /// [`seeded_bytes`] with the picture state whole: while
 /// the picture loads, the hero paints the plain tile
 /// disc in the kind's shape, the egui profile header's

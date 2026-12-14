@@ -290,12 +290,8 @@ fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
 /// the loading disc, and only a settled no-photo state
 /// (known absent or never asked, the demo rows) paints
 /// the default form.
-fn drawer_avatar_photo(chat: &crate::model::Chat) -> crate::avatar::AvatarPhotoBytes<'_> {
-    match chat.photo.as_deref() {
-        Some(bytes) => crate::avatar::AvatarPhotoBytes::Photo(bytes),
-        None if chat.photo_loading => crate::avatar::AvatarPhotoBytes::Loading,
-        None => crate::avatar::AvatarPhotoBytes::Absent,
-    }
+fn drawer_avatar_photo(chat: &crate::model::Chat) -> crate::avatar::AvatarPhotoBytes {
+    crate::avatar::avatar_photo_state(chat.photo.as_ref(), chat.photo_loading)
 }
 
 /// The picture of the roster chat a surface row links to:
@@ -34709,7 +34705,7 @@ mod tests {
         chat.photo = Some(std::sync::Arc::from(vec![0xff, 0xd8, 0xff, 0xe0]));
         assert!(matches!(
             drawer_avatar_photo(&chat),
-            AvatarPhotoBytes::Photo(bytes) if bytes == [0xff, 0xd8, 0xff, 0xe0]
+            AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 0xe0]
         ));
     }
 
