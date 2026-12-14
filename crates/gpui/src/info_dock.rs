@@ -501,7 +501,7 @@ pub struct Member<'a> {
 /// avatar and title, the community it belongs to as
 /// the caption above the name when it has one, and
 /// the member-names line under the name.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct CommonGroup<'a> {
     pub chat: &'a Chat,
     pub caption: Option<&'a str>,
@@ -4773,6 +4773,7 @@ mod tests {
     #[test]
     fn common_group_avatar_photo_carries_the_three_states() {
         use crate::avatar::AvatarPhotoBytes;
+        use crate::model::PhotoBytes;
         let model = crate::model::DemoModel::demo();
         let mut chat = model.chat(ChatId(2)).expect("demo group chat").clone();
         chat.photo = Some(PhotoBytes::from(crate::model::DEMO_PHOTO_PNG));
