@@ -972,7 +972,11 @@ pub struct GroupInfo {
 /// contact dock's groups-in-common section paints it:
 /// the group chat and its member-names line, resolved
 /// by the backend from the member lists it already
-/// holds, never from a name guess in live mode.
+/// holds, never from a name guess in live mode. It
+/// carries no picture copy: the shell resolves
+/// `chat_id` against the roster and the dock row
+/// derives its avatar state from that chat record
+/// alone, so the photo keeps one source of truth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommonGroup {
     pub chat_id: ChatId,
