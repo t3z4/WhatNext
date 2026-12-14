@@ -375,6 +375,36 @@ pub(super) fn merge_business_update(
     }
 }
 
+/// The scripted custom label set a rebuild answers
+/// with (business-fixture gate only): the same two
+/// labels and chat associations the connect script
+/// delivers, so a rebuild converges on the set already
+/// shown instead of inventing a second one. The
+/// message association is not part of a rebuild set.
+pub(super) fn fixture_label_rebuild() -> (Vec<crate::LiveLabel>, Vec<(String, String)>) {
+    let labels = vec![
+        crate::LiveLabel {
+            id: FAKE_LABEL_URGENT_ID.to_owned(),
+            name: "Urgent".to_owned(),
+            color: 5,
+            predefined_id: None,
+            list_type: None,
+        },
+        crate::LiveLabel {
+            id: FAKE_LABEL_VIP_ID.to_owned(),
+            name: "VIP".to_owned(),
+            color: 12,
+            predefined_id: None,
+            list_type: None,
+        },
+    ];
+    let chat_labels = vec![
+        (FAKE_LABEL_VIP_ID.to_owned(), FAKE_BIZ_JID.to_owned()),
+        (FAKE_LABEL_URGENT_ID.to_owned(), FAKE_DM_JID.to_owned()),
+    ];
+    (labels, chat_labels)
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) fn try_handle_business(
     ctx: &mut FakeCtx<'_>,
@@ -552,6 +582,23 @@ pub(super) fn try_handle_business(
                     message_id,
                     labeled,
                 });
+            }
+        }
+        BackendCommand::RebuildLabels => {
+            if take_failure(&mut ctx.fail_next, "RebuildLabels") {
+                ctx.events.emit(BackendEvent::LabelsRebuildFailed {
+                    message: "Rebuilding the labels failed: connection lost".to_owned(),
+                });
+            } else {
+                // Without the business fixture the fake
+                // account holds no custom labels, and the
+                // rebuild confirms that empty set whole.
+                let (labels, chat_labels) = if business_fixture_enabled() {
+                    fixture_label_rebuild()
+                } else {
+                    (Vec::new(), Vec::new())
+                };
+                ctx.events.emit(BackendEvent::LabelsRebuilt { labels, chat_labels });
             }
         }
         BackendCommand::SaveQuickReply { id, shortcut, message, keywords, count } => {

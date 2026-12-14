@@ -1675,6 +1675,17 @@ pub enum BackendCommand {
         /// Whether the message carries the label.
         labeled: bool,
     },
+    /// Rebuild the custom label set from the server
+    /// snapshot. Answered with
+    /// [`BackendEvent::LabelsRebuilt`] only when the
+    /// rebuild is complete; a failed or partial rebuild
+    /// answers [`BackendEvent::LabelsRebuildFailed`] and
+    /// the previous set stays in force untouched. The
+    /// rebuilt set covers custom labels and their chat
+    /// associations only: predefined and system labels
+    /// and message associations are not part of it and
+    /// must be kept as they are.
+    RebuildLabels,
     /// Create or edit a synced business quick reply (one
     /// upsert on the wire). The app applies it at once; a
     /// failure answers [`BackendEvent::QuickReplyFailed`]

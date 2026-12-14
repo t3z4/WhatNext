@@ -15,7 +15,7 @@ use whatsapp_rust::{
 
 use crate::{
     LiveBusinessCategory, LiveBusinessDayHours, LiveBusinessHoursUpdate, LiveBusinessProfile,
-    LiveBusinessProfileUpdate, LiveCollection, LiveOrder, LiveOrderItem, LiveProduct,
+    LiveBusinessProfileUpdate, LiveCollection, LiveLabel, LiveOrder, LiveOrderItem, LiveProduct,
 };
 
 use super::util::error_words;
@@ -341,6 +341,59 @@ pub(super) fn map_hours_update(hours: &LiveBusinessHoursUpdate) -> BusinessHours
     }
 }
 
+/// Maps a rebuilt label view onto the contract's custom
+/// set: custom definitions only, with their chat
+/// associations. The library view is already filtered to
+/// custom labels; the filter runs again here so a
+/// predefined or system definition can never cross into
+/// the replace set, and an association naming a label
+/// outside the set is dropped with it. A missing color
+/// reads as palette index 0, the contract's total form.
+pub(super) fn map_label_view(
+    view: &whatsapp_rust::ChatLabelsView,
+) -> (Vec<LiveLabel>, Vec<(String, String)>) {
+    let labels: Vec<LiveLabel> = view
+        .labels
+        .iter()
+        .filter(|label| label.is_custom())
+        .map(|label| LiveLabel {
+            id: label.id.clone(),
+            name: label.name.clone(),
+            color: label.color.unwrap_or(0),
+            predefined_id: label.predefined_id,
+            list_type: label.list_type,
+        })
+        .collect();
+    let chat_labels: Vec<(String, String)> = view
+        .memberships
+        .iter()
+        .filter(|membership| labels.iter().any(|label| label.id == membership.label_id))
+        .map(|membership| (membership.label_id.clone(), membership.chat_jid.to_string()))
+        .collect();
+    (labels, chat_labels)
+}
+
+/// The event one rebuild outcome answers with. Only a
+/// complete rebuild (`ChatLabelsRebuild::is_complete`,
+/// the resync verdict and the synced view together)
+/// carries the replacement set; anything else is the
+/// typed failure and the previous set stays in force,
+/// so no mirror is touched on a partial snapshot.
+pub(super) fn labels_rebuilt_event(
+    complete: bool,
+    view: &whatsapp_rust::ChatLabelsView,
+) -> BackendEvent {
+    if complete {
+        let (labels, chat_labels) = map_label_view(view);
+        BackendEvent::LabelsRebuilt { labels, chat_labels }
+    } else {
+        BackendEvent::LabelsRebuildFailed {
+            message: "Rebuilding the labels did not finish; the previous labels are unchanged."
+                .to_owned(),
+        }
+    }
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_business(
     ctx: &mut super::session::SessionCtx<'_>,
@@ -540,6 +593,20 @@ pub(super) async fn try_handle_business(
                 });
             }
         }
+        BackendCommand::RebuildLabels => {
+            // Nothing is cleared or replaced ahead of the
+            // answer: the replacement set crosses only on
+            // a complete rebuild, and every other outcome
+            // is the typed failure with the old set intact.
+            match ctx.client.labels().rebuild().await {
+                Ok(rebuilt) => {
+                    ctx.events.emit(labels_rebuilt_event(rebuilt.is_complete(), &rebuilt.view))
+                }
+                Err(e) => ctx.events.emit(BackendEvent::LabelsRebuildFailed {
+                    message: format!("Rebuilding the labels failed: {}", error_words(&e)),
+                }),
+            }
+        }
         BackendCommand::SaveQuickReply { id, shortcut, message, keywords, count } => {
             if let Err(e) = ctx
                 .client
@@ -628,6 +695,90 @@ mod tests {
         assert_eq!(parse_business_categories(&response), Ok(Vec::new()));
         let response = response_with(serde_json::json!({}));
         assert_eq!(parse_business_categories(&response), Ok(Vec::new()));
+    }
+
+    /// One rebuilt view mixing a custom label, a legacy
+    /// label, a predefined label, and a system list, with
+    /// associations for each kind.
+    fn mixed_label_view() -> whatsapp_rust::ChatLabelsView {
+        let mut custom = whatsapp_rust::ChatLabel::new("7", "Work");
+        custom.color = Some(3);
+        custom.list_type = Some(5);
+        let legacy = whatsapp_rust::ChatLabel::new("8", "Old");
+        let mut predefined = whatsapp_rust::ChatLabel::new("9", "New order");
+        predefined.color = Some(1);
+        predefined.predefined_id = Some(2);
+        predefined.list_type = Some(4);
+        let mut system = whatsapp_rust::ChatLabel::new("10", "Unread");
+        system.list_type = Some(1);
+        let membership = |label_id: &str, chat_jid: &str| {
+            whatsapp_rust::ChatLabelMembership::new(label_id, chat_jid.parse::<Jid>().unwrap())
+        };
+        whatsapp_rust::ChatLabelsView::new(
+            whatsapp_rust::ChatLabelsSyncState::Synced { version: 4 },
+            vec![custom, legacy, predefined, system],
+            vec![
+                membership("7", "10000000001@s.whatsapp.net"),
+                membership("8", "10000000002@g.us"),
+                membership("9", "10000000003@s.whatsapp.net"),
+                membership("10", "10000000004@s.whatsapp.net"),
+            ],
+        )
+    }
+
+    /// The view map keeps the custom subset only: the
+    /// custom and legacy definitions cross with their
+    /// associations intact, a missing color reads as 0,
+    /// and the predefined and system definitions and
+    /// their associations never enter the replace set.
+    #[test]
+    fn label_view_map_keeps_the_custom_subset_only() {
+        let (labels, chat_labels) = map_label_view(&mixed_label_view());
+        assert_eq!(
+            labels,
+            vec![
+                LiveLabel {
+                    id: "7".to_owned(),
+                    name: "Work".to_owned(),
+                    color: 3,
+                    predefined_id: None,
+                    list_type: Some(5),
+                },
+                LiveLabel {
+                    id: "8".to_owned(),
+                    name: "Old".to_owned(),
+                    color: 0,
+                    predefined_id: None,
+                    list_type: None,
+                },
+            ]
+        );
+        assert_eq!(
+            chat_labels,
+            vec![
+                ("7".to_owned(), "10000000001@s.whatsapp.net".to_owned()),
+                ("8".to_owned(), "10000000002@g.us".to_owned()),
+            ]
+        );
+    }
+
+    /// An incomplete rebuild answers the typed failure,
+    /// never the replacement set, even over a synced
+    /// looking view; a complete one carries the set.
+    #[test]
+    fn incomplete_label_rebuild_never_carries_the_set() {
+        let view = mixed_label_view();
+        assert!(matches!(
+            labels_rebuilt_event(false, &view),
+            BackendEvent::LabelsRebuildFailed { .. }
+        ));
+        match labels_rebuilt_event(true, &view) {
+            BackendEvent::LabelsRebuilt { labels, chat_labels } => {
+                assert_eq!(labels.len(), 2);
+                assert_eq!(chat_labels.len(), 2);
+            }
+            other => panic!("expected LabelsRebuilt, got {other:?}"),
+        }
     }
 
     /// A response with no data at all is a failure, with

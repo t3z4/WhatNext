@@ -2042,6 +2042,28 @@ pub enum BackendEvent {
         /// Why it failed, in user words.
         message: String,
     },
+    /// The complete custom label set, answering
+    /// [`BackendCommand::RebuildLabels`]. Emitted only
+    /// when the rebuild is complete, so the app may
+    /// replace its custom subset with this set in one
+    /// step. Predefined and system labels and message
+    /// associations are not part of the set and stay as
+    /// they are; an empty set is a confirmed empty
+    /// custom set, not a failed read.
+    LabelsRebuilt {
+        /// Every custom label definition.
+        labels: Vec<LiveLabel>,
+        /// Every chat association of those labels, as
+        /// (label id, chat JID) pairs.
+        chat_labels: Vec<(String, String)>,
+    },
+    /// A label rebuild failed or came back partial;
+    /// nothing changed and the previous label set stays
+    /// in force.
+    LabelsRebuildFailed {
+        /// Why the rebuild failed, in user words.
+        message: String,
+    },
     /// A synced business quick reply was created, edited,
     /// or deleted, reported by app-state sync (another
     /// device's change, the pairing-time full sync, or

@@ -135,6 +135,72 @@ fn own_business_profile_scenario() {
     std::env::remove_var("WHATNEXT_FAKE_BUSINESS");
 }
 
+/// A label rebuild through the fake answers the whole
+/// scripted custom set, the same labels and chat
+/// associations the connect script delivers, and an
+/// injected failure answers the typed failure instead.
+/// The fixture gate is process-wide, so this test holds
+/// the shared gate lock and sets it for its own run only.
+#[test]
+fn label_rebuild_answers_the_scripted_custom_set() {
+    let _gate = BUSINESS_FIXTURE_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    std::env::set_var("WHATNEXT_FAKE_BUSINESS", "1");
+    let ch = start(FakeBackend::auto());
+    ch.commands.send(BackendCommand::RebuildLabels).unwrap();
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::LabelsRebuilt { .. }));
+    let rebuilt = events
+        .iter()
+        .find_map(|e| match e {
+            BackendEvent::LabelsRebuilt { labels, chat_labels } => {
+                Some((labels.clone(), chat_labels.clone()))
+            }
+            _ => None,
+        })
+        .expect("the rebuilt set is reported");
+    assert_eq!(
+        rebuilt.0,
+        vec![
+            crate::LiveLabel {
+                id: FAKE_LABEL_URGENT_ID.to_owned(),
+                name: "Urgent".to_owned(),
+                color: 5,
+                predefined_id: None,
+                list_type: None,
+            },
+            crate::LiveLabel {
+                id: FAKE_LABEL_VIP_ID.to_owned(),
+                name: "VIP".to_owned(),
+                color: 12,
+                predefined_id: None,
+                list_type: None,
+            },
+        ]
+    );
+    assert_eq!(
+        rebuilt.1,
+        vec![
+            (FAKE_LABEL_VIP_ID.to_owned(), FAKE_BIZ_JID.to_owned()),
+            (FAKE_LABEL_URGENT_ID.to_owned(), FAKE_DM_JID.to_owned()),
+        ]
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+    std::env::remove_var("WHATNEXT_FAKE_BUSINESS");
+
+    let fake = FakeBackend { fail_next: vec!["RebuildLabels"], ..FakeBackend::auto() };
+    let ch = start(fake);
+    ch.commands.send(BackendCommand::RebuildLabels).unwrap();
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::LabelsRebuildFailed { .. }));
+    assert!(
+        events.iter().any(|e| matches!(e, BackendEvent::LabelsRebuildFailed { .. })),
+        "the injected failure is reported"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, BackendEvent::LabelsRebuilt { .. })),
+        "a failed rebuild never carries the set"
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
 /// The two gate scenarios run under one lock, so they must
 /// stay green when they overlap: run both on two threads at
 /// once, several rounds, and let a round fail if either
