@@ -10418,6 +10418,24 @@ impl LiveBackend {
             .ok_or(BackendError::UnknownChat(id))
     }
 
+    /// The channel post gate every send path that can
+    /// land a post in a channel reads before dispatch:
+    /// only an admin or owner posts, the native rule
+    /// the shell composer and drop gate paint. A
+    /// newsletter address whose channel record has not
+    /// landed reads as a guest, one-way until the role
+    /// proves otherwise, so a non-shell caller cannot
+    /// post around the shell guard. Non-channel
+    /// addresses pass untouched.
+    fn ensure_channel_post_allowed(&self, jid: &str) -> BackendResult<()> {
+        if jid.ends_with("@newsletter")
+            && !self.channels.get(jid).is_some_and(|entry| entry.channel.role.can_post())
+        {
+            return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+        }
+        Ok(())
+    }
+
     fn channel_jid(&self, id: ChannelId) -> BackendResult<String> {
         self.ids()
             .channel_wire
@@ -11540,6 +11558,7 @@ impl BackendPort for LiveBackend {
     ) -> BackendResult<MessageId> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
+        self.ensure_channel_post_allowed(&jid)?;
         let body = body.trim();
         if body.is_empty() {
             return Err(BackendError::EmptyMessage);
@@ -11741,6 +11760,7 @@ impl BackendPort for LiveBackend {
         {
             return Err(BackendError::Invalid("This message cannot be resent."));
         }
+        self.ensure_channel_post_allowed(&key.0)?;
         let ephemeral_secs = self.ephemeral_secs(&key.0);
         // The retry goes out under the echo's own wire
         // id, the id its key already names, so a
@@ -11988,9 +12008,7 @@ impl BackendPort for LiveBackend {
         // roster chat posts through `CreateChannelPoll`,
         // a chat through `CreatePoll`, the egui rule.
         if jid.ends_with("@newsletter") {
-            if self.channels.get(&jid).is_some_and(|entry| !entry.channel.role.can_post()) {
-                return Err(BackendError::Invalid("Only channel admins can post to the channel."));
-            }
+            self.ensure_channel_post_allowed(&jid)?;
             self.send(WireCommand::CreateChannelPoll {
                 jid: jid.clone(),
                 question: question.trim().to_owned(),
@@ -12016,6 +12034,7 @@ impl BackendPort for LiveBackend {
     fn create_event(&mut self, chat_id: ChatId, fields: &EventDraftFields) -> BackendResult<()> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
+        self.ensure_channel_post_allowed(&jid)?;
         if fields.name.trim().is_empty() {
             return Err(BackendError::Invalid("An event needs a name."));
         }
@@ -12258,6 +12277,7 @@ impl BackendPort for LiveBackend {
     fn send_media(&mut self, chat_id: ChatId, media: &OutgoingMedia) -> BackendResult<MessageId> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
+        self.ensure_channel_post_allowed(&jid)?;
         if media.data.is_empty() {
             return Err(BackendError::Invalid("That attachment is empty."));
         }
@@ -12410,6 +12430,7 @@ impl BackendPort for LiveBackend {
     ) -> BackendResult<MessageId> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
+        self.ensure_channel_post_allowed(&jid)?;
         if !latitude.is_finite()
             || !longitude.is_finite()
             || !(-90.0..=90.0).contains(&latitude)
@@ -12496,6 +12517,7 @@ impl BackendPort for LiveBackend {
     ) -> BackendResult<MessageId> {
         self.poll();
         let jid = self.chat_jid(chat_id)?;
+        self.ensure_channel_post_allowed(&jid)?;
         if name.trim().is_empty() || !phone.chars().any(|ch| ch.is_ascii_digit()) {
             return Err(BackendError::Invalid("A contact needs a name and a phone number."));
         }
@@ -12542,6 +12564,7 @@ impl BackendPort for LiveBackend {
             return Err(BackendError::Invalid("This message was deleted."));
         }
         let to_jid = self.chat_jid(to)?;
+        self.ensure_channel_post_allowed(&to_jid)?;
         // Dispatch only, no optimistic copy: the forward
         // lands from its own upsert in the target chat.
         self.send(WireCommand::ForwardMessage {
@@ -13717,6 +13740,7 @@ impl BackendPort for LiveBackend {
         self.poll();
         let wire_id = self.status_wire_id(id)?;
         let to_jid = self.chat_jid(to)?;
+        self.ensure_channel_post_allowed(&to_jid)?;
         // Dispatch only, no optimistic copy: the forward
         // lands from its own upsert in the target chat,
         // and a status the session cache never held (a
@@ -20147,6 +20171,149 @@ mod tests {
         live.apply_wire_event(WireEvent::ChannelUnfollowed { jid: CHANNEL.to_owned() });
         assert_eq!(live.channels().len(), 1, "the guest row stands");
         assert!(!live.channels()[0].following);
+    }
+
+    #[test]
+    fn channel_post_sends_refuse_non_admin_roles_at_the_adapter() {
+        // The shell hides the composer from followers
+        // and guests; the adapter itself must refuse
+        // every send path that lands a channel post, so
+        // a non-shell caller cannot post around it. A
+        // channel record that has not landed reads as a
+        // guest. Admins and owners dispatch as before.
+        let seed = |role: Option<backend::LiveChannelRole>| {
+            let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                CHANNEL,
+                "City News",
+                LiveChatKind::Channel,
+                1_700_000_100,
+            )));
+            if let Some(role) = role {
+                live.apply_wire_event(WireEvent::ChannelsListed {
+                    channels: vec![LiveChannel {
+                        jid: CHANNEL.to_owned(),
+                        name: "City News".to_owned(),
+                        description: String::new(),
+                        followers: 10,
+                        verified: false,
+                        role,
+                        muted: false,
+                        follower_muted: false,
+                        invite_code: None,
+                        created_at: 0,
+                    }],
+                });
+            }
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                DM,
+                "Sarah Miller",
+                LiveChatKind::Dm,
+                1_700_000_200,
+            )));
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "m1",
+                DM,
+                Some("Sarah Miller".to_owned()),
+                "Forward me",
+                1_700_000_200,
+                false,
+            )));
+            // The channel roster row never rides the
+            // chat list, so both ids resolve by JID.
+            let channel_chat = live.chat_id_for_jid(CHANNEL).unwrap();
+            let dm_chat = live.chat_id_for_jid(DM).unwrap();
+            let dm_message = live.messages(dm_chat).unwrap()[0].id;
+            live.drain_events();
+            (live, cmd_rx, channel_chat, dm_message)
+        };
+        let media = OutgoingMedia {
+            kind: OutgoingMediaKind::Photo,
+            data: vec![1, 2, 3],
+            mime: "image/jpeg".to_owned(),
+            caption: "Photo".to_owned(),
+            file_name: None,
+            seconds: 0,
+            view_once: false,
+            waveform: None,
+        };
+        let event = EventDraftFields {
+            name: "Launch".to_owned(),
+            description: String::new(),
+            start_wall_minutes: 1_700_000,
+            end_wall_minutes: None,
+            location: String::new(),
+            link: String::new(),
+            extra_guests: false,
+        };
+        let refused = BackendError::Invalid("Only channel admins can post to the channel.");
+        for role in
+            [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
+        {
+            let (mut live, cmd_rx, channel_chat, dm_message) = seed(role);
+            assert_eq!(
+                live.send_message(channel_chat, "Hello", None, &[]),
+                Err(refused.clone()),
+                "{role:?} text post"
+            );
+            assert_eq!(
+                live.send_media(channel_chat, &media),
+                Err(refused.clone()),
+                "{role:?} media post"
+            );
+            assert_eq!(
+                live.send_location(channel_chat, "Office", 1.0, 2.0),
+                Err(refused.clone()),
+                "{role:?} location post"
+            );
+            assert_eq!(
+                live.send_contact(channel_chat, "Sarah Miller", "10000000001"),
+                Err(refused.clone()),
+                "{role:?} contact post"
+            );
+            assert_eq!(
+                live.send_poll(
+                    channel_chat,
+                    "Weekend?",
+                    &["Saturday".to_owned(), "Sunday".to_owned()],
+                    false,
+                ),
+                Err(refused.clone()),
+                "{role:?} poll post"
+            );
+            assert_eq!(
+                live.create_event(channel_chat, &event),
+                Err(refused.clone()),
+                "{role:?} event post"
+            );
+            assert_eq!(
+                live.forward_message(dm_message, channel_chat),
+                Err(refused.clone()),
+                "{role:?} forwarded post"
+            );
+            assert!(cmd_rx.try_recv().is_err(), "{role:?} sent no command");
+            assert!(live.messages(channel_chat).unwrap().is_empty(), "{role:?} filed no echo");
+        }
+        for role in [backend::LiveChannelRole::Admin, backend::LiveChannelRole::Owner] {
+            let (mut live, cmd_rx, channel_chat, _dm_message) = seed(Some(role));
+            live.send_message(channel_chat, "Hello", None, &[]).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::SendText { ref chat_jid, ref body, .. })
+                    if chat_jid == CHANNEL && body == "Hello"
+            ));
+            live.send_poll(
+                channel_chat,
+                "Weekend?",
+                &["Saturday".to_owned(), "Sunday".to_owned()],
+                false,
+            )
+            .unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::CreateChannelPoll { ref jid, .. }) if jid == CHANNEL
+            ));
+        }
     }
 
     #[test]
