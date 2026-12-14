@@ -294,6 +294,60 @@ fn drawer_avatar_photo(chat: &crate::model::Chat) -> crate::avatar::AvatarPhotoB
     crate::avatar::avatar_photo_state(chat.photo.as_ref(), chat.photo_loading)
 }
 
+/// Whether two sender labels name one identity as far as
+/// the display facts go: surrounding space and the
+/// push-name marker are not part of the name, the avatar
+/// facade's own reading.
+fn same_sender_label(left: &str, right: &str) -> bool {
+    fn plain(label: &str) -> &str {
+        let label = label.trim();
+        label.strip_prefix('~').map_or(label, str::trim_start)
+    }
+    plain(left) == plain(right)
+}
+
+/// The roster direct chat behind one group sender's
+/// avatar seat, resolved from the facts the port already
+/// holds, never a name guess past them. The message
+/// model carries only the sender display name, so the
+/// loaded member list is read first: a member under that
+/// label resolves through the address-backed `chat_id`
+/// the backend stamped, and a member with no roster chat
+/// (or two members sharing the label) resolves to
+/// nothing rather than borrowing a same-named direct
+/// chat that is not them. Only when no loaded member
+/// carries the label (the roster has not landed, or the
+/// demo member labels stand in first names) does a
+/// unique direct chat under the sender name stand in,
+/// the status author rule. The own and Meta AI chats
+/// never stand behind another sender's seat.
+fn sender_avatar_chat_id(
+    name: &str,
+    members: Option<&[crate::backend::GroupMember]>,
+    chats: &[crate::model::Chat],
+) -> Option<ChatId> {
+    let direct =
+        |chat: &crate::model::Chat| chat.kind == ChatKind::Direct && !chat.own && !chat.meta_ai;
+    if let Some(members) = members {
+        let matched: Vec<Option<ChatId>> = members
+            .iter()
+            .filter(|member| !member.is_self && same_sender_label(&member.label, name))
+            .map(|member| member.chat_id)
+            .collect();
+        if !matched.is_empty() {
+            let mut resolved = matched.into_iter();
+            let first = resolved.next().flatten()?;
+            if resolved.any(|chat_id| chat_id != Some(first)) {
+                return None;
+            }
+            return chats.iter().any(|chat| chat.id == first && direct(chat)).then_some(first);
+        }
+    }
+    let mut named = chats.iter().filter(|chat| direct(chat) && same_sender_label(&chat.name, name));
+    let first = named.next()?;
+    named.next().is_none().then_some(first.id)
+}
+
 /// The picture of the roster chat a surface row links to:
 /// a channel row and a community header carry no photo of
 /// their own in the port model, their picture is the
@@ -6186,6 +6240,62 @@ impl Shell {
             }
             None => Vec::new(),
         };
+        // Group sender seats carry the sender record's
+        // picture state whole: resolve each shown sender
+        // to the roster direct chat behind them, ask the
+        // contact-details funnel for those rows (fetch-once
+        // in the adapter, the egui ensure-then-read rule,
+        // so a sender with no visible list row still
+        // loads), then stamp landed bytes, the loading
+        // disc, or known-absent off that chat's fetch
+        // facts. A sender no record resolves keeps absent:
+        // no photo is borrowed and no loading is claimed
+        // for a fetch that never left. The ask's upsert
+        // refreshes the rows again, which is when a fresh
+        // loading mark first paints, the chat list rule.
+        if let Some(chat_id) =
+            self.open_chat.filter(|id| self.model().chat(*id).is_some_and(|chat| chat.is_group()))
+        {
+            let members = self
+                .backend
+                .group_info(chat_id)
+                .filter(|info| info.members_loaded)
+                .map(|info| info.members);
+            let mut resolved: HashMap<String, Option<ChatId>> = HashMap::new();
+            for row in rows.iter().flat_map(|row| row.message_rows()) {
+                if row.avatar_column {
+                    if let Sender::Other(name) = &row.message.sender {
+                        resolved.entry(name.clone()).or_insert_with(|| {
+                            sender_avatar_chat_id(name, members.as_deref(), self.model().chats())
+                        });
+                    }
+                }
+            }
+            if !resolved.is_empty() {
+                let mut ids: Vec<ChatId> = Vec::new();
+                for chat_id in resolved.values().flatten() {
+                    if !ids.contains(chat_id) {
+                        ids.push(*chat_id);
+                    }
+                }
+                if !ids.is_empty() {
+                    let _ = self.backend.request_contact_details(&ids);
+                }
+                conversation::attach_sender_photos(&mut rows, |name| {
+                    resolved
+                        .get(name)
+                        .copied()
+                        .flatten()
+                        .and_then(|chat_id| self.model().chat(chat_id))
+                        .map_or(crate::avatar::AvatarPhotoBytes::Absent, |chat| {
+                            crate::avatar::avatar_photo_state(
+                                chat.photo.as_ref(),
+                                chat.photo_loading,
+                            )
+                        })
+                });
+            }
+        }
         // Full photo bytes for the rows about to paint, so
         // image bubbles resolve past their thumbnails,
         // unless the storage page's auto-download choice
@@ -34707,6 +34817,61 @@ mod tests {
             drawer_avatar_photo(&chat),
             AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 0xe0]
         ));
+    }
+
+    /// The group sender seat resolves through the loaded
+    /// member list's address-backed chat first, refuses a
+    /// same-named borrow when that member has no roster
+    /// chat or the label is shared, and only falls back
+    /// to a unique direct chat when no loaded member
+    /// carries the sender label.
+    #[test]
+    fn sender_avatar_chat_id_reads_member_facts_before_names() {
+        use crate::backend::GroupMember;
+        let model = DemoModel::demo();
+        let chats = model.chats();
+        let member = |label: &str, chat_id: Option<ChatId>| GroupMember {
+            address: format!("demo:{label}"),
+            label: label.to_owned(),
+            admin: false,
+            member_label: None,
+            chat_id,
+            is_self: false,
+        };
+        // Emma's direct chat is ChatId(1) and carries the
+        // demo photo; the member record names it outright,
+        // push-name marker and all.
+        let members = [member("~Emma Wilson", Some(ChatId(1)))];
+        assert_eq!(sender_avatar_chat_id("Emma Wilson", Some(&members), chats), Some(ChatId(1)));
+        // The same member with no roster chat resolves to
+        // nothing: Emma's direct chat is not borrowed for
+        // a member the backend placed elsewhere.
+        let members = [member("Emma Wilson", None)];
+        assert_eq!(sender_avatar_chat_id("Emma Wilson", Some(&members), chats), None);
+        // Two members sharing one label are ambiguous,
+        // whichever chats stand behind them.
+        let members = [member("Emma Wilson", Some(ChatId(1))), member("Emma Wilson", None)];
+        assert_eq!(sender_avatar_chat_id("Emma Wilson", Some(&members), chats), None);
+        // A member pointing at the group itself is no
+        // sender record.
+        let members = [member("Emma Wilson", Some(ChatId(2)))];
+        assert_eq!(sender_avatar_chat_id("Emma Wilson", Some(&members), chats), None);
+        // No loaded member under the label (the demo
+        // member labels stand in first names): the unique
+        // direct chat stands in, and an unknown sender
+        // resolves to nothing.
+        let members = [member("Emma", None)];
+        assert_eq!(sender_avatar_chat_id("Emma Wilson", Some(&members), chats), Some(ChatId(1)));
+        assert_eq!(sender_avatar_chat_id("Emma Wilson", None, chats), Some(ChatId(1)));
+        assert_eq!(sender_avatar_chat_id("Nobody Here", None, chats), None);
+        // The Meta AI chat never stands behind a sender
+        // seat, and a duplicated direct name is ambiguous.
+        assert_eq!(sender_avatar_chat_id("Meta AI", None, chats), None);
+        let mut duplicated = chats.to_vec();
+        let mut twin = duplicated[0].clone();
+        twin.id = ChatId(99);
+        duplicated.push(twin);
+        assert_eq!(sender_avatar_chat_id("Emma Wilson", None, &duplicated), None);
     }
 
     #[test]
