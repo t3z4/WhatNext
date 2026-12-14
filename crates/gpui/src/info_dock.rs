@@ -523,8 +523,21 @@ impl CommonGroup<'_> {
     /// `seeded_bytes_state`, so a loading group never
     /// folds into the default form standing in.
     fn avatar_photo(&self) -> crate::avatar::AvatarPhotoBytes {
-        crate::avatar::avatar_photo_state(self.chat.photo.as_ref(), self.chat.photo_loading)
+        chat_avatar_photo(self.chat)
     }
+}
+
+/// The one derivation every dock avatar seat reads:
+/// the picture state whole from the chat record
+/// alone, landed bytes winning over a stale loading
+/// flag, an empty photo with its fetch in flight
+/// reading loading, and anything else known-absent,
+/// the facade's three states. No seat carries a
+/// picture copy of its own, so a caller can never
+/// hand the dock a stale or foreign photo beside
+/// the chat it names.
+fn chat_avatar_photo(chat: &Chat) -> crate::avatar::AvatarPhotoBytes {
+    crate::avatar::avatar_photo_state(chat.photo.as_ref(), chat.photo_loading)
 }
 
 /// The community a group belongs to, caller-resolved
@@ -869,20 +882,15 @@ pub struct InfoDockProps<'a> {
     /// and accessible name in the drawer resolves through.
     pub locale: Locale,
     /// The chat whose info stands open. Name, subtitle, kind,
-    /// mute and favorite read from here.
+    /// mute and favorite read from here, and so does the
+    /// identity hero's profile picture: the props carry no
+    /// picture copy of their own, the hero state derives
+    /// from this record alone at paint time (landed photo,
+    /// fetch in flight as the plain tile disc, or known
+    /// absent, the native header rule), so the chat stays
+    /// the one source of truth for contact and group
+    /// heroes alike.
     pub chat: &'a Chat,
-    /// The identity hero's profile picture state, whole:
-    /// a landed photo, a fetch still in flight, or a
-    /// picture known absent, the facade's three states.
-    /// [`InfoDockProps::new`] seeds it from `chat.photo`
-    /// by cloning the shared bytes (photo or
-    /// known-absent, never a byte copy); a caller whose
-    /// picture fetch still stands sets `Loading`, so the
-    /// hero paints the plain tile disc and never the default
-    /// initial, silhouette or glyph standing in, the
-    /// native header rule. Contact and group heroes
-    /// read the one state.
-    pub avatar_photo: crate::avatar::AvatarPhotoBytes,
     /// The account's own profile name, for the self
     /// chat's dock title (the own name plus the
     /// localized "(You)" suffix, the egui
@@ -979,7 +987,6 @@ impl<'a> InfoDockProps<'a> {
             theme,
             locale: Locale::default(),
             chat,
-            avatar_photo: chat.photo.as_ref().into(),
             own_profile_name: "",
             subpage: InfoSubpage::Root,
             about: None,
@@ -1000,6 +1007,14 @@ impl<'a> InfoDockProps<'a> {
             root_scroll: None,
             standing_scroll: None,
         }
+    }
+
+    /// The identity hero's picture state, whole,
+    /// derived from `chat` alone through
+    /// [`chat_avatar_photo`], the one source every
+    /// dock avatar seat reads.
+    fn avatar_photo(&self) -> crate::avatar::AvatarPhotoBytes {
+        chat_avatar_photo(self.chat)
     }
 }
 
@@ -1326,14 +1341,13 @@ fn avatar_photo_revision(state: &crate::avatar::AvatarPhotoBytes) -> (u8, usize,
 
 /// The chrome facts the flattened group root rebuilds its
 /// non-member items from, owned once per render and shared
-/// by every item thunk. The identity hero's picture state
-/// rides in the same owned [`crate::avatar::AvatarPhotoBytes`]
-/// the props carry, cloned as a refcount, so a photo from
-/// any record (the chat's own or a caller's foreign one)
-/// reaches the thunks without a byte copy.
+/// by every item thunk. The owned chat clone carries its
+/// photo as a shared refcount, so the identity hero's
+/// picture state derives from that record alone in the
+/// thunks, without a byte copy and without a second
+/// picture field that could drift from the chat.
 struct RootChrome {
     chat: Chat,
-    avatar_photo: crate::avatar::AvatarPhotoBytes,
     own_profile_name: String,
     has_group: bool,
     own_admin: bool,
@@ -1343,6 +1357,15 @@ struct RootChrome {
     own_label: Option<String>,
     member_label_pending: bool,
     focused_field: Option<GroupField>,
+}
+
+impl RootChrome {
+    /// The identity hero's picture state, whole,
+    /// derived from the owned chat clone alone
+    /// through [`chat_avatar_photo`].
+    fn avatar_photo(&self) -> crate::avatar::AvatarPhotoBytes {
+        chat_avatar_photo(&self.chat)
+    }
 }
 
 /// One flattened item of the group root past the
@@ -1554,7 +1577,7 @@ fn root_item_paint<T: 'static>(
             theme,
             locale,
             &chrome.chat,
-            &chrome.avatar_photo,
+            &chrome.avatar_photo(),
             &chrome.own_profile_name,
             weak,
             on_action,
@@ -1658,7 +1681,6 @@ fn root_body<T: 'static>(
         let locale = props.locale;
         let chrome = std::rc::Rc::new(RootChrome {
             chat: props.chat.clone(),
-            avatar_photo: props.avatar_photo.clone(),
             own_profile_name: props.own_profile_name.to_owned(),
             has_group: props.group.is_some(),
             own_admin: props.group.is_some_and(|group| group.own_admin),
@@ -1687,7 +1709,7 @@ fn root_body<T: 'static>(
         // same-length swaps (description, member search,
         // roster) whose heights move off-screen.
         let revision = (
-            avatar_photo_revision(&props.avatar_photo),
+            avatar_photo_revision(&props.avatar_photo()),
             props.description,
             props.group.map(|group| {
                 (
@@ -1765,7 +1787,7 @@ fn identity<T: 'static>(
         props.theme,
         props.locale,
         props.chat,
-        &props.avatar_photo,
+        &props.avatar_photo(),
         props.own_profile_name,
         &cx.entity().downgrade(),
         on_action,
@@ -4669,17 +4691,19 @@ fn empty_state(theme: Theme, title: &str, caption: &str) -> Div {
 mod tests {
     use super::*;
 
-    /// The identity hero carries the picture state
-    /// whole, contact and group alike: props seed photo
-    /// or known-absent from the chat record by sharing
-    /// its bytes, a caller fetch in flight stands as
-    /// loading (never folded into absent, which would
-    /// paint the default form standing in), a caller's
-    /// foreign photo (not `chat.photo`) rides into the
-    /// props and the virtual root's owned copy as the
-    /// one shared allocation, and the revision tag
-    /// keeps the three states and photo identities
-    /// apart.
+    /// The identity hero derives its picture state
+    /// whole from the chat record alone, contact and
+    /// group alike: the props carry no picture copy a
+    /// caller could set foreign or let drift, landed
+    /// bytes read as photo (bytes win over a stale
+    /// loading flag, shared, not copied), an empty
+    /// photo with its fetch in flight reads loading
+    /// (never folded into absent, which would paint
+    /// the default form standing in), an empty settled
+    /// photo reads known-absent, the virtual root's
+    /// owned chat clone derives the same state, and
+    /// the revision tag keeps the three states and
+    /// photo identities apart.
     #[test]
     fn identity_avatar_photo_carries_the_three_states() {
         use crate::avatar::AvatarPhotoBytes;
@@ -4688,28 +4712,23 @@ mod tests {
         for id in [1_u32, 2] {
             let mut chat = model.chat(ChatId(id)).expect("demo chat").clone();
             chat.photo = Some(PhotoBytes::from(crate::model::DEMO_PHOTO_PNG));
+            chat.photo_loading = true;
             let props = InfoDockProps::new(Theme::dark(), &chat);
-            assert!(matches!(&props.avatar_photo, AvatarPhotoBytes::Photo(bytes)
+            assert!(matches!(&props.avatar_photo(), AvatarPhotoBytes::Photo(bytes)
                 if std::sync::Arc::ptr_eq(bytes, chat.photo.as_ref().unwrap())));
             chat.photo = None;
-            let mut props = InfoDockProps::new(Theme::dark(), &chat);
-            assert!(matches!(props.avatar_photo, AvatarPhotoBytes::Absent));
-            props.avatar_photo = AvatarPhotoBytes::Loading;
-            assert!(matches!(props.avatar_photo, AvatarPhotoBytes::Loading));
-            // A foreign photo, no relation to chat.photo,
-            // is shared into the props and on into the
-            // virtual root chrome: the same allocation
-            // at every step, never a byte copy.
+            let props = InfoDockProps::new(Theme::dark(), &chat);
+            assert!(matches!(props.avatar_photo(), AvatarPhotoBytes::Loading));
+            chat.photo_loading = false;
+            let props = InfoDockProps::new(Theme::dark(), &chat);
+            assert!(matches!(props.avatar_photo(), AvatarPhotoBytes::Absent));
+            // The virtual root's owned copy derives from
+            // its chat clone alone: the same shared
+            // allocation at every step, never a byte copy
+            // and never a second picture field.
             chat.photo = Some(PhotoBytes::from(crate::model::DEMO_PHOTO_PNG));
-            let foreign: PhotoBytes = PhotoBytes::from(crate::model::DEMO_PHOTO_PNG);
-            assert!(!std::sync::Arc::ptr_eq(&foreign, chat.photo.as_ref().unwrap()));
-            let mut props = InfoDockProps::new(Theme::dark(), &chat);
-            props.avatar_photo = AvatarPhotoBytes::Photo(foreign.clone());
-            assert!(matches!(&props.avatar_photo, AvatarPhotoBytes::Photo(bytes)
-                if std::sync::Arc::ptr_eq(bytes, &foreign)));
             let chrome = RootChrome {
                 chat: chat.clone(),
-                avatar_photo: props.avatar_photo.clone(),
                 own_profile_name: String::new(),
                 has_group: false,
                 own_admin: false,
@@ -4720,42 +4739,21 @@ mod tests {
                 member_label_pending: false,
                 focused_field: None,
             };
-            assert!(matches!(&chrome.avatar_photo, AvatarPhotoBytes::Photo(bytes)
-                if std::sync::Arc::ptr_eq(bytes, &foreign)));
-            // The owned virtual copy round-trips each
-            // state whole, revision tag included.
-            for state in [
-                AvatarPhotoBytes::Photo(foreign.clone()),
-                AvatarPhotoBytes::Loading,
-                AvatarPhotoBytes::Absent,
-            ] {
-                let owned = state.clone();
-                assert_eq!(avatar_photo_revision(&owned), avatar_photo_revision(&state));
-                assert_eq!(
-                    matches!(owned, AvatarPhotoBytes::Photo(_)),
-                    matches!(state, AvatarPhotoBytes::Photo(_))
-                );
-                assert_eq!(
-                    matches!(owned, AvatarPhotoBytes::Loading),
-                    matches!(state, AvatarPhotoBytes::Loading)
-                );
-                assert_eq!(
-                    matches!(owned, AvatarPhotoBytes::Absent),
-                    matches!(state, AvatarPhotoBytes::Absent)
-                );
-            }
+            assert!(matches!(&chrome.avatar_photo(), AvatarPhotoBytes::Photo(bytes)
+                if std::sync::Arc::ptr_eq(bytes, chat.photo.as_ref().unwrap())));
             // Revisions tell the states apart, and two
             // photos apart even at equal bytes.
+            let other: PhotoBytes = PhotoBytes::from(crate::model::DEMO_PHOTO_PNG);
             assert_ne!(
                 avatar_photo_revision(&AvatarPhotoBytes::Loading),
                 avatar_photo_revision(&AvatarPhotoBytes::Absent)
             );
             assert_ne!(
-                avatar_photo_revision(&AvatarPhotoBytes::Photo(foreign.clone())),
+                avatar_photo_revision(&AvatarPhotoBytes::Photo(other.clone())),
                 avatar_photo_revision(&AvatarPhotoBytes::Loading)
             );
             assert_ne!(
-                avatar_photo_revision(&AvatarPhotoBytes::Photo(foreign.clone())),
+                avatar_photo_revision(&AvatarPhotoBytes::Photo(other)),
                 avatar_photo_revision(&AvatarPhotoBytes::Photo(
                     chat.photo.as_ref().unwrap().clone()
                 ))

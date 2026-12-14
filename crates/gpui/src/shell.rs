@@ -284,16 +284,6 @@ fn chat_photo_source(chat: &crate::model::Chat) -> Option<ImageSource> {
     chat.photo.as_deref().and_then(crate::avatar::photo_source)
 }
 
-/// The drawer hero's picture state whole, the egui
-/// `avatar_state` dispatch over the model facts: landed
-/// bytes paint the photo, a fetch still in flight paints
-/// the loading disc, and only a settled no-photo state
-/// (known absent or never asked, the demo rows) paints
-/// the default form.
-fn drawer_avatar_photo(chat: &crate::model::Chat) -> crate::avatar::AvatarPhotoBytes {
-    crate::avatar::avatar_photo_state(chat.photo.as_ref(), chat.photo_loading)
-}
-
 /// Whether two sender labels name one identity as far as
 /// the display facts go: surrounding space and the
 /// push-name marker are not part of the name, the avatar
@@ -28903,7 +28893,6 @@ impl Shell {
         let business_profile =
             (chat.kind == ChatKind::Direct).then(|| self.chat_business_profile_load(chat.id));
         let mut props = InfoDockProps::new(theme, chat);
-        props.avatar_photo = drawer_avatar_photo(chat);
         props.locale = self.locale;
         props.own_profile_name = &self.model().settings.profile_name;
         props.business =
@@ -34797,26 +34786,6 @@ mod tests {
             linked_chat_photo(&chats, Some(linked)).is_none(),
             "no landed photo keeps the default form"
         );
-    }
-
-    /// The drawer hero reads the model's three picture
-    /// states whole: landed bytes, a fetch in flight, and
-    /// the settled no-photo default the demo rows keep.
-    #[test]
-    fn drawer_avatar_photo_reads_the_three_picture_states() {
-        use crate::avatar::AvatarPhotoBytes;
-        let model = DemoModel::demo();
-        let mut chat = model.chats()[0].clone();
-        chat.photo = None;
-        chat.photo_loading = false;
-        assert!(matches!(drawer_avatar_photo(&chat), AvatarPhotoBytes::Absent));
-        chat.photo_loading = true;
-        assert!(matches!(drawer_avatar_photo(&chat), AvatarPhotoBytes::Loading));
-        chat.photo = Some(std::sync::Arc::from(vec![0xff, 0xd8, 0xff, 0xe0]));
-        assert!(matches!(
-            drawer_avatar_photo(&chat),
-            AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 0xe0]
-        ));
     }
 
     /// The group sender seat resolves through the loaded
