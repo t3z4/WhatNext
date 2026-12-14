@@ -7384,6 +7384,31 @@ fn advanced_body<T: 'static>(
     ])
 }
 
+/// Register the language field stop: the title alone,
+/// the same split the combobox node paints (the title
+/// as its name, the current choice as its value), so
+/// the registry never announces the choice twice. The
+/// title comes back for the combobox and group label.
+fn register_language_field(id: &str, locale: Locale) -> &'static str {
+    let title = label("advanced_page.language", "App language", locale);
+    register_button_stop(id, title.to_string(), SettingsAction::ToggleLanguageMenu);
+    title
+}
+
+/// Register one language menu row stop under its own
+/// choice wording, never the field title, and hand
+/// back the stop id the row paints its ring by.
+fn register_language_menu_row(
+    id: &str,
+    index: usize,
+    choice: LanguageChoice,
+    text: &str,
+) -> String {
+    let stop_id = format!("{id}-{index}");
+    register_button_stop(&stop_id, text.to_string(), SettingsAction::SetLanguage(choice));
+    stop_id
+}
+
 /// The language group, the egui combobox whole: the
 /// group label over a dropdown field (the current
 /// language and a chevron down on the search fill, so
@@ -7402,7 +7427,7 @@ fn language_dropdown<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
-    let title = label("advanced_page.language", "App language", props.locale);
+    let title = register_language_field(id, props.locale);
     let choices: Vec<(LanguageChoice, &'static str)> = LanguageChoice::ALL
         .iter()
         .map(|choice| (*choice, label(choice.label_key(), choice.label(), props.locale)))
@@ -7412,12 +7437,6 @@ fn language_dropdown<T: 'static>(
         .find(|(choice, _)| *choice == state.language)
         .map(|(_, text)| *text)
         .unwrap_or("");
-    // The stop registers the title alone, the same
-    // split the combobox node paints: the title as
-    // its name and the current choice as its value,
-    // so the registry never announces the choice
-    // twice.
-    register_button_stop(id, title.to_string(), SettingsAction::ToggleLanguageMenu);
     let field_focused = stop_focused(props, id);
     let menu_open = state.language_menu_open;
     let field = a11y::combobox(title, current, state.language_menu_open)
@@ -7474,12 +7493,7 @@ fn language_dropdown<T: 'static>(
                 let choice = *choice;
                 let text = *text;
                 let selected = choice == state.language;
-                let stop_id = format!("{id}-{index}");
-                register_button_stop(
-                    &stop_id,
-                    text.to_string(),
-                    SettingsAction::SetLanguage(choice),
-                );
+                let stop_id = register_language_menu_row(id, index, choice, text);
                 let focused = stop_focused(props, &stop_id);
                 a11y::menu_item(text, focused)
                     .with_selected(selected)
@@ -10498,35 +10512,56 @@ mod tests {
         // either locale, matching the combobox name
         // while the choice stands as its value; the
         // menu rows keep their own choice wording.
-        // The registration site itself carries the
-        // split, so no registry-side special case
-        // folds or unfolds the label later.
-        assert_eq!(
-            label(concat!("advanced_page.", "language"), "App language", Locale::En),
-            concat!("App ", "language")
-        );
-        assert_eq!(
-            label(concat!("advanced_page.", "language"), "App language", Locale::Id),
-            concat!("Bahasa ", "aplikasi")
-        );
+        // Both registrations run through the helpers
+        // the dropdown paints with, so the collected
+        // stops are the behaviour itself and no
+        // registry-side special case folds or unfolds
+        // a label later.
+        for (locale, title, choices) in [
+            (Locale::En, "App language", ["System default", "English", "Bahasa Indonesia"]),
+            (Locale::Id, "Bahasa aplikasi", ["Default sistem", "English", "Bahasa Indonesia"]),
+        ] {
+            let ((), stops) = collect_focus_stops(|| {
+                assert_eq!(register_language_field("language", locale), title);
+                for (index, (choice, wording)) in
+                    LanguageChoice::ALL.iter().zip(choices).enumerate()
+                {
+                    assert_eq!(
+                        register_language_menu_row("language", index, *choice, wording),
+                        format!("language-{index}")
+                    );
+                }
+            });
+            assert_eq!(stops.len(), 1 + LanguageChoice::ALL.len());
+            let field = &stops[0];
+            assert_eq!(field.id, "language");
+            assert_eq!(field.label, title, "the field registers its title alone");
+            assert_eq!(field.action, SettingsAction::ToggleLanguageMenu);
+            assert_eq!(field.segment, None);
+            for (index, ((stop, choice), wording)) in
+                stops[1..].iter().zip(LanguageChoice::ALL).zip(choices).enumerate()
+            {
+                assert_eq!(stop.id, format!("language-{index}"));
+                assert_eq!(stop.label, wording, "menu rows keep their choice wording");
+                assert_ne!(stop.label, title, "a menu row never registers the title");
+                assert_eq!(stop.action, SettingsAction::SetLanguage(choice));
+                assert_eq!(stop.segment, None);
+            }
+        }
+        // The dropdown wires those helpers in, checked
+        // with every whitespace run dropped so a
+        // reformat of the call sites cannot break it.
         let src = include_str!(concat!("settings_deep", ".rs"));
         let start = src.find("fn language_dropdown").expect("language dropdown");
         let end = start + src[start..].find("fn gradient_stop_editor").expect("next editor");
-        let dropdown = &src[start..end];
+        let compact: String = src[start..end].chars().filter(|ch| !ch.is_whitespace()).collect();
         assert!(
-            dropdown.contains(concat!(
-                "register_button_stop(id, title.to_string(), ",
-                "SettingsAction::ToggleLanguageMenu)"
-            )),
-            "the field registers its title alone"
+            compact.contains("lettitle=register_language_field(id,props.locale);"),
+            "the dropdown registers the field through its helper"
         );
         assert!(
-            !dropdown.contains(concat!("format!(", "\"{title}, {current}\"")),
-            "the choice never folds into the field label"
-        );
-        assert!(
-            dropdown.contains("register_button_stop(\n                    &stop_id,\n                    text.to_string(),"),
-            "menu rows keep their choice wording"
+            compact.contains("letstop_id=register_language_menu_row(id,index,choice,text);"),
+            "the dropdown registers menu rows through their helper"
         );
     }
 }
