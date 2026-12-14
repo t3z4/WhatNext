@@ -3809,6 +3809,8 @@ impl LiveBackend {
     /// asking again is the refresh that keeps the settings
     /// surface on the server's copy, not a launch-time guess.
     pub fn request_lists(&mut self) -> BackendResult<()> {
+        self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::FetchChannels)?;
         self.send(WireCommand::FetchParticipatingCommunities)?;
         self.send(WireCommand::FetchOwnProfile)
@@ -4944,6 +4946,12 @@ impl LiveBackend {
                 // first sync still runs, and attempting
                 // it here would lose it for the session.
                 self.link_previews_synced = None;
+                // A profile save parked by an earlier
+                // session can never settle on this link:
+                // fail it at the boundary so the relinked
+                // account's first save is not refused
+                // forever behind a dead pending record.
+                self.fail_pending_own_profile("Saving your profile failed: the session ended.");
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
@@ -5039,6 +5047,13 @@ impl LiveBackend {
                 // files its record into the history
                 // that stands, the egui crash boundary.
                 self.end_standing_calls(true);
+                // The crash killed the worker a profile
+                // save was waiting on; no answer can
+                // settle it, so it fails here instead of
+                // refusing every later save.
+                self.fail_pending_own_profile(
+                    "Saving your profile failed: the connection was lost.",
+                );
                 self.last_error = Some(summary.clone());
                 self.pending.push(PortEvent::WorkerCrashed { summary, restarted });
                 if !restarted {
@@ -10771,6 +10786,14 @@ impl LiveBackend {
     /// a dead worker simply never hears it and the
     /// vote itself answers with its failure event.
     fn register_rich_secret(&mut self, live: &LiveMessage) {
+        // Between log-out and the relink the ask is a
+        // no-op, the contact-details rule: no dispatch
+        // to the dead worker and no registered mark
+        // suppressing the fresh session's registration
+        // when the row lands again there.
+        if self.logged_out {
+            return;
+        }
         let key = (live.chat_jid.clone(), live.id.clone());
         if self.registered_secrets.contains(&key) {
             return;
@@ -13246,6 +13269,7 @@ impl BackendPort for LiveBackend {
 
     fn mark_read(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(id)?;
         let previous = self.chats.get(&jid).map_or(0, |entry| entry.chat.unread_count);
         self.send(WireCommand::MarkChatRead { chat_jid: jid.clone() })?;
@@ -13313,6 +13337,7 @@ impl BackendPort for LiveBackend {
 
     fn mark_unread(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(id)?;
         let previous = self.chats.get(&jid).map_or(0, |entry| entry.chat.unread_count);
         self.send(WireCommand::MarkChatUnread { chat_jid: jid.clone() })?;
@@ -13329,6 +13354,7 @@ impl BackendPort for LiveBackend {
 
     fn set_archived(&mut self, id: ChatId, archived: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if self.chat(id)?.archived == archived {
             return Ok(());
         }
@@ -13349,6 +13375,7 @@ impl BackendPort for LiveBackend {
 
     fn set_muted(&mut self, id: ChatId, muted: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if self.chat(id)?.muted == muted {
             return Ok(());
         }
@@ -13376,6 +13403,7 @@ impl BackendPort for LiveBackend {
         choice: crate::rowmenu::MuteChoice,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let previous = self
             .chats
             .get(&self.chat_jid(id)?)
@@ -13408,6 +13436,7 @@ impl BackendPort for LiveBackend {
 
     fn set_pinned(&mut self, id: ChatId, pinned: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if self.chat(id)?.pinned == pinned {
             return Ok(());
         }
@@ -13433,6 +13462,7 @@ impl BackendPort for LiveBackend {
 
     fn set_favorite(&mut self, id: ChatId, favorite: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if self.chat(id)?.favorite == favorite {
             return Ok(());
         }
@@ -13449,6 +13479,7 @@ impl BackendPort for LiveBackend {
 
     fn set_locked(&mut self, id: ChatId, locked: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if self.chat(id)?.locked == locked {
             return Ok(());
         }
@@ -13469,6 +13500,7 @@ impl BackendPort for LiveBackend {
 
     fn set_blocked(&mut self, id: ChatId, blocked: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // The blocked set is the standing truth, so a
         // contact with no roster row (blocked from the
         // phone) unblocks through the same verb; an id
@@ -13506,6 +13538,7 @@ impl BackendPort for LiveBackend {
 
     fn remove_contact(&mut self, id: ChatId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(id)?;
         // The removal mutation is keyed by the bare
         // phone-number form, like the save was: the
@@ -13563,6 +13596,7 @@ impl BackendPort for LiveBackend {
 
     fn set_disappearing_timer(&mut self, id: ChatId, secs: u32) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let previous = self.chat(id)?.disappearing_secs;
         if previous == secs {
             return Ok(());
@@ -13583,6 +13617,7 @@ impl BackendPort for LiveBackend {
 
     fn set_typing(&mut self, chat_id: ChatId, typing: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if typing {
             if self.typing_sent_for.as_deref() == Some(jid.as_str()) {
@@ -14247,6 +14282,7 @@ impl BackendPort for LiveBackend {
 
     fn delete_message(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let (chat_jid, message_id) = self
             .ids()
             .message_wire
@@ -14293,6 +14329,7 @@ impl BackendPort for LiveBackend {
 
     fn delete_message_for_everyone(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let (key, sender_jid, from_me) = self.message_target(id)?;
         if self.messages[&key].deleted {
             return Err(BackendError::Invalid("This message was already deleted."));
@@ -14364,6 +14401,7 @@ impl BackendPort for LiveBackend {
         duration: PinDuration,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let (key, sender_jid, from_me) = self.message_target(id)?;
         if self.messages[&key].pinned == pinned {
             return Ok(());
@@ -14481,6 +14519,7 @@ impl BackendPort for LiveBackend {
 
     fn vote_poll(&mut self, id: MessageId, option: usize) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let ((chat_jid, message_id), _, _) = self.message_target(id)?;
         if chat_jid.ends_with("@newsletter") {
             // Channel polls vote through the channel
@@ -14590,6 +14629,7 @@ impl BackendPort for LiveBackend {
         guests: i32,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let ((chat_jid, message_id), _, _) = self.message_target(id)?;
         let key = (chat_jid.clone(), message_id.clone());
         let Some(message) = self.messages.get(&key) else {
@@ -14628,6 +14668,7 @@ impl BackendPort for LiveBackend {
         canceled: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if fields.name.trim().is_empty() {
             return Err(BackendError::Invalid("An event needs a name."));
         }
@@ -15008,6 +15049,7 @@ impl BackendPort for LiveBackend {
 
     fn download_media(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let ((chat_jid, message_id), _, _) = self.message_target(id)?;
         if self.messages.get(&(chat_jid.clone(), message_id.clone())).is_some_and(|m| m.view_once) {
             return Err(BackendError::Invalid("View-once media cannot be saved."));
@@ -15021,6 +15063,7 @@ impl BackendPort for LiveBackend {
 
     fn edit_message(&mut self, id: MessageId, new_body: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if new_body.trim().is_empty() {
             return Err(BackendError::EmptyMessage);
         }
@@ -15069,12 +15112,14 @@ impl BackendPort for LiveBackend {
 
     fn set_recording(&mut self, chat_id: ChatId, recording: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let chat_jid = self.chat_jid(chat_id)?;
         self.send(WireCommand::SetRecording { chat_jid, recording })
     }
 
     fn mark_voice_played(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let ((chat_jid, message_id), sender_jid, from_me) = self.message_target(id)?;
         // The local played record lands first, before
         // the receipt's addressing: a note that started
@@ -15093,6 +15138,7 @@ impl BackendPort for LiveBackend {
 
     fn fetch_voice(&mut self, id: MessageId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let ((chat_jid, message_id), _, _) = self.message_target(id)?;
         let key = (chat_jid.clone(), message_id.clone());
         if self.messages.get(&key).is_some_and(|m| m.view_once) {
@@ -15296,6 +15342,7 @@ impl BackendPort for LiveBackend {
 
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // An archive star the session cache does not hold
         // still unstarrs: the starred read filed its wire
         // target, so the command dispatches the same way.
@@ -15358,6 +15405,7 @@ impl BackendPort for LiveBackend {
 
     fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let (key, sender_jid, from_me) = self.message_target(id)?;
         if self.messages[&key].deleted {
             return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
@@ -15435,6 +15483,7 @@ impl BackendPort for LiveBackend {
 
     fn set_draft(&mut self, chat_id: ChatId, draft: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if self.standing_draft(&jid).unwrap_or_default() == draft {
             return Ok(());
@@ -15754,6 +15803,7 @@ impl BackendPort for LiveBackend {
 
     fn set_privacy_value(&mut self, category: PrivacyCategory, value: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         // Dispatch first; the mirror moves only once the
         // command left, and the answering PrivacyState
         // re-asserts the confirmed record, the egui rule.
@@ -15772,6 +15822,7 @@ impl BackendPort for LiveBackend {
         exceptions: &[String],
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if !category.has_exceptions() {
             return Err(BackendError::Invalid("that setting has no exception list"));
         }
@@ -17913,6 +17964,7 @@ impl BackendPort for LiveBackend {
 
     fn save_label(&mut self, id: Option<&str>, name: &str, color: i32) -> BackendResult<String> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let name = validate_label_name(&self.labels(), id, name)?;
         let (id, previous) = match id {
             Some(id) => {
@@ -17974,6 +18026,7 @@ impl BackendPort for LiveBackend {
 
     fn delete_label(&mut self, id: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if !self.labels.contains_key(id) {
             return Err(BackendError::UnknownLabel(id.to_owned()));
         }
@@ -17988,6 +18041,7 @@ impl BackendPort for LiveBackend {
         labeled: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if !self.labels.contains_key(label_id) {
             return Err(BackendError::UnknownLabel(label_id.to_owned()));
         }
@@ -18014,6 +18068,7 @@ impl BackendPort for LiveBackend {
         labeled: bool,
     ) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if !self.labels.contains_key(label_id) {
             return Err(BackendError::UnknownLabel(label_id.to_owned()));
         }
@@ -18044,6 +18099,7 @@ impl BackendPort for LiveBackend {
 
     fn lookup_contact(&mut self, query: &ContactLookup) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         match query {
             ContactLookup::Phone(digits) => {
                 self.send(WireCommand::LookupContact { phone: digits.clone() })
@@ -18154,6 +18210,7 @@ impl BackendPort for LiveBackend {
 
     fn save_own_business_profile(&mut self, update: BusinessProfileUpdate) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::UpdateOwnBusinessProfile { update: wire_business_update(update) })
     }
 
@@ -18308,6 +18365,7 @@ impl BackendPort for LiveBackend {
         keywords: &[String],
     ) -> BackendResult<String> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let (shortcut, message) = validate_quick_reply(shortcut, message)?;
         let (id, previous, count) =
             match id {
@@ -18349,6 +18407,7 @@ impl BackendPort for LiveBackend {
 
     fn delete_quick_reply(&mut self, id: &str) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if !self.quick_replies.iter().any(|reply| reply.id == id) {
             return Err(BackendError::Invalid("That quick reply is no longer available."));
         }
@@ -18497,6 +18556,7 @@ impl BackendPort for LiveBackend {
 
     fn request_own_profile(&mut self) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         self.send(WireCommand::FetchOwnProfile)
     }
 
@@ -18523,6 +18583,42 @@ impl BackendPort for LiveBackend {
             || settings.about_emoji != self.settings.about_emoji
             || settings.about_expiry_secs != self.settings.about_expiry_secs;
         let photo_changed = settings.own_photo != self.settings.own_photo;
+        let account_changed = name_changed
+            || about_changed
+            || photo_changed
+            || settings.default_ephemeral_secs != self.settings.default_ephemeral_secs
+            || settings.last_seen_privacy != self.settings.last_seen_privacy
+            || settings.read_receipts != self.settings.read_receipts;
+        if self.logged_out && account_changed {
+            // Between log-out and the relink no session
+            // stands to take the account legs: dispatching
+            // them would park a profile save no answer can
+            // settle, and assigning them would paint a
+            // standing the account never took. The device
+            // preferences riding the same copy still apply
+            // and persist; the account fields revert to
+            // the standing values, and the refusal lets
+            // the shell reseed its rows and the profile
+            // editor show the save as failed.
+            settings.profile_name = self.settings.profile_name.clone();
+            settings.about = self.settings.about.clone();
+            settings.about_emoji = self.settings.about_emoji.clone();
+            settings.about_expiry_secs = self.settings.about_expiry_secs;
+            settings.own_photo = self.settings.own_photo.clone();
+            settings.default_ephemeral_secs = self.settings.default_ephemeral_secs;
+            settings.last_seen_privacy = self.settings.last_seen_privacy;
+            settings.read_receipts = self.settings.read_receipts;
+            if settings != self.settings {
+                let local_changed = local_settings_changed(&settings, &self.settings);
+                self.settings = settings;
+                let snapshot = self.settings.clone();
+                self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                if local_changed {
+                    let _ = self.persist_local_settings();
+                }
+            }
+            return Err(BackendError::Unavailable("you were logged out".to_owned()));
+        }
         if (name_changed || about_changed || photo_changed) && self.pending_own_profile.is_some() {
             return Err(BackendError::Unavailable(
                 "a profile save is already in progress".to_owned(),
@@ -18980,6 +19076,7 @@ impl BackendPort for LiveBackend {
 
     fn request_channel_history(&mut self, id: ChannelId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self
             .ids()
             .channel_wire
@@ -18994,6 +19091,7 @@ impl BackendPort for LiveBackend {
 
     fn request_channel_info(&mut self, id: ChannelId) -> BackendResult<()> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         let jid = self
             .ids()
             .channel_wire
@@ -19019,6 +19117,7 @@ impl BackendPort for LiveBackend {
 
     fn open_self_chat(&mut self) -> BackendResult<ChatId> {
         self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
         if self.own_jid.is_empty() {
             return Err(BackendError::Unavailable("the own number is not known yet".to_owned()));
         }
@@ -23023,12 +23122,89 @@ mod tests {
                 ],
                 multiple: false,
             });
+            // The group rows the chat and message
+            // families act on, plus the label, quick
+            // reply and own address their legs name.
+            live.apply_wire_event(WireEvent::MessageUpsert(poll_message("poll1", false)));
+            live.apply_wire_event(WireEvent::MessageUpsert(event_message("ev1", true)));
+            let mut photo = LiveMessage::text(
+                "media1",
+                GROUP,
+                Some("Liam".to_owned()),
+                "",
+                1_700_000_310,
+                false,
+            );
+            photo.kind = LiveMessageKind::Media {
+                media: MediaKind::Photo,
+                caption: "Trail photo".to_owned(),
+                seconds: 0,
+                size_bytes: 10,
+            };
+            live.apply_wire_event(WireEvent::MessageUpsert(photo));
+            let mut voice = LiveMessage::text(
+                "voice1",
+                GROUP,
+                Some("Liam".to_owned()),
+                "",
+                1_700_000_320,
+                false,
+            );
+            voice.kind = LiveMessageKind::Media {
+                media: MediaKind::Voice,
+                caption: String::new(),
+                seconds: 3,
+                size_bytes: 10,
+            };
+            live.apply_wire_event(WireEvent::MessageUpsert(voice));
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "own1",
+                GROUP,
+                None,
+                "My note",
+                1_700_000_330,
+                true,
+            )));
+            live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+                "del1",
+                GROUP,
+                Some("Liam".to_owned()),
+                "Delete me",
+                1_700_000_340,
+                false,
+            )));
+            live.apply_wire_event(WireEvent::LabelEdited {
+                label_id: "l1".to_owned(),
+                name: Some("Work".to_owned()),
+                color: Some(2),
+                predefined_id: None,
+                list_type: None,
+                deleted: false,
+            });
+            if !live.quick_replies.iter().any(|reply| reply.id == "q1") {
+                live.quick_replies.push(QuickReply {
+                    id: "q1".to_owned(),
+                    shortcut: "thanks".to_owned(),
+                    message: "Thanks".to_owned(),
+                    keywords: Vec::new(),
+                    count: 1,
+                });
+            }
+            live.own_jid = "10000000009@s.whatsapp.net".to_owned();
         }
         let (mut live, cmd_rx) = manual();
         land(&mut live);
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
-        assert_eq!(cmd_rx.try_iter().count(), 0);
+        // The poll and event rows register their
+        // creation secrets on landing; nothing else
+        // dispatches.
+        let registered: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(registered.len(), 2, "the rich secrets register: {registered:?}");
+        assert!(registered.iter().all(|command| matches!(
+            command,
+            WireCommand::RegisterPollSecret { .. } | WireCommand::RegisterEventSecret { .. }
+        )));
         live.apply_wire_event(WireEvent::LoggedOut);
         live.drain_events();
         assert!(live.chats.is_empty(), "the roster empties at log out");
@@ -23047,6 +23223,21 @@ mod tests {
         let comment_parent_id = live.messages(community_id).unwrap()[0].id;
         let post_message_id = live.messages(channel_chat_id).unwrap()[0].id;
         let post_id = post_message_id.0.to_string();
+        let group_message = |live: &LiveBackend, wire: &str| {
+            *live
+                .ids()
+                .message_wire
+                .iter()
+                .find(|(_, key)| key.0 == GROUP && key.1 == wire)
+                .unwrap()
+                .0
+        };
+        let poll_id = group_message(&live, "poll1");
+        let event_id = group_message(&live, "ev1");
+        let media_id = group_message(&live, "media1");
+        let voice_id = group_message(&live, "voice1");
+        let own_id = group_message(&live, "own1");
+        let delete_id = group_message(&live, "del1");
         let status_id = live.statuses["st1"].status.id;
         let own_status_id = live.own_statuses["st-own"].status.id;
         let act = |live: &mut LiveBackend| -> Vec<BackendResult<()>> {
@@ -23137,6 +23328,68 @@ mod tests {
                     false,
                 ),
                 live.edit_channel_post(channel_id, &post_id, "Updated post"),
+                live.mark_read(dm_id),
+                live.mark_unread(dm_id),
+                live.set_archived(dm_id, true),
+                live.set_muted(dm_id, true),
+                live.mute_chat_for(dm_id, crate::rowmenu::MuteChoice::Hours8),
+                live.set_pinned(dm_id, true),
+                live.set_favorite(dm_id, true),
+                live.set_locked(dm_id, true),
+                live.set_blocked(dm_id, true),
+                live.remove_contact(dm_id),
+                live.set_disappearing_timer(dm_id, 86_400),
+                live.set_typing(dm_id, true),
+                live.set_recording(dm_id, true),
+                live.set_message_starred(message_id, true),
+                live.set_message_reaction(message_id, Some("x")),
+                live.set_message_pinned(message_id, true, PinDuration::Days7),
+                live.vote_poll(poll_id, 1),
+                // The channel route of the same verb: a
+                // different pick than the channels leg
+                // above, so the relinked vote dispatches.
+                live.vote_poll(post_message_id, 1),
+                live.respond_event(event_id, EventRsvp::Going, 0),
+                live.edit_event(
+                    event_id,
+                    &EventDraftFields {
+                        name: "Review".to_owned(),
+                        description: "Bring slices".to_owned(),
+                        start_wall_minutes: 100,
+                        end_wall_minutes: Some(160),
+                        location: "Studio".to_owned(),
+                        link: String::new(),
+                        extra_guests: true,
+                    },
+                    false,
+                ),
+                live.download_media(media_id),
+                live.edit_message(own_id, "Updated note"),
+                live.delete_message(delete_id),
+                live.delete_message_for_everyone(own_id),
+                live.fetch_voice(voice_id),
+                live.mark_voice_played(voice_id),
+                live.set_draft(dm_id, "See you soon"),
+                live.set_privacy_value(PrivacyCategory::LastSeen, "contacts"),
+                live.set_privacy_exceptions(PrivacyCategory::ProfilePhoto, &[DM.to_owned()]),
+                live.save_label(None, "Family", 1).map(|_| ()),
+                live.create_list("Trips").map(|_| ()),
+                live.set_chat_label("l1", dm_id, true),
+                live.set_message_label("l1", message_id, true),
+                live.delete_label("l1"),
+                live.lookup_contact(&ContactLookup::Phone("10000000001".to_owned())),
+                live.resolve_contact("10000000002"),
+                live.save_own_business_profile(BusinessProfileUpdate {
+                    description: Some(Some("New description".to_owned())),
+                    ..BusinessProfileUpdate::default()
+                }),
+                live.save_quick_reply(Some("q1"), "thanks", "Thanks a lot", &[]).map(|_| ()),
+                live.delete_quick_reply("q1"),
+                live.request_channel_history(channel_id),
+                live.request_channel_info(channel_id),
+                live.request_own_profile(),
+                live.request_lists(),
+                live.open_self_chat().map(|_| ()),
                 live.request_call_history(),
                 live.start_call(dm_id, false),
             ];
@@ -23164,7 +23417,7 @@ mod tests {
             results
         };
         let refused = act(&mut live);
-        assert_eq!(refused.len(), 59);
+        assert_eq!(refused.len(), 103);
         for (at, result) in refused.iter().enumerate() {
             assert_eq!(
                 result,
@@ -23208,6 +23461,43 @@ mod tests {
         assert!(live.pending_follower_mutes.is_empty(), "no pending follower mute");
         assert!(live.pending_blocks.is_empty(), "no pending block mark");
         assert!(live.live_call.is_none(), "no standing call files");
+        // The chat, message, label and business
+        // families file nothing optimistic either.
+        let dm_row = &live.chats[DM].chat;
+        assert!(
+            !dm_row.archived
+                && !dm_row.muted
+                && !dm_row.pinned
+                && !dm_row.favorite
+                && !dm_row.locked
+                && !dm_row.blocked
+                && dm_row.disappearing_secs == 0,
+            "the chat flags stand"
+        );
+        assert!(!live.blocked_jids.contains(DM), "no block files");
+        assert!(live.pending_contact_remove.is_none(), "no contact removal waits");
+        assert!(live.typing_sent_for.is_none(), "no typing mark files");
+        let dm_message = &live.messages[&(DM.to_owned(), "m1".to_owned())];
+        assert!(
+            !dm_message.starred && !dm_message.pinned && dm_message.my_reaction.is_none(),
+            "the message marks stand"
+        );
+        assert_eq!(
+            live.messages[&(GROUP.to_owned(), "own1".to_owned())].body,
+            "My note",
+            "the own message stands unedited and unrevoked"
+        );
+        assert!(
+            live.messages.contains_key(&(GROUP.to_owned(), "del1".to_owned())),
+            "the deleted-for-me message stands"
+        );
+        assert_eq!(live.draft(dm_id).unwrap(), "", "no draft parks");
+        assert!(live.privacy.is_empty(), "no privacy mirror moves");
+        assert_eq!(live.labels.len(), 1, "no label or list mints");
+        assert!(live.chat_labels.is_empty(), "no chat label files");
+        assert!(live.message_labels.is_empty(), "no message label files");
+        assert_eq!(live.quick_replies[0].message, "Thanks", "the quick reply stands");
+        assert!(!live.chats.contains_key("10000000009@s.whatsapp.net"), "no self chat row files");
         // The same backend relinks over the standing
         // rows: each action runs exactly once.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
@@ -23217,9 +23507,13 @@ mod tests {
             assert_eq!(result, &Ok(()), "action {at} runs after the relink");
         }
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
-        // One dispatch per action leg; the call
-        // history retry repaints without one.
-        assert_eq!(sent.len(), 58, "one dispatch per action leg: {sent:?}");
+        // One dispatch per action leg, except the
+        // legs that dispatch more or less than once:
+        // mark-read also sends its receipts and the
+        // list refresh asks three fetches, while the
+        // draft, the self chat and the call history
+        // retry file locally without one.
+        assert_eq!(sent.len(), 103, "one dispatch per action leg: {sent:?}");
         assert!(
             sent.iter().any(|command| matches!(
                 command,
@@ -23239,8 +23533,15 @@ mod tests {
             "the tally moves to the chat list pick"
         );
         assert_eq!(live.pending_channel_reactions.len(), 1, "the reaction wait files once");
-        assert!(live.pending_reactions.is_empty(), "no second reaction snapshot files");
+        assert_eq!(
+            live.pending_reactions.len(),
+            1,
+            "the direct reaction files once, with no second channel snapshot beside it"
+        );
         assert_eq!(live.pending_channel_actions.len(), 6, "the channel waits file once");
+        assert!(live.chats[DM].chat.archived, "the archive lands after the relink");
+        assert_eq!(live.draft(dm_id).unwrap(), "See you soon", "the draft parks after the relink");
+        assert_eq!(live.labels.len(), 3, "the label and list mint after the relink");
         assert!(live.live_call.is_some(), "the link join stands after the relink");
     }
 
@@ -31806,6 +32107,80 @@ mod tests {
         ));
     }
 
+    /// Between log-out and the relink the account
+    /// legs of a settings save neither dispatch nor
+    /// park a pending profile, while the device
+    /// preferences riding the same copy still apply.
+    /// A pending profile record left by an earlier
+    /// session fails at the relink boundary instead
+    /// of refusing the new account's first save
+    /// forever.
+    #[test]
+    fn logged_out_settings_apply_device_preferences_and_refuse_account_legs() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let mut standing = live.settings();
+        standing.profile_name = "Alex".to_owned();
+        live.settings = standing;
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+
+        // A mixed copy: the device preference applies,
+        // every account leg reverts, nothing dispatches
+        // and no profile save parks.
+        let mut changed = live.settings();
+        changed.enter_to_send = !changed.enter_to_send;
+        changed.profile_name = "Alex T".to_owned();
+        changed.about = "Building whatNext".to_owned();
+        changed.default_ephemeral_secs = 86_400;
+        changed.last_seen_privacy = Privacy::Nobody;
+        changed.read_receipts = false;
+        let device_value = changed.enter_to_send;
+        assert_eq!(
+            live.update_settings(changed),
+            Err(BackendError::Unavailable("you were logged out".to_owned()))
+        );
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no account dispatch to the dead worker");
+        assert!(live.pending_own_profile.is_none(), "no profile save parks");
+        let settled = live.settings();
+        assert_eq!(settled.enter_to_send, device_value, "the device preference applies");
+        assert_eq!(settled.profile_name, "", "the profile name reverts to the cleared standing");
+        assert_eq!(settled.about, "", "the about reverts");
+        assert_eq!(settled.default_ephemeral_secs, 0, "the timer reverts");
+        assert_eq!(settled.last_seen_privacy, Privacy::Everyone, "the privacy reverts");
+        assert!(settled.read_receipts, "the read receipts revert");
+
+        // A device-only copy still saves whole.
+        let mut device_only = live.settings();
+        device_only.enter_to_send = !device_only.enter_to_send;
+        live.update_settings(device_only).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0);
+
+        // A pending record stranded by an earlier
+        // session fails at the relink, and the new
+        // account's first profile save runs.
+        live.pending_own_profile = Some(PendingOwnProfile {
+            name: Some("Alex T".to_owned()),
+            about: None,
+            about_emoji: None,
+            about_expiry_secs: None,
+            photo: None,
+        });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        assert!(live.pending_own_profile.is_none(), "the boundary clears the pending save");
+        assert!(live.drain_events().contains(&PortEvent::OwnProfileSaveSettled {
+            success: false,
+            message: Some("Saving your profile failed: the session ended.".to_owned()),
+        }));
+        let mut changed = live.settings();
+        changed.profile_name = "Alex T".to_owned();
+        live.update_settings(changed).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::UpdateOwnProfile { name: Some(ref name), .. }) if name == "Alex T"
+        ));
+    }
+
     #[test]
     fn own_profile_save_settles_only_on_the_backend_answer() {
         let (mut live, cmd_rx) = manual();
@@ -35057,6 +35432,9 @@ mod tests {
         assert!(live.pending_channel_votes.is_empty());
         assert!(live.registered_secrets.is_empty());
         let _ = cmd_rx.try_iter().count();
+        // The next session links first; only then does
+        // the archive row register its secret again.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::MessageUpsert(poll_message("p1", false)));
         assert!(
             cmd_rx.try_iter().any(|cmd| matches!(cmd, WireCommand::RegisterPollSecret { .. })),
