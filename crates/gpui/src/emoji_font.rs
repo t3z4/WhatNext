@@ -80,10 +80,15 @@ pub const EMOJI_FAMILIES: &[&str] = &["Apple Color Emoji", "Noto Color Emoji", "
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub const EMOJI_FAMILIES: &[&str] = &["Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji"];
 
-/// True for a color emoji family name. Fontconfig answers
-/// `emoji` with a plain sans (DejaVu Sans on a stock box)
-/// or monochrome Noto Emoji when no color font exists;
-/// neither may be claimed as the color face.
+/// True for a family name known to be color emoji. This
+/// is only a shortcut for claiming an already resolvable
+/// fontconfig answer without reading its file; it is
+/// never a gate. A color face whose name matches no known
+/// pattern (Fluent Emoji Flat, EmojiOne COLR) is still a
+/// candidate, judged by its glyph tables instead, and a
+/// plain sans or monochrome answer (DejaVu Sans, Noto
+/// Emoji) is rejected by those tables, not by its name.
+#[cfg(any(target_os = "linux", test))]
 fn is_color_emoji_family(family: &str) -> bool {
     let family = family.to_ascii_lowercase();
     (family.contains("color") && family.contains("emoji"))
@@ -112,10 +117,15 @@ fn remember_device_family(family: &str) {
 
 /// Fallback order: the device's own face first (the one
 /// this machine has), then the known three, never naming
-/// the device family twice.
+/// the device family twice. The device family is only
+/// ever remembered after validation (a known color name
+/// already resolvable, or a file that passed the color
+/// glyph table check), so it is never re-filtered by name
+/// here: a validated Fluent Emoji Flat must lead the list
+/// exactly like a validated Twemoji does.
 fn fallback_families(device_family: Option<&str>) -> Vec<String> {
     let mut families: Vec<String> = Vec::new();
-    if let Some(device) = device_family.filter(|family| is_color_emoji_family(family)) {
+    if let Some(device) = device_family {
         families.push(device.to_owned());
     }
     for family in EMOJI_FAMILIES {
@@ -255,6 +265,45 @@ fn parse_fc_match_family(text: &str) -> Option<String> {
     (!family.is_empty()).then(|| family.to_owned())
 }
 
+/// What to do with the fontconfig `emoji` answer.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FcMatchAction {
+    /// A known color family the backend already resolves:
+    /// naming it in the fallback list is the whole job, no
+    /// file is read.
+    AlreadyAvailable(String),
+    /// Everything else stays a file candidate, whatever
+    /// its name. The candidate loop judges the bytes with
+    /// [`has_color_glyph_tables`], so a color face with an
+    /// unrecognized name is accepted on its tables and a
+    /// generic or monochrome answer is rejected on its
+    /// lack of them.
+    TryCandidate(PathBuf, Option<String>),
+}
+
+/// Decides the fontconfig answer's fate. The name test
+/// only earns the no-read shortcut above; failing it
+/// never drops the answer before its tables are judged,
+/// not even when the backend already resolves the family
+/// (an unrecognized name still has to prove it is color
+/// before it may be claimed as the device face).
+#[cfg(any(target_os = "linux", test))]
+fn fc_match_action(
+    path: PathBuf,
+    family: Option<String>,
+    known_families: &[String],
+) -> FcMatchAction {
+    if let Some(family) = &family {
+        if is_color_emoji_family(family)
+            && known_families.iter().any(|known| known.eq_ignore_ascii_case(family))
+        {
+            return FcMatchAction::AlreadyAvailable(family.clone());
+        }
+    }
+    FcMatchAction::TryCandidate(path, family)
+}
+
 /// The family a registration added: first name
 /// resolvable after `add_fonts` that was not before it
 /// (case-insensitive). Names the face with no fontconfig
@@ -356,32 +405,27 @@ pub fn register(cx: &App) -> EmojiFontStatus {
         candidate_paths().into_iter().map(|path| (path, None)).collect();
     #[cfg(target_os = "linux")]
     if let Some((path, family)) = fc_match_emoji() {
-        // Generic or monochrome answer: no color font
-        // installed. Known locations still get their turn.
-        if family.as_deref().is_some_and(|name| !is_color_emoji_family(name)) {
-            eprintln!(
-                "whatNext-gpui: fontconfig emoji resolves to {}, not a color emoji \
-                 family; ignoring it",
-                family.as_deref().unwrap_or_default()
-            );
-        } else {
-            // Already resolvable: no file read, naming it
-            // in the fallback list is the whole job.
-            if let Some(family) = &family {
-                if before.iter().any(|known| known.eq_ignore_ascii_case(family)) {
-                    remember_device_family(family);
-                    eprintln!(
-                        "whatNext-gpui: color emoji family {family} already resolvable \
-                         from system fonts; nothing to register"
-                    );
-                    return EmojiFontStatus::AlreadyAvailable(family.clone());
-                }
+        match fc_match_action(path, family, &before) {
+            FcMatchAction::AlreadyAvailable(family) => {
+                remember_device_family(&family);
+                eprintln!(
+                    "whatNext-gpui: color emoji family {family} already resolvable \
+                     from system fonts; nothing to register"
+                );
+                return EmojiFontStatus::AlreadyAvailable(family);
             }
-            // The user's fontconfig choice is tried first,
-            // and a duplicate known path keeps its hint.
-            match candidates.iter_mut().find(|(known, _)| known == &path) {
-                Some((_, hint)) => *hint = family,
-                None => candidates.insert(0, (path, family)),
+            FcMatchAction::TryCandidate(path, family) => {
+                // The user's fontconfig choice is tried
+                // first, whatever its name, and a duplicate
+                // known path keeps its hint. The loop below
+                // judges the file by its color glyph tables:
+                // that is what accepts an unrecognized color
+                // face and rejects a generic or monochrome
+                // answer.
+                match candidates.iter_mut().find(|(known, _)| known == &path) {
+                    Some((_, hint)) => *hint = family,
+                    None => candidates.insert(0, (path, family)),
+                }
             }
         }
     }
@@ -411,6 +455,22 @@ pub fn register(cx: &App) -> EmojiFontStatus {
                 path.display()
             );
             continue;
+        }
+        // The tables proved this face is color. When the
+        // backend already resolves its family (the usual
+        // case for a system-installed face with a name the
+        // shortcut above did not recognize), naming it in
+        // the fallback list is the whole job; registering
+        // a second copy of a face the backend has is not.
+        if let Some(family) = &family_hint {
+            if before.iter().any(|known| known.eq_ignore_ascii_case(family)) {
+                remember_device_family(family);
+                eprintln!(
+                    "whatNext-gpui: color emoji family {family} already resolvable \
+                     from system fonts; nothing to register"
+                );
+                return EmojiFontStatus::AlreadyAvailable(family.clone());
+            }
         }
         match cx.text_system().add_fonts(vec![Cow::Owned(bytes)]) {
             Ok(()) => {
@@ -456,9 +516,10 @@ pub fn register(cx: &App) -> EmojiFontStatus {
 #[cfg(test)]
 mod tests {
     use super::{
-        already_available, fallback_families, font_fallbacks, has_color_glyph_tables,
-        linux_candidate_paths, looks_like_font, macos_candidate_paths, newly_registered_family,
-        parse_fc_match, parse_fc_match_family, windows_candidate_paths, EMOJI_FAMILIES,
+        already_available, fallback_families, fc_match_action, font_fallbacks,
+        has_color_glyph_tables, is_color_emoji_family, linux_candidate_paths, looks_like_font,
+        macos_candidate_paths, newly_registered_family, parse_fc_match, parse_fc_match_family,
+        windows_candidate_paths, FcMatchAction, EMOJI_FAMILIES,
     };
     use std::path::{Path, PathBuf};
 
@@ -564,44 +625,82 @@ mod tests {
         assert_eq!(fallback_families(None), EMOJI_FAMILIES);
     }
 
+    /// A minimal face carrying only the given table tags,
+    /// enough for the table judge.
+    fn face_with_tags(tags: &[&[u8; 4]]) -> Vec<u8> {
+        let mut bytes = vec![0, 1, 0, 0];
+        bytes.extend_from_slice(&(tags.len() as u16).to_be_bytes());
+        bytes.extend_from_slice(&[0; 6]);
+        for tag in tags {
+            bytes.extend_from_slice(*tag);
+            bytes.extend_from_slice(&[0; 12]);
+        }
+        bytes
+    }
+
     #[test]
     fn color_glyph_tables_are_detected_from_table_tags() {
-        fn face(tags: &[&[u8; 4]]) -> Vec<u8> {
-            let mut bytes = vec![0, 1, 0, 0];
-            bytes.extend_from_slice(&(tags.len() as u16).to_be_bytes());
-            bytes.extend_from_slice(&[0; 6]);
-            for tag in tags {
-                bytes.extend_from_slice(*tag);
-                bytes.extend_from_slice(&[0; 12]);
-            }
-            bytes
-        }
-        assert!(has_color_glyph_tables(&face(&[b"glyf", b"CBDT"])));
-        assert!(has_color_glyph_tables(&face(&[b"COLR", b"CPAL"])));
-        assert!(has_color_glyph_tables(&face(&[b"sbix"])));
+        assert!(has_color_glyph_tables(&face_with_tags(&[b"glyf", b"CBDT"])));
+        assert!(has_color_glyph_tables(&face_with_tags(&[b"COLR", b"CPAL"])));
+        assert!(has_color_glyph_tables(&face_with_tags(&[b"sbix"])));
         // Monochrome outline and palette-less COLR are
         // not color support; truncation never panics.
-        assert!(!has_color_glyph_tables(&face(&[b"glyf", b"cmap"])));
-        assert!(!has_color_glyph_tables(&face(&[b"COLR"])));
-        assert!(!has_color_glyph_tables(&face(&[b"CBDT"])[..14]));
+        assert!(!has_color_glyph_tables(&face_with_tags(&[b"glyf", b"cmap"])));
+        assert!(!has_color_glyph_tables(&face_with_tags(&[b"COLR"])));
+        assert!(!has_color_glyph_tables(&face_with_tags(&[b"CBDT"])[..14]));
         assert!(!has_color_glyph_tables(&[]));
         // A collection is judged by its faces.
         let mut collection = b"ttcf".to_vec();
         collection.extend_from_slice(&[0; 4]);
         collection.extend_from_slice(&1u32.to_be_bytes());
         collection.extend_from_slice(&16u32.to_be_bytes());
-        collection.extend_from_slice(&face(&[b"sbix"]));
+        collection.extend_from_slice(&face_with_tags(&[b"sbix"]));
         assert!(has_color_glyph_tables(&collection));
     }
 
     #[test]
-    fn generic_and_monochrome_families_never_lead_the_fallback_list() {
-        // fc-match generic or monochrome answers are not
-        // the device color face, however resolvable.
-        for family in ["DejaVu Sans", "Noto Emoji", "Symbola"] {
-            assert_eq!(fallback_families(Some(family)), EMOJI_FAMILIES, "{family}");
+    fn foreign_named_color_font_is_accepted_and_monochrome_is_rejected() {
+        // Color faces whose names match no known pattern.
+        // The name test fails them, so they earn no
+        // shortcut, not even when the backend already
+        // resolves them: the file stays a candidate and
+        // its color tables accept it, after which the
+        // family leads the fallback list unfiltered.
+        for family in ["Fluent Emoji Flat", "EmojiOne COLR"] {
+            assert!(!is_color_emoji_family(family), "{family}");
+            let path = PathBuf::from("/usr/share/fonts/emoji/foreign.ttf");
+            let known = vec![family.to_owned()];
+            assert_eq!(
+                fc_match_action(path.clone(), Some(family.to_owned()), &known),
+                FcMatchAction::TryCandidate(path, Some(family.to_owned())),
+                "{family}"
+            );
+            let bytes = face_with_tags(&[b"COLR", b"CPAL"]);
+            assert!(has_color_glyph_tables(&bytes), "{family}");
+            assert_eq!(fallback_families(Some(family))[0], family, "{family}");
         }
-        assert_eq!(fallback_families(Some("Twemoji"))[0], "Twemoji");
-        assert_eq!(fallback_families(Some("EmojiOne Color"))[0], "EmojiOne Color");
+        // Generic and monochrome answers take the same
+        // candidate path and are rejected by their tables,
+        // so they are never remembered as the device face.
+        for family in ["DejaVu Sans", "Noto Emoji", "Symbola"] {
+            let path = PathBuf::from("/usr/share/fonts/generic.ttf");
+            let known = vec![family.to_owned()];
+            assert_eq!(
+                fc_match_action(path.clone(), Some(family.to_owned()), &known),
+                FcMatchAction::TryCandidate(path, Some(family.to_owned())),
+                "{family}"
+            );
+            assert!(!has_color_glyph_tables(&face_with_tags(&[b"glyf", b"cmap"])), "{family}");
+        }
+        // The shortcut still works for a known color name
+        // the backend already resolves.
+        assert_eq!(
+            fc_match_action(
+                PathBuf::from("/usr/share/fonts/twemoji/Twemoji.ttf"),
+                Some("Twemoji".to_owned()),
+                &["Twemoji".to_owned()],
+            ),
+            FcMatchAction::AlreadyAvailable("Twemoji".to_owned())
+        );
     }
 }
