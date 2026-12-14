@@ -7412,7 +7412,12 @@ fn language_dropdown<T: 'static>(
         .find(|(choice, _)| *choice == state.language)
         .map(|(_, text)| *text)
         .unwrap_or("");
-    register_button_stop(id, format!("{title}, {current}"), SettingsAction::ToggleLanguageMenu);
+    // The stop registers the title alone, the same
+    // split the combobox node paints: the title as
+    // its name and the current choice as its value,
+    // so the registry never announces the choice
+    // twice.
+    register_button_stop(id, title.to_string(), SettingsAction::ToggleLanguageMenu);
     let field_focused = stop_focused(props, id);
     let menu_open = state.language_menu_open;
     let field = a11y::combobox(title, current, state.language_menu_open)
@@ -10484,6 +10489,44 @@ mod tests {
         assert_eq!(
             LanguageChoice::System.label_key(),
             concat!("advanced_page.", "language_system")
+        );
+    }
+
+    #[test]
+    fn language_field_registers_its_title_alone() {
+        // The field stop speaks the title alone in
+        // either locale, matching the combobox name
+        // while the choice stands as its value; the
+        // menu rows keep their own choice wording.
+        // The registration site itself carries the
+        // split, so no registry-side special case
+        // folds or unfolds the label later.
+        assert_eq!(
+            label(concat!("advanced_page.", "language"), "App language", Locale::En),
+            concat!("App ", "language")
+        );
+        assert_eq!(
+            label(concat!("advanced_page.", "language"), "App language", Locale::Id),
+            concat!("Bahasa ", "aplikasi")
+        );
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn language_dropdown").expect("language dropdown");
+        let end = start + src[start..].find("fn gradient_stop_editor").expect("next editor");
+        let dropdown = &src[start..end];
+        assert!(
+            dropdown.contains(concat!(
+                "register_button_stop(id, title.to_string(), ",
+                "SettingsAction::ToggleLanguageMenu)"
+            )),
+            "the field registers its title alone"
+        );
+        assert!(
+            !dropdown.contains(concat!("format!(", "\"{title}, {current}\"")),
+            "the choice never folds into the field label"
+        );
+        assert!(
+            dropdown.contains("register_button_stop(\n                    &stop_id,\n                    text.to_string(),"),
+            "menu rows keep their choice wording"
         );
     }
 }
