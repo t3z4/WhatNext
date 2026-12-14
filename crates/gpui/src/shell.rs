@@ -27681,7 +27681,7 @@ impl Shell {
     }
 
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
-        let theme = panel_theme(theme, self.platform.mode);
+        let theme = portrait_ground_theme(theme, self.platform.mode);
         // The chat list paints at the theme's fixed 440
         // measure; on a surface narrower than that (the
         // portrait phone, a yielded two-pane window) the
@@ -28311,6 +28311,10 @@ impl Shell {
     }
 
     fn conversation_column(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
+        // Portrait paints the phone ground through the
+        // whole column (header, stream, composer stack),
+        // not the desktop panel and chat rungs.
+        let theme = portrait_ground_theme(theme, self.platform.mode);
         let pinned_banner = self.pinned_banner(theme, cx);
         let chat = self.open_chat.and_then(|id| self.model().chat(id));
         // The standing wallpaper choice tints the chat
@@ -28545,6 +28549,9 @@ impl Shell {
     /// real loaded data; unloaded rows stay empty states
     /// inside the dock, never invented here.
     fn drawer(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<Div> {
+        // Portrait paints the phone ground through the
+        // drawer page, like the panel and conversation.
+        let theme = portrait_ground_theme(theme, self.platform.mode);
         let chat = self.open_chat.and_then(|id| self.model().chat(id))?;
         let messages = self.model().messages_for(chat.id);
         let counts = MediaCounts::from_messages(messages.iter().copied());
@@ -28898,7 +28905,7 @@ impl Shell {
                     .flex_1()
                     .h_full()
                     .overflow_hidden()
-                    .bg(theme.colors.bg_panel.gpui())
+                    .bg(portrait_ground_theme(theme, self.platform.mode).colors.bg_panel.gpui())
                     .child(dock);
             }
         }
@@ -32737,19 +32744,26 @@ fn two_pane_panel_width(window_width: f32) -> f32 {
     platform::list_panel_width(window_width).min(platform::LIST_PANEL_WIDTH)
 }
 
-/// The theme the panel paints with. Only the true 9:16
-/// portrait mode takes the phone ground: the panel rung
-/// itself moves to `bg_mobile_ground`, so every surface
-/// the panel hosts paints the measured WhatsApp Android
-/// dark ground instead of the desktop panel tone.
-/// Two-pane and single-pane keep the desktop panel rung
-/// exactly.
-fn panel_theme(theme: Theme, mode: LayoutMode) -> Theme {
+/// The theme portrait surfaces paint with. Only the true
+/// 9:16 portrait mode takes the phone ground: the panel
+/// rung itself moves to `bg_mobile_ground`, so the panel,
+/// the conversation column and the drawer paint the
+/// measured WhatsApp Android dark ground instead of the
+/// desktop panel tone. The chat ground moves with it in
+/// the dark scheme, where the desktop chat rung is the
+/// same desktop tone; the light chat ground keeps its
+/// measured cream, with no native light phone frame to
+/// move it by. Two-pane and single-pane keep the desktop
+/// rungs exactly.
+fn portrait_ground_theme(theme: Theme, mode: LayoutMode) -> Theme {
     if mode != LayoutMode::Portrait {
         return theme;
     }
     let mut theme = theme;
     theme.colors.bg_panel = theme.colors.bg_mobile_ground;
+    if theme.scheme == Scheme::Dark {
+        theme.colors.bg_chat = theme.colors.bg_mobile_ground;
+    }
     theme
 }
 
@@ -43722,23 +43736,30 @@ mod tests {
     }
 
     #[test]
-    fn portrait_panel_paints_the_mobile_ground_not_the_desktop_panel() {
+    fn portrait_surfaces_paint_the_mobile_ground_not_the_desktop_panel() {
         let dark = Theme::dark();
         // The measured WhatsApp Android dark ground, pinned
         // as its own token beside the desktop panel rung.
         assert_eq!(dark.colors.bg_mobile_ground.hex, 0x0b_1014);
         assert_eq!(dark.colors.bg_panel.hex, 0x16_1717);
-        // Portrait: the panel rung moves to the mobile
-        // ground, so hosted surfaces paint it too.
-        let portrait = panel_theme(dark, LayoutMode::Portrait);
+        assert_eq!(dark.colors.bg_chat.hex, 0x16_1717);
+        // Portrait: the panel and chat rungs move to the
+        // mobile ground, so the panel, the conversation
+        // column and the drawer paint it too.
+        let portrait = portrait_ground_theme(dark, LayoutMode::Portrait);
         assert_eq!(portrait.colors.bg_panel.hex, 0x0b_1014);
-        // Desktop shapes keep the desktop panel rung.
+        assert_eq!(portrait.colors.bg_chat.hex, 0x0b_1014);
+        // Desktop shapes keep the desktop rungs exactly.
         for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane] {
-            assert_eq!(panel_theme(dark, mode).colors.bg_panel.hex, 0x16_1717);
+            let desktop = portrait_ground_theme(dark, mode);
+            assert_eq!(desktop.colors.bg_panel.hex, 0x16_1717);
+            assert_eq!(desktop.colors.bg_chat.hex, 0x16_1717);
         }
-        // Light rests at the light panel white in portrait.
-        let light = panel_theme(Theme::light(), LayoutMode::Portrait);
+        // Light rests at the light panel white in portrait
+        // and keeps its measured chat cream.
+        let light = portrait_ground_theme(Theme::light(), LayoutMode::Portrait);
         assert_eq!(light.colors.bg_panel.hex, 0xffffff);
+        assert_eq!(light.colors.bg_chat.hex, 0xf5_f1eb);
     }
 
     #[test]
