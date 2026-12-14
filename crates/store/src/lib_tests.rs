@@ -840,6 +840,56 @@ fn replace_custom_labels_swaps_only_the_custom_subset() {
 }
 
 #[test]
+fn replace_custom_labels_never_treats_the_meta_ai_list_as_custom() {
+    // The Meta AI system list id is excluded before the
+    // list type is read, the library's `is_custom` order:
+    // a stored row carrying the custom list type 5 still
+    // survives the replace with its association, and an
+    // incoming definition under that id is never written
+    // over it. The literal is spelled out here on purpose,
+    // so a drift in the pinned constant fails this test.
+    let store = Store::open_in_memory().unwrap();
+    let label = |id: &str, name: &str, color: i32, list_type| backend::LiveLabel {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        color,
+        predefined_id: None,
+        list_type,
+    };
+    let meta_ai = label("__meta_ai_list__", "Meta AI", 0, Some(5));
+    let stale = label("7", "Stale", 3, Some(5));
+    store.set_label(&meta_ai).unwrap();
+    store.set_label(&stale).unwrap();
+    store.set_chat_label("__meta_ai_list__", "111@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("7", "222@s.whatsapp.net", true).unwrap();
+
+    let renamed = label("__meta_ai_list__", "Renamed", 9, Some(5));
+    let fresh = label("11", "Fresh", 2, Some(5));
+    store
+        .replace_custom_labels(
+            &[renamed, fresh.clone()],
+            &[
+                ("__meta_ai_list__".to_owned(), "999@s.whatsapp.net".to_owned()),
+                ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        store.labels().unwrap(),
+        vec![fresh, meta_ai],
+        "the stored Meta AI list survives, the incoming one is not written"
+    );
+    assert_eq!(
+        store.chat_labels().unwrap(),
+        vec![
+            ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+            ("__meta_ai_list__".to_owned(), "111@s.whatsapp.net".to_owned()),
+        ],
+        "its association is the stored one, never the rebuilt set's"
+    );
+}
+
+#[test]
 fn quick_replies_report_corrupt_keywords_instead_of_emptying_them() {
     // A corrupt keywords column must surface as an error,
     // not read back as an empty list: a later set_quick_reply

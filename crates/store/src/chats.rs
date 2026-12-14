@@ -4,6 +4,17 @@
 
 use super::*;
 
+/// The Meta AI system list id, pinned from the protocol
+/// library: whatsapp-rust at the rev `Cargo.lock` carries
+/// (`f326af669b36263a23ecbf682ab64580098b1faa`) names it
+/// `META_AI_LIST_ID` in `wacore/src/types/labels.rs` and
+/// excludes it first in `ChatLabel::is_custom`, before the
+/// list type is read. That constant is private to the
+/// library, so the value is restated here and locked by
+/// the `replace_custom_labels` tests; recheck it against
+/// the library whenever the pinned rev moves.
+const META_AI_LIST_ID: &str = "__meta_ai_list__";
+
 impl Store {
     /// Inserts or replaces a chat row.
     ///
@@ -604,10 +615,12 @@ impl Store {
     ) -> Result<(), StoreError> {
         // The custom predicate over stored columns,
         // mirroring the library filter named above.
-        const CUSTOM: &str = "id <> '__meta_ai_list__' AND (list_type = 5 \
-            OR ((list_type IS NULL OR list_type = 0) AND predefined_id IS NULL))";
+        let custom = format!(
+            "id <> '{META_AI_LIST_ID}' AND (list_type = 5 \
+            OR ((list_type IS NULL OR list_type = 0) AND predefined_id IS NULL))"
+        );
         let is_custom = |label: &backend::LiveLabel| {
-            label.id != "__meta_ai_list__"
+            label.id != META_AI_LIST_ID
                 && match label.list_type {
                     Some(5) => true,
                     None | Some(0) => label.predefined_id.is_none(),
@@ -617,11 +630,11 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             &format!(
-                "DELETE FROM chat_labels WHERE label_id IN (SELECT id FROM labels WHERE {CUSTOM})"
+                "DELETE FROM chat_labels WHERE label_id IN (SELECT id FROM labels WHERE {custom})"
             ),
             [],
         )?;
-        tx.execute(&format!("DELETE FROM labels WHERE {CUSTOM}"), [])?;
+        tx.execute(&format!("DELETE FROM labels WHERE {custom}"), [])?;
         for label in labels.iter().filter(|label| is_custom(label)) {
             tx.execute(
                 "INSERT INTO labels (id, name, color, predefined_id, list_type)
