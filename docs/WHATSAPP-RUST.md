@@ -97,10 +97,17 @@ decision, not a bug fix.
   backend issues the operation through the library's raw
   request path and parses the reply itself. Each such site
   is commented in `crates/backend/src/whatsapp/`. The
-  channel directory is not one of these surfaces: this repo
-  carries no directory contract or fetch, whether the
-  pinned library exposes a directory operation is
-  UNVERIFIED, and the egui shell has no Find Channels page.
+  channel directory is not one of these surfaces yet. The
+  newsletter facade has no directory method, but the public
+  MEX escape hatch carries four generated directory
+  operations (`fetch_newsletter_directory_categories_preview`,
+  `fetch_newsletter_directory_list`,
+  `fetch_newsletter_directory_search_results`, and
+  `fetch_recommended_newsletters`) returning raw JSON that
+  the caller parses. The input semantics (view, country
+  codes, cursor) and the server response shapes are not yet
+  verified live, this repo carries no directory contract or
+  fetch, and the egui shell has no Find Channels page.
 
 ## Checking a feature against the library
 
