@@ -1250,9 +1250,18 @@ fn is_phone_label(label: &str) -> bool {
 /// label (`+` and fewer than seven digits). A formatted
 /// real number and a real name are resolved.
 fn is_unresolved_identifier(text: &str) -> bool {
-    if text.len() >= 9 && text.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
+    (text.len() >= 9 && text.bytes().all(|b| b.is_ascii_digit())) || is_masked_or_bogus_label(text)
+}
+
+/// Whether a display string is a masked or bogus
+/// placeholder label, the masked and bogus arms of
+/// [`is_unresolved_identifier`] without its raw arm:
+/// the local masked form with or without its `+`, a
+/// server-masked phone, or a bogus phone label. A
+/// raw digit string is deliberately not this shape,
+/// so a numeric group subject that differs from its
+/// id never reads as a placeholder here.
+fn is_masked_or_bogus_label(text: &str) -> bool {
     let digits = text.strip_prefix('+').unwrap_or(text);
     if let Some((head, tail)) = digits.split_once(" \u{2022}\u{2022}\u{2022} ") {
         if head.len() == 3
@@ -1455,8 +1464,11 @@ fn title_is_unresolved(title: &str, jid: &str) -> bool {
 /// contract's heal discipline: an unresolved title,
 /// the address label the roster rests at while no
 /// name is known (the formatted number, the masked
-/// identifier, or the unknown label), a masked
-/// stand-in reseeded from the archive, or a phone
+/// identifier, or the unknown label), a masked or
+/// bogus stand-in reseeded from the archive (the
+/// local masked form with its `+`, a server-masked
+/// phone, or a bogus phone label, the shapes the
+/// egui and store heal guards accept), or a phone
 /// label standing in for a direct chat's name. A
 /// resolved name, a numeric group subject included,
 /// is never healable: a heal never downgrades it.
@@ -1464,7 +1476,7 @@ fn title_is_healable(title: &str, jid: &str) -> bool {
     let title = title.trim();
     title_is_unresolved(title, jid)
         || title == chat_address_label(jid)
-        || is_masked_local(title)
+        || is_masked_or_bogus_label(title)
         || ((jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid")) && is_phone_label(title))
 }
 
@@ -14742,10 +14754,10 @@ impl BackendPort for LiveBackend {
             .filter(|(_, message)| message.matches_search(&needle))
             .map(|((chat_jid, _), message)| SearchHit {
                 chat_id: message.chat_id,
-                chat_name: self.chats.get(chat_jid).map_or_else(
-                    || chat_address_label(chat_jid),
-                    |entry| entry.chat.name.clone(),
-                ),
+                chat_name: self
+                    .chats
+                    .get(chat_jid)
+                    .map_or_else(|| chat_address_label(chat_jid), |entry| entry.chat.name.clone()),
                 message: message.clone(),
             })
             .collect();
@@ -14890,10 +14902,10 @@ impl BackendPort for LiveBackend {
             .filter(|(_, message)| message.starred && !unstarred.contains(&message.id))
             .map(|((chat_jid, _), message)| SearchHit {
                 chat_id: message.chat_id,
-                chat_name: self.chats.get(chat_jid).map_or_else(
-                    || chat_address_label(chat_jid),
-                    |entry| entry.chat.name.clone(),
-                ),
+                chat_name: self
+                    .chats
+                    .get(chat_jid)
+                    .map_or_else(|| chat_address_label(chat_jid), |entry| entry.chat.name.clone()),
                 message: message.clone(),
             })
             .collect();
@@ -14930,10 +14942,10 @@ impl BackendPort for LiveBackend {
             .filter(|(_, message)| message.sent_at.div_euclid(24 * 60) == day)
             .map(|((chat_jid, _), message)| SearchHit {
                 chat_id: message.chat_id,
-                chat_name: self.chats.get(chat_jid).map_or_else(
-                    || chat_address_label(chat_jid),
-                    |entry| entry.chat.name.clone(),
-                ),
+                chat_name: self
+                    .chats
+                    .get(chat_jid)
+                    .map_or_else(|| chat_address_label(chat_jid), |entry| entry.chat.name.clone()),
                 message: message.clone(),
             })
             .collect();
@@ -18713,12 +18725,9 @@ mod tests {
         }
         assert_eq!(live.chats[DM].chat.name, "+10000000001");
         assert_eq!(live.chats[GROUP].chat.name, "Unknown");
-        for (jid, healed) in [
-            (DM, "Sarah Miller"),
-            (phone, "Ben Carter"),
-            (lid, "Lid Person"),
-            (GROUP, "Studio"),
-        ] {
+        for (jid, healed) in
+            [(DM, "Sarah Miller"), (phone, "Ben Carter"), (lid, "Lid Person"), (GROUP, "Studio")]
+        {
             live.apply_wire_event(WireEvent::ChatRenamed {
                 chat_jid: jid.to_owned(),
                 title: healed.to_owned(),
@@ -18758,6 +18767,88 @@ mod tests {
             });
             assert_eq!(live.chats[COMMUNITY].chat.name, "Unknown", "{title:?}");
         }
+    }
+
+    #[test]
+    fn chat_renamed_heal_replaces_masked_and_bogus_placeholders() {
+        // A direct chat reseeded from the archive can
+        // stand at a placeholder the roster itself
+        // never mints: the local masked form with its
+        // `+`, a server-masked phone, or a bogus phone
+        // label. The egui and store heal guards accept
+        // all three as the state a name may replace,
+        // so a non-authoritative heal landing on one
+        // applies to the roster, the directory, and
+        // the archive alike. A numeric group subject
+        // that differs from its id and a resolved name
+        // carrying a bullet or a plus are resolved
+        // titles a heal leaves standing.
+        let renamed = Arc::new(Mutex::new(Vec::new()));
+        let rename_sink = renamed.clone();
+        let access = ArchiveAccess {
+            rename_chat: Arc::new(move |chat_jid, title, authoritative| {
+                rename_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    title.to_owned(),
+                    authoritative,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        let masked_plus = "6281234567890@s.whatsapp.net";
+        let server_masked = "6281234567803@s.whatsapp.net";
+        let bogus = "0@s.whatsapp.net";
+        for (jid, title, kind) in [
+            (masked_plus, "+628 \u{2022}\u{2022}\u{2022} 7890", LiveChatKind::Dm),
+            (server_masked, "+62\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}03", LiveChatKind::Dm),
+            (bogus, "+0", LiveChatKind::Dm),
+            (GROUP, "123456789012", LiveChatKind::Group),
+            (CHANNEL, "Studio \u{2022}\u{2022}\u{2022} Live", LiveChatKind::Channel),
+            (DM, "+62 Club", LiveChatKind::Dm),
+        ] {
+            live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+                jid,
+                title,
+                kind,
+                1_700_000_300,
+            )));
+            assert_eq!(live.chats[jid].chat.name, title, "{jid}");
+        }
+        for (jid, healed) in
+            [(masked_plus, "Sarah Wijaya"), (server_masked, "Ben Carter"), (bogus, "WhatsApp")]
+        {
+            live.apply_wire_event(WireEvent::ChatRenamed {
+                chat_jid: jid.to_owned(),
+                title: healed.to_owned(),
+                authoritative: false,
+            });
+            assert_eq!(live.chats[jid].chat.name, healed, "{jid}");
+            assert_eq!(live.names.get(jid).map(String::as_str), Some(healed), "{jid}");
+        }
+        for (jid, standing) in [
+            (GROUP, "123456789012"),
+            (CHANNEL, "Studio \u{2022}\u{2022}\u{2022} Live"),
+            (DM, "+62 Club"),
+        ] {
+            live.apply_wire_event(WireEvent::ChatRenamed {
+                chat_jid: jid.to_owned(),
+                title: "Other Name".to_owned(),
+                authoritative: false,
+            });
+            assert_eq!(live.chats[jid].chat.name, standing, "{jid}");
+            assert_ne!(live.names.get(jid).map(String::as_str), Some("Other Name"), "{jid}");
+        }
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [
+                (masked_plus.to_owned(), "Sarah Wijaya".to_owned(), false),
+                (server_masked.to_owned(), "Ben Carter".to_owned(), false),
+                (bogus.to_owned(), "WhatsApp".to_owned(), false),
+            ],
+            "only the applied heals reach the archive"
+        );
     }
 
     #[test]
