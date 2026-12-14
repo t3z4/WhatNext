@@ -6731,6 +6731,23 @@ fn quick_reply_editor_body<T: 'static>(
 // Labels
 // ----------------------------------------------------------------
 
+/// The label row's accessibility split: the filter control
+/// and the edit control stand as sibling buttons, never a
+/// button inside a button. The row around them carries no
+/// role, so assistive technology meets the two controls
+/// themselves, each named for its own action.
+struct LabelRowA11y {
+    /// The filter control: the label name and its chat count.
+    filter: crate::a11y::A11y,
+    /// The edit control: the edit verb and the label name.
+    edit: crate::a11y::A11y,
+}
+
+/// Build the label row's sibling-button descriptors.
+fn label_row_a11y(row_label: String, edit_label: String) -> LabelRowA11y {
+    LabelRowA11y { filter: crate::a11y::button(row_label), edit: crate::a11y::button(edit_label) }
+}
+
 /// The labels list: the new-label row first, then labels in
 /// name order (color dot in its tinted seat, name, tagged
 /// chat count). The whole row filters the chat list,
@@ -6758,15 +6775,18 @@ fn label_row<T: 'static>(
     };
     let row_label = format!("{}, {}", label.name, count_text);
     let edit_label = format!("{}: {}", text("labels.edit", locale, "Edit label"), label.name);
-    // The filter click stands on the row itself, inset
-    // included, so no padding strip rests dead under the
-    // hover wash; the edit control nests inside and stops
-    // its tap, so opening the editor cannot also filter
-    // the chat list and leave the page.
+    let a11y = label_row_a11y(row_label, edit_label);
+    // The row itself carries no role: the filter control
+    // and the edit control stand inside it as sibling
+    // buttons, so no button nests in a button. The filter
+    // click also stands on the row, inset included, so no
+    // padding strip rests dead under the hover wash; the
+    // filter control stops its tap at itself so one tap
+    // filters once, and the edit control stops its tap so
+    // opening the editor cannot also filter the chat list
+    // and leave the page.
     div()
         .id(("business-label", index))
-        .role(Role::Button)
-        .aria_label(row_label)
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -6776,50 +6796,66 @@ fn label_row<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(
-            div()
-                .size(px(28.0))
-                .flex_none()
-                .rounded_full()
-                .bg(seat.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .flex()
-                .flex_col()
-                .gap(px(theme.spacing.half))
-                .child(
+            a11y.filter
+                .apply(
                     div()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.body))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(label.name.clone()),
+                        .id(("business-label-filter", index))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s4))
+                        .cursor_pointer(),
                 )
                 .child(
                     div()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(count_text),
-                ),
+                        .size(px(28.0))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(seat.gpui())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(div().size(px(14.0)).rounded_full().bg(color.gpui())),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(theme.spacing.half))
+                        .child(
+                            div()
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(theme.type_scale.body))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(label.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(count_text),
+                        ),
+                )
+                .on_click(crate::r#virtual::dispatch(
+                    weak,
+                    on_action,
+                    BusinessAction::FilterByLabel(filter_id.clone()),
+                    true,
+                )),
         )
-        .child(
-            icon_button_in_row(
-                theme,
-                ("business-label-edit", index),
-                Icon::Edit,
-                text("labels.edit", locale, "Edit label"),
-                BusinessAction::EditLabel(Some(edit_id)),
-                weak,
-                on_action,
-            )
-            .aria_label(edit_label),
-        )
+        .child(a11y.edit.apply(icon_button_in_row(
+            theme,
+            ("business-label-edit", index),
+            Icon::Edit,
+            text("labels.edit", locale, "Edit label"),
+            BusinessAction::EditLabel(Some(edit_id)),
+            weak,
+            on_action,
+        )))
         .on_click(crate::r#virtual::dispatch(
             weak,
             on_action,
@@ -8400,6 +8436,21 @@ mod tests {
                 filter,
             ]
         );
+    }
+
+    #[test]
+    fn label_row_filter_and_edit_are_sibling_buttons() {
+        // The filter and edit controls each stand as their
+        // own button with its own name; the row around them
+        // carries no role, so no button nests in a button.
+        let a11y =
+            label_row_a11y("Priority, 3 chats".to_owned(), "Edit label: Priority".to_owned());
+        assert_eq!(a11y.filter.role, Some(Role::Button));
+        assert_eq!(a11y.filter.label.as_deref(), Some("Priority, 3 chats"));
+        assert!(a11y.filter.validate().is_empty());
+        assert_eq!(a11y.edit.role, Some(Role::Button));
+        assert_eq!(a11y.edit.label.as_deref(), Some("Edit label: Priority"));
+        assert!(a11y.edit.validate().is_empty());
     }
 
     #[test]
