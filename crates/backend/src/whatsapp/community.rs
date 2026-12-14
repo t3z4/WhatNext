@@ -159,7 +159,9 @@ pub(super) async fn try_handle_community(
                                     archived: false,
                                     locked: false,
                                     pinned: false,
-                                    ephemeral_secs: 0,
+                                    ephemeral_secs: super::groups::group_ephemeral_secs(
+                                        meta.ephemeral.as_ref(),
+                                    ),
                                     muted: false,
                                     mute_until: 0,
                                     parent_jid: Some(community_jid.clone()),
@@ -397,7 +399,9 @@ pub(super) async fn join_subgroup(
                             archived: false,
                             locked: false,
                             pinned: false,
-                            ephemeral_secs: 0,
+                            ephemeral_secs: super::groups::group_ephemeral_secs(
+                                meta.ephemeral.as_ref(),
+                            ),
                             muted: false,
                             mute_until: 0,
                             parent_jid: Some(community_jid.clone()),

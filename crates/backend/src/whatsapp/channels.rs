@@ -64,6 +64,9 @@ pub(super) async fn fetch_channels(client: &whatsapp_rust::Client, events: &Even
 /// into the account (a follow or a creation): the channel's
 /// updates need a chat to land in, and a fresh follow has no
 /// history yet, so the row starts empty at the current time.
+/// Channel metadata carries no disappearing-messages timer,
+/// so the row files the unknown `0` the `LiveChat` field
+/// docs describe rather than a value nothing reported.
 pub(super) fn fresh_channel_chat(channel: &LiveChannel) -> LiveChat {
     LiveChat {
         jid: channel.jid.clone(),
