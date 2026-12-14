@@ -1439,6 +1439,7 @@ mod tests {
             id: MessageId(1),
             chat_id: ChatId(1),
             sender: Sender::Me,
+            sender_jid: None,
             kind: MessageKind::Text,
             body: "hi".to_owned(),
             sent_at,

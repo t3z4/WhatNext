@@ -298,9 +298,13 @@ fn same_sender_label(left: &str, right: &str) -> bool {
 
 /// The roster direct chat behind one group sender's
 /// avatar seat, resolved from the facts the port already
-/// holds, never a name guess past them. The message
-/// model carries only the sender display name, so the
-/// loaded member list is read first: a member under that
+/// holds, never a name guess past them. This is the
+/// fallback for a message that stated no author address
+/// (the demo fixtures, an archive row filed before the
+/// address was kept); a stated address fetches by
+/// identity in [`sender_seat_states`] and never reaches
+/// here. The loaded member list is read first: a member
+/// under that
 /// label resolves through the address-backed `chat_id`
 /// the backend stamped, and a member with no roster chat
 /// (or two members sharing the label) resolves to
@@ -336,6 +340,69 @@ fn sender_avatar_chat_id(
     let mut named = chats.iter().filter(|chat| direct(chat) && same_sender_label(&chat.name, name));
     let first = named.next()?;
     named.next().is_none().then_some(first.id)
+}
+
+/// The picture state behind every shown group sender
+/// seat, keyed by the sender identity the rows carry:
+/// display name plus the author address the message
+/// stated. A stated person address resolves by
+/// identity alone through the port's sender-avatar
+/// funnel, roster chat or none, the egui
+/// `ensure_avatar` rule: a member this account never
+/// messaged still loads, and a same-named roster chat
+/// is never borrowed for them. Only a sender with no
+/// stated address (or an address no person stands
+/// behind: a group, a channel, the assistant) takes
+/// the member-facts-then-name fallback, whose roster
+/// rows are asked through the contact-details funnel
+/// before their standing facts stamp the seat. A
+/// sender neither path resolves keeps `Absent`: no
+/// photo is borrowed and no loading is claimed for a
+/// fetch that never left.
+fn sender_seat_states(
+    senders: &[(String, Option<String>)],
+    members: Option<&[crate::backend::GroupMember]>,
+    chats: &[crate::model::Chat],
+    backend: &mut dyn BackendPort,
+) -> HashMap<(String, Option<String>), crate::avatar::AvatarPhotoBytes> {
+    let mut states = HashMap::new();
+    let mut fallback: Vec<(String, Option<String>, Option<ChatId>)> = Vec::new();
+    for (name, jid) in senders {
+        let key = (name.clone(), jid.clone());
+        if states.contains_key(&key) || fallback.iter().any(|(n, j, _)| n == name && j == jid) {
+            continue;
+        }
+        match jid.as_deref().filter(|jid| crate::backend::valid_user_jid(jid)) {
+            Some(jid) => {
+                let state = backend.ensure_sender_avatar(jid);
+                states.insert(key, state);
+            }
+            None => {
+                let chat_id = sender_avatar_chat_id(name, members, chats);
+                fallback.push((name.clone(), jid.clone(), chat_id));
+            }
+        }
+    }
+    let mut ids: Vec<ChatId> = Vec::new();
+    for (_, _, chat_id) in &fallback {
+        if let Some(chat_id) = chat_id {
+            if !ids.contains(chat_id) {
+                ids.push(*chat_id);
+            }
+        }
+    }
+    if !ids.is_empty() {
+        let _ = backend.request_contact_details(&ids);
+    }
+    for (name, jid, chat_id) in fallback {
+        let state = chat_id
+            .and_then(|chat_id| chats.iter().find(|chat| chat.id == chat_id))
+            .map_or(crate::avatar::AvatarPhotoBytes::Absent, |chat| {
+                crate::avatar::avatar_photo_state(chat.photo.as_ref(), chat.photo_loading)
+            });
+        states.insert((name, jid), state);
+    }
+    states
 }
 
 /// The picture of the roster chat a surface row links to:
@@ -4780,6 +4847,7 @@ impl Shell {
         // for the mention popup.
         self.mention_roster_dirty = true;
         let mut refresh_rows = false;
+        let mut remeasure_rows = false;
         let mut mark_open_read = false;
         let mut roster_moved = false;
         // Live incoming messages queue for the OS popup
@@ -5223,6 +5291,16 @@ impl Shell {
                 }
                 BackendEvent::ChatUpserted(_) => {
                     roster_moved = true;
+                }
+                BackendEvent::SenderAvatarChanged { .. } => {
+                    // The seat stamp is the paint the
+                    // roster snapshot cannot move, whether
+                    // the facts stand behind the address
+                    // or on the direct row itself: restamp
+                    // the open conversation in place, never
+                    // a reset that would drop the reader's
+                    // scroll for a picture landing.
+                    remeasure_rows |= self.open_chat.is_some();
                 }
                 BackendEvent::ChatCleared(chat_id) => {
                     // Only this shell's own pending clear
@@ -5930,6 +6008,8 @@ impl Shell {
         }
         if refresh_rows {
             self.refresh_rows(RowsRefresh::Reset);
+        } else if remeasure_rows {
+            self.refresh_rows(RowsRefresh::Remeasure);
         }
         // Linked retires the payload in the state machine
         // above; expiry and logout retire it here. Either
@@ -6230,19 +6310,16 @@ impl Shell {
             }
             None => Vec::new(),
         };
-        // Group sender seats carry the sender record's
-        // picture state whole: resolve each shown sender
-        // to the roster direct chat behind them, ask the
-        // contact-details funnel for those rows (fetch-once
-        // in the adapter, the egui ensure-then-read rule,
-        // so a sender with no visible list row still
-        // loads), then stamp landed bytes, the loading
-        // disc, or known-absent off that chat's fetch
-        // facts. A sender no record resolves keeps absent:
-        // no photo is borrowed and no loading is claimed
-        // for a fetch that never left. The ask's upsert
-        // refreshes the rows again, which is when a fresh
-        // loading mark first paints, the chat list rule.
+        // Group sender seats carry the sender's picture
+        // state whole: a stated author address fetches
+        // by identity through the sender-avatar funnel
+        // (fetch-once in the adapter, the egui
+        // ensure-then-read rule, so a sender with no
+        // roster chat still loads), and only a sender
+        // with no stated address resolves through the
+        // member facts and the roster name fallback.
+        // Landed bytes, the loading disc, or known-absent
+        // stamp exactly as those fetch facts stand.
         if let Some(chat_id) =
             self.open_chat.filter(|id| self.model().chat(*id).is_some_and(|chat| chat.is_group()))
         {
@@ -6251,38 +6328,32 @@ impl Shell {
                 .group_info(chat_id)
                 .filter(|info| info.members_loaded)
                 .map(|info| info.members);
-            let mut resolved: HashMap<String, Option<ChatId>> = HashMap::new();
+            let mut senders: Vec<(String, Option<String>)> = Vec::new();
             for row in rows.iter().flat_map(|row| row.message_rows()) {
                 if row.avatar_column {
                     if let Sender::Other(name) = &row.message.sender {
-                        resolved.entry(name.clone()).or_insert_with(|| {
-                            sender_avatar_chat_id(name, members.as_deref(), self.model().chats())
-                        });
+                        let sender = (name.clone(), row.message.sender_jid.clone());
+                        if !senders.contains(&sender) {
+                            senders.push(sender);
+                        }
                     }
                 }
             }
-            if !resolved.is_empty() {
-                let mut ids: Vec<ChatId> = Vec::new();
-                for chat_id in resolved.values().flatten() {
-                    if !ids.contains(chat_id) {
-                        ids.push(*chat_id);
-                    }
-                }
-                if !ids.is_empty() {
-                    let _ = self.backend.request_contact_details(&ids);
-                }
-                conversation::attach_sender_photos(&mut rows, |name| {
-                    resolved
-                        .get(name)
-                        .copied()
-                        .flatten()
-                        .and_then(|chat_id| self.model().chat(chat_id))
-                        .map_or(crate::avatar::AvatarPhotoBytes::Absent, |chat| {
-                            crate::avatar::avatar_photo_state(
-                                chat.photo.as_ref(),
-                                chat.photo_loading,
-                            )
-                        })
+            if !senders.is_empty() {
+                let states = sender_seat_states(
+                    &senders,
+                    members.as_deref(),
+                    self.view.chats(),
+                    &mut *self.backend,
+                );
+                conversation::attach_sender_photos(&mut rows, |row| {
+                    let Sender::Other(name) = &row.message.sender else {
+                        return crate::avatar::AvatarPhotoBytes::Absent;
+                    };
+                    states
+                        .get(&(name.clone(), row.message.sender_jid.clone()))
+                        .cloned()
+                        .unwrap_or(crate::avatar::AvatarPhotoBytes::Absent)
                 });
             }
         }
@@ -34841,6 +34912,65 @@ mod tests {
         twin.id = ChatId(99);
         duplicated.push(twin);
         assert_eq!(sender_avatar_chat_id("Emma Wilson", None, &duplicated), None);
+    }
+
+    /// A stated author address fetches the seat by
+    /// identity with no roster chat and no member
+    /// record behind it, never borrowing the same-named
+    /// direct chat's photo; only a sender with no
+    /// stated address takes the member and name
+    /// fallback, and one neither path resolves keeps
+    /// absent.
+    #[test]
+    fn sender_seat_states_fetch_by_address_before_names() {
+        use crate::avatar::AvatarPhotoBytes;
+        use crate::backend::GroupMember;
+        let model = DemoModel::demo();
+        let chats = model.chats();
+        let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel();
+        let (_evt_tx, evt_rx) = std::sync::mpsc::channel();
+        let mut live =
+            LiveBackend::new(backend::BackendChannels { commands: cmd_tx, events: evt_rx });
+        // Emma's member record stands with no roster
+        // chat, the shape that used to settle absent:
+        // the stated address loads on its own fetch.
+        let members = [GroupMember {
+            address: "10000000009@s.whatsapp.net".to_owned(),
+            label: "Emma Wilson".to_owned(),
+            admin: false,
+            member_label: None,
+            chat_id: None,
+            is_self: false,
+        }];
+        let senders = vec![
+            ("Emma Wilson".to_owned(), Some("10000000009@s.whatsapp.net".to_owned())),
+            ("Nobody Here".to_owned(), None),
+        ];
+        let states = sender_seat_states(&senders, Some(&members), chats, &mut live);
+        assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Loading));
+        assert!(matches!(states[&senders[1]], AvatarPhotoBytes::Absent));
+        // Landed bytes stamp Photo on the next resolve.
+        live.apply_wire_event(backend::BackendEvent::AvatarBytes {
+            jid: "10000000009@s.whatsapp.net".to_owned(),
+            picture_id: Some("pic-9".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 9],
+        });
+        let states = sender_seat_states(&senders, Some(&members), chats, &mut live);
+        assert!(matches!(
+            &states[&senders[0]],
+            AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 9]
+        ));
+        // No stated address: the unique direct chat
+        // fallback stands whole, demo photo included.
+        let senders = vec![("Emma Wilson".to_owned(), None)];
+        let states = sender_seat_states(&senders, None, chats, &mut live);
+        assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Photo(_)));
+        // An address no person stands behind never
+        // fetches and never borrows past the member
+        // record that blocks the name fallback.
+        let senders = vec![("Emma Wilson".to_owned(), Some("120207000000000000@g.us".to_owned()))];
+        let states = sender_seat_states(&senders, Some(&members), chats, &mut live);
+        assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Absent));
     }
 
     #[test]

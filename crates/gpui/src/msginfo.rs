@@ -341,6 +341,7 @@ mod tests {
             id: MessageId(id),
             chat_id: ChatId(1),
             sender: Sender::Me,
+            sender_jid: None,
             kind: MessageKind::Text,
             body: body.to_owned(),
             sent_at: 0,
