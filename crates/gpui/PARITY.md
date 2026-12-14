@@ -22774,3 +22774,52 @@ status posting from a Business linked device, which the
 server refuses, a real GPU window, and Windows and macOS.
 The parity map items stand unchecked; this round claims
 no 1:1 surface.
+
+## Account mirror and sender identity integration: gate at cd14f609
+
+Five lanes merged in order on top of the identity and
+sender avatar integration b37a33c5: an authoritative
+direct chat rename shaped like a masked, bogus or
+foreign digit placeholder never paints and stays
+healable, while a literal group or channel subject
+still paints whole (#782); sender run grouping, name
+color slots and quote color key on the author address,
+with the display name only as the per message fallback
+for messages that state no address, matching the egui
+sender key (#783); no avatar or contact detail ask is
+filed between log-out and relink, so a reused backend
+never carries a fetch-once mark into the next session
+and the relink asks exactly once (#784); archive search
+and jump-to-date hits carry the archived sender address
+from the stored payload, so a hit with no cached message
+still names and seats its sender by address (#785); and
+log-out clears the account mirrors beside the identity
+facts, labels with their associations and deleted ledger,
+quick replies, privacy values and exceptions, drafts,
+synced sticker favorites and the in-memory lock, writing
+each persisted set back clean while device preferences
+and id counters stand, and every pending action wait
+releases on log-out and crash but never on a plain
+connection drop (#786). Independent criticism passed all
+five lanes and their seams with no blocking finding.
+Full gate once on folk-integrate49 at the merge head
+cd14f609, read whole from the box runner log: fmt exit
+0, clippy default and headless-shots exit 0, test 1233
+passed default and 1290 passed headless-shots with 0
+failed, capture 310 PNG with missing_tiles=0 on 310 of
+310, and `cargo check -p gpui-app --features whatsapp`
+exit 0. Still open: the contact info, verified name and
+business funnels are not yet gated by the logged-out
+latch, the mirror reset emits no shell change events and
+the persisted draft comment targets clear only on the
+respawn path, the store rename still refuses a literal
+numeric or masked group subject so the archive can lag
+the roster until the next upsert, roster and message
+state still settles in the adapter until the shell
+respawn, and the channel directory, which stays without
+a product lane until a live read-only probe on the owner
+session settles its input semantics. Still UNVERIFIED:
+these seams against a live account, status posting from
+a Business linked device, which the server refuses, a
+real GPU window, and Windows and macOS. The parity map
+items stand unchecked; this round claims no 1:1 surface.
