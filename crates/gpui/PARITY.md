@@ -22422,3 +22422,45 @@ light frame, community parentage and the settled
 echo against a live restart, a real GPU window, and
 Windows and macOS. The parity map items stand
 unchecked; this round claims no 1:1 surface.
+
+## Live gap round integration: section 17 gate at 9861e46f
+
+Wave A and B plus the follow-up lanes merged in order on
+top of the section 16 integration 7a406918: own edit and
+revoke settlements echoed from the backend (#716), the
+status view receipt held when read receipts are off
+(#717), the community comment port with parent linkage
+(#715), honest bounds for the live feature gaps (#714),
+the group disappearing timer read from metadata already
+in hand (#718), custom labels rebuilt from the server
+snapshot behind the completeness gate (#719), the live
+community comment path wired end to end (#720), channel
+posts refused from non-admin roles in the live adapter
+(#721), the read receipts standing persisted across
+restarts (#722), and the ephemeral timer wording scoped
+to the GPUI merge with the egui divergence named (#723).
+Independent criticism passed wave A and wave B with the
+#718 and #719 lanes; its non-blocking notes stand open
+below. Criticism of #723 caught the history split claim
+stated without qualification while the egui merge keeps
+a known timer across any upsert filing zero, and the
+wording was fixed on the lane before merge. Full gate
+once on folk-integrate49 at the exact merge head
+9861e46f, read whole from the box runner log: fmt exit
+0, clippy default and headless-shots exit 0, test 1161
+passed default and 1217 passed headless-shots with 0
+failed, capture 310 PNG with missing_tiles=0 on 310 of
+310, and `cargo check -p gpui-app --features whatsapp`
+exit 0. Still open: the label rebuild wiring into GPUI,
+the newsletter delete and edit paths that share the
+channel post role hole, the announcement backfill scan
+gate, resend and forward status tests for the role
+guard, and the meta AI list constant against the library
+source. The channel directory stays without a product
+lane until a live read-only probe on the owner session
+settles its input semantics. Still UNVERIFIED: status
+posting from a Business linked device, which the server
+refuses, edit and revoke echo on the wire, community
+comments and channel posting against a live account, a
+real GPU window, and Windows and macOS. The parity map
+items stand unchecked; this round claims no 1:1 surface.
