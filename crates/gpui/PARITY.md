@@ -22346,3 +22346,31 @@ outlines against a freshly extracted official variable
 font, every icon painted in a real GPU window, and the
 per-surface path audit against WhatsApp Web. The parity
 map icons item stands unchecked.
+
+## Primitives round integration: section 15 gate at 7c1a8250
+
+Six section 15 lanes merged in order on top of the
+connect integration 2d778a03: accessibility combobox
+node and state role audit, i18n locale.conf message
+category before LANG, theme light ground and panel step
+fills, primitives menu keys entering only on arrows,
+avatar hue stable across the push-name marker, and the
+settings icon inventory matching the settings pages.
+Independent surface criticism passed all six lanes with
+no blocking finding; the wiring debts it recorded
+(combobox call sites, theme step call sites, menu
+outcome fallthrough in the shell) carry into the next
+round. Full gate once on folk-integrate49 at the exact
+merge head 7c1a8250, read whole from the box runner
+log: fmt exit 0, clippy default and headless-shots
+exit 0, test 1145 passed default and 1201 passed
+headless-shots with 0 failed, capture 310 PNG with
+missing_tiles=0 on 310 of 310, and
+`cargo check -p gpui-app --features whatsapp` exit 0.
+Still UNVERIFIED: menu, dialog, switch, and toast
+pixels against native light and dark frames, the
+per-icon path audit against WhatsApp Web, light theme
+fills against a native light frame, doodle wallpaper,
+color emoji pixels, a real screen reader, and a real
+GPU window. The parity map section 15 items stand
+unchecked.
