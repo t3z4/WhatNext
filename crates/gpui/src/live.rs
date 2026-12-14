@@ -10602,12 +10602,13 @@ impl LiveBackend {
     /// again on the next upsert, the egui per-session
     /// registration. A plain connection drop never
     /// calls this: the reconnect answers for the writes
-    /// dispatched before it. The channel and community
-    /// writes settle as failed through their ordinary
-    /// settlement events first, ahead of the boundary
-    /// event the caller queues behind this: their form
-    /// guards (a create or edit saving, a join or
-    /// invite preview checking) release only on that
+    /// dispatched before it. The channel, community,
+    /// and group writes settle as failed through their
+    /// ordinary settlement events first, ahead of the
+    /// boundary event the caller queues behind this:
+    /// their form guards (a create or edit saving, a
+    /// join or invite preview checking, a group create
+    /// or member label saving) release only on that
     /// settlement, so dropping the dispatch silently
     /// would strand the guard on a backend reused
     /// without a respawn, where the egui teardown
@@ -10619,7 +10620,14 @@ impl LiveBackend {
     /// dispatch and its pending entry is only the
     /// rollback snapshot, so it settles no second
     /// time; the optimistic removal stands and the
-    /// next list answer is the truth either way.
+    /// next list answer is the truth either way. No
+    /// group write settles at dispatch, so every
+    /// pending entry settles here exactly once: an
+    /// info save's snapshot was never applied, so
+    /// dropping it leaves the standing name and
+    /// description whole, and a reset invite's link
+    /// already dropped at dispatch stays dropped, the
+    /// wire-failure rule, until the next fetch answers.
     fn release_rich_session_state(&mut self) {
         for pending in std::mem::take(&mut self.pending_channel_actions) {
             let channel_id = pending
@@ -10654,6 +10662,15 @@ impl LiveBackend {
                 message: None,
             });
         }
+        for pending in std::mem::take(&mut self.pending_group_actions) {
+            let chat_id = pending.chat_jid.as_deref().and_then(|jid| self.ids().known_chat(jid));
+            self.pending.push(PortEvent::GroupActionSettled {
+                chat_id,
+                action: pending.kind,
+                success: false,
+                message: None,
+            });
+        }
         self.pending_stars.clear();
         self.pending_reactions.clear();
         self.pending_pins.clear();
@@ -10673,7 +10690,6 @@ impl LiveBackend {
         self.pending_chat_labels.clear();
         self.pending_message_labels.clear();
         self.pending_quick_saves.clear();
-        self.pending_group_actions.clear();
         self.pending_community_actions.clear();
         self.pending_community_create = None;
         self.pending_invite_preview = None;
@@ -28683,6 +28699,114 @@ mod tests {
                 message: Some(message),
             } if message.contains("refused")
         )));
+    }
+
+    #[test]
+    fn pending_group_actions_settle_once_at_session_boundaries() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        live.drain_events();
+        // An action the wire already settled before the
+        // boundary never settles a second time there.
+        live.fetch_group_invite(group_id, false).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::GroupInviteLink {
+            chat_jid: GROUP.to_owned(),
+            link: "https://chat.whatsapp.com/code".to_owned(),
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                action: GroupActionKind::FetchInvite,
+                success: true,
+                ..
+            }
+        )));
+        assert!(live.pending_group_actions.is_empty());
+        // Three writes in flight at the boundary: a
+        // create (its form guard), an info save (its
+        // snapshot never applied), and a member label
+        // (its saving guard).
+        let arm_pending = |live: &mut LiveBackend| {
+            live.create_group("New Class", &[dm_id]).unwrap();
+            live.update_group_info(group_id, Some("Renamed"), Some("New description")).unwrap();
+            live.set_own_member_label(group_id, "Captain").unwrap();
+            while cmd_rx.try_recv().is_ok() {}
+            live.drain_events();
+        };
+        let settled = |events: &[PortEvent]| {
+            events
+                .iter()
+                .filter_map(|event| match event {
+                    PortEvent::GroupActionSettled { chat_id, action, success, message } => {
+                        Some((*chat_id, *action, *success, message.clone()))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected = vec![
+            (None, GroupActionKind::Create, false, None),
+            (Some(group_id), GroupActionKind::UpdateInfo, false, None),
+            (Some(group_id), GroupActionKind::SetMemberLabel, false, None),
+        ];
+        // A worker crash settles each pending write
+        // once, silently, ahead of the crash event, so
+        // the shell guards release on a backend reused
+        // without a respawn. The info snapshot drops
+        // unapplied: the standing name stands whole.
+        arm_pending(&mut live);
+        assert_eq!(live.pending_group_actions.len(), 3);
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        let events = live.drain_events();
+        let crashed =
+            events.iter().position(|event| matches!(event, PortEvent::WorkerCrashed { .. }));
+        assert_eq!(settled(&events), expected, "crash settles once: {events:?}");
+        assert!(
+            events[..crashed.unwrap()]
+                .iter()
+                .filter(|event| matches!(event, PortEvent::GroupActionSettled { .. }))
+                .count()
+                == 3,
+            "settlements land ahead of the crash: {events:?}"
+        );
+        assert!(live.pending_group_actions.is_empty());
+        assert_eq!(live.chat(group_id).unwrap().name, "Studio");
+        // Log-out settles the same guards ahead of its
+        // own event, and a second boundary behind it
+        // settles nothing again.
+        arm_pending(&mut live);
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert_eq!(settled(&events), expected, "log-out settles once: {events:?}");
+        assert!(
+            events[..logged_out.unwrap()]
+                .iter()
+                .filter(|event| matches!(event, PortEvent::GroupActionSettled { .. }))
+                .count()
+                == 3,
+            "settlements land ahead of the log-out: {events:?}"
+        );
+        assert!(live.pending_group_actions.is_empty());
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert!(
+            settled(&live.drain_events()).is_empty(),
+            "no settlement repeats behind the boundary"
+        );
     }
 
     #[test]
