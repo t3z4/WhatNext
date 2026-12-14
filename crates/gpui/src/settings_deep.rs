@@ -6102,12 +6102,7 @@ fn preview_theme(theme: Theme) -> Theme {
     if theme.scheme != Scheme::Dark || theme.colors.bg_panel != theme.colors.bg_mobile_ground {
         return theme;
     }
-    let mut theme = theme;
-    theme.colors.bg_chat = theme.colors.bg_mobile_ground;
-    theme.colors.bg_panel_alt = theme.colors.panel_step();
-    theme.colors.bg_search = theme.colors.search_step();
-    theme.colors.bubble_in = theme.colors.bg_panel_alt;
-    theme
+    theme.portrait_ground()
 }
 
 /// Two-bubble preview on a ground, shared by the wallpaper
