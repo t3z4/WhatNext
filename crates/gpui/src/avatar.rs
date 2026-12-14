@@ -59,6 +59,7 @@ use gpui::{
 };
 
 use crate::icons::{self, Icon};
+use crate::model::PhotoBytes;
 use crate::theme::{AvatarPair, Color, Theme};
 
 /// Which native default form an identity wears without a
@@ -363,7 +364,8 @@ pub fn seeded_bytes(
     size: f32,
     seed: u8,
 ) -> AnyElement {
-    seeded_bytes_state(theme, name, kind, photo.into(), size, seed)
+    let paint = photo.map_or(BytesPaint::Default, BytesPaint::Photo);
+    seeded_bytes_paint(theme, name, kind, paint, size, seed)
 }
 
 /// [`AvatarPhoto`] in the model shape, for the bytes
@@ -371,17 +373,22 @@ pub fn seeded_bytes(
 /// `Loading` paints the plain tile disc, `Absent` the
 /// default form, and bytes no format claims the default
 /// form too, the failed-decode honesty of the old seat.
-#[derive(Clone, Copy)]
-pub enum AvatarPhotoBytes<'a> {
+/// The photo rides owned behind the model's shared
+/// [`PhotoBytes`], so cloning the state (props into the
+/// virtual root's chrome, say) is a refcount, never a
+/// copy of the picture, whatever record the bytes came
+/// from; paint borrows the state and copies nothing.
+#[derive(Clone)]
+pub enum AvatarPhotoBytes {
     /// Encoded photo bytes landed; sniffed before paint.
-    Photo(&'a [u8]),
+    Photo(PhotoBytes),
     /// The picture fetch is still in flight.
     Loading,
     /// Known to have no picture.
     Absent,
 }
 
-impl std::fmt::Debug for AvatarPhotoBytes<'_> {
+impl std::fmt::Debug for AvatarPhotoBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Photo(bytes) => f.debug_tuple("Photo").field(&bytes.len()).finish(),
@@ -391,26 +398,45 @@ impl std::fmt::Debug for AvatarPhotoBytes<'_> {
     }
 }
 
-impl<'a> From<Option<&'a [u8]>> for AvatarPhotoBytes<'a> {
-    fn from(photo: Option<&'a [u8]>) -> Self {
+impl From<Option<PhotoBytes>> for AvatarPhotoBytes {
+    fn from(photo: Option<PhotoBytes>) -> Self {
         photo.map_or(Self::Absent, Self::Photo)
+    }
+}
+
+impl From<Option<&PhotoBytes>> for AvatarPhotoBytes {
+    fn from(photo: Option<&PhotoBytes>) -> Self {
+        photo.map_or(Self::Absent, |bytes| Self::Photo(bytes.clone()))
     }
 }
 
 /// [`seeded_bytes`] with the picture state whole: while
 /// the picture loads, the hero paints the plain tile
 /// disc in the kind's shape, the egui profile header's
-/// `paint_chat_avatar_state` dispatch.
+/// `paint_chat_avatar_state` dispatch. The state is
+/// borrowed for paint, so no byte copy stands between
+/// the caller's shared photo and the sniff.
 #[must_use]
 pub fn seeded_bytes_state(
     theme: Theme,
     name: &str,
     kind: AvatarKind,
-    photo: AvatarPhotoBytes<'_>,
+    photo: &AvatarPhotoBytes,
     size: f32,
     seed: u8,
 ) -> AnyElement {
-    match bytes_paint_of(photo) {
+    seeded_bytes_paint(theme, name, kind, bytes_paint_of(photo), size, seed)
+}
+
+fn seeded_bytes_paint(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    paint: BytesPaint<'_>,
+    size: f32,
+    seed: u8,
+) -> AnyElement {
+    match paint {
         BytesPaint::Photo(bytes) => {
             let source = photo_source(bytes);
             seeded(theme, name, kind, source.as_ref(), size, seed)
@@ -429,7 +455,7 @@ enum BytesPaint<'a> {
     Default,
 }
 
-fn bytes_paint_of(photo: AvatarPhotoBytes<'_>) -> BytesPaint<'_> {
+fn bytes_paint_of(photo: &AvatarPhotoBytes) -> BytesPaint<'_> {
     match photo {
         AvatarPhotoBytes::Photo(bytes) => BytesPaint::Photo(bytes),
         AvatarPhotoBytes::Loading => BytesPaint::Loading,
@@ -744,22 +770,35 @@ mod tests {
         // The hero reads photo bytes, member rows a name
         // alone; both seats tell a fetch in flight from
         // a picture known absent, the egui dispatch.
-        let bytes = crate::model::DEMO_PHOTO_PNG;
-        assert!(matches!(bytes_paint_of(AvatarPhotoBytes::Loading), BytesPaint::Loading));
-        assert!(matches!(bytes_paint_of(AvatarPhotoBytes::Absent), BytesPaint::Default));
+        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
+        assert!(matches!(bytes_paint_of(&AvatarPhotoBytes::Loading), BytesPaint::Loading));
+        assert!(matches!(bytes_paint_of(&AvatarPhotoBytes::Absent), BytesPaint::Default));
+        let state = AvatarPhotoBytes::Photo(bytes.clone());
         assert!(matches!(
-            bytes_paint_of(AvatarPhotoBytes::Photo(bytes)),
-            BytesPaint::Photo(got) if std::ptr::eq(got, bytes)
+            bytes_paint_of(&state),
+            BytesPaint::Photo(got) if std::ptr::eq(got, &bytes[..])
         ));
-        // The older Option seat keeps reading None as
-        // known-absent and Some as the photo, unchanged.
+        // Cloning the owned state shares the one
+        // allocation: a refcount, never a byte copy.
+        let cloned = state.clone();
         assert!(matches!(
-            bytes_paint_of(AvatarPhotoBytes::from(None::<&[u8]>)),
+            &cloned,
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        // The model Option seat keeps reading None as
+        // known-absent and Some as the photo, sharing
+        // the same allocation either way it arrives.
+        assert!(matches!(
+            bytes_paint_of(&AvatarPhotoBytes::from(None::<&PhotoBytes>)),
             BytesPaint::Default
         ));
         assert!(matches!(
-            bytes_paint_of(AvatarPhotoBytes::from(Some(bytes))),
-            BytesPaint::Photo(_)
+            &AvatarPhotoBytes::from(Some(&bytes)),
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        assert!(matches!(
+            &AvatarPhotoBytes::from(Some(bytes.clone())),
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
         ));
         // Unclaimed bytes paint the default form, never
         // a broken image or the loading disc.
