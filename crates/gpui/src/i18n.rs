@@ -5185,8 +5185,11 @@ mod tests {
         // 3101 at the community comment lane: the comment
         // menu row, bar heading and cancel, and the
         // staged-file and voice refusal sites (+7), one
-        // catalog row added.
-        assert_eq!(checked, 3101, "statically named lookup keys scanned");
+        // catalog row added. 3102 at the language focus
+        // label lane: the shell registry label names the
+        // language title key the catalog already carried
+        // at its lookup site (+1), no catalog row added.
+        assert_eq!(checked, 3102, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17656,7 +17659,11 @@ mod tests {
         // row added. 7387 at the read receipts lane: the
         // persisted standing test names its settings
         // document fixture (+1), no catalog row added.
-        assert_eq!(checked, 7387, "key-shaped literal sites scanned");
+        // 7388 at the language focus label lane: the
+        // shell registry label names the language title
+        // key literal (+1) over the key the catalog
+        // already carried, no catalog row added.
+        assert_eq!(checked, 7388, "key-shaped literal sites scanned");
     }
 
     #[test]
