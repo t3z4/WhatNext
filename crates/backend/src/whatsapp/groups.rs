@@ -144,11 +144,11 @@ pub(super) fn participant_refusals(
 /// an absent ephemeral node (`None` settings) and a present
 /// but empty node (no expiration) both mean the response did
 /// not say, so both file `0` rather than inventing a value.
-/// In a non-history upsert `0` is not proof the timer is off
-/// (an explicit expiration of `0` files the same value); the
-/// app keeps the timer it already knows across such an
-/// upsert, and an authoritative off arrives through history
-/// sync or [`BackendEvent::DisappearingChanged`].
+/// A filed `0` is not proof the timer is off (an explicit
+/// expiration of `0` files the same value); the app keeps
+/// the timer it already knows across such an upsert, and an
+/// authoritative off arrives through
+/// [`BackendEvent::DisappearingChanged`].
 pub(super) fn group_ephemeral_secs(
     ephemeral: Option<&whatsapp_rust::GroupEphemeralSettings>,
 ) -> u32 {
@@ -1062,6 +1062,15 @@ mod tests {
             trigger: Some(1_700_000_000),
         };
         assert_eq!(group_ephemeral_secs(Some(&settings)), 86_400);
+    }
+
+    #[test]
+    fn explicit_zero_expiration_files_the_same_value_as_unknown() {
+        // The contract cannot tell a reported off from an
+        // unreported timer in a chat upsert; both file `0`,
+        // which the app merge treats as keep-known.
+        let off = whatsapp_rust::GroupEphemeralSettings { expiration: Some(0), trigger: None };
+        assert_eq!(group_ephemeral_secs(Some(&off)), 0);
     }
 
     #[test]
