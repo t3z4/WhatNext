@@ -2422,23 +2422,31 @@ fn header<T: 'static>(
 }
 
 /// Header avatar through the shared facade: a delivered
-/// profile photo as itself, otherwise one initial letter
-/// in the identity tint pair for a named person, the
-/// silhouette for a bare number, the group glyph for a
-/// group, and the WDS flower in its measured gradient for
-/// the Meta AI bot (the model's `meta_ai` flag, never the
-/// display name). No presence dot: WhatsApp shows online
-/// state as the subtitle text only, never as a badge on
-/// the avatar.
+/// profile photo as itself, the plain loading disc while
+/// its fetch is still in flight, otherwise one initial
+/// letter in the identity tint pair for a named person,
+/// the silhouette for a bare number, the group glyph for
+/// a group, and the WDS flower in its measured gradient
+/// for the Meta AI bot (the model's `meta_ai` flag, never
+/// the display name). No presence dot: WhatsApp shows
+/// online state as the subtitle text only, never as a
+/// badge on the avatar.
 fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {
-    crate::avatar::seeded_bytes(
+    crate::avatar::seeded_bytes_state(
         theme,
         &chat.name,
         crate::avatar::AvatarKind::for_chat(chat),
-        chat.photo.as_deref(),
+        &header_photo_state(chat),
         theme.layout.avatar_header,
         chat.avatar_seed,
     )
+}
+
+/// The header picture state off the chat row whole:
+/// delivered bytes win, a fetch still in flight reads
+/// `Loading`, and anything else is known-absent.
+fn header_photo_state(chat: &Chat) -> crate::avatar::AvatarPhotoBytes {
+    crate::avatar::avatar_photo_state(chat.photo.as_ref(), chat.photo_loading)
 }
 
 /// Width of the group sender-avatar column reserved at the
@@ -7351,5 +7359,25 @@ mod tests {
         assert!(doodle_origins(1000.0, f32::INFINITY, 540.0, 981.0).is_empty());
         assert!(doodle_origins(1000.0, 900.0, f32::NAN, 981.0).is_empty());
         assert!(doodle_origins(1000.0, 900.0, 540.0, f32::INFINITY).is_empty());
+    }
+
+    #[test]
+    fn header_photo_state_covers_photo_loading_and_absent() {
+        use crate::avatar::AvatarPhotoBytes;
+
+        let model = DemoModel::demo();
+        let mut chat = model.chat(ChatId(1)).unwrap().clone();
+        // Delivered bytes win even while a fetch stands.
+        chat.photo_loading = true;
+        assert!(matches!(
+            header_photo_state(&chat),
+            AvatarPhotoBytes::Photo(bytes) if bytes[..] == *crate::model::DEMO_PHOTO_PNG
+        ));
+        // No bytes yet and the fetch in flight: loading.
+        chat.photo = None;
+        assert!(matches!(header_photo_state(&chat), AvatarPhotoBytes::Loading));
+        // No bytes and no fetch: known-absent.
+        chat.photo_loading = false;
+        assert!(matches!(header_photo_state(&chat), AvatarPhotoBytes::Absent));
     }
 }
