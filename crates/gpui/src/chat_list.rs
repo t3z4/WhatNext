@@ -313,24 +313,31 @@ pub struct ChatListState {
     /// The standing keyboard landing last revealed in
     /// the chip strip: the reveal queues when focus
     /// lands on a chip and again when the strip measure
-    /// or a painted label changes under that landing,
-    /// never while both stand unchanged, so a hand
-    /// scroll of the strip is not fought by the ring
-    /// it already shows.
+    /// or a painted label up to that chip changes under
+    /// that landing, never while both stand unchanged,
+    /// so a hand scroll of the strip is not fought by
+    /// the ring it already shows.
     chip_revealed: RefCell<Option<ChipRevealLatch>>,
 }
 
 /// The chip landing one reveal queued against: the chip
-/// index plus the strip width and painted labels of
-/// that frame, so a resize that narrows the strip, a
-/// count that widens a chip or a renamed label chip
-/// re-queues the reveal for a ring the change could
-/// clip, while an unchanged landing queues nothing.
+/// index plus the strip width and the painted labels
+/// up to and including that chip, so a resize that
+/// narrows the strip, a count that widens an earlier
+/// chip or the focused chip itself, or a renamed
+/// focused label chip re-queues the reveal for a ring
+/// the change could clip, while an unchanged landing
+/// queues nothing. Labels after the focused chip stay
+/// out of the key: they move neither its left edge,
+/// set by the chips before it, nor its right edge,
+/// set by its own width, so their change cannot clip
+/// the ring and must not pull the strip back from a
+/// hand scroll.
 #[derive(Debug, PartialEq)]
 struct ChipRevealLatch {
     index: usize,
     strip_width_bits: u32,
-    labels: Vec<String>,
+    label_prefix: Vec<String>,
 }
 
 impl ChatListState {
@@ -354,15 +361,19 @@ impl ChatListState {
     /// its ring, applied against the strip the last
     /// frame painted. `labels` are the painted chip
     /// labels in strip order, the standing label chip
-    /// last while it stands. A strip width or label
-    /// change under a standing landing queues the
-    /// reveal again, so a resize, a widened count or a
-    /// renamed label chip cannot leave the ring clipped
-    /// where the first reveal showed it; an unchanged
-    /// landing queues nothing, so a hand scroll stands.
-    /// Returns the chip index queued, or `None` while
-    /// focus stands outside the strip or on the landing
-    /// this strip and labels already revealed.
+    /// last while it stands. A strip width change, or
+    /// a label change at or before the focused chip,
+    /// under a standing landing queues the reveal
+    /// again, so a resize, a widened earlier or own
+    /// count or a renamed focused label chip cannot
+    /// leave the ring clipped where the first reveal
+    /// showed it; a label change after the focused
+    /// chip moves neither edge of that chip, so it
+    /// queues nothing and a hand scroll stands, as an
+    /// unchanged landing does. Returns the chip index
+    /// queued, or `None` while focus stands outside
+    /// the strip or on the landing this strip and
+    /// label prefix already revealed.
     pub fn reveal_focused_chip(
         &self,
         focused_stop: Option<&str>,
@@ -376,7 +387,7 @@ impl ChatListState {
         let latch = ChipRevealLatch {
             index,
             strip_width_bits: strip_width.to_bits(),
-            labels: labels.to_vec(),
+            label_prefix: labels.iter().take(index + 1).cloned().collect(),
         };
         if self.chip_revealed.borrow().as_ref() == Some(&latch) {
             return None;
@@ -864,11 +875,12 @@ fn filter_chips<T: 'static>(
 ) -> Div {
     // A keyboard landing on a chip outside the strip's
     // sideways viewport scrolls the strip to it before
-    // this frame paints, and a resize or label change
-    // under a standing landing queues that reveal
-    // again, so the focus ring is shown again rather
-    // than left clipped away behind the chevron. An
-    // unchanged landing queues nothing, so a hand
+    // this frame paints, and a resize or a label
+    // change up to that chip under a standing landing
+    // queues that reveal again, so the focus ring is
+    // shown again rather than left clipped away behind
+    // the chevron. A label change after the chip moves
+    // neither edge of it and queues nothing, so a hand
     // scroll of the strip stands.
     let label = model.label_filter_label();
     let mut strip_labels: Vec<String> = chip_labels(model, locale).into();
@@ -3007,6 +3019,73 @@ mod tests {
         // the same way, once per changed measure.
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 280.0, &renamed), Some(4));
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 280.0, &renamed), None);
+    }
+
+    #[test]
+    fn focused_chip_ignores_label_changes_after_it() {
+        // Only the labels up to the focused chip can
+        // move its ring: earlier chips set its left
+        // edge and its own label sets its right edge.
+        // A count widening after it, or the label chip
+        // standing, renaming or leaving behind it,
+        // queues no reveal, so the strip is never
+        // pulled back from a hand scroll; a count
+        // widening before it or on it still re-queues.
+        fn labels(unread: &str, groups: &str) -> Vec<String> {
+            ["All", unread, "Favorites", groups].map(str::to_owned).into()
+        }
+        let state = ChatListState::new();
+        let unread = chip_focus_stop(ChatFilter::Unread);
+        assert_eq!(
+            state.reveal_focused_chip(unread, 337.0, &labels("Unread 9", "Groups 2")),
+            Some(1)
+        );
+        // The Groups count widens after the focused
+        // chip, then the label chip stands behind it:
+        // neither moves the Unread ring.
+        assert_eq!(
+            state.reveal_focused_chip(unread, 337.0, &labels("Unread 9", "Groups 10")),
+            None,
+            "count after the focused chip"
+        );
+        let mut labelled = labels("Unread 9", "Groups 10");
+        labelled.push("Work".to_owned());
+        assert_eq!(state.reveal_focused_chip(unread, 337.0, &labelled), None);
+        // The focused chip's own count widens its
+        // right edge, so the reveal queues again.
+        let mut own = labels("Unread 10", "Groups 10");
+        own.push("Work".to_owned());
+        assert_eq!(state.reveal_focused_chip(unread, 337.0, &own), Some(1));
+        assert_eq!(state.reveal_focused_chip(unread, 337.0, &own), None);
+        // On Groups, the label chip renaming and then
+        // leaving behind it queue nothing either.
+        let groups = chip_focus_stop(ChatFilter::Groups);
+        assert_eq!(state.reveal_focused_chip(groups, 337.0, &own), Some(3));
+        let mut renamed = labels("Unread 10", "Groups 10");
+        renamed.push("Work projects".to_owned());
+        assert_eq!(state.reveal_focused_chip(groups, 337.0, &renamed), None);
+        assert_eq!(
+            state.reveal_focused_chip(groups, 337.0, &labels("Unread 10", "Groups 10")),
+            None,
+            "label chip leaving after the focused chip"
+        );
+        // A count widening before Groups pushes its
+        // left edge, and its own count widens its
+        // right edge: each re-queues the reveal once.
+        assert_eq!(
+            state.reveal_focused_chip(groups, 337.0, &labels("Unread 11", "Groups 10")),
+            Some(3),
+            "count before the focused chip"
+        );
+        assert_eq!(
+            state.reveal_focused_chip(groups, 337.0, &labels("Unread 11", "Groups 11")),
+            Some(3),
+            "count on the focused chip"
+        );
+        assert_eq!(
+            state.reveal_focused_chip(groups, 337.0, &labels("Unread 11", "Groups 11")),
+            None
+        );
     }
 
     #[test]
