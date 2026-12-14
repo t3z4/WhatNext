@@ -4799,6 +4799,23 @@ impl Shell {
         self.pending_voice_start = None;
     }
 
+    /// Releases the call state only the ended run could
+    /// settle, the egui `release_in_flight_state` rule at
+    /// both boundaries (log out and worker crash): an
+    /// outgoing start or link join still awaiting its
+    /// first phase report clears silently in the adapter,
+    /// so no Ended or ActionFailed can ever retire the
+    /// shell adoption flags, and a call-link create or
+    /// preview in flight can never answer either. Left
+    /// standing, the pending start would refuse every
+    /// later call as already in progress and the busy
+    /// flag would strand the link dialogs, with no
+    /// respawn reset behind a crash restart.
+    fn release_call_in_flight_state(&mut self) {
+        self.pending_outgoing_call = None;
+        self.calls_state.link_busy = false;
+    }
+
     /// Route queued backend events into shell state and
     /// rebuild the snapshot when anything moved. Called once
     /// per frame, on the live poll cadence, and after shell
@@ -4940,6 +4957,7 @@ impl Shell {
                     self.bug_sync.on_sync_completed();
                 }
                 BackendEvent::LoggedOut => {
+                    self.release_call_in_flight_state();
                     self.bug_sync.on_session_ended();
                     // The session ended for good, by the
                     // confirmed log out or from the phone:
@@ -5150,6 +5168,7 @@ impl Shell {
                     self.settle_connect_text_target();
                 }
                 BackendEvent::WorkerCrashed { summary, restarted } => {
+                    self.release_call_in_flight_state();
                     // The list banner names the terminal
                     // state in the danger voice, the egui
                     // chat list rule, not a plain offline.
@@ -35499,6 +35518,221 @@ mod tests {
             .expect("probe window opens");
         let shell = captured.borrow_mut().take().expect("shell captured");
         shell.update(&mut cx, run);
+    }
+
+    /// An outgoing start the backend never confirmed
+    /// releases at both run boundaries, the egui
+    /// `release_in_flight_state` rule: the adapter drops
+    /// the unconfirmed adoption silently, so without the
+    /// shell release the pending start would refuse every
+    /// later call as already in progress after a crash
+    /// restart with no respawn, and a call-link create or
+    /// preview in flight would strand the link dialogs
+    /// busy. The next start after each boundary must
+    /// dispatch again.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn an_unconfirmed_call_start_releases_on_crash_and_logout() {
+        use std::cell::RefCell;
+
+        struct Shared {
+            events: Vec<BackendEvent>,
+            starts: usize,
+        }
+        struct Scripted {
+            inner: DemoBackend,
+            shared: Rc<RefCell<Shared>>,
+        }
+        impl BackendPort for Scripted {
+            fn chats(&self, filter: ChatFilter, query: &str) -> Vec<crate::model::Chat> {
+                self.inner.chats(filter, query)
+            }
+            fn chat(&self, id: ChatId) -> crate::backend::BackendResult<crate::model::Chat> {
+                self.inner.chat(id)
+            }
+            fn unread_badge_count(&self) -> u32 {
+                self.inner.unread_badge_count()
+            }
+            fn archived_count(&self) -> usize {
+                self.inner.archived_count()
+            }
+            fn mark_read(&mut self, id: ChatId) -> crate::backend::BackendResult<()> {
+                self.inner.mark_read(id)
+            }
+            fn mark_unread(&mut self, id: ChatId) -> crate::backend::BackendResult<()> {
+                self.inner.mark_unread(id)
+            }
+            fn set_archived(
+                &mut self,
+                id: ChatId,
+                archived: bool,
+            ) -> crate::backend::BackendResult<()> {
+                self.inner.set_archived(id, archived)
+            }
+            fn set_muted(&mut self, id: ChatId, muted: bool) -> crate::backend::BackendResult<()> {
+                self.inner.set_muted(id, muted)
+            }
+            fn set_pinned(
+                &mut self,
+                id: ChatId,
+                pinned: bool,
+            ) -> crate::backend::BackendResult<()> {
+                self.inner.set_pinned(id, pinned)
+            }
+            fn set_favorite(
+                &mut self,
+                id: ChatId,
+                favorite: bool,
+            ) -> crate::backend::BackendResult<()> {
+                self.inner.set_favorite(id, favorite)
+            }
+            fn set_locked(
+                &mut self,
+                id: ChatId,
+                locked: bool,
+            ) -> crate::backend::BackendResult<()> {
+                self.inner.set_locked(id, locked)
+            }
+            fn messages(
+                &self,
+                chat_id: ChatId,
+            ) -> crate::backend::BackendResult<Vec<crate::model::Message>> {
+                self.inner.messages(chat_id)
+            }
+            fn send_message(
+                &mut self,
+                chat_id: ChatId,
+                body: &str,
+                reply_to: Option<MessageId>,
+                mentions: &[String],
+            ) -> crate::backend::BackendResult<MessageId> {
+                self.inner.send_message(chat_id, body, reply_to, mentions)
+            }
+            fn delete_message(&mut self, id: MessageId) -> crate::backend::BackendResult<()> {
+                self.inner.delete_message(id)
+            }
+            fn search_messages(&self, query: &str) -> Vec<crate::backend::SearchHit> {
+                self.inner.search_messages(query)
+            }
+            fn statuses(&self) -> Vec<StatusUpdate> {
+                self.inner.statuses()
+            }
+            fn unseen_status_count(&self) -> usize {
+                self.inner.unseen_status_count()
+            }
+            fn mark_status_seen(&mut self, id: StatusId) -> crate::backend::BackendResult<()> {
+                self.inner.mark_status_seen(id)
+            }
+            fn channels(&self) -> Vec<crate::model::Channel> {
+                self.inner.channels()
+            }
+            fn channel_unread_count(&self) -> u32 {
+                self.inner.channel_unread_count()
+            }
+            fn mark_channel_read(&mut self, id: ChannelId) -> crate::backend::BackendResult<()> {
+                self.inner.mark_channel_read(id)
+            }
+            fn set_channel_muted(
+                &mut self,
+                id: ChannelId,
+                muted: bool,
+            ) -> crate::backend::BackendResult<()> {
+                self.inner.set_channel_muted(id, muted)
+            }
+            fn communities(&self) -> Vec<crate::model::Community> {
+                self.inner.communities()
+            }
+            fn mark_community_read(
+                &mut self,
+                id: crate::model::CommunityId,
+            ) -> crate::backend::BackendResult<()> {
+                self.inner.mark_community_read(id)
+            }
+            fn calls(&self) -> Vec<crate::model::Call> {
+                self.inner.calls()
+            }
+            fn missed_call_count(&self) -> usize {
+                self.inner.missed_call_count()
+            }
+            fn settings(&self) -> crate::model::Settings {
+                self.inner.settings()
+            }
+            fn update_settings(
+                &mut self,
+                settings: crate::model::Settings,
+            ) -> crate::backend::BackendResult<()> {
+                self.inner.update_settings(settings)
+            }
+            fn snapshot(&self) -> DemoModel {
+                self.inner.snapshot()
+            }
+            fn start_call(
+                &mut self,
+                _chat_id: ChatId,
+                _video: bool,
+            ) -> crate::backend::BackendResult<()> {
+                self.shared.borrow_mut().starts += 1;
+                Ok(())
+            }
+            fn drain_events(&mut self) -> Vec<BackendEvent> {
+                let mut events = std::mem::take(&mut self.shared.borrow_mut().events);
+                events.extend(self.inner.drain_events());
+                events
+            }
+            fn queued_events(&self) -> usize {
+                self.shared.borrow().events.len() + self.inner.queued_events()
+            }
+        }
+
+        with_headless_shell(|shell, cx| {
+            let shared = Rc::new(RefCell::new(Shared { events: Vec::new(), starts: 0 }));
+            let mut inner = DemoBackend::demo();
+            inner.drain_events();
+            shell.backend = Box::new(Scripted { inner, shared: Rc::clone(&shared) });
+            shell.mode = ShellMode::Live;
+            let chat = shell
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.kind == ChatKind::Direct && !chat.meta_ai)
+                .expect("a direct demo chat")
+                .id;
+
+            // The start dispatches and stands unconfirmed,
+            // and a link action stands in flight beside it.
+            shell.start_call_to(chat, false, cx);
+            assert_eq!(shared.borrow().starts, 1, "control: the start dispatched");
+            assert!(shell.pending_outgoing_call.is_some(), "control: adoption stands");
+            shell.calls_state.link_busy = true;
+            shell.start_call_to(chat, false, cx);
+            assert_eq!(shared.borrow().starts, 1, "control: the pending start refuses");
+
+            // The worker crashes and restarts in place: no
+            // respawn reset runs, so the boundary itself
+            // releases both, and the next start dispatches.
+            shared.borrow_mut().events.push(BackendEvent::WorkerCrashed {
+                summary: "worker died".to_owned(),
+                restarted: true,
+            });
+            shell.drain_backend_events();
+            assert!(shell.pending_outgoing_call.is_none(), "the crash releases adoption");
+            assert!(!shell.calls_state.link_busy, "the crash releases the link flag");
+            shell.start_call_to(chat, false, cx);
+            assert_eq!(shared.borrow().starts, 2, "the start after the crash dispatches");
+            assert!(shell.pending_outgoing_call.is_some(), "control: adoption stands again");
+
+            // The same release at the log-out boundary,
+            // ahead of any respawn reset.
+            shell.calls_state.link_busy = true;
+            shell.mode = ShellMode::Demo;
+            shared.borrow_mut().events.push(BackendEvent::LoggedOut);
+            shell.drain_backend_events();
+            assert!(shell.pending_outgoing_call.is_none(), "the log out releases adoption");
+            assert!(!shell.calls_state.link_busy, "the log out releases the link flag");
+            shell.mode = ShellMode::Live;
+            shell.start_call_to(chat, false, cx);
+            assert_eq!(shared.borrow().starts, 3, "the start after the log out dispatches");
+        });
     }
 
     /// The theme chooser stages its pick: a radio

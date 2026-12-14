@@ -106,7 +106,12 @@
 //!   way the egui record builder does, a link call
 //!   files none, and a start the backend refuses on the
 //!   generic error answers `ActionFailed` instead of
-//!   leaving a pending adoption behind. Remote video
+//!   leaving a pending adoption behind. A log-out ends
+//!   the standing call and clears the history whole
+//!   ahead of its event; a worker crash ends the
+//!   standing call and files its record, the history
+//!   standing, the egui session boundaries; a plain
+//!   connection drop keeps both. Remote video
 //!   access units and the local preview frames ride
 //!   through whole to the stage; a keyframe supersedes
 //!   the units still queued behind it.
@@ -2309,6 +2314,11 @@ struct LiveCall {
     link: bool,
     /// Unix second it started (dispatch or offer).
     started_at: i64,
+    /// Talk duration the last phase report carried,
+    /// the egui stage's standing duration: a boundary
+    /// that ends the call without a wire `Ended`
+    /// (worker crash) files its record at this value.
+    seconds: u32,
     /// It reached Active at some point.
     connected: bool,
     /// This device declined the incoming call.
@@ -2807,7 +2817,12 @@ pub struct LiveBackend {
     /// The invite link whose preview fetch is in flight;
     /// a stale answer for another link is dropped.
     pending_invite_preview: Option<String>,
+    /// Settled call history by backend call id, the
+    /// egui live-entries mirror: it stands over a drop
+    /// and a worker crash, and clears whole at log-out.
     calls: BTreeMap<String, Call>,
+    /// The peer chat JID behind each history entry, so
+    /// the row names the roster title once it lands.
     call_peers: BTreeMap<String, String>,
     /// The standing live call's tracked facts, if any.
     live_call: Option<LiveCall>,
@@ -4650,6 +4665,107 @@ impl LiveBackend {
         }
     }
 
+    /// End the standing calls at a session boundary
+    /// no wire `Ended` will ever settle, the egui
+    /// teardown and crash rule: the call that waited
+    /// behind the stage leaves first and files no
+    /// record (it was never presented, and its end
+    /// cannot be told from a boundary artifact), then
+    /// the standing call ends through the ordinary
+    /// `Ended` phase event ahead of the boundary event
+    /// itself, so a shell reusing this backend clears
+    /// its stage instead of holding a call that blocks
+    /// every later start. A start or link join still
+    /// awaiting its first phase report has no
+    /// confirmed id to name and clears silently, the
+    /// egui outgoing adoption flags. The remote-video
+    /// resync marks die with the call either way.
+    /// `record_active` files the standing call's
+    /// history record at its last reported duration
+    /// before its `Ended`, the wire end's own order:
+    /// a worker crash keeps the history, so the entry
+    /// stands there; a log-out clears the history
+    /// whole right behind this, so filing one would
+    /// only churn a record no reader keeps. A link
+    /// call files none either way, the record
+    /// builder's exclusion. A plain connection drop
+    /// never calls this: the backend reconnects on
+    /// the same link and the call's own end event
+    /// still settles it.
+    fn end_standing_calls(&mut self, record_active: bool) {
+        self.call_au_resync.clear();
+        if let Some(waiting) = self.waiting_call.take() {
+            if let Some(call_id) = waiting.call_id {
+                let chat_id =
+                    (!waiting.chat_jid.is_empty()).then(|| self.ids().chat(&waiting.chat_jid));
+                self.pending.push(PortEvent::CallPhaseChanged {
+                    call_id,
+                    chat_id,
+                    phase: CallPhase::Ended,
+                    seconds: waiting.seconds,
+                    reason: None,
+                });
+            }
+        }
+        let Some(ended) = self.live_call.take() else {
+            return;
+        };
+        let Some(call_id) = ended.call_id.clone() else {
+            return;
+        };
+        if record_active && !ended.link && !ended.chat_jid.is_empty() {
+            self.upsert_call(CallRecord {
+                id: 0,
+                call_id: call_id.clone(),
+                chat_jid: ended.chat_jid.clone(),
+                video: ended.video,
+                outgoing: ended.outgoing,
+                missed: !ended.outgoing && !ended.connected && !ended.declined,
+                duration_secs: if ended.connected { ended.seconds } else { 0 },
+                started_at: ended.started_at,
+            });
+        }
+        let chat_id = (!ended.chat_jid.is_empty()).then(|| self.ids().chat(&ended.chat_jid));
+        self.pending.push(PortEvent::CallPhaseChanged {
+            call_id,
+            chat_id,
+            phase: CallPhase::Ended,
+            seconds: ended.seconds,
+            reason: None,
+        });
+    }
+
+    /// Forget the ended account's call state whole,
+    /// beside the roster reset: the standing and
+    /// waiting calls end first (see
+    /// `end_standing_calls`), then the settled history
+    /// and its peer map clear, so a backend reused
+    /// without a respawn paints no call of the ended
+    /// account under the next session and its missed
+    /// count starts from nothing. The history emits
+    /// its ordinary change event ahead of the
+    /// `LoggedOut` event, only when an entry actually
+    /// stood, the mirror reset's rule, and the call id
+    /// intern map clears with it while its counter
+    /// stands, so a record landing after the relink
+    /// never reissues an id a surface may still hold.
+    /// Runs ahead of the roster reset so the `Ended`
+    /// events name the standing chat ids before the
+    /// intern maps clear. A plain connection drop
+    /// keeps the whole state, and a worker crash ends
+    /// only the standing calls, filing the active
+    /// record into the history that stands.
+    fn reset_call_state(&mut self) {
+        self.end_standing_calls(false);
+        let history_changed = !self.calls.is_empty() || !self.call_peers.is_empty();
+        self.calls.clear();
+        self.call_peers.clear();
+        self.ids().calls.clear();
+        if history_changed {
+            self.pending.push(PortEvent::CallHistoryChanged);
+        }
+    }
+
     /// Learn one directory name: only a usable sender
     /// name enters, so a blank, a raw JID, a raw or
     /// masked identifier, and a phone label standing
@@ -4811,12 +4927,12 @@ impl LiveBackend {
             }
             WireEvent::LoggedOut => {
                 self.release_rich_session_state();
-                self.call_au_resync.clear();
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
                 self.reset_avatar_loading();
                 self.reset_identity_facts();
                 self.reset_account_mirrors();
+                self.reset_call_state();
                 self.reset_roster_messages();
                 self.link_previews_synced = None;
                 self.labels_rebuild_requested = false;
@@ -4879,6 +4995,12 @@ impl LiveBackend {
                 self.connected_at = None;
                 self.qr = None;
                 self.passkey_stage = None;
+                // The crash killed the standing call
+                // with its worker: no end event can
+                // ever settle it, so it ends here and
+                // files its record into the history
+                // that stands, the egui crash boundary.
+                self.end_standing_calls(true);
                 self.last_error = Some(summary.clone());
                 self.pending.push(PortEvent::WorkerCrashed { summary, restarted });
                 if !restarted {
@@ -7095,6 +7217,7 @@ impl LiveBackend {
                     outgoing: false,
                     link: false,
                     started_at: now_unix(),
+                    seconds: 0,
                     connected: false,
                     declined: false,
                 };
@@ -11645,6 +11768,7 @@ impl LiveBackend {
         if phase == WireCallPhase::Active {
             call.connected = true;
         }
+        call.seconds = seconds;
         if phase != WireCallPhase::Ended {
             return;
         }
@@ -12156,6 +12280,7 @@ impl LiveBackend {
             outgoing: true,
             link: false,
             started_at: now_unix(),
+            seconds: 0,
             connected: false,
             declined: false,
         });
@@ -17328,6 +17453,7 @@ impl BackendPort for LiveBackend {
             outgoing: true,
             link: true,
             started_at: now_unix(),
+            seconds: 0,
             connected: false,
             declined: false,
         });
@@ -22726,6 +22852,320 @@ mod tests {
         assert_eq!(live.messages(relinked_id).unwrap().len(), 1);
         assert_eq!(live.messages(relinked_id).unwrap()[0].body, "back again");
         live.drain_events();
+    }
+
+    #[test]
+    fn logged_out_forgets_call_history_and_standing_calls_and_relink_refills() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // The ended account's settled history, a call
+        // standing on the stage, a second offer waiting
+        // behind it, and the remote-video resync mark
+        // the standing call left.
+        live.apply_wire_event(WireEvent::CallHistoryRecord {
+            record: CallRecord {
+                id: 7,
+                call_id: "call-1".to_owned(),
+                chat_jid: DM.to_owned(),
+                video: false,
+                outgoing: false,
+                missed: true,
+                duration_secs: 0,
+                started_at: 1_700_000_000,
+            },
+        });
+        let history_id = live.calls()[0].id;
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-2".to_owned(),
+            chat_jid: DM.to_owned(),
+            video: false,
+            group_jid: None,
+        });
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-3".to_owned(),
+            chat_jid: GROUP.to_owned(),
+            video: true,
+            group_jid: Some(GROUP.to_owned()),
+        });
+        live.call_au_resync.insert(Some(DM.to_owned()));
+        assert_eq!(live.calls().len(), 1);
+        assert_eq!(live.missed_call_count(), 1);
+        live.drain_events();
+        // A plain connection drop reconnects on the
+        // same account: the history, the standing and
+        // waiting calls, and the resync mark all stand,
+        // and no call reset event fires.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "drop".to_owned() });
+        let drop_events = live.drain_events();
+        assert!(
+            !drop_events.iter().any(|event| matches!(
+                event,
+                PortEvent::CallHistoryChanged
+                    | PortEvent::CallPhaseChanged { phase: CallPhase::Ended, .. }
+            )),
+            "drop emits no call reset events: {drop_events:?}"
+        );
+        assert_eq!(live.calls().len(), 1, "drop keeps the history");
+        assert_eq!(
+            live.live_call.as_ref().and_then(|call| call.call_id.as_deref()),
+            Some("call-2"),
+            "drop keeps the standing call"
+        );
+        assert_eq!(
+            live.waiting_call.as_ref().and_then(|call| call.call_id.as_deref()),
+            Some("call-3"),
+            "drop keeps the waiting call"
+        );
+        assert_eq!(live.call_au_resync.len(), 1, "drop keeps the resync mark");
+        // Log-out ends the account: the waiting call
+        // ends first, the standing call ends through
+        // the ordinary phase event, and the cleared
+        // history speaks, each ahead of the log-out, so
+        // a shell reusing this backend without a
+        // respawn clears its stage and history instead
+        // of painting the ended account's calls.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let ended = |call_id: &str| {
+            events.iter().position(|event| {
+                matches!(
+                    event,
+                    PortEvent::CallPhaseChanged { call_id: id, phase: CallPhase::Ended, .. }
+                        if id == call_id
+                )
+            })
+        };
+        let history = events.iter().position(|event| *event == PortEvent::CallHistoryChanged);
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert!(
+            ended("call-3").is_some()
+                && ended("call-3") < ended("call-2")
+                && ended("call-2") < history
+                && history < logged_out,
+            "waiting, standing, history, then log-out: {events:?}"
+        );
+        assert!(live.calls().is_empty() && live.call_peers.is_empty());
+        assert_eq!(live.missed_call_count(), 0);
+        assert!(live.live_call.is_none() && live.waiting_call.is_none());
+        assert!(live.call_au_resync.is_empty());
+        assert!(live.ids().calls.is_empty(), "the call intern map clears");
+        // A second log-out over clear call state emits
+        // no call event, the mirror reset's rule.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        assert!(
+            !events.iter().any(|event| matches!(
+                event,
+                PortEvent::CallHistoryChanged | PortEvent::CallPhaseChanged { .. }
+            )),
+            "clear state resets silently: {events:?}"
+        );
+        // The same backend relinks and refills: the
+        // same wire call id lands under a fresh port id,
+        // and a fresh offer stands and files its entry
+        // at its wire end.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let relinked_chat = live.chat_id_for_jid(DM).unwrap();
+        assert_ne!(relinked_chat, chat_id, "the chat id counter never reissues");
+        live.apply_wire_event(WireEvent::CallHistoryRecord {
+            record: CallRecord {
+                id: 7,
+                call_id: "call-1".to_owned(),
+                chat_jid: DM.to_owned(),
+                video: false,
+                outgoing: false,
+                missed: true,
+                duration_secs: 0,
+                started_at: 1_700_000_000,
+            },
+        });
+        assert_eq!(live.calls().len(), 1, "the history refills");
+        assert_ne!(live.calls()[0].id, history_id, "the call id counter never reissues");
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-4".to_owned(),
+            chat_jid: DM.to_owned(),
+            video: false,
+            group_jid: None,
+        });
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-4".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Ended,
+            seconds: 0,
+            reason: None,
+        });
+        assert!(live.live_call.is_none(), "the wire end settles the refilled call");
+        assert_eq!(live.calls().len(), 2, "the ended offer files its entry");
+        live.drain_events();
+        // A start still awaiting its first phase report
+        // has no confirmed id to name: log-out drops
+        // the pending adoption silently and clears the
+        // refilled history with it.
+        live.start_call(relinked_chat, false).unwrap();
+        assert!(live.live_call.as_ref().is_some_and(|call| call.call_id.is_none()));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        assert!(live.live_call.is_none(), "the pending adoption releases");
+        assert!(live.calls().is_empty(), "the refilled history clears");
+        assert!(
+            !events.iter().any(|event| matches!(event, PortEvent::CallPhaseChanged { .. })),
+            "an unconfirmed start names no phase event: {events:?}"
+        );
+        let history = events.iter().position(|event| *event == PortEvent::CallHistoryChanged);
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert!(history.is_some() && history < logged_out, "history settles first: {events:?}");
+    }
+
+    #[test]
+    fn worker_crash_ends_standing_calls_and_keeps_call_history() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::CallHistoryRecord {
+            record: CallRecord {
+                id: 7,
+                call_id: "call-1".to_owned(),
+                chat_jid: DM.to_owned(),
+                video: false,
+                outgoing: false,
+                missed: false,
+                duration_secs: 60,
+                started_at: 1_700_000_000,
+            },
+        });
+        // An outgoing video call adopted and connected
+        // at a reported duration, a second offer waiting
+        // behind it, and a resync mark.
+        live.start_call(chat_id, true).unwrap();
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-2".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Ringing,
+            seconds: 0,
+            reason: None,
+        });
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-2".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Active,
+            seconds: 42,
+            reason: None,
+        });
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-3".to_owned(),
+            chat_jid: GROUP.to_owned(),
+            video: false,
+            group_jid: Some(GROUP.to_owned()),
+        });
+        live.call_au_resync.insert(Some(DM.to_owned()));
+        live.drain_events();
+        // A plain connection drop keeps the standing
+        // call whole: its own end event still settles
+        // it after the reconnect.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "drop".to_owned() });
+        let drop_events = live.drain_events();
+        assert!(
+            !drop_events.iter().any(|event| matches!(
+                event,
+                PortEvent::CallHistoryChanged
+                    | PortEvent::CallPhaseChanged { phase: CallPhase::Ended, .. }
+            )),
+            "drop emits no call reset events: {drop_events:?}"
+        );
+        assert_eq!(live.live_call.as_ref().map(|call| call.seconds), Some(42));
+        // The crash killed the standing call with its
+        // worker: the waiting offer ends first and
+        // files nothing, the standing call files its
+        // record at the last reported duration into
+        // the history that stands, and both end ahead
+        // of the crash event, the egui boundary.
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        let events = live.drain_events();
+        let ended = |call_id: &str| {
+            events.iter().position(|event| {
+                matches!(
+                    event,
+                    PortEvent::CallPhaseChanged { call_id: id, phase: CallPhase::Ended, .. }
+                        if id == call_id
+                )
+            })
+        };
+        let history = events.iter().position(|event| *event == PortEvent::CallHistoryChanged);
+        let crashed =
+            events.iter().position(|event| matches!(event, PortEvent::WorkerCrashed { .. }));
+        assert!(
+            ended("call-3").is_some()
+                && ended("call-3") < history
+                && history < ended("call-2")
+                && ended("call-2") < crashed,
+            "waiting, record, standing, then crash: {events:?}"
+        );
+        assert!(live.live_call.is_none() && live.waiting_call.is_none());
+        assert!(live.call_au_resync.is_empty(), "the resync mark dies with the call");
+        assert_eq!(live.calls().len(), 2, "the standing call files, the waiting one does not");
+        let filed = live
+            .calls()
+            .into_iter()
+            .find(|call| call.direction == CallDirection::Outgoing)
+            .expect("the boundary record stands");
+        assert_eq!(filed.kind, CallKind::Video);
+        assert_eq!(filed.duration_seconds, Some(42), "the last reported duration files");
+        assert_eq!(live.missed_call_count(), 0, "the waiting offer leaves no missed entry");
+        assert!(live.chat(chat_id).is_ok(), "the roster stands over the crash");
+        // The stage is free again, and a start still
+        // awaiting adoption releases silently on the
+        // next crash, filing nothing.
+        live.start_call(chat_id, false).unwrap();
+        assert!(live.live_call.as_ref().is_some_and(|call| call.call_id.is_none()));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        let events = live.drain_events();
+        assert!(live.live_call.is_none(), "the pending adoption releases");
+        assert_eq!(live.calls().len(), 2, "an unconfirmed start files nothing");
+        assert!(
+            !events.iter().any(|event| matches!(event, PortEvent::CallPhaseChanged { .. })),
+            "an unconfirmed start names no phase event: {events:?}"
+        );
+        // A link call ends at the crash boundary too
+        // and files no history record, the record
+        // builder's exclusion.
+        live.join_call_link("https://call.whatsapp.com/video/abc", true).unwrap();
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-5".to_owned(),
+            chat_jid: String::new(),
+            phase: WireCallPhase::Connecting,
+            seconds: 0,
+            reason: None,
+        });
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-5".to_owned(),
+            chat_jid: String::new(),
+            phase: WireCallPhase::Active,
+            seconds: 9,
+            reason: None,
+        });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        let events = live.drain_events();
+        let ended_link = events.iter().position(|event| {
+            matches!(
+                event,
+                PortEvent::CallPhaseChanged { call_id, phase: CallPhase::Ended, chat_id: None, .. }
+                    if call_id == "call-5"
+            )
+        });
+        let crashed =
+            events.iter().position(|event| matches!(event, PortEvent::WorkerCrashed { .. }));
+        assert!(
+            ended_link.is_some() && ended_link < crashed,
+            "the link call ends ahead of the crash: {events:?}"
+        );
+        assert!(live.live_call.is_none());
+        assert_eq!(live.calls().len(), 2, "a link call files no record");
     }
 
     #[test]
