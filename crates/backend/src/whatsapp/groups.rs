@@ -864,9 +864,8 @@ pub(super) async fn try_handle_groups(
                         .as_ref()
                         .and_then(|m| m.subject.as_ref().map(|s| s.as_str().to_owned()))
                         .unwrap_or_else(|| "Group".to_owned());
-                    let ephemeral_secs = meta
-                        .as_ref()
-                        .map_or(0, |m| group_ephemeral_secs(m.ephemeral.as_ref()));
+                    let ephemeral_secs =
+                        meta.as_ref().map_or(0, |m| group_ephemeral_secs(m.ephemeral.as_ref()));
                     ctx.events.emit(BackendEvent::ChatUpsert(crate::LiveChat {
                         jid,
                         title,
