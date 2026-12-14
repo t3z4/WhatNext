@@ -10516,16 +10516,21 @@ mod tests {
         // the dropdown paints with, so the collected
         // stops are the behaviour itself and no
         // registry-side special case folds or unfolds
-        // a label later.
-        for (locale, title, choices) in [
+        // a label later. Each row wording is derived
+        // from its choice exactly as the dropdown
+        // derives it, never supplied by hand, while
+        // the table below stays the expected wording:
+        // a swapped label key or catalog entry then
+        // registers the wrong wording and fails here
+        // instead of passing on the hand-fed text.
+        for (locale, title, expected) in [
             (Locale::En, "App language", ["System default", "English", "Bahasa Indonesia"]),
             (Locale::Id, "Bahasa aplikasi", ["Default sistem", "English", "Bahasa Indonesia"]),
         ] {
             let ((), stops) = collect_focus_stops(|| {
                 assert_eq!(register_language_field("language", locale), title);
-                for (index, (choice, wording)) in
-                    LanguageChoice::ALL.iter().zip(choices).enumerate()
-                {
+                for (index, choice) in LanguageChoice::ALL.iter().enumerate() {
+                    let wording = label(choice.label_key(), choice.label(), locale);
                     assert_eq!(
                         register_language_menu_row("language", index, *choice, wording),
                         format!("language-{index}")
@@ -10539,10 +10544,13 @@ mod tests {
             assert_eq!(field.action, SettingsAction::ToggleLanguageMenu);
             assert_eq!(field.segment, None);
             for (index, ((stop, choice), wording)) in
-                stops[1..].iter().zip(LanguageChoice::ALL).zip(choices).enumerate()
+                stops[1..].iter().zip(LanguageChoice::ALL).zip(expected).enumerate()
             {
                 assert_eq!(stop.id, format!("language-{index}"));
-                assert_eq!(stop.label, wording, "menu rows keep their choice wording");
+                assert_eq!(
+                    stop.label, wording,
+                    "menu rows register the wording derived from their choice"
+                );
                 assert_ne!(stop.label, title, "a menu row never registers the title");
                 assert_eq!(stop.action, SettingsAction::SetLanguage(choice));
                 assert_eq!(stop.segment, None);
@@ -10558,6 +10566,12 @@ mod tests {
         assert!(
             compact.contains("lettitle=register_language_field(id,props.locale);"),
             "the dropdown registers the field through its helper"
+        );
+        assert!(
+            compact.contains(
+                ".map(|choice|(*choice,label(choice.label_key(),choice.label(),props.locale)))"
+            ),
+            "the dropdown derives each row wording from its choice"
         );
         assert!(
             compact.contains("letstop_id=register_language_menu_row(id,index,choice,text);"),
