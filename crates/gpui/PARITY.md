@@ -26051,3 +26051,12 @@ its saturated total, and rich text cache
 accounting summed raw beside both.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 event year lane
+
+Media gap: the event form date parser
+now refuses years outside the four digit
+calendar, so civil day math cannot
+overflow on a typed extreme year.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

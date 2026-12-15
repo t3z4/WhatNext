@@ -3181,7 +3181,11 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
     let year: i64 = date_parts.next()?.parse().ok()?;
     let month: i64 = date_parts.next()?.parse().ok()?;
     let day: i64 = date_parts.next()?.parse().ok()?;
-    if date_parts.next().is_some() || !(1..=12).contains(&month) || day < 1 {
+    if date_parts.next().is_some()
+        || !(1..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || day < 1
+    {
         return None;
     }
     // A real calendar day only: 31 February is no date
@@ -8920,6 +8924,8 @@ mod tests {
         assert_eq!(event_minutes("2026-13-01", "09:00"), None);
         assert_eq!(event_minutes("2026-12-10", "24:00"), None);
         assert_eq!(event_minutes("2026-02-31", "09:00"), None);
+        assert_eq!(event_minutes("999999999999999999-01-01", "09:00"), None);
+        assert_eq!(event_minutes("0000-01-01", "09:00"), None);
     }
 
     #[test]
