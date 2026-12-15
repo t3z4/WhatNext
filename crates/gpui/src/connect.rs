@@ -195,8 +195,12 @@ pub fn account_menu_height(
     app_lock_enabled: bool,
     area_h: f32,
 ) -> f32 {
+    // The rows scroll inside the menu, so the
+    // slot contribution caps far past any real
+    // account count instead of growing the
+    // height without bound on a stray count.
     let natural = (if can_log_out { 384.0 } else { 334.0 })
-        + other_slots as f32 * 50.0
+        + other_slots.min(64) as f32 * 50.0
         + if demo_active { 50.0 } else { 0.0 }
         + if app_lock_enabled { 50.0 } else { 0.0 };
     if area_h.is_finite() {

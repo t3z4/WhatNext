@@ -26227,3 +26227,13 @@ raw; it now saturates instead of
 overflowing beside the capped column.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 final repair lane
+
+The final review found the account
+menu slot count still growing the
+height without bound while finite,
+beside its non-finite rest; the slot
+contribution now caps and rows scroll.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
