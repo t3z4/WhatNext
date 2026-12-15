@@ -2380,11 +2380,15 @@ fn camera_capture_thread(
 /// buffer, an odd width, or a zero dimension.
 fn yuyv_to_rgba(raw: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     let (w, h) = (width as usize, height as usize);
-    if w == 0 || h == 0 || w % 2 != 0 || raw.len() < w * h * 2 {
+    // Checked sizes: a stray huge frame measure must
+    // refuse, never wrap its byte count under the
+    // buffer check and allocate a torn picture.
+    let pixels = w.checked_mul(h)?;
+    if w == 0 || h == 0 || w % 2 != 0 || raw.len() < pixels.checked_mul(2)? {
         return None;
     }
     let clamp = |v: f32| v.round().clamp(0.0, 255.0) as u8;
-    let mut rgba = vec![0u8; w * h * 4];
+    let mut rgba = vec![0u8; pixels.checked_mul(4)?];
     for y in 0..h {
         for x in (0..w).step_by(2) {
             let at = (y * w + x) * 2;
