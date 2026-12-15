@@ -4831,7 +4831,7 @@ fn document_body<T: 'static>(
     let name = message
         .document_name
         .clone()
-        .filter(|name| !name.is_empty())
+        .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| i18n::t("message.document", locale).to_owned());
     // The egui document card whole: one inner card in
     // the bubble, the document's own embedded preview
@@ -4936,7 +4936,7 @@ fn document_sub_line(message: &Message, locale: Locale) -> String {
     } else {
         i18n::t("attach.document", locale).to_owned()
     };
-    if let Some(pages) = message.document_page_count {
+    if let Some(pages) = message.document_page_count.filter(|pages| *pages > 0) {
         if pages == 1 {
             line.push_str(&format!(" \u{00b7} {}", i18n::t("message.page_one", locale)));
         } else {

@@ -24920,3 +24920,14 @@ build, test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map editor
 item stays unchecked.
+
+## Batch 7 document lane
+
+A document with a blank file name now stands on
+the localized document label instead of painting
+an empty name row, and a zero page count no
+longer paints as a page fact on the sub-line.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction, and the OS open
+path stands unproven, so the parity map document
+item stays unchecked.
