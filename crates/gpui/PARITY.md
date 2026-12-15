@@ -27412,3 +27412,9 @@ clippy, check or capture ran.
 Huge finite rowmenu page rows measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 platform drawer width lane
+
+Huge finite platform drawer width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
