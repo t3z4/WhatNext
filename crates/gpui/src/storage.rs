@@ -222,7 +222,7 @@ impl StorageRoots {
     #[must_use]
     pub fn clear_chat_media(&self, user_part: &str) -> usize {
         clear_chat_in(&self.downloads_dir(), user_part)
-            + clear_chat_in(&self.video_cache_dir(), user_part)
+            .saturating_add(clear_chat_in(&self.video_cache_dir(), user_part))
     }
 
     /// Removes one reviewed large file, and only that
