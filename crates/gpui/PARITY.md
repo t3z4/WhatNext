@@ -26246,3 +26246,12 @@ body offset now saturates instead of
 overflowing on a huge body.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 composer render offset lane
+
+Composer gap: the painted line walk
+summed line lengths and separators
+raw beside the saturated pointer
+offset; both now saturate.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
