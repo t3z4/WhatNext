@@ -933,7 +933,7 @@ impl TooltipState {
     pub fn leave(&mut self, target: &str, now_ms: u64) {
         if self.shown.as_deref() == Some(target) {
             self.shown = None;
-            self.grace_until_ms = Some(now_ms + TOOLTIP_GRACE.as_millis() as u64);
+            self.grace_until_ms = Some(now_ms.saturating_add(TOOLTIP_GRACE.as_millis() as u64));
         }
         if self.pending.as_ref().is_some_and(|(pending, _)| pending == target) {
             self.pending = None;
@@ -944,7 +944,7 @@ impl TooltipState {
     /// to arm its wake; `None` when nothing is pending.
     #[must_use]
     pub fn pending_deadline_ms(&self) -> Option<u64> {
-        self.pending.as_ref().map(|(_, since)| since + TOOLTIP_DELAY.as_millis() as u64)
+        self.pending.as_ref().map(|(_, since)| since.saturating_add(TOOLTIP_DELAY.as_millis() as u64))
     }
 
     /// The target whose bubble paints at `now_ms`,
