@@ -24909,3 +24909,14 @@ own arm. Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction, and no live
 media send stands proven end to end, so the parity
 map staged item stays unchecked.
+
+## Batch 7 photo editor lane
+
+The photo editor pen width and text size now stay
+inside the ranges their chips offer. A stray
+non-finite or out-of-range value never reaches a
+stroke or a placed text. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map editor
+item stays unchecked.

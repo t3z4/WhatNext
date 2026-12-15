@@ -481,13 +481,19 @@ impl PhotoEditor {
 
     /// Set the pen width (a fraction of the image width).
     pub fn set_pen_width(&mut self, width: f32) {
-        self.pen_width = width;
+        // The chip range whole: a stray non-finite or
+        // out-of-range width never reaches a stroke.
+        if width.is_finite() {
+            self.pen_width = width.clamp(0.006, 0.024);
+        }
     }
 
     /// Set the text height (a fraction of the image
     /// height).
     pub fn set_text_size(&mut self, size: f32) {
-        self.text_size = size;
+        if size.is_finite() {
+            self.text_size = size.clamp(0.05, 0.13);
+        }
     }
 
     /// Places the text draft at the centre for dragging
