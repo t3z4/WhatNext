@@ -2828,6 +2828,7 @@ fn see_all_pill<T: 'static>(
     let node = a11y::button(label.clone());
     let pill = div()
         .id("calls-see-all")
+        .flex_none()
         .h(px(28.0))
         .px(px(theme.spacing.s3))
         .rounded_full()
@@ -2963,7 +2964,9 @@ fn search_field<T: 'static>(
 }
 
 /// Section header: semibold label, optional See all pill
-/// at the right edge.
+/// at the right edge. The label ellipsizes into the width
+/// the pill leaves, so a long locale label never pushes
+/// the pill out of the panel.
 fn section_header<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2981,6 +2984,10 @@ fn section_header<T: 'static>(
         .justify_between()
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.colors.text_primary.gpui())
@@ -3723,9 +3730,24 @@ fn favorites_page<T: 'static>(
     )
 }
 
+/// The name a favorite row paints: the contact name, or
+/// the no-caller-ID wording when the roster carries a
+/// blank one, the same rule the Recent rows read by, so
+/// a blank favorite never paints an empty row or an
+/// empty accessibility label.
+fn favorite_name(contact: &Contact, locale: Locale) -> String {
+    if contact.name.trim().is_empty() {
+        s("call.unknown_caller", locale).to_owned()
+    } else {
+        contact.name.clone()
+    }
+}
+
 /// One favorite row: avatar, name, video and voice discs
 /// at the trailing edge. The row body opens the chat; the
-/// discs start real calls.
+/// discs start real calls. The name ellipsizes into the
+/// width the two discs leave instead of pushing them
+/// out of the row.
 #[allow(clippy::too_many_arguments)]
 fn favorite_row<T: 'static>(
     theme: Theme,
@@ -3737,7 +3759,8 @@ fn favorite_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let node = a11y::list_item(contact.name.clone(), false, position, total);
+    let name = favorite_name(contact, locale);
+    let node = a11y::list_item(name.clone(), false, position, total);
     let peer_id = contact.id.clone();
     let mut row = div()
         .id(("calls-favorite", position))
@@ -3750,7 +3773,7 @@ fn favorite_row<T: 'static>(
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(avatar_kind(
             theme,
-            &contact.name,
+            &name,
             contact_avatar_kind(contact),
             contact.avatar.as_ref(),
             49.0,
@@ -3758,12 +3781,13 @@ fn favorite_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(15.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
-                .child(contact.name.clone()),
+                .child(name.clone()),
         );
     for kind in FAVORITE_CALL_KINDS {
         row = row.child(call_disc_button(
@@ -3771,7 +3795,7 @@ fn favorite_row<T: 'static>(
             locale,
             ("calls-favorite-call", position * 2 + usize::from(kind.is_video())),
             kind,
-            &contact.name,
+            &name,
             CallsAction::StartCall { peer_id: peer_id.clone(), kind },
             cx,
             on_action,
@@ -3815,7 +3839,12 @@ fn call_disc_button<T: 'static>(
 /// the entry's kind, and the info target that opens the
 /// history detail. The row body calls back, the egui
 /// click rule; the detail is its own target so the two
-/// never fight.
+/// never fight. Every text seat shrinks: the name
+/// ellipsizes before its count, the missed day ellipsizes
+/// after the red label, and the connected subtitle
+/// ellipsizes after the direction glyph, so no line ever
+/// pushes the trailing discs out of the row, the egui
+/// row's name and subtitle budgets.
 #[allow(clippy::too_many_arguments)]
 fn history_row<T: 'static>(
     theme: Theme,
@@ -3846,17 +3875,24 @@ fn history_row<T: 'static>(
     let glyph_color = if entry.missed { colors.danger } else { colors.accent };
     let subtitle_el: AnyElement = if entry.missed {
         div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(px(theme.spacing.s1))
             .child(
                 div()
+                    .flex_none()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.danger.gpui())
                     .child(s("calls.missed", locale).to_owned()),
             )
             .child(
                 div()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(format!(
@@ -3867,6 +3903,8 @@ fn history_row<T: 'static>(
             .into_any_element()
     } else {
         div()
+            .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
             .text_size(px(theme.type_scale.caption))
@@ -3895,16 +3933,20 @@ fn history_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .child(
                             div()
+                                .min_w(px(0.0))
                                 .overflow_hidden()
                                 .truncate()
                                 .text_size(px(15.0))
@@ -3925,6 +3967,8 @@ fn history_row<T: 'static>(
                 )
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .gap(px(theme.spacing.s1_5))
@@ -3983,7 +4027,10 @@ fn history_name(contact: Option<&Contact>, entry: Option<&HistoryEntry>, locale:
 /// Empty log: the call glyph disc, title, hint, and the
 /// three action tiles (Start a call, New call link, Call
 /// a number) in the measured arrangement, shrinking as one
-/// piece in a narrower pane.
+/// piece in a narrower pane. Title and hint wrap to the
+/// pane and centre every line, the native empty label's
+/// shape, never reading from the left edge on a wrapped
+/// second line.
 fn empty_state<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -4012,6 +4059,8 @@ fn empty_state<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
@@ -4019,6 +4068,8 @@ fn empty_state<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
@@ -4104,6 +4155,10 @@ fn action_tile<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .overflow_hidden()
+                .truncate()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
@@ -4116,7 +4171,8 @@ fn action_tile<T: 'static>(
 }
 
 /// Search or filter matched nothing: the search glyph,
-/// the no-match title and its caption. Never the empty-log
+/// the no-match title and its caption, wrapped and
+/// centred like the empty log's lines. Never the empty-log
 /// text; the log is not empty, the filter is.
 fn no_match_state(props: &CallsProps<'_>) -> Div {
     let theme = props.theme;
@@ -4140,6 +4196,8 @@ fn no_match_state(props: &CallsProps<'_>) -> Div {
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
@@ -4147,7 +4205,10 @@ fn no_match_state(props: &CallsProps<'_>) -> Div {
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
                 .child(s("chats.no_match_caption", props.locale).to_owned()),
         )
@@ -4173,6 +4234,8 @@ fn failed_state<T: 'static>(
         .child(icons::element(Icon::Info, icons::SIZE_DISPLAY, colors.danger, false))
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
@@ -7316,6 +7379,45 @@ mod tests {
         ] {
             assert!(node.validate().is_empty(), "{node:?}");
         }
+    }
+
+    #[test]
+    fn favorite_name_never_paints_a_blank_roster_name() {
+        assert_eq!(favorite_name(&contact("sofia", "Sofia"), Locale::En), "Sofia");
+        assert_eq!(favorite_name(&contact("sofia", "  "), Locale::En), "No caller ID");
+        assert_eq!(favorite_name(&contact("sofia", ""), Locale::En), "No caller ID");
+    }
+
+    #[test]
+    fn list_rows_keep_their_shrink_seats_and_empty_lines_centre() {
+        // The egui row budgets whole: every text seat in
+        // the favorite and Recent rows can shrink, so the
+        // name, count, missed day and subtitle ellipsize
+        // instead of pushing the trailing discs out, and
+        // the empty, no-match and failed lines wrap to
+        // the pane and centre every line.
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+        };
+        let favorite = slice("fn favorite_row<", "fn call_disc_button<");
+        assert!(favorite.contains(".flex_1()\n                .min_w(px(0.0))"));
+        assert!(favorite.contains("favorite_name(contact, locale)"));
+        let history = slice("fn history_row<", "fn history_name(");
+        assert!(history.matches(".min_w(px(0.0))").count() >= 6, "every seat shrinks");
+        assert!(history.contains("colors.danger.gpui()"), "the missed label stays red");
+        assert!(history.contains("entry.direction_icon()"), "the direction glyph stands");
+        let empty = slice("fn empty_state<", "fn action_tile<");
+        assert_eq!(empty.matches(".max_w_full()").count(), 2);
+        assert_eq!(empty.matches(".text_center()").count(), 2);
+        let no_match = slice("fn no_match_state(", "fn failed_state<");
+        assert_eq!(no_match.matches(".text_center()").count(), 2);
+        let header = slice("fn section_header<", "fn filter_chip<");
+        assert!(header.contains(".min_w(px(0.0))"), "the section label ellipsizes");
     }
 
     #[test]
