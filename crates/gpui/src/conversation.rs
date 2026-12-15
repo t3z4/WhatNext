@@ -2456,16 +2456,16 @@ fn header<T: 'static>(
                         .when(!presence.is_empty(), |col| {
                             col.child(
                                 // The presence line never wraps:
-                            // a long participant list
-                            // ellipsizes on this one line,
-                            // the native header.
-                            div()
-                                .min_w(px(0.0))
-                                .overflow_hidden()
-                                .truncate()
-                                .whitespace_nowrap()
-                                .text_color(presence_color.gpui())
-                                .text_size(px(PRESENCE_SIZE))
+                                // a long participant list
+                                // ellipsizes on this one line,
+                                // the native header.
+                                div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .whitespace_nowrap()
+                                    .text_color(presence_color.gpui())
+                                    .text_size(px(PRESENCE_SIZE))
                                     .line_height(px(theme.type_scale.leading_caption))
                                     .child(presence),
                             )
