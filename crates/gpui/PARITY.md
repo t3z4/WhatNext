@@ -26521,3 +26521,12 @@ cycle step beside the guarded menu
 steps; both now wrap from inside.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 frame probe span lane
+
+Diagnostics gap: a finite but huge
+probe span panicked the duration
+conversion beside the guarded finite
+checks; it now refuses to arm.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

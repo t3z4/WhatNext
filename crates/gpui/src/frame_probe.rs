@@ -51,8 +51,11 @@ fn probe() -> Option<&'static Mutex<Probe>> {
             if !secs.is_finite() || secs <= 0.0 {
                 return None;
             }
+            // A finite span past the duration range
+            // refuses to arm instead of panicking.
+            let span = Duration::try_from_secs_f64(secs).ok()?;
             Some(Mutex::new(Probe {
-                span: Duration::from_secs_f64(secs),
+                span,
                 started: None,
                 last: None,
                 frames: 0,
