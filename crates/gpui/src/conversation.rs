@@ -4569,6 +4569,10 @@ fn video_body<T: 'static>(
 /// are the whole presentation; no videocam mark, no
 /// kind label and no fake frame stand under them.
 fn video_placeholder(theme: Theme, tile_w: f32, tile_h: f32) -> Div {
+    // Stray tile measures rest finite instead of
+    // painting the placeholder without bound.
+    let tile_w = if tile_w.is_finite() { tile_w.clamp(0.0, 16_384.0) } else { 0.0 };
+    let tile_h = if tile_h.is_finite() { tile_h.clamp(0.0, 16_384.0) } else { 0.0 };
     div()
         .w(px(tile_w))
         .h(px(tile_h))
