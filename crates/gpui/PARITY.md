@@ -25502,3 +25502,11 @@ width now rests at the measured floor instead of
 painting NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 settings storage bar lane
+
+Settings gap: stray non-finite storage shares, bar
+width or gap now rest empty instead of painting
+infinite or NaN segments.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

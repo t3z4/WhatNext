@@ -6876,13 +6876,15 @@ fn notification_category_body<T: 'static>(
 /// claims no gap; three zero shares stand nothing, and
 /// the caller paints the empty track instead.
 fn storage_bar_widths(shares: [f32; 3], bar_width: f32, gap: f32) -> [f32; 3] {
+    let clean = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
+    let shares = shares.map(clean);
     let standing = shares.iter().filter(|share| **share > 0.0).count();
     if standing == 0 {
         return [0.0; 3];
     }
-    let gaps = gap * (standing - 1) as f32;
-    let room = (bar_width - gaps).max(0.0);
-    shares.map(|share| if share > 0.0 { room * share } else { 0.0 })
+    let gaps = clean(gap) * (standing - 1) as f32;
+    let room = (clean(bar_width) - gaps).max(0.0);
+    shares.map(|share| if share > 0.0 { room * share.min(1.0) } else { 0.0 })
 }
 
 /// One storage bucket row: the legend dot in the bar
@@ -11014,5 +11016,17 @@ mod batch11_shortcuts_tests {
         assert_eq!(shortcuts_dialog_size(1200.0, 800.0), (880.0, 640.0));
         assert!(shortcut_row_stacks(f32::NAN, 100.0, "Ctrl+K"));
         assert!(!shortcut_row_stacks(600.0, 100.0, "Ctrl+K"));
+    }
+}
+
+#[cfg(test)]
+mod batch12_storage_bar_tests {
+    use super::*;
+
+    #[test]
+    fn stray_shares_rest_empty() {
+        let widths = storage_bar_widths([f32::INFINITY, 0.5, f32::NAN], 100.0, 4.0);
+        assert_eq!(widths, [0.0, 48.0, 0.0]);
+        assert_eq!(storage_bar_widths([0.5, 0.5, 0.0], f32::NAN, 4.0), [0.0; 3]);
     }
 }
