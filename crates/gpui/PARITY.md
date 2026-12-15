@@ -24268,3 +24268,41 @@ dark, a real GPU window, the live wire behind each
 pick, and Windows and macOS all stand unproven. The
 parity map row menu and kebab item stands unchecked;
 this lane claims no 1:1 surface.
+
+## Voice note waveform, play and speed lane
+
+Audit over base `00970aba` against the settled egui
+voice construction and the native anatomy: the
+28-bar waveform resample and peak-normalized bytes,
+the strip seek fraction clamping to the painted
+bars, the play disc pause, resume and restart, and
+the speed pill cycling 1x, 1.5x and 2x with the
+shortcuts clamped at both ends already stood as
+settled, so they stand unchanged. One measure
+drifted inside the pitch-preserving stretch the
+speed pill runs: the playhead the waveform fill and
+the elapsed label read was the WSOLA synthesis
+position, standing a hop or more ahead of the audio
+the sink had actually consumed, so the fill and the
+label ran ahead of what was heard and a rate change
+spliced from that lookahead, skipping the queued
+segment nobody had heard yet. `voice.rs` now keeps
+the egui consumption law at every rate: synthesis
+lookahead never writes the playhead, each consumed
+output frame advances it by the rate times the
+sink's source frames per frame, and a rate change
+or seek splices from the heard position with the
+playing or paused state kept. Tests pin the heard
+frame count at 2x, 1x and 1.5x, the paused silence,
+the rate change hearing nothing by itself, a
+44.1 kHz sink folding into the same accounting,
+and the paused seek, end and revive states. No new
+UI wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy,
+check or capture by instruction, so the new tests,
+the waveform fill and elapsed label against a same
+framing native capture in light and dark, a real
+speaker and microphone, a real GPU window, the live
+wire, and Windows and macOS all stand unproven.
+The parity map voice item stands unchecked; this
+lane claims no 1:1 surface.

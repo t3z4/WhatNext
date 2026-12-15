@@ -973,7 +973,12 @@ pub enum VoiceSink {
 /// output thread. `pos` is measured in source frames
 /// and is advanced only by [`pull`], at the sink's
 /// consumption rate: the playhead is the output's own
-/// consumption, never a timed estimate.
+/// consumption, never a timed estimate. The stretch
+/// synthesis position is lookahead the output has not
+/// heard yet, so it never writes `pos`; the waveform
+/// fill and the elapsed label state what was heard,
+/// and a rate change splices from the heard position
+/// instead of skipping the queued segment.
 struct PlayState {
     pcm: Arc<[i16]>,
     pos: f64,
@@ -989,6 +994,39 @@ impl PlayState {
             Self { pcm, pos: 0.0, playing: true, rate, ended: false, stretch: Stretch::default() };
         state.stretch.reset(0.0);
         state
+    }
+
+    /// Changes the playback rate at the heard
+    /// position: `pos` moves nothing by itself, and
+    /// the stretch restarts there so the segment the
+    /// old rate had queued but not yet played is
+    /// heard at the new rate, never skipped.
+    fn set_rate(&mut self, rate: f64) {
+        if self.rate != rate {
+            self.rate = rate;
+            let pos = self.pos;
+            self.stretch.reset(pos);
+        }
+    }
+
+    /// Moves the playhead to a fraction of the note,
+    /// keeping the playing or paused state: seeking
+    /// is not resuming, and seeking back from the
+    /// very end revives the note without playing it.
+    fn seek_fraction(&mut self, fraction: f64) {
+        if !fraction.is_finite() {
+            return;
+        }
+        let len = self.pcm.len() as f64;
+        self.pos = (fraction.clamp(0.0, 1.0) * len).clamp(0.0, len);
+        if self.pos >= len {
+            self.playing = false;
+            self.ended = true;
+        } else {
+            self.ended = false;
+        }
+        let pos = self.pos;
+        self.stretch.reset(pos);
     }
 }
 
@@ -1116,9 +1154,13 @@ fn stretch_frame(state: &mut PlayState) {
     stretch.acc.copy_within(STRETCH_HOP.., 0);
     stretch.acc[STRETCH_WINDOW - STRETCH_HOP..].fill(0.0);
     stretch.prev_start = Some(start);
+    // The nominal position is synthesis lookahead:
+    // this hop sits in the queue until the sink
+    // consumes it, so it must not move the playhead
+    // the waveform fill and elapsed label read.
+    // `pull_stretched` advances `pos` as each queued
+    // frame is actually heard.
     stretch.nominal += STRETCH_HOP as f64 * rate;
-    let pos = stretch.nominal.min(len as f64);
-    state.pos = pos;
 }
 
 fn lock(state: &Mutex<PlayState>) -> std::sync::MutexGuard<'_, PlayState> {
@@ -1191,6 +1233,13 @@ fn pull_stretched(state: &mut PlayState, out: &mut [f32], source_per_frame: f64)
             state.stretch.consume_frac -= 1.0;
             state.stretch.queue.pop_front();
         }
+        // One output frame at this rate is
+        // `rate * source_per_frame` source frames of
+        // the note heard, the same accounting the 1x
+        // path keeps. The synthesis queue standing
+        // ahead of this frame is not heard yet and
+        // does not count.
+        state.pos = (state.pos + state.rate * source_per_frame).min(len);
     }
 }
 
@@ -1256,7 +1305,7 @@ impl VoicePlayer {
         if state.pcm.is_empty() {
             return 1.0;
         }
-        (state.pos / state.pcm.len() as f64) as f32
+        (state.pos / state.pcm.len() as f64).clamp(0.0, 1.0) as f32
     }
 
     #[must_use]
@@ -1288,31 +1337,13 @@ impl VoicePlayer {
     /// nothing by itself; only the speed of what
     /// follows changes.
     pub fn set_speed(&self, speed: VoiceSpeed) {
-        let mut state = lock(&self.state);
-        if state.rate != speed.rate() {
-            state.rate = speed.rate();
-            let pos = state.pos;
-            state.stretch.reset(pos);
-        }
+        lock(&self.state).set_rate(speed.rate());
     }
 
     /// Moves the playhead to a fraction of the note,
     /// keeping the playing or paused state.
     pub fn seek_fraction(&self, fraction: f64) {
-        if !fraction.is_finite() {
-            return;
-        }
-        let mut state = lock(&self.state);
-        let len = state.pcm.len() as f64;
-        state.pos = (fraction.clamp(0.0, 1.0) * len).clamp(0.0, len);
-        if state.pos >= len {
-            state.playing = false;
-            state.ended = true;
-        } else {
-            state.ended = false;
-        }
-        let pos = state.pos;
-        state.stretch.reset(pos);
+        lock(&self.state).seek_fraction(fraction);
     }
 }
 
@@ -1660,6 +1691,62 @@ mod tests {
             let hz = crossings as f64 / 2.0 / (middle.len() as f64 / 48_000.0);
             assert!((hz - 440.0).abs() < 25.0, "rate {rate} pitch {hz} Hz");
         }
+    }
+
+    #[test]
+    fn stretched_playhead_counts_consumed_output_not_synthesis_lookahead() {
+        // The waveform fill and elapsed label read
+        // `pos`, so at 1.5x and 2x it must state the
+        // frames the sink has heard, not the WSOLA
+        // synthesis position standing a hop or more
+        // ahead in the queue. 240 output frames at 2x
+        // are 480 source frames heard, never the 512
+        // the first synthesis hop alone would claim.
+        let pcm: Arc<[i16]> = Arc::from(vec![1000i16; TARGET_RATE as usize * 2]);
+        let mut state = PlayState::new(Arc::clone(&pcm), VoiceSpeed::Two.rate());
+        let mut out = vec![0.0_f32; 240];
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 480.0, "2x heard 240 output frames");
+        // Paused output consumes nothing, and resuming
+        // continues from the heard frame.
+        state.playing = false;
+        pull(&mut state, &mut out, 1.0);
+        assert!(out.iter().all(|sample| *sample == 0.0), "paused emits silence");
+        assert_eq!(state.pos, 480.0, "paused consumes nothing");
+        state.playing = true;
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 960.0);
+        // A rate change moves nothing by itself and
+        // splices from the heard frame: the queued
+        // segment is heard at the new rate instead of
+        // being skipped, at 1x and back up at 1.5x.
+        state.set_rate(VoiceSpeed::One.rate());
+        assert_eq!(state.pos, 960.0, "the pill tap itself hears nothing");
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 1200.0, "240 output frames at 1x");
+        state.set_rate(VoiceSpeed::OneHalf.rate());
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 1560.0, "240 output frames at 1.5x");
+        // A sink running below the source rate folds
+        // into the same accounting: 441 output frames
+        // at 44.1 kHz and 1.5x hear 720 source frames.
+        let mut device = PlayState::new(pcm, VoiceSpeed::OneHalf.rate());
+        let mut device_out = vec![0.0_f32; 441];
+        pull(&mut device, &mut device_out, 48_000.0 / 44_100.0);
+        assert!((device.pos - 720.0).abs() < 1e-9, "heard {}", device.pos);
+        // Seeking while paused lands on the fraction
+        // and stays paused; the end finishes the note
+        // and seeking back revives it without playing.
+        state.playing = false;
+        state.seek_fraction(0.5);
+        assert_eq!(state.pos, TARGET_RATE as f64, "half of 2 s");
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, TARGET_RATE as f64, "seeking is not resuming");
+        state.seek_fraction(1.0);
+        assert!(state.ended && !state.playing);
+        state.seek_fraction(0.25);
+        assert!(!state.ended && !state.playing);
+        assert_eq!(state.pos, TARGET_RATE as f64 / 2.0);
     }
 
     #[test]
