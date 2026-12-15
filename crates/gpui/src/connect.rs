@@ -2212,6 +2212,10 @@ fn qr_card<T: 'static>(
         on_action,
     );
     let main = if two_column(card_w) {
+        // Stray card measures rest finite instead of
+        // painting the steps column at NaN geometry.
+        let card_w = if card_w.is_finite() { card_w.clamp(0.0, 16_384.0) } else { 0.0 };
+        let pad_x = if pad_x.is_finite() { pad_x.clamp(0.0, 16_384.0) } else { 0.0 };
         let left_w = (card_w - 2.0 * pad_x - QR_SLOT - 48.0).max(0.0);
         div()
             .flex()
