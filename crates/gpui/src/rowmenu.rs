@@ -537,7 +537,7 @@ pub fn page_rows(list_top: f32, list_bottom: f32, row_height: f32) -> usize {
     }
     let rows = ((list_bottom - list_top).max(0.0) / row_height).floor();
     if rows.is_finite() {
-        rows.max(1.0) as usize
+        rows.clamp(1.0, 4_096.0) as usize
     } else {
         1
     }
