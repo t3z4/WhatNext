@@ -151,7 +151,7 @@ pub fn snap_size(v: f32) -> f32 {
 /// nothing (or panicking a layout assert) far from the caller.
 fn sane_size(v: f32) -> f32 {
     if v.is_finite() && v > 0.0 {
-        v
+        v.min(16_384.0)
     } else {
         SIZE_ROW
     }
