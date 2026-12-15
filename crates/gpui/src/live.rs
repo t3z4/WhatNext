@@ -25190,10 +25190,12 @@ mod tests {
                     .extend(chats.iter().map(|chat| (chat.jid.clone(), chat.pinned)));
             }),
             save_message_flag: Arc::new(move |chat_jid, message_id, bit, on| {
-                flag_sink
-                    .lock()
-                    .unwrap()
-                    .push((chat_jid.to_owned(), message_id.to_owned(), bit, on));
+                flag_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    bit,
+                    on,
+                ));
             }),
             save_message_body: Arc::new(move |chat_jid, message_id, body, edited| {
                 body_sink.lock().unwrap().push((
@@ -25308,14 +25310,8 @@ mod tests {
             message_id,
             starred: true,
         }));
-        assert!(events.contains(&PortEvent::MessageEdited {
-            chat_id: relinked_chat,
-            message_id,
-        }));
-        assert!(events.contains(&PortEvent::MessageRevoked {
-            chat_id: relinked_chat,
-            message_id,
-        }));
+        assert!(events.contains(&PortEvent::MessageEdited { chat_id: relinked_chat, message_id }));
+        assert!(events.contains(&PortEvent::MessageRevoked { chat_id: relinked_chat, message_id }));
         assert!(events.contains(&PortEvent::MessagePinChanged {
             chat_id: relinked_chat,
             message_id,
