@@ -189,6 +189,9 @@ impl GateState {
     pub fn submit(&mut self, verifier: Option<&core::lockcode::LockCode>) -> bool {
         let ok = verifier.is_some_and(|code| code.verify(&self.entry));
         self.wipe_entry();
+        // The reveal ends with the entry it showed: the
+        // next attempt starts masked, never plain.
+        self.reveal = false;
         if ok {
             self.error = false;
             self.attempts = 0;
@@ -204,6 +207,7 @@ impl GateState {
     /// copy. The caller wipes the taken string the same
     /// way once the stage settles.
     pub fn take_entry(&mut self) -> String {
+        self.reveal = false;
         std::mem::take(&mut self.entry)
     }
 }

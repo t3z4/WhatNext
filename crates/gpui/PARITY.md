@@ -24857,3 +24857,13 @@ test, clippy, check or capture ran by instruction,
 and the light tokens stand unmeasured against a
 native frame, so the parity map theme item stays
 unchecked.
+
+## Batch 7 app lock lane
+
+The app lock reveal now ends with the entry it
+showed. Submitting or taking a setup entry resets
+the password field to masked, so the next attempt
+never starts in plain text. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and OS authentication stands unwired,
+so the parity map app lock item stays unchecked.
