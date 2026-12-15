@@ -2175,7 +2175,7 @@ impl DemoModel {
         voice.kind = MessageKind::Voice;
         voice.voice_secs = 42;
         let mut starred =
-            Message::outgoing(2, 1, "Rail 64, list 440, bubble radius 8.", at(3, 18, 35));
+            Message::outgoing(2, 1, "Dinner at my place on Saturday at seven.", at(3, 18, 35));
         starred.starred = true;
         starred.pinned = true;
         let mut reacted = Message::incoming(
@@ -2187,16 +2187,11 @@ impl DemoModel {
         );
         reacted.reactions = vec![("\u{2764}\u{fe0f}".to_owned(), 2), ("\u{1f44d}".to_owned(), 1)];
         reacted.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
-        let mut reply = Message::incoming(
-            5,
-            1,
-            "Emma Wilson",
-            "Ship it behind the spike flag first.",
-            at(3, 18, 40),
-        );
+        let mut reply =
+            Message::incoming(5, 1, "Emma Wilson", "Perfect, I will bring dessert.", at(3, 18, 40));
         reply.reply_to = Some(MessageId(2));
         reply.quoted_sender = Some("You".to_owned());
-        reply.quoted_body = Some("Rail 64, list 440, bubble radius 8.".to_owned());
+        reply.quoted_body = Some("Dinner at my place on Saturday at seven.".to_owned());
         // Labelled demo poll and event in the same fields
         // the live adapter fills from the wire kinds and
         // their ballots, so the cards, View votes and the
@@ -4955,7 +4950,7 @@ mod tests {
         assert!(model.delete_message(MessageId(13)));
         assert_eq!(
             model.chat_preview(ChatId(1)).as_deref(),
-            Some("Ship it behind the spike flag first.")
+            Some("Perfect, I will bring dessert.")
         );
         assert!(model.delete_message(MessageId(5)));
         assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Photo: the new hero slice"));
