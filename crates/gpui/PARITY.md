@@ -27232,3 +27232,9 @@ clippy, check or capture ran.
 Huge finite voice level measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 25 connect brand mark size lane
+
+Checkpoint 67 review: huge finite brand mark sizes stood beside the capped slider and transport measures; they now rest capped.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
