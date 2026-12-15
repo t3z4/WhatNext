@@ -105,10 +105,11 @@
 //! against native. The history detail page has
 //! no egui counterpart (the egui row click calls back and
 //! the opened chat carries the info); it follows the
-//! native phone call-info anatomy instead: identity,
-//! voice / video / message actions, then that peer's
-//! entries newest first. That page is UNVERIFIED against
-//! a native frame.
+//! native phone call-info anatomy instead: a Call info
+//! header over the identity, voice / video / message
+//! actions, then that peer's entries newest first, or
+//! the honest no-calls line when the peer has none.
+//! That page is UNVERIFIED against a native frame.
 
 use std::time::{Duration, Instant};
 
@@ -201,7 +202,8 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 }
 
 /// English copies from `crates/app/locales/`, for the keys
-/// the central catalog has not copied yet. Sorted by key. When
+/// the central catalog has not copied yet, plus the detail
+/// foot label the catalog has not grown. Sorted by key. When
 /// the central catalog grows a key, delete the copy here; the parity
 /// test below fails while a key lives in both places.
 pub const EN: &[(&str, &str)] = &[
@@ -244,6 +246,7 @@ pub const EN: &[(&str, &str)] = &[
     ("call.waiting_for_host", "Waiting for the host to let you in\u{2026}"),
     ("call.waiting_room", "Waiting room"),
     ("calls.clear_history", "Delete call history?"),
+    ("calls.clear_history_action", "Delete call history"),
     ("calls.clear_history_body", "This peer's calls will be removed from your call history."),
     ("calls.history_detail", "Call info"),
     ("calls.no_match", "No calls match this filter."),
@@ -308,6 +311,7 @@ pub const ID: &[(&str, &str)] = &[
     ("call.waiting_for_host", "Menunggu penyelenggara mengizinkan Anda masuk\u{2026}"),
     ("call.waiting_room", "Ruang tunggu"),
     ("calls.clear_history", "Hapus riwayat panggilan?"),
+    ("calls.clear_history_action", "Hapus riwayat panggilan"),
     (
         "calls.clear_history_body",
         "Panggilan dari kontak ini akan dihapus dari riwayat panggilan Anda.",
@@ -3349,29 +3353,14 @@ pub fn render<T: 'static>(
     panel
 }
 
-/// The history detail header title: the contact name,
-/// else the history peer name, else the no-caller-ID
-/// wording. A blank name is no name, the same rule
-/// `HistoryEntry::display_name` reads by, so a blank
-/// contact name falls through to the peer name and a
-/// blank pair never paints an empty title.
-fn history_detail_header_title(
-    contact_name: Option<&str>,
-    peer_name: Option<&str>,
-    locale: Locale,
-) -> String {
-    match [contact_name, peer_name].into_iter().flatten().find(|name| !name.trim().is_empty()) {
-        Some(name) => name.to_owned(),
-        None => s("call.unknown_caller", locale).to_owned(),
-    }
-}
-
 /// Panel header. Wide: title, kebab, green new-call
 /// circle, search pill under. Portrait: big title, search
 /// icon and New call pill at the right, the pill unfolding
 /// under while search stands open, then the chip strip.
 /// Detail and favorites pages swap in a back arrow and
-/// their own title, the native drill.
+/// their own title, the native drill: the detail header
+/// names the page, Call info, while the identity block
+/// under it carries the peer name, never the name twice.
 fn panel_header<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -3384,15 +3373,7 @@ fn panel_header<T: 'static>(
     let (title, back) = match &state.page {
         CallsPage::List => (s("nav.calls", locale).to_owned(), false),
         CallsPage::FavoritesAll => (s("calls.favorites", locale).to_owned(), true),
-        CallsPage::HistoryDetail { peer_id } => {
-            let contact_name = props.contact(peer_id).map(|c| c.name.as_str());
-            let peer_name = props
-                .history
-                .iter()
-                .find(|e| &e.peer_id == peer_id)
-                .and_then(|e| e.peer_name.as_deref());
-            (history_detail_header_title(contact_name, peer_name, locale), true)
-        }
+        CallsPage::HistoryDetail { .. } => (s("calls.history_detail", locale).to_owned(), true),
     };
     let mut row = div()
         .px(px(theme.spacing.s4))
@@ -3416,6 +3397,7 @@ fn panel_header<T: 'static>(
     row = row.child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
             .text_size(px(theme.type_scale.heading))
@@ -3929,7 +3911,7 @@ fn history_row<T: 'static>(
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(avatar_kind(
             theme,
-            history_avatar_name(contact, entry),
+            history_avatar_name(contact, Some(entry)),
             history_avatar_kind(entry, contact),
             contact.and_then(|c| c.avatar.as_ref()),
             49.0,
@@ -4028,17 +4010,21 @@ fn history_name(contact: Option<&Contact>, entry: Option<&HistoryEntry>, locale:
     }
 }
 
-/// The raw name a history row's avatar reads: the same
-/// seat order [`history_name`] paints by, minus the
-/// no-caller-ID wording, so a peer with no real name
-/// paints the silhouette instead of that wording's
-/// initial. The label and accessibility name still read
-/// [`history_name`].
-fn history_avatar_name<'a>(contact: Option<&'a Contact>, entry: &'a HistoryEntry) -> &'a str {
+/// The raw name a history row's and the detail identity's
+/// avatar reads: the same seat order [`history_name`]
+/// paints by, minus the no-caller-ID wording, so a peer
+/// with no real name paints the silhouette instead of
+/// that wording's initial. The label and accessibility
+/// name still read [`history_name`]. No entry at all, the
+/// detail page over an empty log, reads the same way.
+fn history_avatar_name<'a>(
+    contact: Option<&'a Contact>,
+    entry: Option<&'a HistoryEntry>,
+) -> &'a str {
     if let Some(contact) = contact.filter(|c| !c.name.trim().is_empty()) {
         return &contact.name;
     }
-    match entry.peer_name.as_deref() {
+    match entry.and_then(|entry| entry.peer_name.as_deref()) {
         Some(name) if !name.trim().is_empty() => name,
         _ => "",
     }
@@ -4278,9 +4264,15 @@ fn failed_state<T: 'static>(
 /// One peer's history detail: identity block, voice /
 /// video / message actions, then that peer's entries
 /// newest first and ungrouped, each with its direction,
-/// day, time and duration, and the clear-history door at
-/// the foot. The native phone call-info anatomy; see the
-/// module note for its UNVERIFIED standing.
+/// day, time and duration, and the delete-history door
+/// at the foot. The avatar reads the raw peer name, so a
+/// blank one paints the silhouette while the identity
+/// label reads the no-caller-ID wording, and the name
+/// and address ellipsize centred inside the panel. A
+/// peer with no entries says so plainly, never the
+/// search filter's no-match line. The native phone
+/// call-info anatomy; see the module note for its
+/// UNVERIFIED standing.
 fn history_detail<T: 'static>(
     props: &CallsProps<'_>,
     peer_id: &str,
@@ -4295,7 +4287,13 @@ fn history_detail<T: 'static>(
     let name = history_name(contact, entries.first().copied(), locale);
     let address = contact
         .and_then(|c| c.address.clone())
-        .or_else(|| entries.first().and_then(|e| e.address.clone()));
+        .filter(|address| !address.trim().is_empty())
+        .or_else(|| {
+            entries
+                .first()
+                .and_then(|e| e.address.clone())
+                .filter(|address| !address.trim().is_empty())
+        });
     let peer_kind = peer_avatar_kind(
         contact.is_some_and(|contact| contact.group) || entries.iter().any(|entry| entry.group),
     );
@@ -4313,13 +4311,17 @@ fn history_detail<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(avatar_kind(
                     theme,
-                    &name,
+                    history_avatar_name(contact, entries.first().copied()),
                     peer_kind,
                     contact.and_then(|c| c.avatar.as_ref()),
                     80.0,
                 ))
                 .child(
                     div()
+                        .max_w_full()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_center()
                         .text_size(px(theme.type_scale.heading))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.text_primary.gpui())
@@ -4328,15 +4330,19 @@ fn history_detail<T: 'static>(
                 .when_some(address, |col, address| {
                     col.child(
                         div()
+                            .max_w_full()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_center()
                             .text_size(px(theme.type_scale.body2))
                             .text_color(colors.text_secondary.gpui())
                             .child(address),
                     )
                 }),
         )
-        .child(detail_actions(props, peer_id, cx, on_action));
+        .child(detail_actions(props, peer_id, &name, cx, on_action));
     if entries.is_empty() {
-        return body.child(no_match_state(props));
+        return body.child(detail_empty_state(props));
     }
     body =
         body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
@@ -4348,27 +4354,98 @@ fn history_detail<T: 'static>(
             .map(|(i, entry)| detail_entry_row(props, entry, i + 1, total, cx, on_action)),
     );
     body.child(
-        div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s5)).flex().justify_center().child(
-            pill_button(
-                theme,
-                "calls-clear-peer-history",
-                s("common.delete", locale).to_owned(),
-                true,
-                false,
-                CallsAction::AskClearPeerHistory,
-                cx,
-                on_action,
-            ),
-        ),
+        div()
+            .px(px(theme.spacing.s4))
+            .pt(px(theme.spacing.s5))
+            .child(detail_clear_row(props, cx, on_action)),
     )
 }
 
+/// The delete-history door at the detail foot: the trash
+/// glyph and the full native wording in danger ink, a
+/// full-width row like the native destructive rows,
+/// never a bare Delete pill. It asks first; the sheet
+/// behind it carries the confirmation.
+fn detail_clear_row<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let label = s("calls.clear_history_action", props.locale).to_owned();
+    let node = a11y::button(label.clone());
+    let row = div()
+        .id("calls-clear-peer-history")
+        .min_h(px(48.0))
+        .px(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.micro))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(icons::element(Icon::Delete, icons::SIZE_MENU, colors.danger, false))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.danger.gpui())
+                .child(label),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::AskClearPeerHistory, cx);
+        }));
+    node.apply(row)
+}
+
+/// The detail page over a peer with no entries: the call
+/// glyph disc and the plain no-calls line, wrapped and
+/// centred. Never the no-match filter wording; no filter
+/// stands on this page, the log for this peer is empty.
+fn detail_empty_state(props: &CallsProps<'_>) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    div()
+        .px(px(theme.spacing.s6))
+        .pt(px(theme.spacing.s6))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .size(px(72.0))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(Icon::Phone, icons::SIZE_DISPLAY, colors.accent, false)),
+        )
+        .child(
+            div()
+                .max_w_full()
+                .text_center()
+                .text_size(px(theme.type_scale.body))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text_primary.gpui())
+                .child(s("calls.empty", props.locale).to_owned()),
+        )
+}
+
 /// The detail page's action row: voice, video, message.
-/// Discs with labels under,
-/// the native identity-action construction.
+/// Discs with labels under in three equal seats, the
+/// native identity-action construction, so a long locale
+/// label ellipsizes in its own seat instead of pushing
+/// the row past the panel edge.
 fn detail_actions<T: 'static>(
     props: &CallsProps<'_>,
     peer_id: &str,
+    name: &str,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Div {
@@ -4376,13 +4453,12 @@ fn detail_actions<T: 'static>(
         .px(px(props.theme.spacing.s6))
         .pb(px(props.theme.spacing.s2))
         .flex()
-        .justify_center()
-        .gap(px(props.theme.spacing.s6))
         .child(detail_action(
             props,
             "calls-detail-voice",
             Icon::Phone,
             s("calls.voice", props.locale),
+            name,
             CallsAction::StartCall { peer_id: peer_id.to_owned(), kind: CallKind::Voice },
             cx,
             on_action,
@@ -4392,6 +4468,7 @@ fn detail_actions<T: 'static>(
             "calls-detail-video",
             Icon::Video,
             s("calls.video", props.locale),
+            name,
             CallsAction::StartCall { peer_id: peer_id.to_owned(), kind: CallKind::Video },
             cx,
             on_action,
@@ -4401,28 +4478,35 @@ fn detail_actions<T: 'static>(
         "calls-detail-message",
         Icon::Chat,
         s("profile.message", props.locale),
+        name,
         CallsAction::OpenChat(peer_id.to_owned()),
         cx,
         on_action,
     ))
 }
 
-/// One labeled action disc on the detail page.
+/// One labeled action disc on the detail page. The
+/// accessibility name carries the peer, the list discs'
+/// "Voice call, Name" rule, while the painted label
+/// stays the short native word.
 #[allow(clippy::too_many_arguments)]
 fn detail_action<T: 'static>(
     props: &CallsProps<'_>,
     id: &'static str,
     icon: Icon,
     label: &str,
+    name: &str,
     action: CallsAction,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let node = a11y::button(label.to_owned());
+    let node = a11y::button(format!("{label}, {name}"));
     let element = div()
         .id(id)
+        .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .items_center()
@@ -4431,6 +4515,7 @@ fn detail_action<T: 'static>(
         .child(
             div()
                 .size(px(48.0))
+                .flex_none()
                 .rounded_full()
                 .bg(colors.bg_tile.gpui())
                 .flex()
@@ -4440,6 +4525,11 @@ fn detail_action<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .overflow_hidden()
+                .truncate()
+                .text_center()
+                .px(px(theme.spacing.s1))
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(label.to_owned()),
@@ -4452,7 +4542,10 @@ fn detail_action<T: 'static>(
 
 /// One ungrouped entry on the detail page: direction
 /// glyph, kind and outcome line, day and time at the
-/// right. Tapping calls back in the entry's kind.
+/// right. The kind line ellipsizes into the width the
+/// glyph and the day seat leave, so a long duration
+/// never pushes the day out of the panel. Tapping calls
+/// back in the entry's kind.
 fn detail_entry_row<T: 'static>(
     props: &CallsProps<'_>,
     entry: &HistoryEntry,
@@ -4504,6 +4597,7 @@ fn detail_entry_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(15.0))
@@ -7061,11 +7155,47 @@ mod tests {
     }
 
     #[test]
-    fn history_detail_header_title_never_paints_a_blank_name() {
-        assert_eq!(history_detail_header_title(Some(""), Some("   "), Locale::En), "No caller ID");
-        assert_eq!(history_detail_header_title(Some("  "), Some("Emma"), Locale::En), "Emma");
-        assert_eq!(history_detail_header_title(Some("Emma"), Some("Sofia"), Locale::En), "Emma");
-        assert_eq!(history_detail_header_title(None, None, Locale::En), "No caller ID");
+    fn detail_page_keeps_native_header_actions_and_honest_empty() {
+        // The detail header names the page, the identity
+        // avatar reads the raw name, the three actions
+        // keep equal shrink seats, the entry line
+        // ellipsizes, and an empty peer log says no calls
+        // yet, never the filter's no-match line.
+        assert_eq!(s("calls.history_detail", Locale::En), "Call info");
+        assert_eq!(s("calls.clear_history_action", Locale::En), "Delete call history");
+        assert_eq!(s("calls.clear_history_action", Locale::Id), "Hapus riwayat panggilan");
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+        };
+        let header = slice("fn panel_header<", "fn new_call_circle<");
+        assert!(header.contains("s(\"calls.history_detail\", locale)"), "Call info header");
+        assert!(header.contains(".min_w(px(0.0))"), "the header title ellipsizes");
+        let detail = slice("fn history_detail<", "fn detail_clear_row<");
+        assert!(
+            detail.contains("history_avatar_name(contact, entries.first().copied())"),
+            "the detail avatar reads the raw peer name, blank paints the silhouette"
+        );
+        assert_eq!(detail.matches(".max_w_full()").count(), 2, "name and address ellipsize");
+        assert!(detail.contains("detail_empty_state(props)"), "the empty log is honest");
+        assert!(!detail.contains("no_match_state"), "never the filter wording on detail");
+        let empty = slice("fn detail_empty_state(", "fn detail_actions<");
+        assert!(empty.contains("s(\"calls.empty\", props.locale)"), "no calls yet");
+        assert!(empty.contains(".text_center()"), "the empty line centres");
+        let action = slice("fn detail_action<", "fn detail_entry_row<");
+        assert!(action.contains(".flex_1()\n        .min_w(px(0.0))"), "equal action seats");
+        assert!(action.contains(".truncate()"), "the action label ellipsizes in its seat");
+        assert!(action.contains("format!(\"{label}, {name}\")"), "the action names the peer");
+        let row = slice("fn detail_entry_row<", "fn render_sheet<");
+        assert!(
+            row.contains(".flex_1()\n                .min_w(px(0.0))"),
+            "the entry line ellipsizes before the day seat"
+        );
+        assert!(row.contains(".flex_none()"), "the day and time hold their seat");
     }
 
     #[test]
@@ -7602,7 +7732,7 @@ mod tests {
         assert!(history.contains("colors.danger.gpui()"), "the missed label stays red");
         assert!(history.contains("entry.direction_icon()"), "the direction glyph stands");
         assert!(
-            history.contains("history_avatar_name(contact, entry)"),
+            history.contains("history_avatar_name(contact, Some(entry))"),
             "the history avatar reads the raw peer name, never the no-caller-ID wording"
         );
         let tile = slice("fn action_tile<", "fn no_match_state(");
@@ -7642,17 +7772,23 @@ mod tests {
     fn history_avatar_name_stays_blank_without_a_real_peer_name() {
         let mut e = entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45);
         // A real roster name wins, then the entry name.
-        assert_eq!(history_avatar_name(Some(&contact("sofia", "Sofia")), &e), "Sofia");
-        assert_eq!(history_avatar_name(Some(&contact("sofia", "  ")), &e), "Peer sofia");
-        assert_eq!(history_avatar_name(None, &e), "Peer sofia");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "Sofia")), Some(&e)), "Sofia");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "  ")), Some(&e)), "Peer sofia");
+        assert_eq!(history_avatar_name(None, Some(&e)), "Peer sofia");
         // No real name anywhere: blank, so the avatar
         // paints the silhouette while the row label reads
         // the no-caller-ID wording.
         e.peer_name = Some(" \t".to_owned());
-        assert_eq!(history_avatar_name(None, &e), "");
-        assert_eq!(history_avatar_name(Some(&contact("sofia", "")), &e), "");
+        assert_eq!(history_avatar_name(None, Some(&e)), "");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "")), Some(&e)), "");
         e.peer_name = None;
-        assert_eq!(history_avatar_name(None, &e), "");
+        assert_eq!(history_avatar_name(None, Some(&e)), "");
+        // The detail page over an empty log: no entry at
+        // all reads the same, and a real roster name still
+        // wins without one.
+        assert_eq!(history_avatar_name(None, None), "");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "")), None), "");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "Sofia")), None), "Sofia");
     }
 
     #[test]
