@@ -26539,3 +26539,12 @@ the guarded calls conversion; it now
 saturates at the range edge.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 model civil lane
+
+Model gap: an extreme wall minute
+overflowed the civil conversion beside
+the guarded calls conversion; it now
+saturates at the range edge.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
