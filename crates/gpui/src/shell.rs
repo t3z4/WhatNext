@@ -28977,7 +28977,7 @@ impl Shell {
             _ => MediaTab::Media,
         };
         let slice = info_dock::gallery_messages(&messages, tab);
-        let gallery_owned: Vec<(String, String, bool)> = slice
+        let gallery_owned: Vec<(String, String, bool, Option<u32>, bool)> = slice
             .iter()
             .map(|message| match tab {
                 // Link rows name the preview or the host
@@ -28986,7 +28986,9 @@ impl Shell {
                 // the egui sections; media tiles keep
                 // the localized preview as their label
                 // and carry the sealed flag their lock
-                // placeholder stands on.
+                // placeholder stands on, with the tile
+                // marks (video length or GIF flag) the
+                // grid paints over the frame.
                 MediaTab::Links => {
                     let url = info_dock::gallery_link_url(message).unwrap_or_default();
                     let title = message
@@ -28995,7 +28997,7 @@ impl Shell {
                         .map(|preview| preview.title.trim())
                         .filter(|title| !title.is_empty())
                         .map_or_else(|| media::link_host(&url).to_string(), str::to_owned);
-                    (title, url, false)
+                    (title, url, false, None, false)
                 }
                 MediaTab::Docs => (
                     message
@@ -29013,20 +29015,29 @@ impl Shell {
                         self.locale,
                     ),
                     false,
+                    None,
+                    false,
                 ),
-                MediaTab::Media => (
-                    message.preview_in(self.locale),
-                    crate::model::format_clock(message.sent_at),
-                    message.view_once,
-                ),
+                MediaTab::Media => {
+                    let (video_secs, gif) = info_dock::gallery_tile_marks(message);
+                    (
+                        message.preview_in(self.locale),
+                        crate::model::format_clock(message.sent_at),
+                        message.view_once,
+                        video_secs,
+                        gif,
+                    )
+                }
             })
             .collect();
         let gallery: Vec<GalleryItem<'_>> = gallery_owned
             .iter()
-            .map(|(title, subtitle, view_once)| GalleryItem {
+            .map(|(title, subtitle, view_once, video_secs, gif)| GalleryItem {
                 title,
                 subtitle,
                 view_once: *view_once,
+                video_secs: *video_secs,
+                gif: *gif,
             })
             .collect();
         // Tile photos index-aligned with the gallery items.
