@@ -2545,11 +2545,11 @@ impl ComposerView {
             for line in self.state.lines() {
                 lines.push(self.text_line(
                     theme,
-                    offset..offset + line.len(),
+                    offset..offset.saturating_add(line.len()),
                     focused,
                     &misspelled,
                 ));
-                offset += line.len() + 1;
+                offset = offset.saturating_add(line.len()).saturating_add(1);
             }
             div().flex().flex_col().children(lines)
         };
