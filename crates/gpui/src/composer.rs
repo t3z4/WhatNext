@@ -1536,7 +1536,7 @@ fn is_word_char(ch: char) -> bool {
 
 /// Start of the word before `offset`, skipping separators and line breaks.
 fn word_boundary_before(text: &str, offset: usize) -> usize {
-    let mut index = offset.min(text.len());
+    let mut index = snap_boundary_down(text, offset);
     while index > 0 {
         let prev = text[..index].chars().next_back().expect("index > 0");
         if is_word_char(prev) {
@@ -1556,7 +1556,7 @@ fn word_boundary_before(text: &str, offset: usize) -> usize {
 
 /// End of the word after `offset`, skipping separators and line breaks.
 fn word_boundary_after(text: &str, offset: usize) -> usize {
-    let mut index = offset.min(text.len());
+    let mut index = snap_boundary_down(text, offset);
     while index < text.len() {
         let ch = text[index..].chars().next().expect("index < len");
         if is_word_char(ch) {

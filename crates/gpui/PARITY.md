@@ -26417,3 +26417,12 @@ guarded highlight steps; it now
 saturates before clamping.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 composer word lane
+
+Composer gap: a mid-character offset
+panicked the word bounds beside the
+guarded line bounds; offsets now rest
+on the nearest boundary first.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
