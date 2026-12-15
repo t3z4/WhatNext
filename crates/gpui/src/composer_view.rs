@@ -1945,7 +1945,7 @@ fn point_line_column(
         return (0, 0);
     }
     let line = if rel_y.is_finite() && line_height.is_finite() && line_height > 0.0 {
-        (rel_y / line_height).floor().max(0.0) as usize
+        ((rel_y / line_height).floor().max(0.0) as usize).min(4096)
     } else {
         0
     };
