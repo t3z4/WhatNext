@@ -6871,7 +6871,7 @@ impl BackendPort for DemoBackend {
             }
             None => {
                 let minted = format!("demo-label-{}", self.next_label_id);
-                self.next_label_id += 1;
+                self.next_label_id = self.next_label_id.wrapping_add(1);
                 minted
             }
         };
@@ -7054,7 +7054,7 @@ impl BackendPort for DemoBackend {
             }
             None => {
                 let minted = format!("demo-quick-{}", self.business.next_quick_reply_id);
-                self.business.next_quick_reply_id += 1;
+                self.business.next_quick_reply_id = self.business.next_quick_reply_id.wrapping_add(1);
                 self.business.quick_replies.push(QuickReply {
                     id: minted.clone(),
                     shortcut,
@@ -7337,7 +7337,9 @@ mod tests {
         // Duplicate and empty names refuse before any change.
         assert!(matches!(backend.save_label(None, " work ", 1), Err(BackendError::Invalid(_))));
         assert!(matches!(backend.save_label(None, "  ", 1), Err(BackendError::Invalid(_))));
+        backend.next_label_id = u64::MAX;
         let id = backend.save_label(None, "Travel", 4).unwrap();
+        assert_eq!(id, format!("demo-label-{}", u64::MAX));
         assert_eq!(backend.drain_events(), vec![BackendEvent::LabelsChanged]);
         backend.set_chat_label(&id, ChatId(3), true).unwrap();
         // Standing value is a no-op with no event.
