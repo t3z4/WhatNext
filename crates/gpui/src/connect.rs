@@ -3140,7 +3140,13 @@ pub fn account_switcher<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let width = ACCOUNT_MENU_W.min((view.window_width - 24.0).max(0.0));
+    // A stray window width rests at the menu width
+    // instead of collapsing the account switcher.
+    let width = if view.window_width.is_finite() {
+        ACCOUNT_MENU_W.min((view.window_width.clamp(0.0, 16_384.0) - 24.0).max(0.0))
+    } else {
+        ACCOUNT_MENU_W
+    };
     let height = account_menu_height(
         view.can_log_out,
         view.others.len(),
