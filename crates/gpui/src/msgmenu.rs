@@ -373,6 +373,7 @@ mod tests {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,

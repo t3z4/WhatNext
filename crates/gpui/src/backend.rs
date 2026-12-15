@@ -5366,6 +5366,7 @@ impl BackendPort for DemoBackend {
         if is_video && !media.view_once {
             if let Some(message) = self.model.message_mut(id) {
                 message.video_secs = media.seconds;
+                message.video_size_bytes = media.data.len() as u64;
                 message.gif_playback = media.kind == OutgoingMediaKind::Gif;
                 message.video_source = Some(crate::model::FetchedVideoSource::Bytes(
                     std::sync::Arc::from(media.data.as_slice()),

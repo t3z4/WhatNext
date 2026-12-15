@@ -768,6 +768,12 @@ pub struct Message {
     /// stated none. Only meaningful for
     /// [`MessageKind::Video`].
     pub video_secs: u32,
+    /// Video announced size in bytes, the wire media
+    /// size; 0 when the wire stated none. Only
+    /// meaningful for [`MessageKind::Video`]. The tile
+    /// chip states it beside the length, the native
+    /// undownloaded tile.
+    pub video_size_bytes: u64,
     /// The sender marked the clip as a GIF: it loops
     /// and wears the GIF badge, the wire `gifPlayback`.
     pub gif_playback: bool,
@@ -843,6 +849,7 @@ impl Message {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,
@@ -2175,7 +2182,8 @@ impl DemoModel {
         // pixel circle, never a photo. With no bytes the
         // bubble, drawer gallery, and media gallery stand
         // on the native placeholder tile (theme tile rung,
-        // centred image or video mark) until a live fetch
+        // centred image mark, plain rung under the video
+        // play disc) until a live fetch
         // lands real pixels in this same field.
         // Labelled demo video: no poster stands behind
         // it either, so the viewer fetch refuses in test
@@ -3264,7 +3272,12 @@ impl DemoModel {
             original.media_bytes.clone(),
             original.voice_secs,
             original.voice_waveform.clone(),
-            (original.video_secs, original.gif_playback, original.video_source.clone()),
+            (
+                original.video_secs,
+                original.video_size_bytes,
+                original.gif_playback,
+                original.video_source.clone(),
+            ),
         );
         // The copy joins the forwarding chain: marked
         // forwarded, one more hop when the original was
@@ -3300,8 +3313,9 @@ impl DemoModel {
             copy.voice_secs = secs;
             copy.voice_waveform = waveform;
             copy.video_secs = video.0;
-            copy.gif_playback = video.1;
-            copy.video_source = video.2;
+            copy.video_size_bytes = video.1;
+            copy.gif_playback = video.2;
+            copy.video_source = video.3;
             copy.poll = poll;
             copy.contact = contact;
             copy.event = event;

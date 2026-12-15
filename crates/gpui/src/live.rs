@@ -4002,6 +4002,7 @@ impl LiveBackend {
                         voice_waveform: None,
                         voice_played: false,
                         video_secs: 0,
+                        video_size_bytes: 0,
                         gif_playback: false,
                         video_note: false,
                         video_source: None,
@@ -10581,6 +10582,14 @@ impl LiveBackend {
             LiveMessageKind::Media { media: MediaKind::Video, seconds, .. } => *seconds,
             _ => 0,
         };
+        // The tile chip's size rides the same wire media
+        // size the document card reads, for the video
+        // kind; 0 states none rather than an invented
+        // size.
+        let video_size_bytes = match &live.kind {
+            LiveMessageKind::Media { media: MediaKind::Video, size_bytes, .. } => *size_bytes,
+            _ => 0,
+        };
         // A fetched source survives a re-upsert, and a
         // message that turned view-once loses it whole:
         // sealed content keeps no playable copy here.
@@ -10843,6 +10852,7 @@ impl LiveBackend {
                 .map(|waveform| Arc::from(waveform.as_slice())),
             voice_played,
             video_secs,
+            video_size_bytes,
             gif_playback: live.gif_playback,
             video_note: live.video_note,
             video_source,
@@ -13529,6 +13539,7 @@ impl LiveBackend {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,
@@ -14607,6 +14618,7 @@ impl BackendPort for LiveBackend {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,
@@ -15418,8 +15430,9 @@ impl BackendPort for LiveBackend {
         };
         // The archive row states the wire kind whole:
         // the caption as its body, the announced size
-        // for the document and audio cards, the file
-        // name beside the caption, and the GIF mark,
+        // for the document and audio cards and the
+        // video tile chip, the file name beside the
+        // caption, and the GIF mark,
         // the received message's split.
         let mut archive = EchoArchive::new(LiveMessageKind::Media {
             media: wire_kind,
@@ -15427,7 +15440,10 @@ impl BackendPort for LiveBackend {
             seconds: media.seconds,
             size_bytes: if matches!(
                 media.kind,
-                OutgoingMediaKind::Document | OutgoingMediaKind::Audio
+                OutgoingMediaKind::Document
+                    | OutgoingMediaKind::Audio
+                    | OutgoingMediaKind::Video
+                    | OutgoingMediaKind::Gif
             ) {
                 media.data.len() as u64
             } else {
@@ -15459,6 +15475,7 @@ impl BackendPort for LiveBackend {
             let key = (jid.clone(), self.ids().message_wire[&echo].1.clone());
             if let Some(message) = self.messages.get_mut(&key) {
                 message.video_secs = media.seconds;
+                message.video_size_bytes = media.data.len() as u64;
                 message.gif_playback = media.kind == OutgoingMediaKind::Gif;
                 message.video_source =
                     Some(crate::model::FetchedVideoSource::Bytes(Arc::from(media.data.as_slice())));
@@ -16292,6 +16309,7 @@ impl BackendPort for LiveBackend {
                         voice_waveform: None,
                         voice_played: false,
                         video_secs: 0,
+                        video_size_bytes: 0,
                         gif_playback: false,
                         video_note: false,
                         video_source: None,
@@ -38501,7 +38519,7 @@ mod tests {
             media: MediaKind::Video,
             caption: "clip".to_owned(),
             seconds: 42,
-            size_bytes: 0,
+            size_bytes: 2_400_000,
         };
         video.video_thumbnail = Some(vec![0xff, 0xd8, 2]);
         video.video_ref = Some(VideoRef {
@@ -38515,6 +38533,9 @@ mod tests {
         let message = live.messages(chat_id).unwrap().pop().unwrap();
         assert_eq!(message.kind, MessageKind::Video);
         assert_eq!(message.video_secs, 42);
+        // The announced size rides the message whole,
+        // the tile chip's second fact.
+        assert_eq!(message.video_size_bytes, 2_400_000);
         assert_eq!(message.preview(), "Video: clip");
         // The poster already paints, so no poster fetch.
         live.request_video_posters(&[message.id]).unwrap();
