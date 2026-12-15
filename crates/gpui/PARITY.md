@@ -26398,3 +26398,12 @@ brand measures; validity now checks
 the square before trusting it.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 composer line lane
+
+Composer gap: a mid-character offset
+panicked the line bounds beside the
+guarded caret snaps; offsets now rest
+on the nearest boundary first.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
