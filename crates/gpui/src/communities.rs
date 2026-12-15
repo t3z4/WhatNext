@@ -2439,7 +2439,7 @@ fn new_community_row<T: 'static>(
 /// the panel edge.
 fn overview_child_width(panel: f32, inset: f32) -> f32 {
     if panel.is_finite() && inset.is_finite() {
-        (panel - CHILD_INDENT - inset).max(0.0)
+        (panel.clamp(0.0, 16_384.0) - CHILD_INDENT - inset.clamp(0.0, 16_384.0)).clamp(0.0, 16_384.0)
     } else {
         0.0
     }
