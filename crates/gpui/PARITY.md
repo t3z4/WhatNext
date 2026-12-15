@@ -27388,3 +27388,9 @@ clippy, check or capture ran.
 Huge finite status elapsed dt measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 harness rate lane
+
+Huge finite harness rate measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
