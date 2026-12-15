@@ -25659,3 +25659,11 @@ the ceiling now wraps instead of overflowing the
 mint counter.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 bug count lane
+
+Platform gap: a repeated failure count at the
+ceiling now saturates instead of overflowing
+when the same issue fires again.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
