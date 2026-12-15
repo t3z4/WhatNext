@@ -16067,6 +16067,19 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_messages(&self, query: &str) -> Vec<SearchHit> {
+        // Between log-out and the relink the search
+        // read answers empty, the starred read's
+        // rule: the archive rows and the session
+        // cache alike name the ended account, and
+        // reading the archive would mint chat and
+        // message ids into the roster the reset
+        // cleared. Before the first Connected the
+        // archive search still reads whole, the
+        // restart rule; only the latch stands the
+        // read down.
+        if self.logged_out {
+            return Vec::new();
+        }
         let query = query.trim();
         if query.is_empty() {
             return Vec::new();
@@ -16103,6 +16116,14 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_failure(&self) -> Option<String> {
+        // No archive read stands behind the latch,
+        // so a failure the ended session filed
+        // paints nothing there; the reset clears
+        // the record and the relinked session files
+        // its own.
+        if self.logged_out {
+            return None;
+        }
         self.search_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
@@ -16264,6 +16285,14 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_messages_on(&self, query: &str, day: Option<i64>) -> Vec<SearchHit> {
+        // The day read stands down behind the latch
+        // with the search read: its archive leg
+        // would mint the ended account's ids the
+        // same way, and its cache leg names that
+        // account too.
+        if self.logged_out {
+            return Vec::new();
+        }
         if !query.trim().is_empty() || day.is_none() {
             // The store search has no date parameter; the
             // day narrows its bounded hit page.
@@ -36483,6 +36512,124 @@ mod tests {
             *delivery_writes.lock().unwrap(),
             vec![(DM.to_owned(), "echo1".to_owned(), DeliveryState::Failed)],
             "the restored echo writes its settled rung back once, after the relink"
+        );
+    }
+
+    #[test]
+    fn search_reads_while_logged_out_file_nothing_and_relink_reads() {
+        let search_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let day_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let search_sink = search_calls.clone();
+        let day_sink = day_calls.clone();
+        let hit = ArchiveHit {
+            chat_jid: DM.to_owned(),
+            message_id: "hit1".to_owned(),
+            sender: "Sarah Miller".to_owned(),
+            sender_jid: None,
+            body: "kept forever".to_owned(),
+            timestamp: 1_700_000_300,
+            from_me: false,
+        };
+        let search_hit = hit.clone();
+        let access = ArchiveAccess {
+            search: Arc::new(move |query, _limit| {
+                search_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if query == "locked" {
+                    Err("archive is locked".to_owned())
+                } else {
+                    Ok(vec![search_hit.clone()])
+                }
+            }),
+            day: Arc::new(move |_start, _end, _limit| {
+                day_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(vec![hit.clone()])
+            }),
+            ..archive_access()
+        };
+        // Before the first Connected no latch stands
+        // and the archive search reads whole, the
+        // restart rule, the starred read's shape.
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        let hits = live.search_messages("kept");
+        assert_eq!(hits.len(), 1, "the pre-link archive search stands");
+        let day = hits[0].message.sent_at.div_euclid(24 * 60);
+        assert_eq!(live.search_messages_on("", Some(day)).len(), 1, "the pre-link day read stands");
+        assert_eq!(search_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(day_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The session links and the roster stands; a
+        // failed archive read files its reason beside
+        // the empty answer.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_300,
+            false,
+        )));
+        live.drain_events();
+        assert!(live.search_messages("locked").is_empty());
+        assert_eq!(live.search_failure().as_deref(), Some("archive is locked"));
+        // Behind the latch, with the roster still
+        // standing, neither archive read runs: the
+        // search and the day read answer no ended
+        // account hit and mint no id, and the failure
+        // the ended session filed paints nothing.
+        live.logged_out = true;
+        assert!(live.search_messages("kept").is_empty(), "no search hit behind the latch");
+        assert!(
+            live.search_messages_on("kept", Some(day)).is_empty(),
+            "no narrowed hit behind the latch"
+        );
+        assert!(live.search_messages_on("", Some(day)).is_empty(), "no day hit behind the latch");
+        assert_eq!(live.search_failure(), None, "no stale failure behind the latch");
+        assert_eq!(search_calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(day_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Behind a real log-out reset the same reads
+        // stay empty and mint nothing into the clean
+        // roster the next session seeds from.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.search_messages("kept").is_empty(), "no search hit behind the reset");
+        assert!(live.search_messages_on("", Some(day)).is_empty(), "no day hit behind the reset");
+        assert_eq!(live.search_failure(), None);
+        assert_eq!(search_calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(day_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(live.ids().chats.is_empty(), "no chat id mints behind the reset");
+        assert!(live.ids().messages.is_empty(), "no message id mints behind the reset");
+        // After the relink both reads run whole
+        // again, exactly as if the strays never
+        // landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        live.drain_events();
+        assert_eq!(live.search_messages("kept").len(), 1, "the relinked search stands");
+        assert_eq!(live.search_messages_on("", Some(day)).len(), 1, "the relinked day read stands");
+        assert_eq!(search_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(day_calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // With no archive attached the session cache
+        // stands down behind the latch the same way:
+        // its rows name the ended account too.
+        let (mut cached, _cmd_rx, _chat_id) = seeded();
+        assert_eq!(cached.search_messages("notes").len(), 1, "the cached search stands");
+        cached.logged_out = true;
+        assert!(cached.search_messages("notes").is_empty(), "no cached hit behind the latch");
+        assert!(
+            cached.search_messages_on("", Some(day)).is_empty(),
+            "no cached day hit behind the latch"
         );
     }
 

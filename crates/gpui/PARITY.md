@@ -22274,6 +22274,7 @@ or dark, the shadow and toast fill approximations the
 module already records, a real GPU window, Windows and
 macOS. The parity map primitives items stand
 unchecked; this lane claims no 1:1 surface.
+
 ## Avatar and emoji lane: hue stable across the push-name marker
 
 The avatar facade and the color emoji registration were
@@ -23247,6 +23248,7 @@ passed each. Still UNVERIFIED: this seam against a
 live account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked; this
 lane claims no 1:1 surface.
+
 ## Stray presence, typing and broadcast reads after log out
 
 A stray presence or typing report behind the
@@ -23280,3 +23282,37 @@ UNVERIFIED: this seam against a live account, a
 real GPU window, and Windows and macOS. The
 parity map items stand unchecked; this lane
 claims no 1:1 surface.
+
+## Stray search reads after log out
+
+The search legs audited against the log-out latch.
+They did not stand safe: `search_messages` read the
+archive behind the latch and minted chat and message
+ids through `archive_hits` into the roster the reset
+cleared, the starred read's class before its fix, and
+the jump-to-date leg of `search_messages_on` did the
+same through the day archive; the narrowed-query leg
+rides `search_messages` and the non-archive cache legs
+answered the ended account's cached rows while the
+roster still stood. A failure the ended session filed
+also still painted through `search_failure` behind
+the latch. `search_covers_archive` only labels the
+scope beside the results, reads nothing and mints
+nothing, so it stands as it was. All three reads now
+answer empty behind the latch with no archive closure
+called and no id minted; before the first Connected
+no latch stands and the archive search reads whole,
+the restart rule, and the relinked session reads each
+leg whole again. One new test failed on the base at
+the stray search hit assert and now locks the family.
+Lane gate once on the Upstash box
+`harmless-kitten-80329` (folk-upstash-50) at
+`4f4f2186` over base `756eeb57`: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0,
+`cargo test -p gpui-app --lib logged_out` 18 passed
+and 0 failed with the new test among them. Still
+UNVERIFIED: this seam against a live account, a real
+GPU window, and Windows and macOS. The parity map
+items stand unchecked; this lane claims no 1:1
+surface.
