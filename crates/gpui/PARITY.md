@@ -25675,3 +25675,11 @@ saturates instead of overflowing when a drain
 evicts past the ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 demo clock and id lane
+
+Backend gap: the demo clock and message id mint
+now saturate instead of overflowing at their
+ceilings.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
