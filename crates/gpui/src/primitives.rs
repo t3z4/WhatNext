@@ -869,10 +869,10 @@ pub fn clamp_origin(
     // A stray non-finite read rests at the margin instead
     // of painting the surface at NaN geometry, and a
     // stray margin rests at zero.
-    let margin = if margin.is_finite() { margin.max(0.0) } else { 0.0 };
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
     let clamp_axis = |origin: f32, size: f32, extent: f32| {
-        let size = if size.is_finite() { size.max(0.0) } else { 0.0 };
-        let extent = if extent.is_finite() { extent.max(0.0) } else { 0.0 };
+        let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
+        let extent = if extent.is_finite() { extent.clamp(0.0, 16_384.0) } else { 0.0 };
         let max = (extent - size - margin).max(margin);
         if origin.is_finite() { origin.clamp(margin, max) } else { margin }
     };
