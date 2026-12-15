@@ -26594,3 +26594,13 @@ non-finite floor; the stage now caps
 at a finite measure.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 checkpoint 67 repair lane
+
+The checkpoint review found the
+viewer strip capacity reading an
+unbounded count from a stray width
+beside the capped stage; it now caps
+finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

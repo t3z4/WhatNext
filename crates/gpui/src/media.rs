@@ -5878,8 +5878,13 @@ fn viewer_strip<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let thumb = 56.0;
-    let capacity =
-        ((props.width - theme.spacing.s4 * 2.0 + GRID_GAP) / (thumb + GRID_GAP)).floor() as usize;
+    let capacity = if props.width.is_finite() {
+        (((props.width - theme.spacing.s4 * 2.0 + GRID_GAP) / (thumb + GRID_GAP)).floor()
+            as usize)
+            .min(256)
+    } else {
+        1
+    };
     let current_index = props
         .strip
         .iter()
