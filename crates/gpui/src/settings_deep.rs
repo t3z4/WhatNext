@@ -3845,7 +3845,7 @@ fn account_block<T: 'static>(
             div()
                 .max_w_full()
                 .h(px(ROOT_BUBBLE_H))
-                .px(px(18.0))
+                .px(px(theme.spacing.s4_5))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -3853,7 +3853,7 @@ fn account_block<T: 'static>(
                 .bg(theme.colors.bg_search.gpui())
                 .text_color(theme.colors.text_secondary.gpui())
                 .text_size(px(theme.type_scale.body2))
-                .child(div().truncate().child(bubble)),
+                .child(div().min_w(px(0.0)).overflow_hidden().truncate().child(bubble)),
         )
         .child(
             div()
@@ -10255,6 +10255,13 @@ mod tests {
         let block = &src[block_start..block_end];
         assert!(block.contains("OpenAccountMenu"), "the block opens the account menu");
         assert!(block.contains("ROOT_AVATAR_D"), "the disc paints at the native measure");
+        // A long About ellipsizes inside the bubble pill
+        // instead of clipping at its edge: the text seat
+        // may shrink below its content width.
+        assert!(
+            block.contains(concat!("min_w(px(0.0)).overflow_hidden().", "truncate()")),
+            "the bubble line ellipsizes"
+        );
         assert!(!block.contains(concat!("Edit", "Profile")), "the block never opens the editor");
     }
 
