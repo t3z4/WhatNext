@@ -2277,7 +2277,7 @@ fn block_element(
         if segment.href.is_some() {
             link_ranges.push(range);
             link_labels.push(&segment.text);
-            link_ordinal += 1;
+            link_ordinal = link_ordinal.saturating_add(1);
         }
     }
     if options.single_line {
@@ -2352,7 +2352,7 @@ fn block_element(
             let Ok(index) = layout.index_for_position(event.position()) else { return };
             if let Some(link) = click_ranges.iter().position(|range| range.contains(&index)) {
                 app.stop_propagation();
-                click_link(first_link + link, app);
+                click_link(first_link.saturating_add(link), app);
             }
         });
         // The pointer cursor follows the same hit test
@@ -2388,7 +2388,7 @@ fn block_element(
                 match key {
                     "enter" => {
                         app.stop_propagation();
-                        key_link(first_link + current, app);
+                        key_link(first_link.saturating_add(current), app);
                     }
                     "tab" if !shift => {
                         if current + 1 < links_here {
