@@ -1601,6 +1601,17 @@ fn arc_points(
         let rest = |value: f32| if value.is_finite() { value } else { 0.0 };
         return vec![(rest(x0), rest(y0)), (rest(x1), rest(y1))];
     }
+    let (x0, y0, x1, y1) = (
+        x0.clamp(-16_384.0, 16_384.0),
+        y0.clamp(-16_384.0, 16_384.0),
+        x1.clamp(-16_384.0, 16_384.0),
+        y1.clamp(-16_384.0, 16_384.0),
+    );
+    let (rx, ry, rotation) = (
+        rx.clamp(-16_384.0, 16_384.0),
+        ry.clamp(-16_384.0, 16_384.0),
+        rotation.clamp(-16_384.0, 16_384.0),
+    );
     let (mut rx, mut ry) = (rx.abs(), ry.abs());
     if rx == 0.0 || ry == 0.0 || (x0 == x1 && y0 == y1) {
         return vec![(x0, y0), (x1, y1)];
