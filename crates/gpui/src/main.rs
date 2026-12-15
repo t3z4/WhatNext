@@ -181,8 +181,18 @@ fn bench() {
 /// is opt-in now: anything else, `--live` included, is the
 /// live adapter.
 fn demo_requested() -> bool {
-    std::env::args().any(|arg| arg == "--demo")
-        || std::env::var("WHATNEXT_GPUI_DEMO").is_ok_and(|value| value == "1")
+    demo_requested_from(
+        std::env::args(),
+        std::env::var("WHATNEXT_GPUI_DEMO").ok().as_deref(),
+    )
+}
+
+/// The pure demo decision: only the exact `--demo` flag or
+/// the exact env value `1` opens the demo shell, so a stray
+/// argument or a truthy-looking env value never paints demo
+/// data on the default live launch.
+fn demo_requested_from(args: impl Iterator<Item = String>, env: Option<&str>) -> bool {
+    args.into_iter().any(|arg| arg == "--demo") || env == Some("1")
 }
 
 /// The account slot this binary owns, separate from the egui
@@ -745,4 +755,19 @@ fn main() {
         .expect("open main window");
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::demo_requested_from;
+
+    #[test]
+    fn demo_is_exact_opt_in_only() {
+        let args = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>().into_iter();
+        assert!(demo_requested_from(args(&["app", "--demo"]), None));
+        assert!(demo_requested_from(args(&["app"]), Some("1")));
+        assert!(!demo_requested_from(args(&["app"]), None));
+        assert!(!demo_requested_from(args(&["app", "--live"]), Some("true")));
+        assert!(!demo_requested_from(args(&["app", "--demo=1"]), Some("0")));
+    }
 }
