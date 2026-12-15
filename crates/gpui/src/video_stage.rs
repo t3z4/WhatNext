@@ -443,7 +443,7 @@ fn swap_red_blue(pixels: &mut [u8]) {
 /// `h:mm:ss` above it, the egui transport's format.
 #[must_use]
 pub fn video_clock(secs: f64) -> String {
-    let total = if secs.is_finite() { secs.max(0.0) as u64 } else { 0 };
+    let total = if secs.is_finite() { secs.clamp(0.0, 16_777_216.0) as u64 } else { 0 };
     if total >= 3600 {
         format!("{}:{:02}:{:02}", total / 3600, (total % 3600) / 60, total % 60)
     } else {
