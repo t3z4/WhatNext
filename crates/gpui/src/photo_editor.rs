@@ -109,7 +109,13 @@ impl CropAspect {
     pub fn ratio(self, image_aspect: f32) -> Option<f32> {
         match self {
             Self::Free => None,
-            Self::Original => Some(image_aspect),
+            Self::Original => {
+                if image_aspect.is_finite() && image_aspect > 0.0 {
+                    Some(image_aspect)
+                } else {
+                    None
+                }
+            }
             Self::Square => Some(1.0),
             Self::FourThree => Some(4.0 / 3.0),
             Self::ThreeFour => Some(3.0 / 4.0),
