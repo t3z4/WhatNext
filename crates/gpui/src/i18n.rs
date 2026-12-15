@@ -17327,7 +17327,7 @@ mod tests {
             ("diagnostics.rs", "timeline.json", 1),
             ("diagnostics.rs", "unrelated.txt", 2),
             ("i18n.rs", "no.such.key", 5),
-            ("live.rs", "archive.db", 2),
+            ("live.rs", "archive.db", 4),
             ("live.rs", "emma.wilson", 2),
             ("live.rs", "g.us", 1),
             ("live.rs", "jpg.tmp", 1),
@@ -17681,8 +17681,12 @@ mod tests {
         // row added. 7394 at the orders reset and
         // settings seed lane: the relink seed test
         // names its settings document once more (+1),
-        // no catalog row added.
-        assert_eq!(checked, 7394, "key-shaped literal sites scanned");
+        // no catalog row added. 7397 at the latch
+        // integration: the storage, poll-first and
+        // pre-connected storage tests name the slot
+        // archive file three more times (+3), no
+        // catalog row added.
+        assert_eq!(checked, 7397, "key-shaped literal sites scanned");
     }
 
     #[test]
