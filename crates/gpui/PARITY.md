@@ -27436,3 +27436,9 @@ clippy, check or capture ran.
 Huge finite status segment stage measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 composer caret origin lane
+
+Huge finite composer caret origin measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
