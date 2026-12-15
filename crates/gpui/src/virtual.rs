@@ -535,6 +535,14 @@ fn sane_height(height: f32, fallback: f32) -> f32 {
     }
 }
 
+fn sane_viewport(viewport_height: f64) -> f64 {
+    if viewport_height.is_finite() {
+        viewport_height.clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    }
+}
+
 fn sane_scroll(scroll_top: f64) -> f64 {
     if scroll_top.is_finite() {
         scroll_top.clamp(0.0, 16_777_216.0)
@@ -613,7 +621,7 @@ impl UniformList {
 
     #[must_use]
     pub fn clamp_scroll(&self, scroll_top: f64, viewport_height: f64) -> f64 {
-        sane_scroll(scroll_top).min((self.total_height() - viewport_height.max(0.0)).max(0.0))
+        sane_scroll(scroll_top).min((self.total_height() - sane_viewport(viewport_height)).max(0.0))
     }
 }
 
@@ -767,7 +775,7 @@ impl VariableList {
     }
 
     pub fn clamp_scroll(&mut self, scroll_top: f64, viewport_height: f64) -> f64 {
-        let max = (self.total_height() - viewport_height.max(0.0)).max(0.0);
+        let max = (self.total_height() - sane_viewport(viewport_height)).max(0.0);
         sane_scroll(scroll_top).min(max)
     }
 
