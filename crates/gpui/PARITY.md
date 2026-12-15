@@ -25037,3 +25037,13 @@ Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction, and no numeric
 diff against the frozen reference stands, so the
 parity map search item stays unchecked.
+
+## Batch 8 checkpoint repair lane
+
+The checkpoint review of the voice, accessibility,
+storage and search lanes found the storage clear
+outcome still summing plainly where measurement
+now saturates. Clear counts and bytes hold at
+the ceiling the same way. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction.
