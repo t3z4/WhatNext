@@ -1649,13 +1649,19 @@ fn chip_w(label: &str) -> f32 {
 /// allocated chrome height matches the painted wrap at
 /// every window width, the 320 pt minimum included.
 fn wrap_rows(widths: &[f32], avail: f32, gap: f32) -> usize {
+    // Stray measures rest finite instead of
+    // miscounting the wrapped rows the chrome
+    // height allocates for.
+    let avail = if avail.is_finite() { avail.clamp(0.0, 16_384.0) } else { 0.0 };
+    let gap = if gap.is_finite() { gap.clamp(0.0, 16_384.0) } else { 0.0 };
     let mut rows = 1_usize;
     let mut used = 0.0_f32;
     for width in widths {
-        let needed = if used > 0.0 { used + gap + width } else { *width };
+        let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
+        let needed = if used > 0.0 { used + gap + width } else { width };
         if used > 0.0 && needed > avail {
             rows += 1;
-            used = *width;
+            used = width;
         } else {
             used = needed;
         }
