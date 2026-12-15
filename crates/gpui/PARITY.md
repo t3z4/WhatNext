@@ -27496,3 +27496,9 @@ clippy, check or capture ran.
 Huge finite or stray virtual scroll viewport measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 28 app lock primary width lane
+
+Huge finite or stray app lock primary width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
