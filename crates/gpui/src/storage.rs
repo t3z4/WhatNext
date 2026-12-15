@@ -331,9 +331,9 @@ fn measure_slot(slot_dir: &Path) -> (u64, u64) {
             } else if kind.is_file() {
                 let len = entry.metadata().map_or(0, |meta| meta.len());
                 if top && is_archive_file(&entry.file_name().to_string_lossy()) {
-                    *chats += len;
+                    *chats = chats.saturating_add(len);
                 } else {
-                    *other += len;
+                    *other = other.saturating_add(len);
                 }
             }
         }
@@ -383,7 +383,7 @@ fn measure_media_dir(
             continue;
         };
         let len = meta.len();
-        total += len;
+        total = total.saturating_add(len);
         let name = entry.file_name();
         // Only a UTF-8 name can carry the stem contract
         // (an ASCII user part and message id), so a name
@@ -398,8 +398,8 @@ fn measure_media_dir(
                 bytes: 0,
                 files: 0,
             });
-            row.bytes += len;
-            row.files += 1;
+            row.bytes = row.bytes.saturating_add(len);
+            row.files = row.files.saturating_add(1);
         }
         if len > LARGE_MEDIA_THRESHOLD_BYTES {
             large_media.push(LargeMediaFile { name, bytes: len, user_part: user, in_video_cache });
