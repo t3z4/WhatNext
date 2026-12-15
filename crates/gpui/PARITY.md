@@ -27358,3 +27358,9 @@ clippy, check or capture ran.
 Checkpoint 100 and final review: huge finite video transport durations stood beside the capped clock and slider measures; they now rest capped.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 virtual height lane
+
+Huge finite virtual height measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

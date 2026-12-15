@@ -529,7 +529,7 @@ impl HeightChange {
 
 fn sane_height(height: f32, fallback: f32) -> f32 {
     if height.is_finite() && height > 0.0 {
-        height
+        height.min(16_384.0)
     } else {
         fallback
     }
