@@ -23060,7 +23060,11 @@ impl Shell {
             debug_mode: self.debug_mode,
             dev_protocol: self.dev_protocol,
             chats: self.view.chats().len(),
-            unread_total: self.view.chats().iter().map(|chat| u64::from(chat.unread_count)).sum(),
+            unread_total: self
+                .view
+                .chats()
+                .iter()
+                .fold(0_u64, |total, chat| total.saturating_add(u64::from(chat.unread_count))),
             selected_chat: self.view.selected_chat().map(|chat| u64::from(chat.0)),
             // The egui dump counts the loaded messages
             // themselves, so the stream rows sum by the
@@ -23068,7 +23072,10 @@ impl Shell {
             // notice or typing row adds nothing and an
             // album adds its whole run, where the row
             // count read an empty chat as two loaded.
-            conversation_messages_loaded: self.rows.iter().map(|row| row.message_count()).sum(),
+            conversation_messages_loaded: self
+                .rows
+                .iter()
+                .fold(0_usize, |total, row| total.saturating_add(row.message_count())),
             notice_present: self.toasts.current().is_some(),
             trace_entries: core::debug::log_ring()
                 .lock()
