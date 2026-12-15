@@ -21,9 +21,11 @@
 //! Metrics port the settled egui stream, not new inventions: header
 //! 64 with a 40 avatar, bubble radius 12 capped at 0.72 of the
 //! stream and 620 wide at most (a channel post takes its column
-//! up to 760), 8 pt bubble padding, run spacing 12 between sender
-//! runs and 2 inside one, system chips at 8 pt corners, scroll
-//! pill a 46 pt circle. Consecutive photos and videos from one
+//! up to 760), 8 pt bubble padding, the egui side margin (10 pt
+//! under a 480 pt pane, else 5.5 percent clamped into 14..=72),
+//! run spacing after each bubble (12 closing a sender run or
+//! under a reaction pill, 2 inside one), system chips at 8 pt
+//! corners, scroll pill a 46 pt circle. Consecutive photos and videos from one
 //! sender collapse into the album grid card, a carried link
 //! preview paints its embed card above the body, and official
 //! notices paint their own rows, all the egui stream's shapes.
@@ -87,16 +89,30 @@ use crate::voice::VoiceSpeed;
 /// only the unknown-width fallback.
 const STREAM_MARGIN: f32 = 63.0;
 
-/// The stream side margin for a pane of `pane_width` points:
-/// 5.5 percent clamped into 14..=72, the egui stream rule. A
-/// fixed desktop margin would crush bubbles in a single-pane
-/// phone window or beside a push drawer.
+/// Phone-width pane threshold and its fixed side margin,
+/// the egui `side_margin` whole: under 480 pt the
+/// percentage would leave the stream (and the composer
+/// pill under it) too little width, so the margin stands
+/// at 10 pt instead of the percentage clamp.
+const STREAM_MARGIN_PHONE_BELOW: f32 = 480.0;
+const STREAM_MARGIN_PHONE: f32 = 10.0;
+
+/// The stream side margin for a pane of `pane_width` points,
+/// the egui `side_margin` whole: a phone-width pane under
+/// 480 pt keeps the fixed 10 pt inset, wider panes take
+/// 5.5 percent clamped into 14..=72. The tail reaches
+/// 7 pt past the bubble edge, so even the phone margin
+/// keeps the whole tail inside the pane.
 #[must_use]
 pub fn stream_margin_for_width(pane_width: f32) -> f32 {
     if !pane_width.is_finite() || pane_width <= 0.0 {
         return STREAM_MARGIN;
     }
-    (pane_width * 0.055).clamp(14.0, 72.0)
+    if pane_width < STREAM_MARGIN_PHONE_BELOW {
+        STREAM_MARGIN_PHONE
+    } else {
+        (pane_width * 0.055).clamp(14.0, 72.0)
+    }
 }
 /// Widest a bubble may grow, however wide the stream gets.
 const MAX_BUBBLE_W: f32 = 620.0;
@@ -138,11 +154,34 @@ const TAIL_SIDE_DROP: f32 = 9.0;
 /// Bubble inner padding, horizontal and vertical.
 const BUBBLE_PAD_X: f32 = 8.0;
 const BUBBLE_PAD_Y: f32 = 6.0;
-/// Gap before the first bubble of a sender run / inside a run.
+/// Gap after a bubble, the egui stream rhythm whole:
+/// 12 pt after the last bubble of a sender run (and
+/// after a reacted bubble, whose hanging pill takes
+/// that same clearance), 2 pt inside a run. The space
+/// rides after the bubble, never before it, so the
+/// first bubble under a date chip or notice stands at
+/// that row's own after-space and the last bubble
+/// keeps its breathing room above the composer.
 const RUN_GAP: f32 = 12.0;
 const RUN_TIGHT: f32 = 2.0;
-/// Extra room under a reacted bubble for the hanging pill.
-const REACTION_CLEARANCE: f32 = 14.0;
+/// After-space under a date chip, the encryption
+/// notice and the unread divider: the egui stream's
+/// `SP_2` step after each of those rows.
+const SEPARATOR_GAP: f32 = 8.0;
+
+/// The space after one bubble: the run gap when it
+/// closes a sender run or carries reactions, the
+/// tight step inside a run, the egui
+/// `RUN_GAP_SPACE` / `RUN_TIGHT_SPACE` /
+/// `REACTED_SPACE` dispatch whole.
+#[must_use]
+pub fn bubble_bottom_gap(last_in_run: bool, reacted: bool) -> f32 {
+    if last_in_run || reacted {
+        RUN_GAP
+    } else {
+        RUN_TIGHT
+    }
+}
 /// The failed-send disc beside an outgoing bubble.
 const FAILED_DISC: f32 = 20.0;
 /// The bubble meta row's status glyph size (ticks and the
@@ -674,9 +713,11 @@ impl QuoteMedia {
 pub struct MessageRow {
     /// The message itself.
     pub message: Message,
-    /// First bubble of a sender run: carries the tail and the
-    /// wider gap above.
+    /// First bubble of a sender run: carries the tail.
     pub first_in_run: bool,
+    /// Last bubble of a sender run: carries the wider
+    /// gap after it (see [`bubble_bottom_gap`]).
+    pub last_in_run: bool,
     /// Group sender name line, shown on the first incoming bubble
     /// of a run in a group chat.
     pub sender_name: Option<String>,
@@ -1108,6 +1149,7 @@ pub fn build_rows_localized(
         MessageRow {
             message: message.clone(),
             first_in_run,
+            last_in_run,
             sender_name,
             sender_color_slot,
             avatar_column,
@@ -1731,7 +1773,7 @@ impl<'a> Conversation<'a> {
             &self.rows,
             scroll_top.item_ix,
             f32::from(scroll_top.offset_in_item),
-            theme.spacing.s3,
+            date_chip_top_pad(scroll_top.item_ix),
         );
         let suppressed_date_chip = floating_chip.map(|(chip_ix, _label)| chip_ix);
         let floating_date = floating_chip.map(|(chip_ix, label)| (chip_ix, label.to_owned()));
@@ -2633,10 +2675,16 @@ fn row_element<T: 'static>(
 ) -> Div {
     match row {
         ConversationRow::DateChip(label) => {
+            let top = date_chip_top_pad(room.index);
             if room.date_chip_suppressed {
-                system_row(theme, room.margin, date_chip_spacer(theme))
+                system_row(room.margin, top, SEPARATOR_GAP, date_chip_spacer(theme))
             } else {
-                system_row(theme, room.margin, date_separator(theme, label, room.index))
+                system_row(
+                    room.margin,
+                    top,
+                    SEPARATOR_GAP,
+                    date_separator(theme, label, room.index),
+                )
             }
         }
         ConversationRow::UnreadDivider(count) => {
@@ -2655,7 +2703,7 @@ fn row_element<T: 'static>(
                     },
                 );
             }
-            system_row(theme, room.margin, card)
+            system_row(room.margin, 0.0, SEPARATOR_GAP, card)
         }
         ConversationRow::Message(row) => {
             message_row(theme, row, locale, room, weak, on_action, gif_frame)
@@ -2667,16 +2715,25 @@ fn row_element<T: 'static>(
     }
 }
 
-/// Centered system row with the stream's breathing room.
-fn system_row(theme: Theme, margin: f32, chip: impl IntoElement) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .justify_center()
-        .px(px(margin))
-        .pt(px(theme.spacing.s3))
-        .pb(px(theme.spacing.s1))
-        .child(chip)
+/// The space above a date chip row: the stream's top
+/// step for the first row, nothing later, where the
+/// previous bubble's after-space already stands
+/// between the run and the chip, the egui stream
+/// rhythm whole.
+fn date_chip_top_pad(index: usize) -> f32 {
+    if index == 0 {
+        SEPARATOR_GAP
+    } else {
+        0.0
+    }
+}
+
+/// Centered system row: the caller names the space
+/// above and after it, because the egui stream puts
+/// each row's breathing room after the row before
+/// it, never as a fixed pad on every system row.
+fn system_row(margin: f32, top: f32, bottom: f32, chip: impl IntoElement) -> Div {
+    div().w_full().flex().justify_center().px(px(margin)).pt(px(top)).pb(px(bottom)).child(chip)
 }
 
 /// Day separator: the small solid pill of the system family.
@@ -2782,9 +2839,9 @@ fn floating_date_chip(
 
 /// The floating date pill pinned below the header: the
 /// in-flow chip's own surface, centred over the stream
-/// at the system row's top pad under the stream's top
-/// edge, so its top stands that pad below the header's
-/// bottom edge and the pill paints whole. It carries
+/// 12 pt under the stream's top edge, so its top
+/// stands clear of the header's bottom edge and the
+/// pill paints whole. It carries
 /// the chip row's accessibility node under that row's
 /// own id while it stands for the chip, the day's one
 /// representation in the tree.
@@ -2835,7 +2892,7 @@ fn unread_divider_row(theme: Theme, margin: f32, count: u32, locale: Locale) -> 
     let colors = theme.colors;
     let label = a11y::unread_badge_label(count, locale).unwrap_or_default();
     let hairline = || div().flex_1().h(px(1.0)).bg(colors.border.gpui());
-    div().w_full().flex().items_center().px(px(margin)).pt(px(theme.spacing.s3)).child(
+    div().w_full().flex().items_center().px(px(margin)).pb(px(SEPARATOR_GAP)).child(
         div()
             .flex_1()
             .h(px(28.0))
@@ -2945,7 +3002,7 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
         };
         highlights.push((range, highlight));
     }
-    div().w_full().flex().px(px(room.margin)).pt(px(RUN_GAP)).child(
+    div().w_full().flex().px(px(room.margin)).pb(px(RUN_GAP)).child(
         div()
             .relative()
             .max_w(px(bubble_max_width(room.pane_width, 0.0, false)))
@@ -2990,7 +3047,7 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
 /// Typing indicator: an incoming bubble carrying three dots.
 fn typing_row(theme: Theme, margin: f32) -> Div {
     let colors = theme.colors;
-    div().w_full().flex().px(px(margin)).pt(px(RUN_GAP)).pb(px(theme.spacing.s4)).child(
+    div().w_full().flex().px(px(margin)).pb(px(theme.spacing.s4)).child(
         div()
             .px(px(theme.spacing.s3))
             .py(px(theme.spacing.s2_5))
@@ -3178,12 +3235,10 @@ fn album_row<T: 'static>(
         }
     }
 
-    let top = if first.first_in_run { RUN_GAP } else { RUN_TIGHT };
-    let bottom = if items.iter().any(|row| !row.message.reactions.is_empty()) {
-        REACTION_CLEARANCE
-    } else {
-        0.0
-    };
+    // The album card closes its run segment: the run
+    // gap after it either way, reacted or not, the
+    // egui album after-space whole.
+    let bottom = RUN_GAP;
     let line = if first.avatar_column {
         // The avatar disc paints under the run's last
         // bubble; an album is the whole run segment, so
@@ -3198,7 +3253,6 @@ fn album_row<T: 'static>(
         .w_full()
         .flex()
         .px(px(room.margin))
-        .pt(px(top))
         .pb(px(bottom))
         .when(channel_post, |row| row.justify_center())
         .when(outgoing && !channel_post, |row| row.justify_end())
@@ -3403,8 +3457,9 @@ fn message_row<T: 'static>(
         // it, the egui notice rect, never only the
         // centered chip.
         let row = system_row(
-            theme,
             room.margin,
+            0.0,
+            RUN_GAP,
             date_chip(theme, i18n::t("conversation.unsupported", locale)),
         );
         return match room.locate {
@@ -3439,12 +3494,11 @@ fn message_row<T: 'static>(
             }
             _ => card.into_any_element(),
         };
-        return system_row(theme, room.margin, card);
+        return system_row(room.margin, 0.0, RUN_GAP, card);
     }
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
-    let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
-    let bottom = if message.reactions.is_empty() { 0.0 } else { REACTION_CLEARANCE };
+    let bottom = bubble_bottom_gap(row.last_in_run, !message.reactions.is_empty());
 
     // Room the row furniture beside the bubble takes
     // from a capped card: the avatar seat, or the
@@ -3477,7 +3531,6 @@ fn message_row<T: 'static>(
         .w_full()
         .flex()
         .px(px(room.margin))
-        .pt(px(top))
         .pb(px(bottom))
         .when(row.channel_post, |row| row.justify_center())
         .when(outgoing && !row.channel_post, |row| row.justify_end())
@@ -6244,7 +6297,12 @@ mod tests {
             ConversationRow::DateChip("Today".to_owned()),
             ConversationRow::UnreadDivider(2),
         ];
-        let pad = Theme::dark().spacing.s3;
+        // The first chip row carries the stream's top
+        // step; a later chip row carries none, the
+        // previous bubble's after-space stands there.
+        let pad = date_chip_top_pad(0);
+        assert_eq!(pad, SEPARATOR_GAP);
+        assert_eq!(date_chip_top_pad(2), 0.0);
         // Chip row on top, offset inside its pad: the
         // in-flow pill is whole, no floating duplicate.
         assert_eq!(floating_date_label(&rows, 0, 0.0, pad), None);
@@ -6254,7 +6312,7 @@ mod tests {
         assert_eq!(floating_date_label(&rows, 0, pad + 1.0, pad), Some("Yesterday"));
         // A later row on top carries its most recent day.
         assert_eq!(floating_date_label(&rows, 1, 0.0, pad), Some("Yesterday"));
-        assert_eq!(floating_date_label(&rows, 2, 0.0, pad), None);
+        assert_eq!(floating_date_label(&rows, 2, 0.0, date_chip_top_pad(2)), None);
         assert_eq!(floating_date_label(&rows, 3, 0.0, pad), Some("Today"));
         // A stale index clamps; empty or non-finite
         // scroll state shows nothing.
@@ -6272,19 +6330,19 @@ mod tests {
             ConversationRow::UnreadDivider(2),
         ];
         let theme = Theme::dark();
-        let pad = theme.spacing.s3;
+        let pad = date_chip_top_pad(0);
         let chip_height = system_chip_height(theme);
-        // The chip row is 46 pt: the 12 pt top pad, the
-        // 30 pt chip, the 4 pt bottom pad. The floating
-        // pill spans 12..42 under the stream's top edge,
-        // and the in-flow chip's bottom edge sits at
-        // 42 minus the scroll offset, so without
-        // suppression the same day would paint twice for
-        // every offset in 12..42.
-        assert_eq!(pad, 12.0);
+        // The first chip row is 46 pt: the 8 pt top
+        // step, the 30 pt chip, the 8 pt after-space.
+        // The floating pill spans 12..42 under the
+        // stream's top edge, and the in-flow chip's
+        // bottom edge sits at 38 minus the scroll
+        // offset, so without suppression the same day
+        // would paint twice for every offset in 8..38.
+        assert_eq!(pad, 8.0);
         assert_eq!(chip_height, 30.0);
-        assert_eq!(pad + chip_height + theme.spacing.s1, 46.0);
-        assert_eq!(pad + chip_height, 42.0);
+        assert_eq!(pad + chip_height + SEPARATOR_GAP, 46.0);
+        assert_eq!(pad + chip_height, 38.0);
         // Painted pills for one chip row under the render
         // rule: the floating pill when the state stands,
         // plus the in-flow chip unless the state names
@@ -6305,12 +6363,12 @@ mod tests {
         // Inside the window the floating pill stands for
         // row 0 while that chip would still be partly
         // visible in flow, down to its bottom edge flush
-        // with the stream's top edge at offset 42. The
+        // with the stream's top edge at offset 38. The
         // state names row 0, so its in-flow paint is the
         // empty spacer and exactly one pill paints. The
         // spacer carries the chip height inside the same
         // system row pads, keeping the row at 46 pt.
-        for offset in [pad + 0.5, 27.0, 41.5, 42.0] {
+        for offset in [pad + 0.5, 27.0, 37.5, 38.0] {
             assert!(pad + chip_height - offset >= 0.0);
             let state = floating_date_chip(&rows, 0, offset, pad);
             assert_eq!(state, Some((0, "Yesterday")));
@@ -6322,14 +6380,14 @@ mod tests {
         assert_eq!(state, Some((0, "Yesterday")));
         assert_eq!(painted(state, 0), 1);
         // The next day's chip then stands whole in flow
-        // with no floating pill, and past its own pad the
-        // floating pill stands for that exact row.
-        for offset in [0.0, pad] {
-            let state = floating_date_chip(&rows, 2, offset, pad);
-            assert_eq!(state, None);
-            assert_eq!(painted(state, 2), 1);
-        }
-        let state = floating_date_chip(&rows, 2, pad + 0.5, pad);
+        // with no floating pill; it carries no top pad
+        // of its own, so any scroll into its row hands
+        // the day to the floating pill for that row.
+        let later_pad = date_chip_top_pad(2);
+        let state = floating_date_chip(&rows, 2, 0.0, later_pad);
+        assert_eq!(state, None);
+        assert_eq!(painted(state, 2), 1);
+        let state = floating_date_chip(&rows, 2, later_pad + 0.5, later_pad);
         assert_eq!(state, Some((2, "Today")));
         assert_eq!(painted(state, 2), 1);
     }
@@ -6358,18 +6416,17 @@ mod tests {
             ConversationRow::DateChip("Today".to_owned()),
             ConversationRow::UnreadDivider(2),
         ];
-        let pad = Theme::dark().spacing.s3;
+        let pad = date_chip_top_pad(0);
         for (top, offset, chip_ix) in [
             (0, 0.0, 0),
             (0, pad, 0),
             (0, pad + 0.5, 0),
             (1, 0.0, 0),
             (2, 0.0, 2),
-            (2, pad, 2),
-            (2, pad + 0.5, 2),
+            (2, 0.5, 2),
             (3, 0.0, 2),
         ] {
-            let state = floating_date_chip(&rows, top, offset, pad);
+            let state = floating_date_chip(&rows, top, offset, date_chip_top_pad(top));
             let floating_node = state.map(|(ix, _label)| ix);
             let in_flow_node = (floating_node != Some(chip_ix)).then_some(chip_ix);
             let representations =
@@ -6518,6 +6575,7 @@ mod tests {
             MessageRow {
                 message,
                 first_in_run: true,
+                last_in_run: true,
                 sender_name: None,
                 sender_color_slot: None,
                 avatar_column: false,
@@ -7048,6 +7106,17 @@ mod tests {
         // one run after the first of them.
         let firsts: Vec<bool> = bubbles.iter().map(|row| row.first_in_run).collect();
         assert_eq!(firsts, vec![true, true, true, false, false, false]);
+        // The after-space reads the run's last bubble:
+        // run closers and the reacted bubble keep the
+        // 12 pt gap, the run's middle bubbles the 2 pt
+        // step, never both spaces stacked.
+        let lasts: Vec<bool> = bubbles.iter().map(|row| row.last_in_run).collect();
+        assert_eq!(lasts, vec![true, true, false, false, false, true]);
+        let gaps: Vec<f32> = bubbles
+            .iter()
+            .map(|row| bubble_bottom_gap(row.last_in_run, !row.message.reactions.is_empty()))
+            .collect();
+        assert_eq!(gaps, vec![12.0, 12.0, 12.0, 2.0, 2.0, 12.0]);
         assert!(bubbles[1].message.starred);
         assert_eq!(
             bubbles[2].message.reactions,
@@ -7448,13 +7517,18 @@ mod tests {
 
     #[test]
     fn stream_margin_follows_the_pane_width_clamp() {
-        // Phone single-pane and drawer-narrowed panes keep a
-        // small margin instead of the desktop 63.
-        assert!((stream_margin_for_width(360.0) - 19.8).abs() < 0.01);
+        // The egui side margin whole: a phone-width pane
+        // under 480 pt keeps the fixed 10 pt inset (the
+        // 7 pt tail still lands inside the pane), wider
+        // panes take 5.5 percent clamped into 14..=72.
+        assert_eq!(stream_margin_for_width(360.0), 10.0);
+        assert_eq!(stream_margin_for_width(479.0), 10.0);
+        assert!((stream_margin_for_width(480.0) - 26.4).abs() < 0.01);
         assert!((stream_margin_for_width(936.0) - 51.48).abs() < 0.01);
-        assert_eq!(stream_margin_for_width(200.0), 14.0);
+        assert_eq!(stream_margin_for_width(200.0), 10.0);
         assert_eq!(stream_margin_for_width(2000.0), 72.0);
         assert_eq!(stream_margin_for_width(f32::NAN), STREAM_MARGIN);
+        assert!(stream_margin_for_width(360.0) > TAIL_REACH);
     }
 
     #[test]
