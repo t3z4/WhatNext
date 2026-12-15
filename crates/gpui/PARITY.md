@@ -26631,3 +26631,12 @@ beside the guarded share fraction; it
 now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 photo stroke lane
+
+Photo gap: a stray stroke rect or
+radius painted infinite beside the
+guarded preview geometry; the radius
+now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
