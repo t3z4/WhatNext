@@ -815,20 +815,14 @@ impl ScrollMetrics {
     /// and elapsed time the caller measured.
     #[must_use]
     pub fn fps(self) -> f32 {
-        if self.elapsed.is_zero() {
-            0.0
-        } else {
-            self.frames.samples as f32 / self.elapsed.as_secs_f32()
-        }
+        let rate = self.frames.samples as f32 / self.elapsed.as_secs_f32();
+        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate }
     }
 
     #[must_use]
     pub fn px_per_second(self) -> f32 {
-        if self.elapsed.is_zero() {
-            0.0
-        } else {
-            self.distance_px / self.elapsed.as_secs_f32()
-        }
+        let rate = self.distance_px / self.elapsed.as_secs_f32();
+        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate }
     }
 
     /// The scroll verdict is the frame budget verdict, plus
