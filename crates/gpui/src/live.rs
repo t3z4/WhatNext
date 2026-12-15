@@ -16069,6 +16069,13 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_messages(&self, query: &str) -> Vec<SearchHit> {
+        // This read takes `&self`, so it cannot poll:
+        // a `LoggedOut` still queued on the event
+        // channel settles only at the next poll, and
+        // until then this read answers the standing
+        // session whole, archive leg included. The
+        // shell polls once per frame, so the window
+        // is one frame; the queued-legs test locks it.
         // Between log-out and the relink the search
         // read answers empty, the starred read's
         // rule: the archive rows and the session
@@ -16118,6 +16125,10 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_failure(&self) -> Option<String> {
+        // Like the search read this takes `&self` and
+        // cannot poll, so a queued `LoggedOut` leaves
+        // the filed failure standing until the next
+        // poll settles it.
         // No archive read stands behind the latch,
         // so a failure the ended session filed
         // paints nothing there; the reset clears
@@ -16134,6 +16145,10 @@ impl BackendPort for LiveBackend {
     }
 
     fn starred_messages(&self) -> Vec<SearchHit> {
+        // Like the search read this takes `&self` and
+        // cannot poll, so a queued `LoggedOut` leaves
+        // the standing stars readable until the next
+        // poll settles it.
         // Between log-out and the relink the starred
         // read answers empty, the page read's rule:
         // the archive rows name the ended account,
@@ -16335,6 +16350,10 @@ impl BackendPort for LiveBackend {
     }
 
     fn broadcast_lists(&self) -> Vec<BroadcastListInfo> {
+        // Like the search read this takes `&self` and
+        // cannot poll, so a queued `LoggedOut` leaves
+        // the standing lists readable until the next
+        // poll settles it.
         // Behind the log-out latch the read answers
         // empty, the starred read's rule: the reset
         // dropped the ended account's roster, but a
@@ -36803,6 +36822,129 @@ mod tests {
         );
     }
 
+    /// The shared reads take `&self` and cannot poll,
+    /// so a `LoggedOut` still queued on the event
+    /// channel settles only at the next poll: until
+    /// then the search, day, starred and broadcast
+    /// reads answer the standing session whole and
+    /// the filed search failure stands, exactly as
+    /// if the log-out had not landed yet. The poll
+    /// settles it whole: the latch stands, every
+    /// read answers empty with no archive leg run,
+    /// the failure clears and no minted id survives
+    /// the reset. The shell polls once per frame,
+    /// so the queued window is one frame; this test
+    /// locks that boundary as it stands.
+    #[test]
+    fn shared_reads_answer_whole_until_a_queued_logged_out_polls_in() {
+        let search_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let day_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let starred_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let search_sink = search_calls.clone();
+        let day_sink = day_calls.clone();
+        let starred_sink = starred_calls.clone();
+        let hit = ArchiveHit {
+            chat_jid: DM.to_owned(),
+            message_id: "hit1".to_owned(),
+            sender: "Sarah Miller".to_owned(),
+            sender_jid: None,
+            body: "kept forever".to_owned(),
+            timestamp: 1_700_000_300,
+            from_me: false,
+        };
+        let search_hit = hit.clone();
+        let access = ArchiveAccess {
+            search: Arc::new(move |query, _limit| {
+                search_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if query == "locked" {
+                    Err("archive is locked".to_owned())
+                } else {
+                    Ok(vec![search_hit.clone()])
+                }
+            }),
+            day: Arc::new(move |_start, _end, _limit| {
+                day_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(vec![hit.clone()])
+            }),
+            starred: Arc::new(move || {
+                starred_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(vec![(
+                    LiveMessage::text(
+                        "star1",
+                        DM,
+                        Some("Sarah Miller".to_owned()),
+                        "kept forever",
+                        1_700_000_300,
+                        false,
+                    ),
+                    8,
+                )])
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, evt_tx) = manual_with_events();
+        let mut live = live.with_archive(access);
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "1234567890@broadcast",
+            "Family list",
+            LiveChatKind::Broadcast,
+            1_700_000_000,
+        )));
+        live.drain_events();
+        assert!(live.search_messages("locked").is_empty());
+        assert_eq!(live.search_failure().as_deref(), Some("archive is locked"));
+        // The log-out lands on the channel only. No
+        // shared read polls it in, so each one still
+        // answers the standing session whole.
+        evt_tx.send(WireEvent::LoggedOut).unwrap();
+        assert!(!live.logged_out, "the log-out stands queued, not settled");
+        assert_eq!(
+            live.search_failure().as_deref(),
+            Some("archive is locked"),
+            "the filed failure stands while the log-out queues"
+        );
+        let hits = live.search_messages("kept");
+        assert_eq!(hits.len(), 1, "the queued search read stands whole");
+        let day = hits[0].message.sent_at.div_euclid(24 * 60);
+        assert_eq!(live.search_messages_on("", Some(day)).len(), 1, "the queued day read stands");
+        assert_eq!(live.starred_messages().len(), 1, "the queued starred read stands");
+        assert_eq!(live.broadcast_lists().len(), 1, "the queued broadcast read stands");
+        assert!(!live.logged_out, "no shared read settled the queued log-out");
+        assert!(live.pending.is_empty(), "no shared read announced the queued log-out");
+        assert!(live.search_messages("locked").is_empty());
+        assert_eq!(
+            live.search_failure().as_deref(),
+            Some("archive is locked"),
+            "a failure files whole while the log-out queues"
+        );
+        assert_eq!(search_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(day_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(starred_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The next poll settles the queued log-out
+        // whole, and every shared read stands down
+        // behind the latch with no archive leg run.
+        let events = live.drain_events();
+        assert!(matches!(events.last(), Some(PortEvent::LoggedOut)), "{events:?}");
+        assert!(live.logged_out, "the poll settled the queued log-out");
+        assert!(live.search_messages("kept").is_empty(), "no search hit after the poll");
+        assert!(live.search_messages_on("", Some(day)).is_empty(), "no day hit after the poll");
+        assert!(live.starred_messages().is_empty(), "no star after the poll");
+        assert!(live.broadcast_lists().is_empty(), "no broadcast list after the poll");
+        assert_eq!(live.search_failure(), None, "no stale failure after the poll");
+        assert_eq!(search_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(day_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(starred_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(live.ids().chats.is_empty(), "no queued-read chat id survives the reset");
+        assert!(live.ids().messages.is_empty(), "no queued-read message id survives the reset");
+    }
+
     #[test]
     fn a_jump_pages_the_whole_archive_in_without_notifying() {
         let (mut live, _cmd_rx, chat_id) = seeded();
@@ -38468,15 +38610,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Between log-out and the relink a stale storage
-    /// clear refuses and deletes nothing: the confirm
-    /// behind it named the ended account's page, and
-    /// the shared media folders hold the next
-    /// session's files as much as the ended one's.
-    /// The report beside it only measures, so it
-    /// stands read-only behind the latch and its
-    /// figures do not move. The relinked session
-    /// clears each leg whole.
     /// Before the first Connected no log-out latch
     /// stands, so each storage clear leg deletes
     /// its whole shared folder, the restart rule:
@@ -38521,6 +38654,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Between log-out and the relink a stale storage
+    /// clear refuses and deletes nothing: the confirm
+    /// behind it named the ended account's page, and
+    /// the shared media folders hold the next
+    /// session's files as much as the ended one's.
+    /// The report beside it only measures, so it
+    /// stands read-only behind the latch and its
+    /// figures do not move. The relinked session
+    /// clears each leg whole.
     #[test]
     fn storage_clears_after_logged_out_delete_nothing_and_relink_clears() {
         let (live, _cmd_rx) = manual();
