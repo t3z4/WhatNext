@@ -326,12 +326,16 @@ pub fn inspector_log_lines(
 /// (0, 0): no frames measured yet.
 #[must_use]
 pub fn frame_stats(frames: &[f32]) -> (f32, f32) {
-    if frames.is_empty() {
+    // Only measured frames count: a non-finite or
+    // non-positive sample is no measurement, and one
+    // stray value must not poison the mean or the p95.
+    let mut sorted: Vec<f32> =
+        frames.iter().copied().filter(|frame| frame.is_finite() && *frame > 0.0).collect();
+    if sorted.is_empty() {
         return (0.0, 0.0);
     }
-    let mean = frames.iter().sum::<f32>() / frames.len() as f32;
+    let mean = sorted.iter().sum::<f32>() / sorted.len() as f32;
     let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
-    let mut sorted = frames.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let idx = ((sorted.len() as f32 * 0.95).ceil() as usize).saturating_sub(1);
     (fps, sorted[idx.min(sorted.len() - 1)])
@@ -697,6 +701,8 @@ mod tests {
         assert_eq!(lines[2], "backend events 2.5/s \u{b7} queued 3");
         assert_eq!(format_bytes(512), "512 B");
         assert_eq!(frame_stats(&[]), (0.0, 0.0));
+        assert_eq!(frame_stats(&[f32::NAN, f32::INFINITY, -1.0, 0.0]), (0.0, 0.0));
+        assert_eq!(frame_stats(&[10.0, f32::NAN]), (100.0, 10.0));
         // The VmRSS parse reads kB into bytes and refuses
         // a status text without the line.
         assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
