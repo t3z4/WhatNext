@@ -528,6 +528,9 @@ pub fn render_primary<T: 'static>(
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> AnyElement {
     let colors = theme.colors;
+    // A stray pill width rests finite instead of
+    // painting the action without bound.
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
     let fill = if ready {
         colors.accent
     } else if theme.is_dark() {
