@@ -4500,7 +4500,7 @@ fn group_invite_body<T: 'static>(
 /// the native code carries.
 fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
     const SIDE: f32 = 208.0;
-    let modules = matrix.width + 8;
+    let modules = matrix.width.saturating_add(8).max(1);
     let cell = SIDE / modules as f32;
     let ink = crate::theme::Color::opaque(0x19_3234);
     let mut rows = div().flex().flex_col().size(px(SIDE)).pt(px(cell * 4.0));
@@ -4512,7 +4512,7 @@ fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
                 line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
             }
             line = line.child(div().w(px(cell * length as f32)).h(px(cell)).bg(ink.gpui()));
-            cursor = start + length;
+            cursor = start.saturating_add(length);
         }
         rows = rows.child(line);
     }
