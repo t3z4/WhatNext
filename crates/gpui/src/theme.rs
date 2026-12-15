@@ -1023,7 +1023,9 @@ impl Theme {
 /// that pass token fields around as `f32`.
 #[must_use]
 pub fn px_of(value: f32) -> Pixels {
-    px(value)
+    // A stray token rests finite instead of painting
+    // at NaN or unbounded geometry.
+    px(if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { 0.0 })
 }
 
 #[cfg(test)]
