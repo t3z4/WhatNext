@@ -2758,6 +2758,11 @@ fn date_chip_top_pad(index: usize) -> f32 {
 /// each row's breathing room after the row before
 /// it, never as a fixed pad on every system row.
 fn system_row(margin: f32, top: f32, bottom: f32, chip: impl IntoElement) -> Div {
+    // Stray row measures rest finite instead of
+    // padding the chip without bound.
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
+    let top = if top.is_finite() { top.clamp(0.0, 16_384.0) } else { 0.0 };
+    let bottom = if bottom.is_finite() { bottom.clamp(0.0, 16_384.0) } else { 0.0 };
     div().w_full().flex().justify_center().px(px(margin)).pt(px(top)).pb(px(bottom)).child(chip)
 }
 
