@@ -534,7 +534,20 @@ fn timeline_json() -> String {
 /// that torn text, or no crash member at all when it
 /// cannot even be read, would hide the older report the
 /// bug center still lists behind a dialog that promises
-/// the latest one.
+/// the latest one. The member is the parsed report
+/// scrubbed and serialized again, never the file text
+/// whole: a crash file is not trusted as already
+/// redacted just because it stands on disk (an older
+/// build, a panic hook that could not name the home
+/// directory, a file placed by hand), the core
+/// `read_from` rule, and the raw text would also carry
+/// any field outside the report format into a bundle
+/// the dialog offers for sharing. Every string field
+/// takes the display scrub the bug center's copy and
+/// report actions already run, so the home prefix,
+/// secret shapes and phone-like runs leave here the
+/// same way they leave there; the bundle builder's
+/// secret scrub then runs over the result as before.
 fn latest_crash_report(dir: &Path) -> Option<String> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
@@ -551,8 +564,17 @@ fn latest_crash_report(dir: &Path) -> Option<String> {
     files.sort();
     files.iter().rev().find_map(|path| {
         let text = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str::<core::crash::CrashReport>(&text).ok()?;
-        Some(text)
+        let mut report = serde_json::from_str::<core::crash::CrashReport>(&text).ok()?;
+        let scrub = core::crash::scrub_for_display;
+        report.app_version = scrub(&report.app_version);
+        report.os = scrub(&report.os);
+        report.arch = scrub(&report.arch);
+        report.panic_message = scrub(&report.panic_message);
+        report.location = report.location.as_deref().map(scrub);
+        report.backtrace = scrub(&report.backtrace);
+        report.thread = report.thread.as_deref().map(scrub);
+        report.subsystem = report.subsystem.as_deref().map(scrub);
+        serde_json::to_string_pretty(&report).ok()
     })
 }
 
@@ -974,20 +996,53 @@ mod tests {
         assert_eq!(latest_crash_report(&dir), None);
         // The newest report wins over the older one and
         // over both marker spellings, which sort after it.
+        // The pick is the parsed report serialized again,
+        // so the checks read its fields, not the file text.
+        let picked = |dir: &Path| {
+            serde_json::from_str::<core::crash::CrashReport>(
+                &latest_crash_report(dir).expect("a report stands"),
+            )
+            .unwrap()
+        };
         let older = crash_json("older crash", 100);
         let newest = crash_json("newest crash", 200);
         std::fs::write(dir.join("crash-100-1-0.json"), &older).unwrap();
         std::fs::write(dir.join("crash-200-1-0.json"), &newest).unwrap();
-        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        assert_eq!(picked(&dir).panic_message, "newest crash");
+        assert_eq!(picked(&dir).timestamp_unix, 200);
         // A torn newest file, the crash writer dying
         // mid-write, and an unreadable one after it both
         // fall back to the newest report that still
         // parses, the bug center rule, instead of
         // bundling torn text or no crash at all.
         std::fs::write(dir.join("crash-300-1-0.json"), "{\"app_version\":").unwrap();
-        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        assert_eq!(picked(&dir).panic_message, "newest crash");
         std::fs::write(dir.join("crash-400-1-0.json"), [0xff, 0xfe]).unwrap();
-        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        assert_eq!(picked(&dir).panic_message, "newest crash");
+        // A report file is not trusted as already
+        // redacted: a secret shape in a known field is
+        // scrubbed on the way into the bundle and a field
+        // outside the report format never rides it, where
+        // the raw file text would have carried both into
+        // a bundle offered for sharing.
+        let planted = serde_json::json!({
+            "app_version": "test",
+            "os": "linux",
+            "arch": "x86_64",
+            "timestamp_unix": 500,
+            "panic_message": "boom sk-plantedsecret42",
+            "location": null,
+            "backtrace": "frame one",
+            "chat_body": "private words",
+        })
+        .to_string();
+        std::fs::write(dir.join("crash-500-1-0.json"), &planted).unwrap();
+        let bundled = latest_crash_report(&dir).expect("a report stands");
+        assert!(!bundled.contains("plantedsecret42"), "the secret is scrubbed");
+        assert!(bundled.contains("sk-***"), "the scrub leaves its marker");
+        assert!(!bundled.contains("private words"), "no unknown field rides");
+        assert!(!bundled.contains("chat_body"), "no unknown field rides");
+        assert_eq!(picked(&dir).timestamp_unix, 500);
         // A missing folder reads as no report, never an error.
         assert_eq!(latest_crash_report(&dir.join("missing")), None);
         let _ = std::fs::remove_dir_all(&dir);

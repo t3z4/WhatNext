@@ -23818,3 +23818,35 @@ Windows and macOS all stand unproven; the Windows
 safety rests on the rename sequence never targeting an
 existing entry, not on a Windows run. The parity map
 items stand unchecked; this lane claims no 1:1 surface.
+
+## Diagnostics crash bundle lane
+
+Audit over base `c199a8ee`: the diagnostic bundle in
+`diagnostics.rs` already picked the newest crash report
+that still parses, past the dismissal marker and any
+torn file, but it bundled that file's raw text whole.
+A crash file is not trusted as already redacted just
+because it stands on disk, the core `read_from` rule
+the bug center reads by: an older build, a panic hook
+that could not name the home directory, or a file
+placed by hand can carry the home prefix, a secret
+shape or a phone-like run the writer never scrubbed,
+and the raw text also carried any field outside the
+report format into a bundle the export dialog offers
+for sharing, where the bundle builder's secret scrub
+alone never redacts the home prefix. The bundle member
+is now the parsed report with every string field run
+through the display scrub the bug center copy and
+report actions already use, serialized again, so
+unknown fields drop and the known fields leave
+redacted the same way they leave there. The crash
+pick test now reads the picked fields instead of the
+file text and locks the planted secret scrub and the
+unknown field refusal beside the marker and torn file
+fallbacks. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+test, a real crash file through a real export, a real
+GPU window, and Windows and macOS all stand unproven.
+The parity map items stand unchecked; this lane claims
+no 1:1 surface.
