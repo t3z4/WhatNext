@@ -155,7 +155,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                 cur_start = i;
             }
             cur.push('\\');
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'$' {
@@ -184,7 +184,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                     cur_start = i;
                 }
                 cur.push('$');
-                i += 1;
+                i = i.saturating_add(1);
                 continue;
             }
             let rest = &text[i + 1..];
@@ -202,7 +202,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                 cur_start = i;
             }
             cur.push('$');
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         // Ordinary character: copy one full UTF-8 char.
