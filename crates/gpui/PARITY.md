@@ -27820,3 +27820,9 @@ clippy, check or capture ran.
 Huge finite or stray business row count measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 32 icons cursor position lane
+
+Huge finite or stray icons cursor position measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

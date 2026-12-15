@@ -1228,7 +1228,7 @@ impl PathCursor<'_> {
         while self.pos < self.bytes.len()
             && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\n' | b'\r' | b',')
         {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
         }
     }
 
@@ -1241,18 +1241,18 @@ impl PathCursor<'_> {
         self.skip_separators();
         let start = self.pos;
         if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
         }
         let mut digits = false;
         while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
             digits = true;
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
         }
         if self.bytes.get(self.pos) == Some(&b'.') {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
             while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
                 digits = true;
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
             }
         }
         if !digits {
@@ -1262,12 +1262,12 @@ impl PathCursor<'_> {
         if matches!(self.bytes.get(self.pos), Some(b'e' | b'E')) {
             let mut probe = self.pos + 1;
             if matches!(self.bytes.get(probe), Some(b'+' | b'-')) {
-                probe += 1;
+                probe = probe.saturating_add(1);
             }
             if self.bytes.get(probe).is_some_and(u8::is_ascii_digit) {
                 self.pos = probe;
                 while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
-                    self.pos += 1;
+                    self.pos = self.pos.saturating_add(1);
                 }
             }
         }
@@ -1278,11 +1278,11 @@ impl PathCursor<'_> {
         self.skip_separators();
         match self.bytes.get(self.pos) {
             Some(b'0') => {
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 Some(false)
             }
             Some(b'1') => {
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 Some(true)
             }
             _ => None,
@@ -1307,7 +1307,7 @@ fn parse_path(data: &str) -> Option<Vec<Seg>> {
     loop {
         if let Some(next) = cursor.peek_command() {
             command = next;
-            cursor.pos += 1;
+            cursor.pos = cursor.pos.saturating_add(1);
             if matches!(command, b'Z' | b'z') {
                 segs.push(Seg::Close);
                 cx = start_x;
