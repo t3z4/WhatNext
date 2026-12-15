@@ -129,6 +129,21 @@ impl Color {
         0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
     }
 
+    /// The readable ink on this fill: black or white,
+    /// whichever computes to the higher WCAG contrast
+    /// against it (`core::theme::on_color`).
+    #[must_use]
+    pub fn on_color(self) -> Self {
+        let luminance = self.relative_luminance();
+        let on_black = (luminance + 0.05) / 0.05;
+        let on_white = 1.05 / (luminance + 0.05);
+        if on_black >= on_white {
+            Self::opaque(0x00_0000)
+        } else {
+            Self::opaque(0xff_ffff)
+        }
+    }
+
     /// The hover step for a filled control: 12 percent toward
     /// white when the fill is dark, 12 percent toward black
     /// when it is light (`core::theme::hover_step`). One
@@ -293,6 +308,18 @@ pub struct Colors {
 }
 
 impl Colors {
+    /// The muted unread-badge pair: the badge fill pulled
+    /// most of the way toward the faint ink, with its
+    /// on-colour computed so the count stays readable in
+    /// both schemes (ui-kit `muted_badge`, the egui chat
+    /// row's grey variant). Derived from the standing
+    /// badge token, so a custom accent greys the same way.
+    #[must_use]
+    pub fn muted_badge(self) -> (Color, Color) {
+        let fill = self.badge_bg.mix(self.text_faint, 0.58);
+        (fill, fill.on_color())
+    }
+
     /// Menu row hover wash: the popup surface mixed toward the
     /// search rung, ui-kit's `menu_wash_fill` at full hover.
     #[must_use]
@@ -1007,6 +1034,24 @@ mod tests {
         assert_eq!(t.colors.bg_tile_alt.hex, 0xf0_f2f5);
         assert_eq!(t.colors.danger.hex, 0xea_0038);
         assert_eq!(t.colors.modal_backdrop.alpha, 128);
+    }
+
+    #[test]
+    fn muted_badge_greys_the_badge_fill_like_ui_kit() {
+        // ui-kit `muted_badge`: badge_bg mixed 58 percent
+        // toward text_faint, ink the fill's on-colour. Dark
+        // stands on the measured accent badge (#21C063 over
+        // the #161717 panel), light on the native bright
+        // green badge; neither wears the raw faint ink as
+        // its fill nor the panel as its text.
+        let dark = Theme::dark().colors;
+        assert_eq!(dark.badge_bg, dark.accent);
+        assert_eq!(dark.muted_badge(), (Color::opaque(0x61_a47d), Color::opaque(0x00_0000)));
+        let light = Theme::light().colors;
+        assert_eq!(light.muted_badge(), (Color::opaque(0x4b_9e76), Color::opaque(0x00_0000)));
+        // The on-colour rule itself, both poles.
+        assert_eq!(dark.bg_panel.on_color(), Color::opaque(0xff_ffff));
+        assert_eq!(light.bg_panel.on_color(), Color::opaque(0x00_0000));
     }
 
     #[test]

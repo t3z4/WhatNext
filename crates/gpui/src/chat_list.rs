@@ -97,6 +97,16 @@ pub const ENTRY_ROW_H: f32 = 44.0;
 pub const CHIP_H: f32 = 28.0;
 /// Unread badge height and minimum width (ui-kit `BADGE_HEIGHT`).
 pub const BADGE_H: f32 = 20.0;
+/// Muted bell glyph size: the egui row draws `BellOff` at
+/// the icon grid's row step beside the timestamp.
+const MUTE_BELL_SIZE: f32 = icons::SIZE_ROW;
+/// Pin glyph size: the egui row draws `Pin` at the icon
+/// grid's badge step, resting (unfilled), in the faint ink.
+const PIN_GLYPH_SIZE: f32 = icons::SIZE_BADGE;
+/// Delivery tick glyph size: the egui row shares the
+/// bubble meta glyph size, the icon grid's row step, for
+/// the ticks and the sending clock alike.
+const TICK_GLYPH_SIZE: f32 = icons::SIZE_ROW;
 /// Header action disc diameter (new chat, kebab).
 const HEADER_DISC: f32 = 40.0;
 /// Archived back disc diameter: the egui filtered back
@@ -1929,7 +1939,7 @@ fn time_cluster(theme: Theme, row: &RowData) -> Div {
                 .child(row.time.clone()),
         )
         .when(row.muted, |line| {
-            line.child(icons::element_resting(Icon::BellOff, icons::SIZE_BADGE, colors.text_faint))
+            line.child(icons::element_resting(Icon::BellOff, MUTE_BELL_SIZE, colors.text_faint))
         })
 }
 
@@ -2053,8 +2063,8 @@ fn snippet_line<T: 'static>(
             .child(preview_text(theme, draft.clone(), ""));
     } else {
         if let Some((icon, read)) = row.ticks {
-            let ink = if read { colors.tick_read } else { colors.text_faint };
-            line = line.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
+            let ink = tick_ink(theme, read);
+            line = line.child(icons::element_resting(icon, TICK_GLYPH_SIZE, ink));
         }
         // Label tags lead the snippet line (up to two, in
         // name order), ahead of the preview, which
@@ -2151,7 +2161,7 @@ fn snippet_line<T: 'static>(
     // row, risen to the title line on a parent-line row, so
     // the snippet keeps the full width there.
     if row.pinned {
-        line = line.child(icons::element_selected(Icon::Pin, icons::SIZE_BADGE, colors.text_faint));
+        line = line.child(icons::element_resting(Icon::Pin, PIN_GLYPH_SIZE, colors.text_faint));
     }
     if row.parent.is_none() && (row.mentioned || row.unread > 0) {
         line = line.child(badge_stack(theme, row));
@@ -2222,15 +2232,30 @@ fn mention_badge(theme: Theme) -> Div {
         .child("@")
 }
 
+/// The tick ink: the read token once read, the faint ink
+/// while sending, sent or delivered, the egui row rule.
+fn tick_ink(theme: Theme, read: bool) -> Color {
+    if read {
+        theme.colors.tick_read
+    } else {
+        theme.colors.text_faint
+    }
+}
+
+/// The unread badge pair: the badge tokens standing, the
+/// muted derivation (ui-kit `muted_badge`) on a muted chat.
+fn unread_badge_colors(theme: Theme, muted: bool) -> (Color, Color) {
+    if muted {
+        theme.colors.muted_badge()
+    } else {
+        (theme.colors.badge_bg, theme.colors.badge_text)
+    }
+}
+
 /// The unread count pill. Muted chats wear the grey variant:
 /// the count is still there, it just does not shout.
 fn unread_badge(theme: Theme, row: &RowData) -> Div {
-    let colors = theme.colors;
-    let (fill, ink) = if row.muted {
-        (colors.text_faint, colors.bg_panel)
-    } else {
-        (colors.badge_bg, colors.badge_text)
-    };
+    let (fill, ink) = unread_badge_colors(theme, row.muted);
     div()
         .h(px(BADGE_H))
         .min_w(px(BADGE_H))
@@ -3246,6 +3271,45 @@ mod tests {
         assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::Groups)), Icon::Group);
         assert_eq!(empty_icon(&EmptyKind::Label("Work".to_owned())), Icon::Chat);
         assert_eq!(empty_icon(&EmptyKind::Archived), Icon::Archive);
+    }
+
+    #[test]
+    fn row_meta_glyphs_and_badge_wear_the_native_tokens() {
+        // The egui row measures whole: the unread pill at
+        // the badge family's 20 pt height and minimum
+        // width, the muted bell and the delivery ticks at
+        // the icon grid's 16 pt row step, the pin at its
+        // 12 pt badge step.
+        assert_eq!(BADGE_H, 20.0);
+        assert_eq!(MUTE_BELL_SIZE, icons::SIZE_ROW);
+        assert_eq!(TICK_GLYPH_SIZE, icons::SIZE_ROW);
+        assert_eq!(PIN_GLYPH_SIZE, icons::SIZE_BADGE);
+        let dark = Theme::dark();
+        // Standing badge: the measured accent fill and its
+        // on-accent ink; muted, the ui-kit grey derivation.
+        assert_eq!(dark.colors.accent.hex, 0x21_c063);
+        assert_eq!(dark.colors.bg_panel.hex, 0x16_1717);
+        assert_eq!(dark.colors.bg_app.hex, 0x1d_1f1f);
+        assert_eq!(dark.colors.bubble_out.hex, 0x14_4d37);
+        assert_eq!(dark.colors.chip_active.hex, 0x10_3529);
+        assert_eq!(
+            unread_badge_colors(dark, false),
+            (Color::opaque(0x21_c063), Color::opaque(0x0a_1014))
+        );
+        assert_eq!(
+            unread_badge_colors(dark, true),
+            (Color::opaque(0x61_a47d), Color::opaque(0x00_0000))
+        );
+        assert_eq!(
+            unread_badge_colors(Theme::light(), true),
+            (Color::opaque(0x4b_9e76), Color::opaque(0x00_0000))
+        );
+        // Ticks: read blue once read, faint before that, in
+        // both schemes.
+        assert_eq!(tick_ink(dark, true).hex, 0x53_bdeb);
+        assert_eq!(tick_ink(dark, false), dark.colors.text_faint);
+        assert_eq!(tick_ink(Theme::light(), true).hex, 0x00_7bfc);
+        assert_eq!(tick_ink(Theme::light(), false), Theme::light().colors.text_faint);
     }
 
     #[test]
