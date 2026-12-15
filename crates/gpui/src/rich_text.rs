@@ -322,7 +322,7 @@ pub(crate) fn parse_cached(body: &str, spans: &[MentionSpan]) -> Rc<Parsed> {
     let key = hasher.finish();
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        cache.tick += 1;
+        cache.tick = cache.tick.saturating_add(1);
         let tick = cache.tick;
         if let Some(entry) = cache.map.get_mut(&key) {
             if entry.body == body && entry.spans == spans {
