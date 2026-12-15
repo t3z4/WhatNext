@@ -2422,6 +2422,7 @@ fn header<T: 'static>(
                             div()
                                 .flex()
                                 .items_center()
+                                .min_w(px(0.0))
                                 .gap(px(4.0))
                                 .child(
                                     div()
@@ -2452,21 +2453,23 @@ fn header<T: 'static>(
                                     )
                                 }),
                         )
-                        .child(
-                            // The presence line never wraps:
-                            // a long participant list
-                            // ellipsizes on this one line,
-                            // the native header.
-                            div()
-                                .min_w(px(0.0))
-                                .overflow_hidden()
-                                .truncate()
-                                .whitespace_nowrap()
-                                .text_color(presence_color.gpui())
-                                .text_size(px(PRESENCE_SIZE))
-                                .line_height(px(theme.type_scale.leading_caption))
-                                .child(presence),
-                        ),
+                        .when(!presence.is_empty(), |col| {
+                            col.child(
+                                // The presence line never wraps:
+                                // a long participant list
+                                // ellipsizes on this one line,
+                                // the native header.
+                                div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .whitespace_nowrap()
+                                    .text_color(presence_color.gpui())
+                                    .text_size(px(PRESENCE_SIZE))
+                                    .line_height(px(theme.type_scale.leading_caption))
+                                    .child(presence),
+                            )
+                        }),
                 ),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -2789,8 +2792,8 @@ fn floating_date_pill(theme: Theme, label: &str, chip_ix: usize) -> Div {
     div()
         .absolute()
         .top(px(theme.spacing.s3))
-        .left(px(0.0))
-        .right(px(0.0))
+        .left(px(theme.spacing.s4))
+        .right(px(theme.spacing.s4))
         .flex()
         .justify_center()
         .child(date_separator(theme, label, chip_ix))
@@ -2803,6 +2806,11 @@ fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
     let colors = theme.colors;
     div()
         .flex_none()
+        .max_w_full()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s1_5))
         .rounded(px(theme.radius.micro))
