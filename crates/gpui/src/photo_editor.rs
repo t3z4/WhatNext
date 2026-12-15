@@ -445,7 +445,7 @@ impl PhotoEditor {
         let (w, h) = self.image_size();
         rotate_elements(&mut self.elements, w, h);
         self.image = self.image.rotate90();
-        self.rotations = (self.rotations + 1) % 4;
+        self.rotations = (self.rotations % 4 + 1) % 4;
         self.crop = rotated_crop(self.crop);
         self.aspect = self.aspect.turned();
         self.refresh_preview();
@@ -3047,6 +3047,15 @@ mod tests {
         editor.redo();
         assert_eq!(editor.aspect, CropAspect::FourThree);
         assert_eq!(editor.image_size(), (400, 300));
+    }
+
+    #[test]
+    fn stray_rotation_count_turns_without_overflow() {
+        let mut editor =
+            PhotoEditor::new(1, ChatId(1), image::DynamicImage::new_rgb8(40, 30), Vec::new());
+        editor.rotations = u8::MAX;
+        editor.rotate();
+        assert_eq!(editor.rotations, 0);
     }
 
     #[test]
