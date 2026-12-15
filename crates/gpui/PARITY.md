@@ -26850,3 +26850,12 @@ beside the guarded dial centre;
 it now wraps on the ring.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 avatar initial lane
+
+Avatar gap: a huge seat stood an
+initial font past the paint ceiling
+beside the guarded composite seat;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
