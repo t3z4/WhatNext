@@ -1701,11 +1701,11 @@ pub(crate) fn display_title(chat: &Chat, profile_name: &str, locale: Locale) -> 
 /// words.
 fn time_label(minutes: i64, now: i64, locale: Locale) -> String {
     let day = minutes.div_euclid(24 * 60);
-    match day - now.div_euclid(24 * 60) {
+    match day.saturating_sub(now.div_euclid(24 * 60)) {
         0 => format_clock(minutes),
         -1 => i18n::t("time.yesterday", locale).to_owned(),
         // Epoch day 0 was a Thursday; names index from Sunday.
-        -6..=-2 => i18n::weekday_name(locale, (day + 4).rem_euclid(7) as u32).to_owned(),
+        -6..=-2 => i18n::weekday_name(locale, day.saturating_add(4).rem_euclid(7) as u32).to_owned(),
         _ => {
             let (year, month, date) = civil_from_wall_minutes(minutes);
             format!("{date:02}/{month:02}/{year}")
@@ -3825,6 +3825,7 @@ mod tests {
         assert_eq!(time_label(now - 6 * 24 * 60, now, Locale::En), "Monday");
         assert_eq!(time_label(now - 7 * 24 * 60, now, Locale::En), "06/12/2026");
         assert_eq!(time_label(now + 24 * 60, now, Locale::En), "14/12/2026");
+        assert!(time_label(i64::MAX, i64::MIN, Locale::En).contains('/'));
     }
 
     #[test]

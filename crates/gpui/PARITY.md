@@ -25635,3 +25635,11 @@ through the local day, clock and relative day
 reads instead of overflowing them.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 chat list timestamp lane
+
+Chat list gap: a stray extreme activity stamp now
+saturates through the relative day read instead
+of overflowing the day difference.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
