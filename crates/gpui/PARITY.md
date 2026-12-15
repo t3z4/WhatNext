@@ -27754,3 +27754,9 @@ clippy, check or capture ran.
 Huge finite or stray composer emoji kept grapheme count measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 31 rich text link ordinal and dispatch index lane
+
+Huge finite or stray rich text link ordinal and dispatch index measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
