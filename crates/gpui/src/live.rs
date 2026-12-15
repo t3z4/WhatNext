@@ -14129,7 +14129,7 @@ impl BackendPort for LiveBackend {
         let phone = self
             .contact_phone_form(&jid)
             .ok_or(BackendError::Invalid("That contact has no phone number to remove."))?;
-        self.contact_remove_seq += 1;
+        self.contact_remove_seq = self.contact_remove_seq.saturating_add(1);
         let request_id = self.contact_remove_seq;
         // The pending record arms only once the command
         // left, so a refused dispatch waits on nothing.
@@ -18681,7 +18681,7 @@ impl BackendPort for LiveBackend {
             None => {
                 // The egui minted id: session-unique
                 // without a clock read at the call site.
-                self.label_id_counter += 1;
+                self.label_id_counter = self.label_id_counter.saturating_add(1);
                 let stamp = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_millis());
@@ -19081,7 +19081,7 @@ impl BackendPort for LiveBackend {
                     (id.to_owned(), Some(previous), count)
                 }
                 None => {
-                    self.quick_reply_counter += 1;
+                    self.quick_reply_counter = self.quick_reply_counter.saturating_add(1);
                     let stamp = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map_or(0, |d| d.as_millis());
