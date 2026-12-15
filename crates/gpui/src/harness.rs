@@ -830,7 +830,7 @@ impl ScrollMetrics {
     /// rendered rows.
     #[must_use]
     pub fn verdict(self) -> Verdict {
-        if self.distance_px <= 0.0 || self.rows_rendered == 0 {
+        if !self.distance_px.is_finite() || self.distance_px <= 0.0 || self.rows_rendered == 0 {
             Verdict::InsufficientData
         } else {
             self.frames.verdict()

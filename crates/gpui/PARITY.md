@@ -26454,3 +26454,13 @@ scroll rates beside the guarded
 frame stats; rates now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 checkpoint 67 repair lane
+
+The checkpoint review found the
+frame fps still overflowing on a
+subnormal mean and the scroll
+verdict trusting a non-finite
+distance; both rest finite now.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
