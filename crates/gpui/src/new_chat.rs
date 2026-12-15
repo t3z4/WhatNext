@@ -16,16 +16,24 @@
 //! New contact, New community, New broadcast list, then
 //! Message yourself when the caller knows the own
 //! identity) over the contacts in
-//! alphabetical sections, the About line as the row's second
-//! line whenever the caller supplies one. The source is
+//! alphabetical sections (`#` first, then one section per
+//! initial, no standing contacts header over them) inside
+//! the one scroll the action rows and the self entry share,
+//! so they scroll away with the contacts as natively, the
+//! About line as the row's second line whenever the caller supplies one. The source is
 //! real now: the model chat carries `about` (the live
 //! adapter fills it from `FetchContactAbout` answers, the
 //! demo dataset carries labelled demo lines), and
 //! [`Contact::from_chat`] is the one mapping a caller
 //! builds picker rows with, so the About line paints from
 //! backend data and presence is never relabelled as About
-//! to fill it. A row whose About has not been fetched yet
-//! stands name-only until the answer lands. A query that reads as a phone number or an
+//! to fill it. The row avatar carries the chat's photo,
+//! loading flag and tint seed through the same mapping, so
+//! a contact wears the picture and disc color the chat list
+//! paints, never a name-only initial standing in for a
+//! photo that already landed. A row whose About has not
+//! been fetched yet stands name-only until the answer
+//! lands. A query that reads as a phone number or an
 //! `@username` earns the native lookup row instead of a dead
 //! end, and the lookup outcomes stay distinct in the state: in
 //! flight, a definitive not-on-WhatsApp answer, a username key
@@ -303,6 +311,21 @@ pub struct Contact {
     /// offered by the picker or the participant lists, and
     /// the block picker never offers them again.
     pub blocked: bool,
+    /// Encoded profile-photo bytes when the backend
+    /// delivered a picture, shared by reference like the
+    /// model chat's. `None` with `photo_loading` standing
+    /// paints the plain loading disc; `None` settled
+    /// paints the native default form.
+    pub photo: Option<crate::model::PhotoBytes>,
+    /// A profile-photo fetch is in flight for this
+    /// contact; the row never paints the initial or
+    /// silhouette while it stands.
+    pub photo_loading: bool,
+    /// Avatar tint seed in the core model's space, when
+    /// the caller knows it (the roster chat's seed, so
+    /// the picker disc matches the chat list's). `None`
+    /// derives the seed from the name.
+    pub avatar_seed: Option<u8>,
 }
 
 impl Contact {
@@ -319,6 +342,9 @@ impl Contact {
             chat_id: None,
             saved: true,
             blocked: false,
+            photo: None,
+            photo_loading: false,
+            avatar_seed: None,
         }
     }
 
@@ -340,6 +366,9 @@ impl Contact {
             chat_id: Some(chat.id),
             saved: false,
             blocked: false,
+            photo: chat.photo.clone(),
+            photo_loading: chat.photo_loading,
+            avatar_seed: Some(chat.avatar_seed),
         }
     }
 
@@ -589,8 +618,6 @@ pub struct Strings {
     pub recipient_one: &'static str,
     /// No catalog key yet: counted recipients.
     pub recipient_many: &'static str,
-    /// No catalog key yet: the picker contacts section.
-    pub contacts_section: &'static str,
     /// No catalog key yet: the participant counter,
     /// `{count}` of `{max}`.
     pub participants_count: &'static str,
@@ -686,7 +713,6 @@ impl Strings {
             broadcast_delete_title: pick(locale, "Delete broadcast list?", "Hapus daftar siaran?"),
             recipient_one: pick(locale, "1 recipient", "1 penerima"),
             recipient_many: pick(locale, "{count} recipients", "{count} penerima"),
-            contacts_section: pick(locale, "Contacts on WhatsApp", "Kontak di WhatsApp"),
             participants_count: pick(
                 locale,
                 "{count} of {max} participants",
@@ -797,8 +823,9 @@ pub fn section_key(name: &str) -> char {
 /// Contacts in picker order under a query: unblocked only,
 /// matching only, alphabetical case-folded with the raw
 /// name breaking fold ties, grouped into letter sections in
-/// section order (`#` last, where WhatsApp files it). The
-/// one ordering every picker-shaped page shares, so the
+/// section order (`#` first, where the native panel files
+/// digit and symbol names, then one section per initial).
+/// The one ordering every picker-shaped page shares, so the
 /// group and broadcast lists cannot drift from the picker.
 #[must_use]
 pub fn sectioned_contacts<'a>(
@@ -822,7 +849,7 @@ pub fn sectioned_contacts<'a>(
             None => sections.push((key, vec![contact])),
         }
     }
-    sections.sort_by_key(|(key, _)| (*key == '#', *key));
+    sections.sort_by_key(|(key, _)| *key);
     sections
 }
 
@@ -2196,6 +2223,20 @@ fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
     crate::avatar::element(theme, name, kind, None, theme.layout.avatar_list)
 }
 
+/// One contact row's avatar: the landed photo, the plain
+/// loading disc while its fetch stands, or the seeded
+/// default form, the chat list's dispatch whole.
+fn contact_avatar(theme: Theme, contact: &Contact) -> AnyElement {
+    crate::avatar::seeded_bytes_state(
+        theme,
+        &contact.name,
+        crate::avatar::AvatarKind::Person,
+        &crate::avatar::avatar_photo_state(contact.photo.as_ref(), contact.photo_loading),
+        theme.layout.avatar_list,
+        contact.avatar_seed.unwrap_or_else(|| crate::avatar::seed_for(&contact.name)),
+    )
+}
+
 /// The accent disc an action row carries where an avatar
 /// would sit: New group, New contact, New community,
 /// New broadcast.
@@ -2242,7 +2283,10 @@ fn row_text(theme: Theme, title: String, subtitle: Option<String>) -> Div {
     let colors = theme.colors;
     let mut text = div().flex_1().min_w(px(0.0)).flex().flex_col().child(
         div()
+            .min_w(px(0.0))
+            .overflow_hidden()
             .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.body))
             .line_height(px(theme.type_scale.leading_body))
             .font_weight(FontWeight::MEDIUM)
@@ -2252,7 +2296,10 @@ fn row_text(theme: Theme, title: String, subtitle: Option<String>) -> Div {
     if let Some(subtitle) = subtitle.filter(|line| !line.is_empty()) {
         text = text.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
@@ -2343,7 +2390,7 @@ fn search_pill<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let shown = if query.is_empty() { placeholder.to_owned() } else { query.to_owned() };
-    let ink = if query.is_empty() { colors.text_faint } else { colors.text_primary };
+    let ink = if query.is_empty() { colors.text_secondary } else { colors.text_primary };
     let mut pill = pressable(
         theme,
         "new-chat-search",
@@ -2360,15 +2407,17 @@ fn search_pill<T: 'static>(
     .bg(colors.bg_search.gpui())
     .flex()
     .items_center()
-    .gap(px(theme.spacing.s2))
-    .px(px(theme.spacing.s3))
-    .child(icons::element_resting(Icon::Search, icons::SIZE_CONTROL, colors.text_secondary))
+    .gap(px(theme.spacing.s3))
+    .px(px(theme.spacing.s4))
+    .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
     .child(
         div()
             .flex_1()
             .min_w(px(0.0))
+            .overflow_hidden()
             .truncate()
-            .text_size(px(theme.type_scale.body2))
+            .whitespace_nowrap()
+            .text_size(px(theme.type_scale.dialog_body))
             .text_color(ink.gpui())
             .child(shown),
     );
@@ -2397,7 +2446,10 @@ fn section_id(label: &str) -> usize {
     label.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize))
 }
 
-/// An alphabetical or named section header.
+/// An alphabetical or named section header: the native
+/// letter line, regular weight secondary ink over the
+/// rows it files, never a second standing header above
+/// the alphabet.
 fn section_header(theme: Theme, label: String) -> Stateful<Div> {
     a11y::heading(label.clone(), 2).apply(
         div()
@@ -2405,8 +2457,7 @@ fn section_header(theme: Theme, label: String) -> Stateful<Div> {
             .px(px(theme.spacing.s4))
             .pt(px(theme.spacing.s3))
             .pb(px(theme.spacing.s1))
-            .text_size(px(theme.type_scale.body2))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(theme.type_scale.dialog_body))
             .text_color(theme.colors.text_secondary.gpui())
             .child(label),
     )
@@ -2445,6 +2496,7 @@ fn empty_state(theme: Theme, icon: Icon, title: String, caption: Option<String>)
         .child(icons::element_resting(icon, icons::SIZE_DISPLAY, colors.text_faint))
         .child(
             div()
+                .text_center()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
@@ -2453,6 +2505,7 @@ fn empty_state(theme: Theme, icon: Icon, title: String, caption: Option<String>)
         .when_some(caption, |col, line| {
             col.child(
                 div()
+                    .text_center()
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .text_color(colors.text_secondary.gpui())
@@ -2777,7 +2830,7 @@ fn contact_row_with<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .px(px(theme.spacing.s3))
-        .child(avatar(theme, &contact.name, false))
+        .child(contact_avatar(theme, contact))
         .child(row_text(theme, contact.name.clone(), Some(contact.about.clone())));
     if mode == RowMode::Pick {
         row = row.child(check_seat(theme, picked));
@@ -2927,7 +2980,21 @@ fn picker_body<T: 'static>(
     }
     let query = &state.picker_query;
     let hits = visible_contacts(&props.contacts, query);
-    let mut col = div().flex_1().flex().flex_col();
+    // One scroll for the whole list once contacts stand:
+    // the action rows and the self entry are its first
+    // rows and scroll away with the contacts, the native
+    // construction. The empty states keep the plain
+    // column so their centred block holds the seat.
+    let mut col = if hits.is_empty() {
+        div().flex_1().flex().flex_col()
+    } else {
+        div()
+            .id("new-chat-picker-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+    };
     if query.trim().is_empty() {
         col = col
             .child(action_row(
@@ -2997,40 +3064,44 @@ fn picker_body<T: 'static>(
         if classify_query(query).is_some() || state.lookup != Lookup::Idle {
             return col;
         }
+        // A query with no hits and a picker with nobody
+        // to offer are different facts and say so: the
+        // no-match caption only under a query, the
+        // standing caption only when nobody stands.
+        let caption = if query.trim().is_empty() {
+            i18n::t("privacy.no_contacts_caption", locale).to_owned()
+        } else {
+            i18n::t("chats.no_match_caption", locale).to_owned()
+        };
         return col.child(empty_state(
             theme,
             Icon::Person,
             i18n::t("chats.no_contacts", locale).to_owned(),
-            (!query.trim().is_empty())
-                .then(|| i18n::t("chats.no_match_caption", locale).to_owned()),
+            Some(caption),
         ));
     }
-    if query.trim().is_empty() {
-        col = col.child(section_header(theme, strings.contacts_section.to_owned()));
-    }
     let offset = state.keyboard_rows(props).len() - hits.len();
-    col.child(contact_list(
-        theme,
-        &props.contacts,
-        query,
-        offset,
-        state.highlight,
-        |contact, highlighted, position, size, cx| {
-            contact_row(
+    let size = hits.len();
+    let mut position = 0usize;
+    for (key, rows) in sectioned_contacts(&props.contacts, query) {
+        col = col.child(section_header(theme, key.to_string()));
+        for contact in rows {
+            let flat = offset + position;
+            col = col.child(contact_row(
                 theme,
                 contact,
                 RowMode::Open,
                 false,
-                highlighted,
-                position,
+                flat == state.highlight,
+                position + 1,
                 size,
                 cx,
                 on_action,
-            )
-            .into_any_element()
-        },
-        cx,
-    ))
+            ));
+            position += 1;
+        }
+    }
+    col
 }
 
 // ----------------------------------------------------------------
@@ -4806,8 +4877,6 @@ mod tests {
         NewChatProps { contacts, ..NewChatProps::default() }
     }
 
-    /// Sections file alphabetically case-folded, `#` last,
-    /// and a blocked contact is never offered.
     #[test]
     fn from_chat_carries_the_backend_about_line() {
         let model = crate::model::DemoModel::demo();
@@ -4816,11 +4885,19 @@ mod tests {
         assert_eq!(contact.name, "Emma Wilson");
         assert_eq!(contact.about, "Slicing interfaces, one panel at a time.");
         assert_eq!(contact.chat_id, Some(crate::model::ChatId(1)));
+        // The avatar facts ride the same mapping: photo,
+        // loading flag and tint seed, never dropped to a
+        // name-only initial.
+        assert_eq!(contact.photo, emma.photo);
+        assert_eq!(contact.photo_loading, emma.photo_loading);
+        assert_eq!(contact.avatar_seed, Some(emma.avatar_seed));
         // A chat with no About answer stands name-only.
         let noah = model.chat(crate::model::ChatId(6)).unwrap();
         assert_eq!(Contact::from_chat(noah).about, "");
     }
 
+    /// Sections file alphabetically case-folded, `#`
+    /// first, and a blocked contact is never offered.
     #[test]
     fn sections_order_and_hide_blocked() {
         let mut blocked = contact("3", "Bella");
@@ -4834,8 +4911,8 @@ mod tests {
         ];
         let sections = sectioned_contacts(&contacts, "");
         let keys: Vec<char> = sections.iter().map(|(key, _)| *key).collect();
-        assert_eq!(keys, vec!['A', 'Z', '#']);
-        let names: Vec<&str> = sections[0].1.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(keys, vec!['#', 'A', 'Z']);
+        let names: Vec<&str> = sections[1].1.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, vec!["Andy", "andy"]);
         assert!(visible_contacts(&contacts, "bella").is_empty());
     }
