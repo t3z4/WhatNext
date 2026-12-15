@@ -25744,3 +25744,11 @@ invalidation generation now saturates
 instead of overflowing at its ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 rich text cache lane
+
+Conversation gap: the rich text parse
+cache tick now saturates instead of
+overflowing at its ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
