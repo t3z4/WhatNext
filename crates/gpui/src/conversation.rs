@@ -6909,7 +6909,7 @@ mod tests {
         );
         let quote = bubbles[4].quote.as_ref().unwrap();
         assert_eq!(quote.sender, "You");
-        assert_eq!(quote.preview, "Rail 64, list 440, bubble radius 8.");
+        assert_eq!(quote.preview, "Dinner at my place on Saturday at seven.");
         // Direct chat: no sender name lines.
         assert!(bubbles.iter().all(|row| row.sender_name.is_none()));
     }

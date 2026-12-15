@@ -2387,7 +2387,7 @@ mod driver {
             composer.update(cx, |composer, cx| {
                 composer.set_scheme(scheme, cx);
                 composer.set_locale(locale, cx);
-                composer.set_text("Rail 64, list 440, drawer pushes.", cx);
+                composer.set_text("Sounds good, see you on Saturday.", cx);
             });
             Self {
                 kind,
