@@ -975,7 +975,7 @@ impl QrMatrix {
         }
         let mut start: Option<usize> = None;
         for col in 0..self.width {
-            let dark = self.modules[row * self.width + col];
+            let dark = self.modules.get(row.saturating_mul(self.width).saturating_add(col)).copied().unwrap_or(false);
             match (dark, start) {
                 (true, None) => start = Some(col),
                 (false, Some(begin)) => {
