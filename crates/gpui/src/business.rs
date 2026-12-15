@@ -8037,7 +8037,9 @@ mod tests {
         assert!(cart.add(product("1", Some(10_000))));
         assert_eq!(cart.unit_count(), 2);
         cart.items[0].quantity = u32::MAX;
+        cart.items.push(CartItem { product: product("9", None), quantity: 1 });
         assert_eq!(cart.unit_count(), u32::MAX);
+        cart.items.pop();
         cart.items[0].quantity = 2;
         assert_eq!(cart.subtotal(), Some((20_000, "IDR".to_owned())));
         // An unpriced line states no subtotal: the priced

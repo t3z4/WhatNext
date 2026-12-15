@@ -25602,3 +25602,12 @@ instead of overflowing when summary counts sum
 past the ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 checkpoint 33 repair lane
+
+The checkpoint review found the event tally test
+standing on fields the edit path keeps, and the
+cart test holding one line alone; both now stand
+on the ceiling state they name.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
