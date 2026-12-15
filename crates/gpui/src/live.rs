@@ -19934,10 +19934,22 @@ mod tests {
         let mut ids = Ids::default();
         ids.next_chat = u32::MAX;
         ids.next_message = u64::MAX;
+        ids.next_status = u32::MAX;
+        ids.next_channel = u32::MAX;
+        ids.next_community = u32::MAX;
+        ids.next_call = u32::MAX;
         assert_eq!(ids.chat("ceiling"), ChatId(u32::MAX));
         assert_eq!(ids.message("ceiling", "one"), MessageId(u64::MAX));
+        assert_eq!(ids.status("ceiling"), StatusId(u32::MAX));
+        assert_eq!(ids.channel("ceiling"), ChannelId(u32::MAX));
+        assert_eq!(ids.community("ceiling"), CommunityId(u32::MAX));
+        assert_eq!(ids.call("ceiling"), CallId(u32::MAX));
         assert_eq!(ids.next_chat, u32::MAX);
         assert_eq!(ids.next_message, u64::MAX);
+        assert_eq!(ids.next_status, u32::MAX);
+        assert_eq!(ids.next_channel, u32::MAX);
+        assert_eq!(ids.next_community, u32::MAX);
+        assert_eq!(ids.next_call, u32::MAX);
     }
     use super::*;
     use std::sync::mpsc::{channel, Receiver as MpscReceiver, Sender as MpscSender};
