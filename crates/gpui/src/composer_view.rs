@@ -606,7 +606,12 @@ pub fn composer_field_height(theme: Theme, line_count: usize) -> f32 {
 /// multiline draft instead of above the composer.
 #[must_use]
 pub fn composer_popup_bottom(theme: Theme, line_count: usize) -> f32 {
-    composer_field_height(theme, line_count) + theme.spacing.s2
+    let gap = if theme.spacing.s2.is_finite() {
+        theme.spacing.s2.clamp(0.0, 1_024.0)
+    } else {
+        0.0
+    };
+    (composer_field_height(theme, line_count) + gap).min(16_384.0)
 }
 
 /// Candidates matching the active mention query, best

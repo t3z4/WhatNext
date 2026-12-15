@@ -3009,8 +3009,9 @@ fn shortcut_chip_width(part: &str) -> f32 {
 /// The full width of a chord's key caps, gaps included.
 fn shortcut_chips_width(chord: &str) -> f32 {
     let parts: Vec<&str> = chord.split('+').collect();
-    parts.iter().map(|part| shortcut_chip_width(part)).sum::<f32>()
-        + 4.0 * parts.len().saturating_sub(1) as f32
+    (parts.iter().take(16).map(|part| shortcut_chip_width(part)).sum::<f32>()
+        + 4.0 * parts.len().min(16).saturating_sub(1) as f32)
+        .min(16_384.0)
 }
 
 /// Whether a row stacks its key caps under the label: the
