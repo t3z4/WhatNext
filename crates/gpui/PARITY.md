@@ -26125,3 +26125,12 @@ duration near the ceiling; it now
 saturates before dividing by timescale.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 tooltip deadline lane
+
+Primitives gap: tooltip grace and
+pending deadlines added raw to the
+clock reading; both now saturate at
+the ceiling instead of overflowing.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
