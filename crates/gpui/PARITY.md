@@ -27382,3 +27382,9 @@ clippy, check or capture ran.
 Huge finite a11y sane size measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 status elapsed dt lane
+
+Huge finite status elapsed dt measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
