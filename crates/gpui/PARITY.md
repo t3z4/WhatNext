@@ -23666,3 +23666,30 @@ gate reran whole. Still UNVERIFIED: this seam against
 a live account, a real GPU window, and Windows and
 macOS. The parity map composer item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Platform tray lane: a proven failed hide reports its latched outcome
+
+The tray and notification model in `platform.rs` was
+audited against the egui shell (`tray/mod.rs`,
+`notify.rs`). The notification decision, coalescing,
+preview, sound and posting halves already match egui
+and stand unchanged. One tray gap was real: the egui
+close decision reports a distinct latched outcome on
+the close that proves a hide failed, so the caller
+fires the one-time hide-failed notice on exactly that
+close, and the decision records the hide itself. The
+platform model folded that close into a plain quit,
+so no caller could tell it from any other quit and
+the catalog notice could never fire, and it left
+recording the hide to the caller, so an intercepted
+close could skip its own verification. The decision
+now carries the egui outcome whole: the latched
+outcome reports once, later closes stay plain quits
+even if a stray hide is recorded again, and deciding
+to hide records the hide. The tray close test locks
+the sequence. No i18n string or lookup site was
+added. Still UNVERIFIED: no gate ran in this lane,
+close-to-tray residence itself stays unwired while
+gpui-ce has no window hide API, and tray runtime on
+Windows and macOS. The parity map tray item stands
+unchecked; this lane claims no 1:1 surface.

@@ -895,11 +895,17 @@ pub struct TrayMenuItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseDecision {
     /// Hide to the tray instead of quitting. A hide is a
-    /// request, not a fact: the caller records it with
-    /// [`TrayState::record_hide`] and the state verifies it.
+    /// request, not a fact: deciding it records it, and a
+    /// later close verifies it, the egui rule.
     HideToTray,
     /// Close for real and quit.
     Quit,
+    /// The recorded hide just proved failed and latched
+    /// with this close: let the close through, and the
+    /// caller fires the one-time hide-failed notice, the
+    /// egui outcome. Distinct from a plain quit so the
+    /// notice can fire once and only on this close.
+    HideFailedLatched,
     /// Nothing to intercept: the window is already hidden,
     /// so the close proceeds as the platform sees fit.
     PassThrough,
@@ -1016,20 +1022,27 @@ impl TrayState {
         }
     }
 
-    /// Decides a window close request at `now_ms`. A close
-    /// that finds a previous hide provably failed latches
-    /// the failure and quits for real; a live tray hides; a
-    /// hidden window passes through; anything else quits.
+    /// Decides a window close request at `now_ms`, the
+    /// egui order whole. A close that finds a previous
+    /// hide provably failed latches the failure, drops the
+    /// stale hide bookkeeping, and reports the latched
+    /// outcome once, so the caller fires the one-time
+    /// hide-failed notice on exactly that close; a live
+    /// tray hides and the decision records the hide
+    /// itself, so no caller can intercept a close and
+    /// forget the verification; a hidden window passes
+    /// through; anything else quits.
     pub fn decide_close(&mut self, now_ms: u64) -> CloseDecision {
-        if self.hide_proven_failed(now_ms) {
+        if !self.hide_failed && self.hide_proven_failed(now_ms) {
             self.hide_failed = true;
             self.hidden_since_ms = None;
-            return CloseDecision::Quit;
+            return CloseDecision::HideFailedLatched;
         }
         if !self.window_visible {
             return CloseDecision::PassThrough;
         }
         if self.live() {
+            self.record_hide(now_ms);
             CloseDecision::HideToTray
         } else {
             CloseDecision::Quit
@@ -4496,7 +4509,8 @@ mod tests {
     fn tray_close_hide_verify_and_latch() {
         let mut tray = live_tray();
         assert_eq!(tray.decide_close(0), CloseDecision::HideToTray);
-        tray.record_hide(0);
+        // The decision records the hide itself, the egui
+        // rule: no separate record step to forget.
         assert!(tray.hidden());
         assert_eq!(tray.decide_close(10), CloseDecision::PassThrough);
         // Hosting disappears while hidden: come back.
@@ -4506,14 +4520,24 @@ mod tests {
         assert_eq!(tray.apply(TrayAction::Open), TrayEffect::RaiseWindow);
         assert!(tray.window_visible);
         // A hide the platform ignored: still visible past the
-        // grace, the next close proves it and quits for real.
+        // grace, the next close proves it, latches, and
+        // reports the latched outcome the one-time notice
+        // rides on, distinct from a plain quit.
         tray.record_hide(1_000);
         tray.window_visible = true;
         assert_eq!(tray.decide_close(1_500), CloseDecision::HideToTray);
-        assert_eq!(tray.decide_close(2_500), CloseDecision::Quit);
+        // The shell reports the window still on screen.
+        tray.window_visible = true;
+        assert_eq!(tray.decide_close(2_500), CloseDecision::HideFailedLatched);
         assert!(tray.hide_failed);
-        // Latched: closes stay real for the rest of the run.
+        assert!(!tray.hidden(), "the stale hide bookkeeping is dropped");
+        // Latched: closes stay real for the rest of the run,
+        // and the latched outcome never reports twice, even
+        // if a stray hide is recorded again.
         assert_eq!(tray.decide_close(3_000), CloseDecision::Quit);
+        tray.record_hide(4_000);
+        tray.window_visible = true;
+        assert_eq!(tray.decide_close(6_000), CloseDecision::Quit);
     }
 
     #[test]
