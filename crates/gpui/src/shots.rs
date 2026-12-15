@@ -2111,6 +2111,10 @@ mod driver {
                         })
                         .collect(),
                     own_admin: community.own_admin,
+                    // The demo announcement has no parent
+                    // chat record, so the settings section
+                    // keeps its unavailable line here.
+                    permissions: None,
                     invite_link: community.invite_link.clone(),
                     link_candidates: candidates
                         .iter()
