@@ -25249,3 +25249,13 @@ path data as their manifest entries under the packaging
 name, now documented in the icon facade. Still
 UNVERIFIED: no build, test, clippy, check or capture ran
 by instruction.
+
+## Batch 10 mock gating lane
+
+Backend audit: the default launch is live, demo data
+stands only behind the exact demo flag or env value, and
+a build without the real session refuses instead of
+standing a fake session in for the account. The demo
+decision is now a pure helper with a test. Still
+UNVERIFIED: no build, test, clippy, check or capture ran
+by instruction.
