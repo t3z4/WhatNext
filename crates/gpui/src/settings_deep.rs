@@ -2651,14 +2651,17 @@ impl StorageUsage {
     /// Total bytes across the three buckets.
     #[must_use]
     pub const fn total(self) -> u64 {
-        self.chats_bytes + self.downloads_bytes + self.video_cache_bytes + self.other_bytes
+        self.chats_bytes
+            .saturating_add(self.downloads_bytes)
+            .saturating_add(self.video_cache_bytes)
+            .saturating_add(self.other_bytes)
     }
 
     /// Saved and cached media together, the usage
     /// bar's middle segment.
     #[must_use]
     pub const fn media_bytes(self) -> u64 {
-        self.downloads_bytes + self.video_cache_bytes
+        self.downloads_bytes.saturating_add(self.video_cache_bytes)
     }
 
     /// Bucket shares of the total as `(chats, media, other)`
@@ -10395,6 +10398,14 @@ mod tests {
         assert!((media - 0.75).abs() < 0.001);
         assert_eq!(other, 0.0);
         assert_eq!(StorageUsage::default().shares(), (0.0, 0.0, 0.0));
+        let full = StorageUsage {
+            chats_bytes: u64::MAX,
+            downloads_bytes: u64::MAX,
+            video_cache_bytes: 1,
+            other_bytes: 1,
+        };
+        assert_eq!(full.total(), u64::MAX);
+        assert_eq!(full.media_bytes(), u64::MAX);
         assert_eq!(format_bytes(0), "0 B");
         assert_eq!(format_bytes(1023), "1023 B");
         assert_eq!(format_bytes(1536), "1.5 KB");
