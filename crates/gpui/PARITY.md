@@ -25736,3 +25736,11 @@ exercises, and every mint stands at its
 ceiling in the test.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 virtual generation lane
+
+Conversation gap: the virtual list
+invalidation generation now saturates
+instead of overflowing at its ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
