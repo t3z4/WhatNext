@@ -5631,6 +5631,27 @@ impl LiveBackend {
                     }
                 }
             }
+            // Stray star, edit, revoke and pin reports
+            // behind the `LoggedOut` name the ended
+            // account: the success reports settle their
+            // flag, body and tally through to the
+            // archive mirror or no mirror, and the
+            // failure reports announce a refusal no
+            // surface in this session can hold, so the
+            // whole family drops, the stray label rule
+            // below. The chat pin report beside them
+            // needs no entry: the reset cleared the
+            // roster it adopts into, so it files and
+            // announces nothing on its own.
+            WireEvent::StarChanged { .. }
+            | WireEvent::StarFailed { .. }
+            | WireEvent::MessageEdited { .. }
+            | WireEvent::EditMessageFailed { .. }
+            | WireEvent::MessageRevoked { .. }
+            | WireEvent::RevokeMessageFailed { .. }
+            | WireEvent::MessagePinChanged { .. }
+            | WireEvent::PinFailed { .. }
+                if self.logged_out => {}
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
                 let key = (chat_jid.clone(), message_id.clone());
                 pop_pending(&mut self.pending_stars, &key);
@@ -25282,6 +25303,181 @@ mod tests {
         live.request_contact_details(&[chat_id]).unwrap();
         assert_eq!(cmd_rx.try_iter().count(), 2, "about and avatar ask fresh on the relink");
         assert!(live.chat(chat_id).unwrap().photo_loading, "the fresh ask loads");
+    }
+
+    #[test]
+    fn stray_star_edit_revoke_pin_while_logged_out_touch_no_archive_and_relink_files() {
+        let flag_writes = Arc::new(Mutex::new(Vec::new()));
+        let body_writes = Arc::new(Mutex::new(Vec::new()));
+        let reaction_writes = Arc::new(Mutex::new(Vec::new()));
+        let chat_writes = Arc::new(Mutex::new(Vec::new()));
+        let flag_sink = flag_writes.clone();
+        let body_sink = body_writes.clone();
+        let reaction_sink = reaction_writes.clone();
+        let chat_sink = chat_writes.clone();
+        let access = ArchiveAccess {
+            save_chat: Arc::new(move |chats| {
+                chat_sink
+                    .lock()
+                    .unwrap()
+                    .extend(chats.iter().map(|chat| (chat.jid.clone(), chat.pinned)));
+            }),
+            save_message_flag: Arc::new(move |chat_jid, message_id, bit, on| {
+                flag_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    bit,
+                    on,
+                ));
+            }),
+            save_message_body: Arc::new(move |chat_jid, message_id, body, edited| {
+                body_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    body.to_owned(),
+                    edited,
+                ));
+            }),
+            save_message_reactions: Arc::new(move |chat_jid, message_id, reactions, mine| {
+                reaction_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    reactions.to_vec(),
+                    mine.map(str::to_owned),
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        // Every star, edit, revoke and pin report, as
+        // the ended account's late answers would name
+        // them, the chat pin report beside them.
+        let reports = || {
+            vec![
+                WireEvent::StarChanged {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    starred: true,
+                },
+                WireEvent::StarFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "star refused".to_owned(),
+                },
+                WireEvent::MessageEdited {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    new_body: "Edited words".to_owned(),
+                },
+                WireEvent::EditMessageFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "edit refused".to_owned(),
+                },
+                WireEvent::MessageRevoked { chat_jid: DM.to_owned(), message_id: "m1".to_owned() },
+                WireEvent::RevokeMessageFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "revoke refused".to_owned(),
+                },
+                WireEvent::MessagePinChanged {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    pinned: true,
+                },
+                WireEvent::PinFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "pin refused".to_owned(),
+                },
+                WireEvent::PinChanged { chat_jid: DM.to_owned(), pinned: true },
+            ]
+        };
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let standing_error = live.last_error().map(str::to_owned);
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        assert!(flag_writes.lock().unwrap().is_empty(), "stray reports write no archive flag");
+        assert!(body_writes.lock().unwrap().is_empty(), "stray edit writes no archive body");
+        assert!(
+            reaction_writes.lock().unwrap().is_empty(),
+            "stray revoke writes no archive reactions"
+        );
+        assert!(chat_writes.lock().unwrap().is_empty(), "stray chat pin writes no archive row");
+        assert!(live.drain_events().is_empty(), "stray reports announce nothing");
+        assert_eq!(live.last_error().map(str::to_owned), standing_error, "no stray error stands");
+        assert!(live.ids().chats.is_empty(), "stray reports intern no chat");
+        assert!(live.ids().messages.is_empty(), "stray reports intern no message");
+        // The same reports after the relink settle in
+        // the archive and announce, exactly as if the
+        // strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_400,
+            false,
+        )));
+        let relinked_chat = live.chats(ChatFilter::All, "")[0].id;
+        assert_eq!(relinked_chat, ChatId(chat_id.0 + 1), "the id sequence skips nothing");
+        let message_id = live.messages(relinked_chat).unwrap()[0].id;
+        live.drain_events();
+        let chat_standing = chat_writes.lock().unwrap().len();
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::MessageStarChanged {
+            chat_id: relinked_chat,
+            message_id,
+            starred: true,
+        }));
+        assert!(events.contains(&PortEvent::MessageEdited { chat_id: relinked_chat, message_id }));
+        assert!(events.contains(&PortEvent::MessageRevoked { chat_id: relinked_chat, message_id }));
+        assert!(events.contains(&PortEvent::MessagePinChanged {
+            chat_id: relinked_chat,
+            message_id,
+            pinned: true,
+        }));
+        assert!(events.contains(&PortEvent::ActionFailed("edit refused".to_owned())));
+        assert!(events.contains(&PortEvent::ActionFailed("revoke refused".to_owned())));
+        assert!(events.contains(&PortEvent::ActionFailed("pin refused".to_owned())));
+        assert_eq!(
+            flag_writes.lock().unwrap().as_slice(),
+            [
+                (DM.to_owned(), "m1".to_owned(), ARCHIVE_FLAG_STARRED, true),
+                (DM.to_owned(), "m1".to_owned(), ARCHIVE_FLAG_DELETED, true),
+                (DM.to_owned(), "m1".to_owned(), ARCHIVE_FLAG_PINNED, true),
+            ],
+            "the relinked reports settle their archive flags"
+        );
+        assert_eq!(
+            body_writes.lock().unwrap().as_slice(),
+            [(DM.to_owned(), "m1".to_owned(), "Edited words".to_owned(), true)],
+            "the relinked edit settles its archive body"
+        );
+        assert_eq!(
+            reaction_writes.lock().unwrap().as_slice(),
+            [(DM.to_owned(), "m1".to_owned(), Vec::new(), None)],
+            "the relinked revoke settles its cleared tally"
+        );
+        assert_eq!(
+            chat_writes.lock().unwrap()[chat_standing..],
+            [(DM.to_owned(), true)],
+            "the relinked chat pin settles its archive row"
+        );
+        assert!(live.chat(relinked_chat).unwrap().pinned, "the relinked chat pin stands");
     }
 
     #[test]
