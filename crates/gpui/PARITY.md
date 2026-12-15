@@ -26474,3 +26474,12 @@ percentiles; only sane gaps enter
 and the mean scales first.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 photo composite lane
+
+Photo gap: a stray non-finite text
+centre or height reached the glyph
+composite beside the guarded preview
+geometry; it now rests unpainted.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
