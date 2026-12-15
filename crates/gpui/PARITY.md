@@ -26336,3 +26336,12 @@ beside the clamped crop rest; turned
 corners now rest at their frame edge.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 voice sample lane
+
+Voice gap: a non-finite playhead
+sampled NaN into the output beside
+the guarded seek fraction; it now
+rests silent.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

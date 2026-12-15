@@ -1174,7 +1174,7 @@ fn lock(state: &Mutex<PlayState>) -> std::sync::MutexGuard<'_, PlayState> {
 }
 
 fn sample_at(pcm: &[i16], pos: f64) -> f32 {
-    if pcm.is_empty() {
+    if pcm.is_empty() || !pos.is_finite() {
         return 0.0;
     }
     let last = pcm.len() - 1;
