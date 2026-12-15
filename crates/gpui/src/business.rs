@@ -2840,6 +2840,8 @@ fn pill_button<T: 'static>(
     let colors = theme.colors;
     let button = div()
         .id(id)
+        .min_w(px(0.0))
+        .overflow_hidden()
         .px(px(theme.spacing.s5))
         .py(px(theme.spacing.s2_5))
         .rounded(px(theme.radius.button_medium))
@@ -2848,7 +2850,13 @@ fn pill_button<T: 'static>(
         .justify_center()
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(label);
+        .child(
+            div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .child(label),
+        );
     if enabled {
         button
             .bg(colors.accent.gpui())
@@ -2944,6 +2952,7 @@ fn search_field<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body2))
@@ -2961,6 +2970,7 @@ fn search_field<T: 'static>(
             div()
                 .id((id, 1usize))
                 .size(px(24.0))
+                .flex_none()
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -3509,6 +3519,7 @@ fn error_line(theme: Theme, error: Option<String>) -> Div {
 fn struck(theme: Theme, text: String) -> Div {
     div()
         .relative()
+        .flex_none()
         .text_size(px(theme.type_scale.caption))
         .text_color(theme.colors.text_secondary.gpui())
         .child(text)
@@ -3526,14 +3537,25 @@ fn struck(theme: Theme, text: String) -> Div {
 /// The price line as segments: sale price first (it is the
 /// price that applies), the regular price struck through
 /// after it, then the stock note. A product with no price
-/// and stock to state shows no line at all.
+/// and stock to state shows no line at all. The money
+/// segments ellipsize in their seat while the struck price
+/// and the notes hold theirs, so the line never widens
+/// its row past the panel.
 fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div {
     let colors = theme.colors;
     let currency = product.price_currency.as_deref().unwrap_or_default();
-    let mut line = div().flex().items_center().gap(px(theme.spacing.s2));
+    let mut line = div()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2));
     if let Some(sale) = product.sale_amount_1000 {
         line = line.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(format_money(sale, currency)),
@@ -3544,6 +3566,9 @@ fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div
     } else if let Some(price) = product.price_amount_1000 {
         line = line.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(format_money(price, currency)),
@@ -3564,6 +3589,7 @@ fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div
         if started {
             line = line.child(
                 div()
+                    .flex_none()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_faint.gpui())
                     .child("\u{00b7}"),
@@ -3572,6 +3598,7 @@ fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div
         started = true;
         line = line.child(
             div()
+                .flex_none()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(note),
@@ -3593,6 +3620,7 @@ fn product_image(theme: Theme, product: &Product, size: f32) -> AnyElement {
             img(source.clone())
                 .w(px(size))
                 .h(px(size))
+                .flex_none()
                 .rounded(px(theme.radius.micro))
                 .object_fit(ObjectFit::Cover)
                 .with_loading(move || {
@@ -3688,6 +3716,7 @@ fn header<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.heading))
@@ -4037,7 +4066,10 @@ fn product_row_tap(product_id: &str, on_add: bool) -> ProductRowTap {
 /// One product row: the thumbnail, the name, and the price
 /// line. A tap opens the detail page; browsing, the add
 /// control at the right edge puts one in the cart without
-/// leaving the list, the native catalog row.
+/// leaving the list, the native catalog row. The text
+/// column shrinks and ellipsizes inside the panel, so a
+/// long name or price never pushes the thumbnail or the
+/// add seat out, and the add control names its product.
 fn product_row<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -4063,17 +4095,20 @@ fn product_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
                 .child(
                     div()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(colors.text_primary.gpui())
-                        .child(name),
+                        .child(name.clone()),
                 )
                 .child(price_line(theme, locale, product, own)),
         )
@@ -4088,7 +4123,14 @@ fn product_row<T: 'static>(
             div()
                 .id(("business-product-add", index))
                 .role(Role::Button)
-                .aria_label(text("shell.action_add_to_cart", locale, "Add to cart"))
+                .aria_label(if name.is_empty() {
+                    text("shell.action_add_to_cart", locale, "Add to cart").to_owned()
+                } else {
+                    format!(
+                        "{}: {name}",
+                        text("shell.action_add_to_cart", locale, "Add to cart")
+                    )
+                })
                 .size(px(theme.layout.hit_target_min))
                 .flex_none()
                 .rounded_full()
@@ -4377,6 +4419,8 @@ fn catalog_body<T: 'static>(
                         .px(px(theme.spacing.s4))
                         .pt(px(theme.spacing.s5))
                         .pb(px(theme.spacing.s2))
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.colors.text_primary.gpui())
@@ -4764,6 +4808,7 @@ fn quantity_stepper<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     div()
+        .flex_none()
         .flex()
         .items_center()
         .gap(px(theme.spacing.s1))
@@ -4826,11 +4871,14 @@ fn cart_row<T: 'static>(
     let currency = product.price_currency.as_deref().unwrap_or_default();
     let mut column = div()
         .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
         .flex()
         .flex_col()
         .gap(px(theme.spacing.half))
         .child(
             div()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body))
@@ -4841,6 +4889,9 @@ fn cart_row<T: 'static>(
     if let Some(total) = line.line_total_1000() {
         column = column.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(format_money(total, currency)),
@@ -5000,12 +5051,16 @@ fn money_row(theme: Theme, label: &'static str, amount: String, strong: bool) ->
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.body))
                 .text_color(if strong { colors.text_primary } else { colors.text_secondary }.gpui())
                 .child(label),
         )
         .child(
             div()
+                .flex_none()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(if strong { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                 .text_color(if strong { colors.text_primary } else { colors.text_secondary }.gpui())
@@ -8482,6 +8537,56 @@ mod tests {
         assert!(a11y.filter_stop, "one filter tap filters once");
         assert!(a11y.edit_stop, "opening the editor never filters");
         assert!(!a11y.row_stop, "the padding tap bubbles on");
+    }
+
+    #[test]
+    fn catalog_text_ellipsizes_inside_the_panel() {
+        // Long catalog text shrinks in its seat instead of
+        // pushing the fixed seats out of the panel: the
+        // header title before the cart button, the search
+        // query before its clear control, the product name
+        // and price line before the add control, the
+        // collection header on one line, the detail action
+        // labels inside their pills, and the cart name and
+        // money label before the stepper, remove control
+        // and amount. The add control names its product.
+        let source = include_str!(concat!("business", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+        };
+        let header = slice("fn header<", "pub fn render<");
+        assert!(header.contains(".min_w(px(0.0))"), "the header title ellipsizes");
+        let search = slice("fn search_field<", "fn form_field<");
+        assert!(search.contains(".min_w(px(0.0))"), "the search query ellipsizes");
+        assert!(search.contains(".flex_none()"), "the clear seat holds");
+        let price = slice("fn price_line(", "fn product_image(");
+        assert!(price.matches(".truncate()").count() >= 2, "the money segments ellipsize");
+        assert!(price.contains(".flex_none()"), "the price notes hold their seat");
+        let image = slice("fn product_image(", "fn header<");
+        assert!(image.contains(".flex_none()"), "the product tile holds its seat");
+        let row = slice("fn product_row<", "fn catalog_identity(");
+        assert!(
+            row.contains(".flex_1()\n                .min_w(px(0.0))"),
+            "the product text column shrinks"
+        );
+        assert!(row.contains("format!("), "the add control names its product");
+        let catalog = slice("fn catalog_body<", "fn product_detail_body<");
+        assert!(catalog.contains(".truncate()"), "the collection header ellipsizes");
+        let pill = slice("fn pill_button<", "fn text_button<");
+        assert!(pill.contains(".min_w(px(0.0))"), "the pill shrinks in its seat");
+        assert!(pill.contains(".truncate()"), "the pill label ellipsizes");
+        let cart = slice("fn cart_row<", "fn cart_revision");
+        assert!(
+            cart.contains(".flex_1()\n        .min_w(px(0.0))"),
+            "the cart text column shrinks"
+        );
+        let money = slice("fn money_row(", "fn status_chip_word(");
+        assert!(money.contains(".truncate()"), "the money label ellipsizes");
+        assert!(money.contains(".flex_none()"), "the amount holds its seat");
     }
 
     #[test]
