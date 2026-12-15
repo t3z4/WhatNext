@@ -904,6 +904,8 @@ pub fn fit_stage(frame_w: f32, frame_h: f32, avail_w: f32, avail_h: f32) -> (f32
     if !(frame_w > 0.0 && frame_h > 0.0 && avail_w > 0.0 && avail_h > 0.0)
         || !frame_w.is_finite()
         || !frame_h.is_finite()
+        || !avail_w.is_finite()
+        || !avail_h.is_finite()
     {
         return (0.0, 0.0);
     }
