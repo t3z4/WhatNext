@@ -26492,3 +26492,12 @@ beside the guarded menu steps; it
 now wraps from inside the list.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 segment arrow lane
+
+Settings gap: a stale segment index
+past the group overflowed its arrow
+step beside the guarded row keys;
+it now wraps from inside the group.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
