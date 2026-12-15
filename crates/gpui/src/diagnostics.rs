@@ -339,7 +339,7 @@ pub fn frame_stats(frames: &[f32]) -> (f32, f32) {
     let count = sorted.len() as f32;
     let mean = sorted.iter().map(|frame| frame / count).sum::<f32>();
     let fps = if mean > 0.0 && (1000.0 / mean).is_finite() {
-        1000.0 / mean
+        (1000.0 / mean).min(1_000_000.0)
     } else {
         0.0
     };

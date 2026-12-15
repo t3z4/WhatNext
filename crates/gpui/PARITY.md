@@ -27394,3 +27394,9 @@ clippy, check or capture ran.
 Huge finite harness rate measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 diagnostics fps lane
+
+Huge finite diagnostics fps measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
