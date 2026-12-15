@@ -24878,3 +24878,13 @@ UNVERIFIED: no build, test, clippy, check or
 capture ran by instruction, and no backend report
 contract stands proven, so the parity map report
 item stays unchecked.
+
+## Batch 7 labels lane
+
+Label sorting now reads the trimmed name the
+editor validates, so a padded label sits with its
+letter in the list instead of before every other
+name. Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction, and live
+label assignment stands unproven, so the parity
+map labels item stays unchecked.
