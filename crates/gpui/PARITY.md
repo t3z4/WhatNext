@@ -26723,3 +26723,12 @@ guarded bar fraction; the bars now
 rest capped finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 conversation album cap lane
+
+Conversation gap: a huge finite album
+cap painted an unbounded grid beside
+the guarded album geometry; it now
+rests capped finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
