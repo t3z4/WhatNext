@@ -700,6 +700,7 @@ fn initial_font_size(size: f32) -> f32 {
 /// flower 0.625, and the initial's font size
 /// [`initial_font_size`].
 fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8) -> gpui::Div {
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, kind, seed);
     let disc = div()
         .size(px(size))
