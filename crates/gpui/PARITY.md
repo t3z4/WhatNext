@@ -23083,3 +23083,17 @@ this seam against a live account, a real GPU
 window, and Windows and macOS. The parity map
 items stand unchecked; this lane claims no 1:1
 surface.
+
+## Stray reaction reports after log-out
+
+A stray reaction update or reaction failure behind
+the log-out latch drops whole, chat and status legs
+alike: it moves no tally, spends no pending write,
+files no tally into the archive the next session
+seeds from, stands no error and announces nothing,
+with the mirror still standing behind the latch and
+behind a real log-out reset alike. The same reports
+after the relink settle whole under the standing
+ids. Still UNVERIFIED: this seam against a live
+account. The parity map items stand unchecked; this
+lane claims no 1:1 surface.
