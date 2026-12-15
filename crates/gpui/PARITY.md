@@ -27730,3 +27730,9 @@ clippy, check or capture ran.
 Huge finite or stray drawer media tab counts measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 31 community child position and preview count lane
+
+Huge finite or stray community child position and preview count measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
