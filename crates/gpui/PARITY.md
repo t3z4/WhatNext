@@ -24976,3 +24976,13 @@ test, clippy, check or capture ran by instruction,
 and no numeric diff against the frozen reference
 stands, so the parity map diagnostics item stays
 unchecked.
+
+## Batch 8 emoji font lane
+
+A blank device emoji family no longer leads the
+font fallback list ahead of the known color faces.
+The fallback order stands on real family names
+only. Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction, and emoji
+painting on a device stands unproven, so the
+parity map emoji item stays unchecked.

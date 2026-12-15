@@ -125,7 +125,9 @@ fn remember_device_family(family: &str) {
 /// exactly like a validated Twemoji does.
 fn fallback_families(device_family: Option<&str>) -> Vec<String> {
     let mut families: Vec<String> = Vec::new();
-    if let Some(device) = device_family {
+    // A blank device family names no face: it never
+    // leads the fallback list ahead of the known three.
+    if let Some(device) = device_family.map(str::trim).filter(|device| !device.is_empty()) {
         families.push(device.to_owned());
     }
     for family in EMOJI_FAMILIES {
@@ -650,6 +652,7 @@ mod tests {
         assert_eq!(segoe[0], "Segoe UI Emoji");
         assert_eq!(segoe.len(), EMOJI_FAMILIES.len());
         assert_eq!(fallback_families(None), EMOJI_FAMILIES);
+        assert_eq!(fallback_families(Some("  ")), EMOJI_FAMILIES);
     }
 
     /// A minimal face carrying only the given table tags,
