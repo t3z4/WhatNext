@@ -1669,8 +1669,8 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
                         n.action("default", &open_label);
                         if let Ok(handle) = n.show() {
                             waiters.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let waiters = waiters.clone();
-                            std::thread::Builder::new()
+                            let thread_waiters = waiters.clone();
+                            let spawned = std::thread::Builder::new()
                                 .name("whatnext-notify-click".to_owned())
                                 .spawn(move || {
                                     handle.wait_for_action(|action| {
@@ -1685,9 +1685,16 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
                                             }
                                         }
                                     });
-                                    waiters.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
-                                })
-                                .ok();
+                                    thread_waiters
+                                        .fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                                });
+                            if spawned.is_err() {
+                                // No waiter thread stands, so
+                                // the reserved slot returns
+                                // instead of leaking for the
+                                // life of the process.
+                                waiters.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                            }
                         }
                         continue;
                     }

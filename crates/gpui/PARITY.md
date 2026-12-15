@@ -25895,3 +25895,12 @@ of wrapping onto a pasted file name
 already staged in the tray.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 notification waiter lane
+
+Platform gap: a failed notification
+click waiter spawn now returns its
+reserved slot instead of leaking it
+until clickable notifications stop.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
