@@ -25204,3 +25204,17 @@ shares could sum past the usage bar; shares
 now divide by the unsaturated bucket sum.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 10 corpus lane
+
+Frozen reference pair registry prepared: seven mobile dark
+frames map to home, archived, chat settings, settings,
+profile, business home and communities, each with declared
+content masks. Seventeen desktop and mobile surfaces have
+no frozen native frame and hard-fail the diff harness by
+design; own-app screenshots never substitute. One stale
+home mobile pair stands at 28.40 percent differing pixels
+unmasked and 25.89 percent chrome-only, far above the
+2 percent threshold. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction, and no parity
+item rises without a fresh numeric diff.
