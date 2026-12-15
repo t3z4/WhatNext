@@ -25400,3 +25400,11 @@ the cell floor, and a stray non-finite viewer zoom
 recovers to fit instead of wedging the viewer.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 business product image lane
+
+Business gap: a stray non-finite page width or inset
+now rests the catalog product image empty instead of
+painting NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
