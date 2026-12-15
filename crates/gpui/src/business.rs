@@ -4583,6 +4583,16 @@ fn catalog_body<T: 'static>(
 /// the wire fields paint. Browsing, the footer carries the
 /// native pair: Message business and Add to cart; the own
 /// catalog carries Edit instead.
+/// The product detail image edge for a page `width` with
+/// the page inset on both sides: a stray non-finite read
+/// rests empty instead of painting NaN geometry.
+fn product_image_size(width: f32, inset: f32) -> f32 {
+    if !width.is_finite() || !inset.is_finite() {
+        return 0.0;
+    }
+    (width - inset * 2.0).clamp(0.0, PRODUCT_IMAGE_MAX)
+}
+
 fn product_detail_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -4602,7 +4612,7 @@ fn product_detail_body<T: 'static>(
             ),
         ));
     };
-    let size = (props.width - theme.spacing.s4 * 2.0).clamp(0.0, PRODUCT_IMAGE_MAX);
+    let size = product_image_size(props.width, theme.spacing.s4);
     let mut body = div().flex().flex_col().child(
         div()
             .flex()
@@ -8895,5 +8905,17 @@ mod tests {
         let light = Theme::for_scheme(Scheme::Light);
         assert_ne!(dark.colors.notice_business, light.colors.notice_business);
         assert_ne!(dark.colors.bg_panel, light.colors.bg_panel);
+    }
+}
+
+#[cfg(test)]
+mod batch11_product_image_tests {
+    use super::*;
+
+    #[test]
+    fn stray_width_rests_empty() {
+        assert_eq!(product_image_size(f32::NAN, 16.0), 0.0);
+        assert_eq!(product_image_size(400.0, f32::INFINITY), 0.0);
+        assert_eq!(product_image_size(400.0, 16.0), 368.0_f32.min(PRODUCT_IMAGE_MAX));
     }
 }
