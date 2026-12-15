@@ -1866,7 +1866,11 @@ pub fn element_meta_ai(icon_size: f32) -> AnyElement {
         |_bounds, _window, _cx| {},
         move |bounds, _state, window, _cx| {
             let box_size = f32::from(bounds.size.width).min(f32::from(bounds.size.height));
-            if !box_size.is_finite() || box_size <= 0.0 {
+            if !box_size.is_finite()
+                || box_size <= 0.0
+                || !f32::from(bounds.origin.x).is_finite()
+                || !f32::from(bounds.origin.y).is_finite()
+            {
                 return;
             }
             let scale = box_size / VIEW_BOX;

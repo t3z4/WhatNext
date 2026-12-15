@@ -26895,3 +26895,12 @@ the guarded slot side; it now
 saturates and rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 meta ai icon lane
+
+Icons gap: a stray paint origin
+stood non-finite Meta AI bands
+beside the guarded box size;
+they now rest unpainted.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
