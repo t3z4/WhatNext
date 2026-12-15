@@ -25914,3 +25914,13 @@ both pass, and a failed show leaked
 the reservation; both now settle.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 link inbox lane
+
+Platform gap: the link inbox file
+size now compares in u64 instead of
+truncating, and the byte budget
+saturates when a file grows between
+the metadata and content reads.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
