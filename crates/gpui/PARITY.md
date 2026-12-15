@@ -25494,3 +25494,11 @@ read as finished; it now rests at zero progress,
 while a missing length still reads finished.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 conversation safety card lane
+
+Conversation gap: a stray non-finite safety card
+width now rests at the measured floor instead of
+painting NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
