@@ -3608,9 +3608,9 @@ impl DemoModel {
             None => {}
         }
         match response {
-            EventRsvp::Going => event.going += 1,
-            EventRsvp::Maybe => event.maybe += 1,
-            EventRsvp::NotGoing => event.not_going += 1,
+            EventRsvp::Going => event.going = event.going.saturating_add(1),
+            EventRsvp::Maybe => event.maybe = event.maybe.saturating_add(1),
+            EventRsvp::NotGoing => event.not_going = event.not_going.saturating_add(1),
         }
         event.my_rsvp = Some(response);
         event.my_guests = guests.max(0);
@@ -5410,6 +5410,18 @@ mod tests {
         assert_eq!((event.going, event.maybe), (1, 2));
         // A canceled event takes no answer.
         assert!(!model.respond_event(MessageId(15), EventRsvp::Going, 0));
+    }
+
+    #[test]
+    fn event_rsvp_tally_saturates_at_the_ceiling() {
+        let mut model = DemoModel::demo();
+        let mut fields = model.message(MessageId(15)).unwrap().event.clone().unwrap();
+        fields.my_rsvp = None;
+        fields.maybe = u32::MAX;
+        assert!(model.edit_event(MessageId(15), fields));
+        assert!(model.respond_event(MessageId(15), EventRsvp::Maybe, 0));
+        let event = model.message(MessageId(15)).unwrap().event.clone().unwrap();
+        assert_eq!(event.maybe, u32::MAX);
     }
 
     #[test]

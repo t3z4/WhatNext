@@ -25578,3 +25578,11 @@ in the counter and steppers instead of reading past
 the total.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 event rsvp lane
+
+Conversation gap: an event answer tally at the
+ceiling now saturates instead of overflowing when
+the answer joins that bucket.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
