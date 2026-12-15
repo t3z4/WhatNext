@@ -6327,10 +6327,10 @@ fn video_grid<T: 'static>(
                     cx,
                     on_action,
                 ));
-                index += 1;
+                index = index.saturating_add(1);
             } else if overflow > 0 {
                 row = row.child(overflow_tile(props, overflow));
-                index += 1;
+                index = index.saturating_add(1);
             } else {
                 row = row.child(div().flex_1());
             }
