@@ -149,10 +149,18 @@ if [ "$do_package" -eq 1 ]; then
     cp "dist/whatnext_${version}_amd64.deb" "$out/release/"
     cp dist/whatnext-linux-x86_64.AppImage "$out/release/"
 fi
+# Legacy whatNext-* aliases, the release job's duplicates for
+# clients at 0.2.0 and older: one per staged whatnext-* asset.
+for f in "$out"/release/whatnext-*; do
+    [ -f "$f" ] || continue
+    base="$(basename "$f")"
+    cp "$f" "$out/release/whatNext-${base#whatnext-}"
+done
 
 # SHA256SUMS in the canonical order, restricted to staged files.
 sums_order=""
 while IFS= read -r name; do
+    case "$name" in ''|'#'*) continue ;; esac
     name="$(printf '%s' "$name" | sed "s/@VERSION@/$version/")"
     case "$name" in
         whatnext-linux-x86_64)
@@ -169,6 +177,10 @@ while IFS= read -r name; do
             [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         whatnext-Setup.exe|whatnext-macos-arm64*)
             : "not staged on this host" ;;
+        whatNext-Setup.exe|whatNext-macos-arm64*)
+            : "legacy alias, not staged on this host" ;;
+        whatNext-*)
+            [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         *)
             sums_order="$sums_order $name" ;;
     esac

@@ -14,9 +14,12 @@ name: Build
 #
 # Windows ships only the installer (whatnext-Setup.exe);
 # Linux ships the raw binary, RPM, .deb, and AppImage.
-# The release job stages the ten release assets, generates
-# SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
-# (an Ed25519 key whose public half must match the pubkey
+# The release job stages the release assets plus the legacy
+# whatNext-* aliases (byte-identical duplicates of the
+# whatnext-* assets, so clients at 0.2.0 and older, whose
+# updater looks up the legacy names, keep updating), then
+# generates SHA256SUMS, signs it with the
+# RELEASE_SIGNING_KEY secret (an Ed25519 key whose public half must match the pubkey
 # pinned in crates/core/src/update.rs, enforced by a guard
 # step), and publishes the GitHub Release. It never
 # overwrites an existing release's title or notes: if the
@@ -645,12 +648,29 @@ jobs:
           # installer, and the .app bundle Resources), so no
           # loose license files land on the release page.
           cp install.sh release/install.sh
+          # Legacy aliases for the pre-rename updater: clients
+          # at 0.2.0 and older look up whatNext-* asset names
+          # and their SHA256SUMS lines, so publish a
+          # byte-identical duplicate of every whatnext-* asset
+          # under its legacy name. The .deb name never
+          # changed, so it needs no alias.
+          for f in whatnext-linux-x86_64 \
+              whatnext-linux-x86_64.rpm \
+              whatnext-linux-x86_64.AppImage whatnext-Setup.exe \
+              whatnext-macos-arm64 whatnext-macos-arm64.dmg; do
+            cp "release/$f" "release/whatNext-${f#whatnext-}"
+          done
           ls -la release
           (cd release && sha256sum install.sh whatnext-linux-x86_64 \
             whatnext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
             whatnext-linux-x86_64.AppImage \
             whatnext-Setup.exe whatnext-macos-arm64 \
             whatnext-macos-arm64.dmg \
+            whatNext-linux-x86_64 \
+            whatNext-linux-x86_64.rpm \
+            whatNext-linux-x86_64.AppImage \
+            whatNext-Setup.exe whatNext-macos-arm64 \
+            whatNext-macos-arm64.dmg \
             > SHA256SUMS)
           cat release/SHA256SUMS
           key_file="$(mktemp)"
@@ -738,6 +758,11 @@ jobs:
             "release/whatnext_${TAG#v}_amd64.deb" \
             release/whatnext-linux-x86_64.AppImage release/whatnext-Setup.exe \
             release/whatnext-macos-arm64 release/whatnext-macos-arm64.dmg \
+            release/whatNext-linux-x86_64 \
+            release/whatNext-linux-x86_64.rpm \
+            release/whatNext-linux-x86_64.AppImage \
+            release/whatNext-Setup.exe release/whatNext-macos-arm64 \
+            release/whatNext-macos-arm64.dmg \
             release/SHA256SUMS release/SHA256SUMS.sig)
           if [ "$release_exists" = true ]; then
             # Attach the staged assets to the existing

@@ -17,9 +17,10 @@
 //! app from starting.
 
 /// The desktop entry for the running executable, in the exact
-/// shape `packaging/whatnext.desktop` ships: the Icon name and
-/// the window class must stay `whatNext` so the entry matches the
-/// app_id the window reports.
+/// shape `packaging/whatnext.desktop` ships and installed as
+/// `whatNext.desktop`: the Icon name and the window class must
+/// stay `whatNext` so the entry matches the app_id the window
+/// reports.
 pub(crate) fn desktop_entry(exec_path: &std::path::Path) -> String {
     format!(
         "[Desktop Entry]\n\

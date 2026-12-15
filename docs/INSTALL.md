@@ -12,7 +12,12 @@ image (`whatnext-macos-arm64.dmg`) and a bare binary
 (`whatnext_<version>_amd64.deb`), an AppImage
 (`whatnext-linux-x86_64.AppImage`), and a bare binary
 (`whatnext-linux-x86_64`). Arch Linux builds from the
-`PKGBUILD` in this repository.
+`PKGBUILD` in this repository. Each release also carries
+legacy `whatNext-*` aliases, byte-identical duplicates of
+the `whatnext-*` assets covered by the same `SHA256SUMS`,
+so clients at 0.2.0 and older, whose updater looks up the
+legacy names, keep updating; new installs use the
+lowercase names above.
 
 ## Verify a download
 

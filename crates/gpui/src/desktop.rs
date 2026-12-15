@@ -386,7 +386,9 @@ struct LinuxTrayState {
 #[cfg(target_os = "linux")]
 impl ksni::Tray for LinuxTrayState {
     fn id(&self) -> String {
-        "WhatNext".to_owned()
+        // The tray item identity existing desktops already
+        // carry; it keeps the legacy spelling, the egui id.
+        "whatNext".to_owned()
     }
 
     fn title(&self) -> String {
@@ -395,9 +397,10 @@ impl ksni::Tray for LinuxTrayState {
     }
 
     fn icon_name(&self) -> String {
-        // The themed icon the desktop integration installs,
-        // resolved by the tray host, the egui name.
-        "WhatNext".to_owned()
+        // The themed icon the desktop integration installs
+        // as whatNext.png, resolved by the tray host under
+        // that installed name, the egui name.
+        "whatNext".to_owned()
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -1357,6 +1360,7 @@ mod tests {
             actions: std::sync::mpsc::channel().0,
         };
         assert_eq!(ksni::Tray::title(&state), "WhatNext (7)");
+        assert_eq!(ksni::Tray::id(&state), "whatNext");
         assert_eq!(ksni::Tray::icon_name(&state), "whatNext");
         let labels: Vec<String> = ksni::Tray::menu(&state)
             .into_iter()

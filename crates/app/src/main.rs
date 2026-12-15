@@ -409,8 +409,10 @@ fn main() -> eframe::Result {
         // double-click maximize and the window controls, and
         // the shell starts below it.
         .with_title("WhatNext")
-        // The app id must match the desktop file basename
-        // (packaging/whatnext.desktop): on Wayland the shell
+        // The app id must match the installed desktop file
+        // basename, whatNext.desktop (the packaging source
+        // is packaging/whatnext.desktop, installed under the
+        // legacy basename): on Wayland the shell
         // resolves the running window's icon and grouping
         // through that file, not through the window icon, so
         // without it the dock shows a generic placeholder.

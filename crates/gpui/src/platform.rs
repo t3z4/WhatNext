@@ -1963,8 +1963,9 @@ pub fn linux_autostart_entry(exec_path: &Path) -> String {
 
 /// The installed Linux desktop entry for `exec_path`, in
 /// the exact shape `packaging/whatnext.desktop` ships plus
-/// the running executable: the Icon name and the window
-/// class stay `whatNext` so the entry matches the app_id
+/// the running executable, installed as `whatNext.desktop`:
+/// the Icon name and the window class stay `whatNext` so the
+/// entry matches the app_id
 /// the window reports, `Exec` carries `%u` so a clicked
 /// link arrives as one argv element, and the `MimeType`
 /// line is the scheme registration itself

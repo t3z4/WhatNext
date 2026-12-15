@@ -337,8 +337,10 @@ style; the subsections after them are the enforcement details.
   display name is `WhatNext`; the binary, packages, and
   release files are lowercase `whatnext`; environment
   variables carry the `WHATNEXT_` prefix. Identifiers that
-  existing installs already carry (the app id, the deep-link
-  scheme, the data directory, keyring services, the
+  existing installs already carry (the app id, the installed
+  desktop entry basename `whatNext.desktop`, the installed
+  themed icon name `whatNext` the tray also reports, the
+  deep-link scheme, the data directory, keyring services, the
   `whatNext_perf_bench` cfg, and the icon font family names)
   keep their `whatNext` spelling for compatibility. Types
   are named for the domain thing, never for the layer they
@@ -488,6 +490,10 @@ are the long-lived branches. There is no automatic promotion.
   Actions tab with an existing tag as input, for example to
   rebuild a failed release. The version of each release is
   decided at release time by the scope of its changes.
+  Releases also publish legacy `whatNext-*` aliases,
+  byte-identical duplicates of the `whatnext-*` assets in
+  `SHA256SUMS`, so clients at 0.2.0 and older keep updating
+  through the rename.
 - That is the whole flow: branch off `staging`, pull request
   to `staging`, required CI green, review, merge, delete the
   branch; promote `staging` to `main` by pull request; tag
@@ -516,7 +522,7 @@ are the long-lived branches. There is no automatic promotion.
 ## 9. Running the app and test tools
 
 ```sh
-WhatNext                 # the real client: link an account (QR or pairing code)
+whatnext                 # the real client: link an account (QR or pairing code)
 whatnext --demo          # offline demo mode with sample data
 whatnext --debug         # structured logs (banner and inspector are debug-build only)
 whatnext --theme dark    # color scheme: dark, light, or auto
