@@ -25087,3 +25087,12 @@ Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction, and no numeric
 diff against the frozen reference stands, so the
 parity map avatar item stays unchecked.
+
+## Batch 8 checkpoint repair lane
+
+The final review of the new chat, connect, theme
+and avatar lanes found the QR centre geometry
+still trusting a stray size where the connect
+bars now rest empty. It rests empty the same way.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction.
