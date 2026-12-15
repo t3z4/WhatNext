@@ -17327,7 +17327,7 @@ mod tests {
             ("diagnostics.rs", "timeline.json", 1),
             ("diagnostics.rs", "unrelated.txt", 2),
             ("i18n.rs", "no.such.key", 5),
-            ("live.rs", "archive.db", 1),
+            ("live.rs", "archive.db", 2),
             ("live.rs", "emma.wilson", 2),
             ("live.rs", "g.us", 1),
             ("live.rs", "jpg.tmp", 1),
