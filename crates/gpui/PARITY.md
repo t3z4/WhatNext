@@ -24793,3 +24793,15 @@ over results from packs it does not own. No pack chip
 stands selected while a query stands; clearing it
 re-seats the open pack. Still UNVERIFIED: no build,
 test, clippy, check or capture ran by instruction.
+
+## Batch 7 mention popup lane
+
+A picked mention now attaches only while its span
+stands as its own token in the sent body. A span
+glued to a word on either side, an address typed by
+hand or a name edited longer after the pick, is
+plain text and mentions nobody, matching the native
+mention token. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction, and no
+numeric diff against the frozen reference stands,
+so the parity map mention item stays unchecked.
