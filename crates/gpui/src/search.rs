@@ -1131,7 +1131,7 @@ impl InChatState {
         // standing instead of wrapping to the far end.
         let len = self.matches.len() as i64;
         let from = self.current.map_or(len - 1, |index| index.min(self.matches.len() - 1) as i64);
-        let next = (from + delta).clamp(0, len - 1);
+        let next = from.saturating_add(delta).clamp(0, len - 1);
         self.current = usize::try_from(next).ok();
         self.current_match()
     }
@@ -1194,7 +1194,7 @@ impl InChatState {
         }
         let len = self.matches.len() as i64;
         let from = self.current.map_or(len - 1, |index| index.min(self.matches.len() - 1) as i64);
-        (from + delta).clamp(0, len - 1) != from
+        from.saturating_add(delta).clamp(0, len - 1) != from
     }
 }
 
