@@ -26760,3 +26760,12 @@ non-finite overlay beside the guarded
 text overlay; it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 icons path scale lane
+
+Icons gap: a stray scale or offset
+built a non-finite icon path beside
+the guarded icon geometry; it now
+rests unpainted finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
