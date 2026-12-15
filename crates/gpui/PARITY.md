@@ -26327,3 +26327,12 @@ the guarded crop ratio, so an infinite
 measure hit everywhere; it caps now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 rotated crop lane
+
+Photo gap: a quarter turn carried a
+non-finite crop corner through raw
+beside the clamped crop rest; turned
+corners now rest at their frame edge.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

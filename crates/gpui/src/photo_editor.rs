@@ -859,7 +859,14 @@ fn editor_preview_size(tex: (f32, f32), avail: (f32, f32)) -> (f32, f32) {
 /// the image: a point (x, y) lands at (1 - y, x), so the
 /// rectangle's corners transpose the same way the overlay
 /// elements do.
-fn rotated_crop(crop: [f32; 4]) -> [f32; 4] {
+fn rotated_crop(mut crop: [f32; 4]) -> [f32; 4] {
+    // A stray non-finite corner rests at its
+    // frame edge, the clamped crop rule.
+    for (index, value) in crop.iter_mut().enumerate() {
+        if !value.is_finite() {
+            *value = if index < 2 { 0.0 } else { 1.0 };
+        }
+    }
     [1.0 - crop[3], crop[0], 1.0 - crop[1], crop[2]]
 }
 
