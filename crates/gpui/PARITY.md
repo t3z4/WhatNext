@@ -23818,3 +23818,31 @@ Windows and macOS all stand unproven; the Windows
 safety rests on the rename sequence never targeting an
 existing entry, not on a Windows run. The parity map
 items stand unchecked; this lane claims no 1:1 surface.
+
+## Theme card-soft step lane
+
+Audit over base `c199a8ee`: the GPUI theme carried the
+ui-kit ground, panel and search step derivations, the
+muted badge, the menu washes and the chip and switch
+steps, but not ui-kit `card_soft`, the canonical
+mid-step between the panel shell and the alt card rung
+(the alt tone mixed 52 percent over the panel) that
+the egui date and event pill wears on the chat ground.
+The GPUI system chip still paints the raw alt rung, a
+full step above the egui pill in the dark scheme.
+`Colors::card_soft` now carries the derivation in
+`theme.rs`: dark lands on the app rung `#1D1F1F`,
+light rests white because panel and alt share the
+white surface, and on the portrait ground the step
+follows the re-derived rungs and stays between them.
+A test pins all three. This lane is token only by
+scope, so no surface moves yet: the system chip call
+site migration onto `card_soft` is still owed, and no
+visual change is claimed. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction,
+so the new test, the pill against a same framing
+native capture in light and dark, a real GPU window,
+and Windows and macOS all stand unproven. The parity
+map items stand unchecked; this lane claims no 1:1
+surface.
