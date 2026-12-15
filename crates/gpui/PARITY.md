@@ -27013,3 +27013,12 @@ byte offsets beside the checked
 entry walk; they now rest checked.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 media grid lane
+
+Media gap: a stray panel measure
+rested the gallery grid at its
+floor beside the guarded cell;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

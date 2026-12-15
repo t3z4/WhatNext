@@ -126,7 +126,12 @@ pub fn grid_cell(content_width: f32, columns: usize) -> f32 {
 /// and cut the last column at the panel edge.
 #[must_use]
 pub fn grid_geometry(panel_width: f32, inset: f32) -> (usize, f32) {
-    let content_width = (panel_width - inset.max(0.0) * 2.0).max(0.0);
+    // Stray measures rest finite instead of
+    // collapsing the gallery grid to its floor.
+    let panel_width =
+        if panel_width.is_finite() { panel_width.clamp(0.0, 16_384.0) } else { 0.0 };
+    let inset = if inset.is_finite() { inset.clamp(0.0, 16_384.0) } else { 0.0 };
+    let content_width = (panel_width - inset * 2.0).max(0.0);
     let columns = grid_columns(content_width);
     (columns, grid_cell(content_width, columns))
 }
