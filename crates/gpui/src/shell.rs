@@ -965,11 +965,16 @@ fn exif_orientation(tiff: &[u8]) -> Option<u16> {
         _ => return None,
     };
     let u16_at = |at: usize| -> Option<u16> {
-        let raw = [*tiff.get(at)?, *tiff.get(at + 1)?];
+        let raw = [*tiff.get(at)?, *tiff.get(at.checked_add(1)?)?];
         Some(if little { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) })
     };
     let u32_at = |at: usize| -> Option<u32> {
-        let raw = [*tiff.get(at)?, *tiff.get(at + 1)?, *tiff.get(at + 2)?, *tiff.get(at + 3)?];
+        let raw = [
+            *tiff.get(at)?,
+            *tiff.get(at.checked_add(1)?)?,
+            *tiff.get(at.checked_add(2)?)?,
+            *tiff.get(at.checked_add(3)?)?,
+        ];
         Some(if little { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) })
     };
     if u16_at(2)? != 42 {
