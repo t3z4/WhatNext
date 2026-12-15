@@ -23025,3 +23025,45 @@ these seams against a live account, a real GPU
 window, and Windows and macOS. The parity map
 items stand unchecked; this integration claims
 no 1:1 surface.
+
+## Stray failure reports after log-out
+
+The failure reports that speak on their own, with
+no pending dispatch standing, announced a refusal
+no surface in the reset session could hold when
+they landed stray between log-out and the relink,
+stood their words in the error slot, and could
+roll a snapshot back over the reset. The whole
+family now drops behind the logged-out latch, the
+stray label rule: chat clear, delete, reaction,
+delete for me, mark unread, mark read, block,
+disappearing timer and chat action failures,
+channel reaction, follower mute, mute, follow,
+unfollow, poll vote, admin demote, ownership
+transfer and update revoke failures, the status
+post, spam report, group picture, community
+query and participants refused reports, the call
+audio, link and control failures, contact info,
+own profile save, label delete, label action and
+labels rebuild, quick reply, poll vote, and event
+respond and edit failures. The failure reports
+that settle only against a pending dispatch the
+boundary already released needed no entry, and
+the pairing answers stand. One test failed on
+the base at the announce assert and now locks
+the stray reports announcing nothing, standing
+no error and interning no chat or message id,
+with the same reports announcing whole after the
+relink and the last failure standing in the
+error slot. Lane gate rerun separate on the
+Upstash box `harmless-kitten-80329`
+(folk-upstash-50) at the pushed head `ce017529`:
+clippy `-p gpui-app --all-targets -- -D warnings`
+exit 0, `cargo test -p gpui-app --lib logged_out`
+13 passed and 0 failed, and the new
+`stray_failure_reports_after_log_out_announce_nothing_and_relink_announces`
+test 1 passed and 0 failed. Still UNVERIFIED:
+this seam against a live account, a real GPU
+window, and Windows and macOS. The parity map
+items stand unchecked; this lane claims no 1:1
+surface.
