@@ -609,7 +609,7 @@ impl Cart {
     /// Total units across lines, the cart badge count.
     #[must_use]
     pub fn unit_count(&self) -> u32 {
-        self.items.iter().map(|i| i.quantity).sum()
+        self.items.iter().fold(0u32, |total, i| total.saturating_add(i.quantity))
     }
 
     /// The subtotal in thousandths and its currency, when
@@ -8036,6 +8036,9 @@ mod tests {
         assert!(cart.add(product("1", Some(10_000))));
         assert!(cart.add(product("1", Some(10_000))));
         assert_eq!(cart.unit_count(), 2);
+        cart.items[0].quantity = u32::MAX;
+        assert_eq!(cart.unit_count(), u32::MAX);
+        cart.items[0].quantity = 2;
         assert_eq!(cart.subtotal(), Some((20_000, "IDR".to_owned())));
         // An unpriced line states no subtotal: the priced
         // sum alone would dress a partial total as the
