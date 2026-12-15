@@ -27340,3 +27340,9 @@ clippy, check or capture ran.
 Huge finite primitives slider width measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 26 shell conversation zone width lane
+
+Huge finite shell conversation zone width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
