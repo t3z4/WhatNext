@@ -22993,3 +22993,35 @@ reports after the relink settle whole under the
 standing ids. Still UNVERIFIED: this seam against
 a live account. The parity map items stand
 unchecked; this lane claims no 1:1 surface.
+
+## Integration: explicit action latch, stray families, pre-connected latch
+
+The explicit action logged-out latch and its
+follow-ups land together with the stray report
+families behind the same latch: business, call
+and media, call history and stage, contact
+lookup, funnel dispatch, persist, status and
+channel, settlement, archive persist star edit
+revoke pin, send settlement and receipt, and
+known-chat announcements, with the business
+settlement speaking once at the log-out boundary.
+Explicit actions also refuse before the first
+Connected, pairing and bootstrap seeding aside,
+and the shell settings seed and group reset
+invite settlement gain their missing coverage.
+The independent critic first held two blocking
+families, archive persist and call history, and
+passed the integrated head once both closed.
+Full gate once on the Upstash box
+`more-gorilla-09613` (folk-upstash-49) at the
+integrated head `09b09e3c`, runner log read
+whole: fmt exit 0, clippy default and
+headless-shots exit 0, test 1272 default and
+1331 headless-shots with 0 failed, capture 310
+PNG with missing_tiles=0 on 310 of 310, and
+check --features whatsapp exit 0. This entry is
+docs only on top of that head. Still UNVERIFIED:
+these seams against a live account, a real GPU
+window, and Windows and macOS. The parity map
+items stand unchecked; this integration claims
+no 1:1 surface.
