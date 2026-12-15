@@ -42653,6 +42653,104 @@ mod tests {
         assert_eq!(settings_seed(&model).language, LanguageChoice::English);
     }
 
+    /// The shell half of the settings seed whole:
+    /// the seam test above proves the seed values,
+    /// this drives the real session-boundary reset
+    /// over a shell still painting the ended
+    /// account and locks that the fresh backend's
+    /// device choices land in the shell itself,
+    /// scheme, locale, paint rows, spell text and
+    /// the asset caps together, while the ended
+    /// account's drafts and navigation clear
+    /// instead of standing beside the fresh rows.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn respawn_reset_seeds_device_settings_into_the_shell() {
+        with_headless_shell(|shell, _cx| {
+            // The fresh slot's document, as the
+            // respawn factory's backend would read
+            // it: device choices whole, no account
+            // read-back beside them.
+            let mut fresh = DemoModel::demo();
+            fresh.settings.theme = crate::model::Theme::Light;
+            fresh.settings.theme_system = false;
+            fresh.settings.language = Some(Locale::Id);
+            fresh.settings.enter_to_send = false;
+            fresh.settings.keep_chats_archived = false;
+            fresh.settings.read_receipts = false;
+            fresh.settings.link_previews = false;
+            fresh.settings.font_size_points = 18;
+            fresh.settings.spell_personal = vec!["whatNext".to_owned(), "Rifan".to_owned()];
+            fresh.settings.advanced_render_scale = 125;
+            fresh.settings.advanced_media_cap = 2048;
+            fresh.settings.advanced_cache_scale = 200;
+            fresh.settings.chat_wallpaper = "solid_panel".to_owned();
+            fresh.settings.profile_name = String::new();
+            fresh.settings.about = String::new();
+            fresh.settings.about_emoji = String::new();
+            fresh.settings.about_expiry_secs = None;
+            fresh.settings.app_lock_enabled = false;
+            fresh.settings.lock_code = None;
+            shell.backend = Box::new(DemoBackend::from_model(fresh));
+
+            // The ended account still standing in the
+            // shell: its scheme, locale, paint rows,
+            // spell text, searches, profile draft
+            // and open conversation.
+            shell.scheme = Scheme::Dark;
+            shell.locale = Locale::En;
+            shell.settings_state = SettingsDeepState::default();
+            shell.settings_state.language = LanguageChoice::English;
+            shell.settings_state.theme_choice = ThemeChoice::Dark;
+            shell.spell_personal_text = "stale words".to_owned();
+            shell.settings_search = "stale".to_owned();
+            shell.search_query = "stale".to_owned();
+            shell.profile_editor.seed("Old Account", "old about");
+            shell.profile_editor.seed_about("wave", Some(3_600));
+            shell.destination = Destination::Chats;
+            shell.open_chat = shell.model().chats().first().map(|chat| chat.id);
+            assert!(shell.open_chat.is_some(), "control: a conversation stands open");
+            crate::asset_cache::set_display_photo_cap(512);
+            assert_eq!(crate::asset_cache::display_photo_cap(), 512, "control: stale cap");
+
+            shell.reset_account_state();
+
+            // The device seed stands in the shell
+            // itself, every side effect together.
+            assert_eq!(shell.scheme, Scheme::Light, "the fresh theme paints");
+            assert_eq!(shell.locale, Locale::Id, "the fresh language paints");
+            let seeded = &shell.settings_state;
+            assert_eq!(seeded.language, LanguageChoice::Indonesian);
+            assert_eq!(seeded.theme_choice, ThemeChoice::Light);
+            assert!(!seeded.enter_to_send && !seeded.keep_chats_archived);
+            assert!(!seeded.read_receipts, "the device read-receipt choice stands");
+            assert!(seeded.disable_link_previews, "the device link-preview choice stands");
+            assert_eq!(seeded.font_size.points(), 18.0);
+            assert_eq!(seeded.render_scale, 125);
+            assert_eq!(seeded.media_quality_px, 2048);
+            assert_eq!(seeded.cache_scale, 200);
+            assert_eq!(seeded.wallpaper, settings_deep::WallpaperChoice::SolidPanel);
+            assert!(!seeded.app_lock_enabled, "no lock gates the fresh link");
+            assert_eq!(shell.spell_personal_text, "whatNext, Rifan");
+            assert_eq!(
+                crate::asset_cache::display_photo_cap(),
+                2048,
+                "the fresh media cap reaches the asset cache"
+            );
+            // Nothing of the ended account stands
+            // beside the fresh rows.
+            assert!(shell.settings_search.is_empty(), "the settings search clears");
+            assert!(shell.search_query.is_empty(), "the chat search clears");
+            assert!(shell.profile_editor.name.is_empty(), "the profile draft clears");
+            assert!(shell.profile_editor.about.is_empty(), "the about draft clears");
+            assert!(shell.profile_editor.about_emoji.is_empty());
+            assert!(shell.profile_editor.about_expiry_secs.is_none());
+            assert_eq!(shell.destination, Destination::Connect);
+            assert!(shell.open_chat.is_none(), "no conversation stands open");
+            assert!(shell.own_photo.is_none(), "the ended account photo clears");
+        });
+    }
+
     #[test]
     fn refused_settings_write_reseeds_the_whole_paint() {
         // Standing backend values: doodle on, font 16,
