@@ -25463,3 +25463,10 @@ or duration now rests instead of seeking to NaN or
 clamping against a NaN bound.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 virtual anchor lane
+
+Shell gap: a stray non-finite anchor offset now
+rests at the item top instead of scrolling to NaN.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

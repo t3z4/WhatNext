@@ -882,7 +882,12 @@ impl VariableList {
             return 0.0;
         }
         let index = anchor.index.min(self.heights.len() - 1);
-        let within = anchor.offset_in_item.clamp(0.0, f64::from(self.heights[index]));
+        let offset = if anchor.offset_in_item.is_finite() {
+            anchor.offset_in_item
+        } else {
+            0.0
+        };
+        let within = offset.clamp(0.0, f64::from(self.heights[index]));
         let target = self.offset_of(index) + within;
         self.clamp_scroll(target, viewport_height)
     }
@@ -1343,5 +1348,17 @@ mod tests {
         // Same fixture, same checksum: the helper is reproducible.
         let again = benchmark_window_queries(&mut list, 1_000, 800.0, 200.0);
         assert_eq!(report.checksum, again.checksum);
+    }
+}
+
+#[cfg(test)]
+mod batch12_anchor_tests {
+    use super::*;
+
+    #[test]
+    fn stray_anchor_offset_rests_at_item_top() {
+        let mut list = VariableList::new(10, 50.0);
+        let anchor = ScrollAnchor { index: 2, offset_in_item: f64::NAN };
+        assert_eq!(list.scroll_for_anchor(anchor, 100.0), 100.0);
     }
 }
