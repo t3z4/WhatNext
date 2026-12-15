@@ -26200,3 +26200,12 @@ fill a NaN fraction; both now rest at
 zero beside the finite clock.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 account menu lane
+
+Connect gap: an extreme account slot
+count beside a non-finite area handed
+the account menu an unbounded height;
+it now rests at the base menu height.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
