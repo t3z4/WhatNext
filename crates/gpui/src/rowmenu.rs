@@ -288,14 +288,23 @@ pub fn row_menu_width(longest_label_chars: usize) -> f32 {
 /// when it would spill below, the egui placement rule.
 #[must_use]
 pub fn row_menu_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
-    let mut pos = anchor;
+    // A stray non-finite read rests at the window margin
+    // instead of painting the menu at NaN geometry, and a
+    // negative anchor clamps inside like the far edge does.
+    let clean = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+    let size = (clean(size.0, 0.0).max(0.0), clean(size.1, 0.0).max(0.0));
+    let viewport = (
+        clean(viewport.0, size.0 + 8.0).max(8.0),
+        clean(viewport.1, size.1 + 8.0).max(8.0),
+    );
+    let mut pos = (clean(anchor.0, 4.0), clean(anchor.1, 4.0));
     if pos.0 + size.0 > viewport.0 - 4.0 {
         pos.0 = (viewport.0 - 4.0 - size.0).max(4.0);
     }
     if pos.1 + size.1 > viewport.1 - 4.0 {
-        pos.1 = (anchor.1 - size.1).max(4.0);
+        pos.1 = (pos.1 - size.1).max(4.0);
     }
-    pos
+    (pos.0.max(4.0), pos.1.max(4.0))
 }
 
 /// Where the mute flyout stands beside the menu: right
@@ -308,6 +317,11 @@ pub fn mute_flyout_origin(
     flyout_height: f32,
     viewport: (f32, f32),
 ) -> (f32, f32) {
+    let clean = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+    let menu_origin = (clean(menu_origin.0, 4.0), clean(menu_origin.1, 4.0));
+    let menu_width = clean(menu_width, 0.0).max(0.0);
+    let flyout_height = clean(flyout_height, 0.0).max(0.0);
+    let viewport = (clean(viewport.0, 8.0).max(8.0), clean(viewport.1, 8.0).max(8.0));
     let x = if menu_origin.0 + menu_width + 4.0 + MUTE_FLYOUT_W <= viewport.0 - 4.0 {
         menu_origin.0 + menu_width + 4.0
     } else {
@@ -1141,5 +1155,18 @@ mod tests {
         assert_eq!(page_rows(168.0, 900.0, f32::NAN), 1);
         assert_eq!(page_rows(f32::NAN, 900.0, 72.0), 1);
         assert_eq!(page_rows(0.0, f32::MAX, f32::MIN_POSITIVE), 1);
+    }
+}
+
+#[cfg(test)]
+mod batch11_origin_tests {
+    use super::*;
+
+    #[test]
+    fn stray_geometry_rests_inside_the_window() {
+        assert_eq!(row_menu_origin((f32::NAN, -20.0), (100.0, 50.0), (800.0, 600.0)), (4.0, 4.0));
+        assert_eq!(row_menu_origin((700.0, 550.0), (200.0, 100.0), (800.0, 600.0)), (596.0, 450.0));
+        let flyout = mute_flyout_origin((f32::INFINITY, f32::NAN), f32::NAN, f32::NAN, (800.0, 600.0));
+        assert!(flyout.0.is_finite() && flyout.1.is_finite());
     }
 }

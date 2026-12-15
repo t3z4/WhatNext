@@ -25337,3 +25337,11 @@ unproven, and daily use replacing the old shell plus
 three-platform release builds still need execution
 proof. Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction.
+
+## Batch 11 row menu origin lane
+
+Chat list gap: a stray non-finite or negative menu
+anchor now rests inside the window margin, and the
+mute flyout sanitizes its geometry the same way.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
