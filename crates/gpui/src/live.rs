@@ -6483,6 +6483,19 @@ impl LiveBackend {
                 self.persist_account_sets();
                 self.pending.push(PortEvent::StickerFavoritesChanged);
             }
+            // A stray typing or presence report behind
+            // the `LoggedOut` names the ended account:
+            // the reset dropped its roster, but a
+            // bootstrap chat upsert re-files a row
+            // behind the latch ahead of the relink, and
+            // the stray would mark that row typing or
+            // online and announce it under the next
+            // session, so both drop whole, the stray
+            // answer rule. A report landing before the
+            // first `Connected` still stands: only the
+            // latch holds it.
+            WireEvent::TypingReceived { .. } if self.logged_out => {}
+            WireEvent::PresenceReceived { .. } if self.logged_out => {}
             WireEvent::TypingReceived { chat_jid, typing } => {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.typing = typing;
@@ -14145,7 +14158,13 @@ impl BackendPort for LiveBackend {
 
     fn set_own_presence(&mut self, available: bool) -> BackendResult<()> {
         self.poll();
-        if !self.connected {
+        // Behind the log-out latch no session stands
+        // to announce to, the ensure funnels' silent
+        // no-op: the marker drops so the relink
+        // announces afresh, and nothing leaves for
+        // the ended account. A plain drop takes the
+        // same branch through `connected`.
+        if self.logged_out || !self.connected {
             self.own_presence_sent = None;
             return Ok(());
         }
@@ -14165,6 +14184,24 @@ impl BackendPort for LiveBackend {
 
     fn set_presence_watch(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
         self.poll();
+        if self.logged_out {
+            // Behind the log-out latch no session
+            // stands to subscribe on, the ensure
+            // funnels' silent no-op: a watch marker
+            // still standing drops with its presence
+            // line and no unsubscribe leaves for the
+            // ended account, so the relink earns the
+            // watch afresh instead of deduping
+            // against a subscription the new link
+            // never received.
+            if let Some(old) = self.presence_watch.take() {
+                if let Some(entry) = self.chats.get_mut(&old) {
+                    entry.presence.clear();
+                    entry.refresh_subtitle();
+                }
+            }
+            return Ok(());
+        }
         let desired = match chat_id {
             Some(id)
                 if self.connected
@@ -16237,6 +16274,17 @@ impl BackendPort for LiveBackend {
     }
 
     fn broadcast_lists(&self) -> Vec<BroadcastListInfo> {
+        // Behind the log-out latch the read answers
+        // empty, the starred read's rule: the reset
+        // dropped the ended account's roster, but a
+        // bootstrap broadcast row re-files behind
+        // the latch ahead of the relink, and no list
+        // surfaces until the next `Connected` owns
+        // it. Before the first `Connected` the seed
+        // still reads whole: only the latch holds it.
+        if self.logged_out {
+            return Vec::new();
+        }
         // The roster's broadcast chats, most recently
         // active first. No recipient roster stands
         // behind a linked-device list, so recipients stay
@@ -38465,6 +38513,106 @@ mod tests {
             message: "mute refused".to_owned(),
         });
         assert!(!live.channels()[0].muted, "channel mute restored");
+    }
+
+    #[test]
+    fn stray_presence_typing_and_broadcast_reads_after_log_out_touch_nothing_and_relink_lands() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // The connected family stands whole: presence
+        // and typing mark the row, the broadcast list
+        // reads, and the watch and own presence send.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "1234567890@broadcast",
+            "Family list",
+            LiveChatKind::Broadcast,
+            1_700_000_000,
+        )));
+        live.apply_wire_event(WireEvent::PresenceReceived {
+            chat_jid: DM.to_owned(),
+            online: true,
+            last_seen: None,
+        });
+        live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: true });
+        assert_eq!(live.chat(chat_id).unwrap().subtitle, "online");
+        assert!(live.chat(chat_id).unwrap().typing);
+        assert_eq!(live.broadcast_lists().len(), 1);
+        live.set_own_presence(true).unwrap();
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2, "own presence and watch send while connected");
+        live.drain_events();
+
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.broadcast_lists().is_empty(), "the reset roster reads no list");
+        // The relink bootstrap re-files the rows
+        // behind the latch ahead of `Connected`, the
+        // bootstrap rule. Stray presence and typing
+        // naming the ended account land on those
+        // rows: neither marks the subtitle or the
+        // typing flag, nothing announces, and the
+        // broadcast read still answers empty.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "1234567890@broadcast",
+            "Family list",
+            LiveChatKind::Broadcast,
+            1_700_000_400,
+        )));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::PresenceReceived {
+            chat_jid: DM.to_owned(),
+            online: true,
+            last_seen: None,
+        });
+        live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: true });
+        let row = &live.chats[DM].chat;
+        assert_eq!(row.subtitle, "", "no stray presence paints the bootstrap row");
+        assert!(!row.typing, "no stray typing marks the bootstrap row");
+        assert!(live.drain_events().is_empty(), "stray presence and typing announce nothing");
+        assert!(live.broadcast_lists().is_empty(), "no broadcast list surfaces behind the latch");
+        // The presence legs dispatch nothing behind
+        // the latch either, even with a watch marker
+        // still standing: it drops silently so the
+        // relink earns the watch afresh.
+        live.presence_watch = Some(DM.to_owned());
+        live.set_presence_watch(None).unwrap();
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        live.set_own_presence(true).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "no presence command leaves behind the latch");
+        assert_eq!(live.presence_watch, None, "the standing watch marker drops");
+        assert_eq!(live.own_presence_sent, None, "the own presence marker drops");
+
+        // After the relink the whole family lands
+        // again, exactly as if the strays never
+        // landed: presence and typing mark the row,
+        // the list reads, and both sends leave.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::PresenceReceived {
+            chat_jid: DM.to_owned(),
+            online: true,
+            last_seen: None,
+        });
+        live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: true });
+        let row = &live.chats[DM].chat;
+        assert_eq!(row.subtitle, "online", "the relinked presence lands");
+        assert!(row.typing, "the relinked typing lands");
+        assert_eq!(live.broadcast_lists().len(), 1, "the relinked list reads whole");
+        let relinked_id = live.chats[DM].chat.id;
+        live.set_own_presence(true).unwrap();
+        live.set_presence_watch(Some(relinked_id)).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetOwnPresence { available: true })));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPresenceSubscription { ref chat_jid, subscribed: true })
+                if chat_jid == DM
+        ));
+        assert!(cmd_rx.try_recv().is_err());
     }
 
     #[test]
