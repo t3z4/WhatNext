@@ -27682,3 +27682,9 @@ clippy, check or capture ran.
 Huge finite or stray frame graph sample measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 30 frame graph bounds lane
+
+Huge finite or stray frame graph bounds measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
