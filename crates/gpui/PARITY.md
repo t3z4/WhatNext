@@ -27280,3 +27280,9 @@ clippy, check or capture ran.
 Huge finite communities child width measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 26 platform conversation width lane
+
+Huge finite platform conversation width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
