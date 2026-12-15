@@ -353,7 +353,11 @@ pub fn stepped_highlight(current: Option<usize>, delta: i32, len: usize) -> Opti
         return None;
     }
     Some(match current {
-        Some(index) => (index as i32 + delta).rem_euclid(len as i32) as usize,
+        Some(index) => {
+            let len = i64::try_from(len).unwrap_or(i64::MAX);
+            let index = i64::try_from(index).unwrap_or(i64::MAX);
+            usize::try_from(index.saturating_add(i64::from(delta)).rem_euclid(len)).unwrap_or(0)
+        }
         None if delta < 0 => len - 1,
         None => 0,
     })
@@ -856,5 +860,16 @@ mod batch11_anchor_tests {
         assert_eq!(origin, (8.0, 8.0));
         let origin = menu_anchor_origin((400.0, 580.0), true, (200.0, 100.0), (800.0, 600.0));
         assert_eq!(origin, (232.0, 472.0));
+    }
+}
+
+#[cfg(test)]
+mod batch12_highlight_tests {
+    use super::*;
+
+    #[test]
+    fn huge_highlight_step_wraps_inside() {
+        assert_eq!(stepped_highlight(Some(usize::MAX), 1, 4), Some(0));
+        assert_eq!(stepped_highlight(Some(0), -1, 4), Some(3));
     }
 }
