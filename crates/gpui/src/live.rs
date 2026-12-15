@@ -2081,7 +2081,7 @@ impl Ids {
         if let Some(id) = self.chats.get(jid) {
             return *id;
         }
-        self.next_chat += 1;
+        self.next_chat = self.next_chat.saturating_add(1);
         let id = ChatId(self.next_chat);
         self.chats.insert(jid.to_owned(), id);
         self.chat_wire.insert(id, jid.to_owned());
@@ -2093,7 +2093,7 @@ impl Ids {
         if let Some(id) = self.messages.get(&key) {
             return *id;
         }
-        self.next_message += 1;
+        self.next_message = self.next_message.saturating_add(1);
         let id = MessageId(self.next_message);
         self.messages.insert(key.clone(), id);
         self.message_wire.insert(id, key);
@@ -2104,7 +2104,7 @@ impl Ids {
         if let Some(id) = self.statuses.get(wire_id) {
             return *id;
         }
-        self.next_status += 1;
+        self.next_status = self.next_status.saturating_add(1);
         let id = StatusId(self.next_status);
         self.statuses.insert(wire_id.to_owned(), id);
         self.status_wire.insert(id, wire_id.to_owned());
@@ -2115,7 +2115,7 @@ impl Ids {
         if let Some(id) = self.channels.get(jid) {
             return *id;
         }
-        self.next_channel += 1;
+        self.next_channel = self.next_channel.saturating_add(1);
         let id = ChannelId(self.next_channel);
         self.channels.insert(jid.to_owned(), id);
         self.channel_wire.insert(id, jid.to_owned());
@@ -2126,7 +2126,7 @@ impl Ids {
         if let Some(id) = self.communities.get(jid) {
             return *id;
         }
-        self.next_community += 1;
+        self.next_community = self.next_community.saturating_add(1);
         let id = CommunityId(self.next_community);
         self.communities.insert(jid.to_owned(), id);
         self.community_wire.insert(id, jid.to_owned());
@@ -2137,7 +2137,7 @@ impl Ids {
         if let Some(id) = self.calls.get(call_id) {
             return *id;
         }
-        self.next_call += 1;
+        self.next_call = self.next_call.saturating_add(1);
         let id = CallId(self.next_call);
         self.calls.insert(call_id.to_owned(), id);
         id
@@ -19929,6 +19929,16 @@ impl BackendPort for LiveBackend {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn id_mints_saturate_at_the_ceiling() {
+        let mut ids = Ids::default();
+        ids.next_chat = u32::MAX;
+        ids.next_message = u64::MAX;
+        assert_eq!(ids.chat("ceiling"), ChatId(u32::MAX));
+        assert_eq!(ids.message("ceiling", "one"), MessageId(u64::MAX));
+        assert_eq!(ids.next_chat, u32::MAX);
+        assert_eq!(ids.next_message, u64::MAX);
+    }
     use super::*;
     use std::sync::mpsc::{channel, Receiver as MpscReceiver, Sender as MpscSender};
 
