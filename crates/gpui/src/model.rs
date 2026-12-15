@@ -20,10 +20,13 @@ const MINUTES_PER_DAY: i64 = 24 * 60;
 /// Day 3 of the demo epoch, 18:42.
 const DEMO_NOW_MINUTES: i64 = 3 * MINUTES_PER_DAY + 18 * 60 + 42;
 
-/// Demo-only profile photo (a generated 48x48 PNG, not a
-/// real person's picture) so the demo dataset exercises
-/// the same encoded-bytes photo path live `AvatarBytes`
-/// answers take. Never used outside the demo dataset.
+/// Generated 48x48 PNG bytes (not a real person's
+/// picture) for tests and the editor shot, so they can
+/// exercise the same encoded-bytes photo path live
+/// `AvatarBytes` answers take. The image is a coarse
+/// cream disc, so it never stands as a demo profile
+/// photo: a photo-less demo contact paints the native
+/// initials disc through the avatar fallback instead.
 pub const DEMO_PHOTO_PNG: &[u8] = &[
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 48, 0, 0, 0, 48, 8, 6,
     0, 0, 0, 87, 2, 249, 135, 0, 0, 0, 136, 73, 68, 65, 84, 120, 156, 237, 215, 177, 17, 128, 32,
@@ -2073,17 +2076,21 @@ impl DemoModel {
         let at = |days: i64, hour: i64, minute: i64| days * day + hour * 60 + minute;
 
         let mut emma = Chat::new(1, "Emma Wilson", ChatKind::Direct, "online", at(3, 18, 40));
-        // Demo About lines and one demo photo, labelled as
-        // demo data: they stand in the same fields the live
-        // adapter fills from ContactAbout and AvatarBytes,
-        // so surfaces paint demo and live through one path.
+        // Demo About lines, labelled as demo data: they
+        // stand in the same field the live adapter fills
+        // from ContactAbout, so surfaces paint demo and
+        // live through one path. No demo chat carries
+        // profile photo bytes: a photo-less contact
+        // paints the initials disc in the native avatar
+        // tint pair through the existing avatar fallback,
+        // never a generated cream disc standing in as a
+        // profile photo.
         emma.about = Some("Slicing interfaces, one panel at a time.".to_owned());
         // One labelled demo username, in the same field the
         // live adapter fills from the public identity, so
         // the contact dock's `@username` line paints
         // through the one path.
         emma.username = Some("emma_wilson".to_owned());
-        emma.photo = Some(Arc::from(DEMO_PHOTO_PNG));
         emma.pinned = true;
         emma.favorite = true;
         emma.unread_count = 2;
@@ -2163,7 +2170,7 @@ impl DemoModel {
         );
         photo.kind = MessageKind::Image;
         // No demo media bytes: the only generated fixture
-        // is the 48x48 profile photo, and stretching its
+        // is the 48x48 PNG, and stretching its
         // cream disc across a media tile read as a coarse
         // pixel circle, never a photo. With no bytes the
         // bubble, drawer gallery, and media gallery stand
@@ -5090,6 +5097,23 @@ mod tests {
         once.view_once = true;
         assert!(once.media_bytes.is_some());
         assert!(once.paintable_media_bytes().is_none());
+    }
+
+    #[test]
+    fn demo_contacts_carry_no_profile_photo_fixture() {
+        // No demo chat stands on generated photo bytes:
+        // every photo-less contact paints the initials
+        // disc in the native avatar tint pair through the
+        // avatar fallback, and the coarse cream disc
+        // fixture never poses as a profile photo. Nothing
+        // is left loading either, so the fallback paints
+        // at once instead of the plain loading disc.
+        let model = DemoModel::demo();
+        assert!(model.chats().iter().all(|chat| chat.photo.is_none()));
+        assert!(model.chats().iter().all(|chat| !chat.photo_loading));
+        assert!(model.settings.own_photo.is_none());
+        let emma = model.chat(ChatId(1)).expect("demo dataset carries Emma");
+        assert_eq!(crate::avatar::initial(&emma.name), Some('E'));
     }
 
     #[test]

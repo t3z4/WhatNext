@@ -7781,6 +7781,9 @@ mod tests {
         let model = DemoModel::demo();
         let mut chat = model.chat(ChatId(1)).unwrap().clone();
         // Delivered bytes win even while a fetch stands.
+        // The demo chat itself is photo-less, so the
+        // delivered bytes are staged here outright.
+        chat.photo = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         chat.photo_loading = true;
         assert!(matches!(
             header_photo_state(&chat),

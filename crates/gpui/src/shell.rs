@@ -35050,9 +35050,9 @@ mod tests {
             chat_id,
             is_self: false,
         };
-        // Emma's direct chat is ChatId(1) and carries the
-        // demo photo; the member record names it outright,
-        // push-name marker and all.
+        // Emma's direct chat is ChatId(1); the member
+        // record names it outright, push-name marker
+        // and all.
         let members = [member("~Emma Wilson", Some(ChatId(1)))];
         assert_eq!(sender_avatar_chat_id("Emma Wilson", Some(&members), chats), Some(ChatId(1)));
         // The same member with no roster chat resolves to
@@ -35140,10 +35140,13 @@ mod tests {
             AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 9]
         ));
         // No stated address: the unique direct chat
-        // fallback stands whole, demo photo included.
+        // fallback stands whole. Emma carries no demo
+        // profile photo fixture, so the seat settles
+        // absent and paints her initials disc through
+        // the avatar fallback.
         let senders = vec![("Emma Wilson".to_owned(), None)];
         let states = sender_seat_states(&senders, None, chats, &mut live);
-        assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Photo(_)));
+        assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Absent));
         // An address no person stands behind never
         // fetches and never borrows past the member
         // record that blocks the name fallback.
