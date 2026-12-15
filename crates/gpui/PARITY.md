@@ -25611,3 +25611,11 @@ cart test holding one line alone; both now stand
 on the ceiling state they name.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 photo rotation lane
+
+Media gap: a stray restored rotation count now
+turns inside the four orientations instead of
+overflowing the counter.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
