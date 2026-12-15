@@ -262,8 +262,12 @@ pub fn recording_timer_label(secs: u64) -> String {
 /// slice.
 #[must_use]
 pub fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
+    // A level is a magnitude: a non-finite or negative
+    // tap rests empty instead of poisoning the peak
+    // normalization and the waveform bytes.
+    let clean = |level: f32| if level.is_finite() { level.max(0.0) } else { 0.0 };
     if levels.len() <= bars {
-        let mut out = levels.to_vec();
+        let mut out: Vec<f32> = levels.iter().copied().map(clean).collect();
         out.resize(bars, 0.0);
         return out;
     }
@@ -271,7 +275,7 @@ pub fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
         .map(|bar| {
             let start = bar * levels.len() / bars;
             let end = ((bar + 1) * levels.len() / bars).max(start + 1);
-            levels[start..end].iter().copied().fold(0.0_f32, f32::max)
+            levels[start..end].iter().copied().map(clean).fold(0.0_f32, f32::max)
         })
         .collect()
 }
@@ -1580,6 +1584,7 @@ mod tests {
         assert_eq!(resample_bars(&[0.5], 1), vec![0.5]);
         assert_eq!(resample_bars(&[], 3), vec![0.0, 0.0, 0.0]);
         assert!(resample_bars(&[0.5], 0).is_empty());
+        assert_eq!(resample_bars(&[f32::INFINITY, -1.0], 2), vec![0.0, 0.0]);
         // A longer take still folds down by slice peak,
         // the egui fold.
         let levels: Vec<f32> = (0..280).map(|i| i as f32 / 280.0).collect();
