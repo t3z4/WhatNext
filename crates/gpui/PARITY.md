@@ -23818,3 +23818,22 @@ Windows and macOS all stand unproven; the Windows
 safety rests on the rename sequence never targeting an
 existing entry, not on a Windows run. The parity map
 items stand unchecked; this lane claims no 1:1 surface.
+
+## Primitives dialog pill lane
+
+Audit over base `c199a8ee`, primitives only. The dialog
+action row painted both exits as padding-sized boxes at
+the medium button radius with no pointer wash, where the
+native dialog button (the egui button anatomy) stands as
+a fixed 40 pt pill: the quiet Cancel washes to the
+search rung's hover step and the confirming fill steps
+its own hover tone, danger included. Both actions now
+carry that height, the full pill radius, centred labels
+and those hover fills; the trapped focus ring, action
+order and labels stand unchanged. No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction, so
+the pill geometry and hover washes against a native
+dialog capture and a real GPU window stand unproven.
+The parity map items stand unchecked; this lane claims
+no 1:1 surface.
