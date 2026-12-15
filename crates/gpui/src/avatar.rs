@@ -776,7 +776,7 @@ mod tests {
         assert_eq!(initial("  sofia"), Some('S'));
         // A bare number and an empty name paint the
         // silhouette, never a digit or a question mark.
-        assert_eq!(initial("+62 851-9651-9731"), None);
+        assert_eq!(initial("+44 20 7946 0958"), None);
         assert_eq!(initial("628123456789"), None);
         assert_eq!(initial(""), None);
         assert_eq!(initial("   "), None);

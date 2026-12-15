@@ -5167,12 +5167,12 @@ mod tests {
     fn classify_query_splits_lookups_from_search() {
         assert_eq!(classify_query("@Alex.Dev"), Some(LookupQuery::Username("alex.dev".to_owned())));
         assert_eq!(
-            classify_query("+62 851-9651-9731"),
-            Some(LookupQuery::Phone("6285196519731".to_owned()))
+            classify_query("+44 20 7946 0958"),
+            Some(LookupQuery::Phone("442079460958".to_owned()))
         );
         assert_eq!(
-            classify_query("0062 851 9651"),
-            Some(LookupQuery::Phone("628519651".to_owned()))
+            classify_query("0044 20 7946 095"),
+            Some(LookupQuery::Phone("44207946095".to_owned()))
         );
         assert_eq!(classify_query("alex"), None);
         assert_eq!(classify_query("@ab"), None);
@@ -5195,11 +5195,11 @@ mod tests {
     /// NANP, keep it inside, and refuse the unusable.
     #[test]
     fn composed_phone_rules() {
-        assert_eq!(composed_phone("62", "0851-9651-9731").as_deref(), Some("6285196519731"));
+        assert_eq!(composed_phone("44", "020 7946 0958").as_deref(), Some("442079460958"));
         assert_eq!(composed_phone("1", "415-555-0132").as_deref(), Some("14155550132"));
-        assert_eq!(composed_phone("62", "123"), None);
-        assert_eq!(composed_phone("", "85196519731"), None);
-        assert_eq!(composed_phone("62", "851965197312345"), None);
+        assert_eq!(composed_phone("44", "123"), None);
+        assert_eq!(composed_phone("", "2079460958"), None);
+        assert_eq!(composed_phone("44", "20794609580000"), None);
     }
 
     /// The contact form validates name before phone and
@@ -5207,11 +5207,11 @@ mod tests {
     #[test]
     fn contact_draft_validation() {
         let mut draft = ContactDraft::default();
-        assert_eq!(draft.validation_error(Some("62")), Some(ContactError::NameRequired));
+        assert_eq!(draft.validation_error(Some("44")), Some(ContactError::NameRequired));
         draft.first_name = "Alex".to_owned();
-        assert_eq!(draft.validation_error(Some("62")), Some(ContactError::PhoneInvalid));
-        draft.phone_national = "85196519731".to_owned();
-        assert_eq!(draft.validation_error(Some("62")), None);
+        assert_eq!(draft.validation_error(Some("44")), Some(ContactError::PhoneInvalid));
+        draft.phone_national = "2079460958".to_owned();
+        assert_eq!(draft.validation_error(Some("44")), None);
         assert_eq!(draft.validation_error(None), Some(ContactError::PhoneInvalid));
         draft.last_name = "R".to_owned();
         assert_eq!(draft.display_name(), "Alex R");
@@ -5420,12 +5420,12 @@ mod tests {
     #[test]
     fn lookup_outcomes_key_to_input() {
         let mut state = NewChatState::new();
-        state.begin_lookup(&LookupQuery::Phone("62851".to_owned()));
+        state.begin_lookup(&LookupQuery::Phone("44207".to_owned()));
         assert!(state.lookup.is_checking());
         state.settle_phone_not_found("999");
         assert!(state.lookup.is_checking(), "stale answer dropped");
-        state.settle_phone_not_found("62851");
-        assert_eq!(state.lookup, Lookup::PhoneNotFound("62851".to_owned()));
+        state.settle_phone_not_found("44207");
+        assert_eq!(state.lookup, Lookup::PhoneNotFound("44207".to_owned()));
         state.set_query("other");
         assert_eq!(state.lookup, Lookup::Idle);
         state.begin_lookup(&LookupQuery::Username("rifan".to_owned()));
@@ -5490,14 +5490,14 @@ mod tests {
     fn country_pick_returns_to_form() {
         let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
-        state.begin_contact_form("85196519731");
+        state.begin_contact_form("2079460958");
         state.set_first_name("Alex");
         assert!(state.apply(&NewChatAction::OpenPage(NewChatPage::CountryPicker), &strings));
-        assert!(state.apply(&NewChatAction::PickCountry("ID".to_owned()), &strings));
+        assert!(state.apply(&NewChatAction::PickCountry("GB".to_owned()), &strings));
         assert_eq!(state.page, NewChatPage::ContactForm);
-        assert_eq!(state.contact.country_iso, "ID");
+        assert_eq!(state.contact.country_iso, "GB");
         assert_eq!(state.contact.first_name, "Alex");
-        assert_eq!(state.contact.phone_national, "85196519731");
+        assert_eq!(state.contact.phone_national, "2079460958");
     }
 
     /// A shared card seeds the form split: name whole,
@@ -5662,8 +5662,8 @@ mod tests {
     fn participant_address_order() {
         let mut c = contact("123@lid", "Andy");
         assert_eq!(c.address(), "123@lid");
-        c.phone = "62851".to_owned();
-        assert_eq!(c.address(), "62851");
+        c.phone = "44207".to_owned();
+        assert_eq!(c.address(), "44207");
         c.phone.clear();
         c.id.clear();
         assert_eq!(c.address(), "Andy");
