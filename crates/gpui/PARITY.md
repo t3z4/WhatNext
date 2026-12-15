@@ -26742,3 +26742,12 @@ capped seat and bars; both rest
 capped finite now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 photo text overlay lane
+
+Photo gap: a stray text size, centre
+or rect painted a non-finite overlay
+beside the guarded stroke geometry;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
