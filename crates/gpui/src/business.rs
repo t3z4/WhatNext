@@ -2884,7 +2884,9 @@ fn text_button<T: 'static>(
 /// [`text_button`] with its enabled state: disabled rests
 /// faint and answers no click, the pill button's rule, so
 /// a secondary action beside a disabled primary (Decline
-/// while an order update saves) cannot still fire.
+/// while an order update saves) cannot still fire. The
+/// label ellipsizes in its seat, so a long localized action
+/// never widens its row past the panel.
 #[allow(clippy::too_many_arguments)]
 fn text_button_enabled<T: 'static>(
     theme: Theme,
@@ -2906,13 +2908,21 @@ fn text_button_enabled<T: 'static>(
     };
     let button = div()
         .id(id)
+        .min_w(px(0.0))
+        .overflow_hidden()
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s2))
         .rounded(px(theme.radius.button_medium))
         .text_color(ink.gpui())
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(label);
+        .child(
+            div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .child(label),
+        );
     if enabled {
         button
             .cursor_pointer()
@@ -3032,6 +3042,9 @@ fn form_field_enabled<T: 'static>(
         .gap(px(theme.spacing.s1_5))
         .child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(label),
@@ -3039,6 +3052,8 @@ fn form_field_enabled<T: 'static>(
         .child(
             div()
                 .id(id)
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .min_h(px(theme.layout.search_pill))
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2_5))
@@ -3052,6 +3067,7 @@ fn form_field_enabled<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.body2))
@@ -3145,11 +3161,16 @@ fn toggle_row_enabled<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.body))
                         .text_color(
                             if enabled { colors.text_primary } else { colors.text_faint }.gpui(),
@@ -3159,6 +3180,9 @@ fn toggle_row_enabled<T: 'static>(
                 .when_some(caption, |col, caption| {
                     col.child(
                         div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
                             .text_size(px(theme.type_scale.caption))
                             .text_color(colors.text_secondary.gpui())
                             .child(caption),
@@ -3200,11 +3224,16 @@ fn radio_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.body))
                         .text_color(
                             if enabled { colors.text_primary } else { colors.text_faint }.gpui(),
@@ -3214,6 +3243,9 @@ fn radio_row<T: 'static>(
                 .when_some(caption, |col, caption| {
                     col.child(
                         div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
                             .text_size(px(theme.type_scale.caption))
                             .text_color(colors.text_secondary.gpui())
                             .child(caption),
@@ -3249,7 +3281,10 @@ fn radio_row<T: 'static>(
 /// A navigation row: icon seat, title and subtitle, the
 /// chevron at the right edge. A disabled row rests in the
 /// faint voice and answers no click (payments while
-/// unavailable), so a blocked door looks blocked.
+/// unavailable), so a blocked door looks blocked. The
+/// title and subtitle ellipsize in their seat, so a long
+/// localized caption or a stated payments reason never
+/// pushes the icon disc or the chevron out of the panel.
 #[allow(clippy::too_many_arguments)]
 fn nav_row<T: 'static>(
     theme: Theme,
@@ -3289,11 +3324,16 @@ fn nav_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.body))
                         .text_color(
                             if enabled { colors.text_primary } else { colors.text_faint }.gpui(),
@@ -3303,13 +3343,24 @@ fn nav_row<T: 'static>(
                 .when_some(subtitle, |col, subtitle| {
                     col.child(
                         div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
                             .text_size(px(theme.type_scale.caption))
                             .text_color(colors.text_secondary.gpui())
                             .child(subtitle),
                     )
                 }),
         )
-        .child(icons::element_resting(Icon::ChevronRight, icons::SIZE_MENU, colors.text_faint));
+        .child(
+            div()
+                .flex_none()
+                .child(icons::element_resting(
+                    Icon::ChevronRight,
+                    icons::SIZE_MENU,
+                    colors.text_faint,
+                )),
+        );
     if enabled {
         row.cursor_pointer()
             .hover(|style| style.bg(colors.bg_search.gpui()))
@@ -3323,6 +3374,9 @@ fn nav_row<T: 'static>(
 /// caps voice without the caps.
 fn section_label(theme: Theme, label: &'static str) -> Div {
     div()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s5))
         .pb(px(theme.spacing.s2))
@@ -5510,6 +5564,9 @@ fn link_line<T: 'static>(
     match target {
         Some(target) => div()
             .id(("business-link", index))
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .truncate()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s1))
             .text_size(px(theme.type_scale.body))
@@ -5525,6 +5582,9 @@ fn link_line<T: 'static>(
             ))
             .into_any_element(),
         None => div()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .truncate()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s1))
             .text_size(px(theme.type_scale.caption))
@@ -5571,6 +5631,7 @@ fn identity_circle<T: 'static>(
         .child(
             div()
                 .size(px(52.0))
+                .flex_none()
                 .rounded_full()
                 .bg(colors.bg_tile.gpui())
                 .flex()
@@ -5580,6 +5641,10 @@ fn identity_circle<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_primary.gpui())
                 .child(label),
@@ -5611,9 +5676,15 @@ fn other_profile_body<T: 'static>(
                 .pt(px(theme.spacing.s2))
                 .flex()
                 .justify_center()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(profile.name.trim().to_owned()),
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.heading))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(profile.name.trim().to_owned()),
+                ),
         );
     }
     if let Some(categories) = profile.category_line() {
@@ -5622,9 +5693,15 @@ fn other_profile_body<T: 'static>(
                 .px(px(theme.spacing.s4))
                 .flex()
                 .justify_center()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.text_secondary.gpui())
-                .child(categories),
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(categories),
+                ),
         );
     }
     if let Some((true, summary)) = &status {
@@ -5633,9 +5710,15 @@ fn other_profile_body<T: 'static>(
                 .px(px(theme.spacing.s4))
                 .flex()
                 .justify_center()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.accent.gpui())
-                .child(summary.clone()),
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.accent.gpui())
+                        .child(summary.clone()),
+                ),
         );
     }
     body = body.child(
@@ -5672,6 +5755,9 @@ fn other_profile_body<T: 'static>(
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.body))
                     .font_weight(FontWeight::MEDIUM)
                     .child(text(
@@ -5680,7 +5766,11 @@ fn other_profile_body<T: 'static>(
                         "This is a business account.",
                     )),
             )
-            .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.accent)),
+            .child(
+                div()
+                    .flex_none()
+                    .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.accent)),
+            ),
     );
     if let Some((open, summary)) = &status {
         let expanded = props.state.hours_expanded;
@@ -5713,11 +5803,16 @@ fn other_profile_body<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
                         .flex()
                         .flex_col()
                         .gap(px(theme.spacing.half))
                         .child(
                             div()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .truncate()
                                 .text_size(px(theme.type_scale.body))
                                 .text_color(
                                     if *open { colors.accent } else { colors.text_primary }.gpui(),
@@ -5730,16 +5825,21 @@ fn other_profile_body<T: 'static>(
                         )
                         .child(
                             div()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .truncate()
                                 .text_size(px(theme.type_scale.caption))
                                 .text_color(colors.text_secondary.gpui())
                                 .child(summary.clone()),
                         ),
                 )
-                .child(icons::element_resting(
-                    if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
-                    icons::SIZE_MENU,
-                    colors.text_faint,
-                ))
+                .child(
+                    div().flex_none().child(icons::element_resting(
+                        if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
+                        icons::SIZE_MENU,
+                        colors.text_faint,
+                    )),
+                )
                 .on_click(crate::r#virtual::dispatch(
                     weak,
                     on_action,
@@ -5808,12 +5908,18 @@ fn hours_list(theme: Theme, locale: Locale, profile: &BusinessProfile) -> Div {
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_secondary.gpui())
                         .child(day.day.name_in(locale)),
                 )
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_primary.gpui())
                         .child(day.mode.text_in(locale)),
@@ -5846,6 +5952,9 @@ fn profile_field_block<T: 'static>(
         .gap(px(theme.spacing.s1_5))
         .child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(field.label_in(props.locale)),
@@ -5859,6 +5968,8 @@ fn profile_field_block<T: 'static>(
                     div()
                         .id(("business-profile-field", index))
                         .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
                         .min_h(px(theme.layout.search_pill))
                         .px(px(theme.spacing.s4))
                         .py(px(theme.spacing.s2_5))
@@ -5871,6 +5982,7 @@ fn profile_field_block<T: 'static>(
                         .child(
                             div()
                                 .flex_1()
+                                .min_w(px(0.0))
                                 .overflow_hidden()
                                 .truncate()
                                 .text_size(px(theme.type_scale.body2))
@@ -5906,7 +6018,13 @@ fn profile_field_block<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.bg_tile_alt.gpui()))
-                        .child(text("common.edit", props.locale, "Edit"))
+                        .child(
+                            div()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .truncate()
+                                .child(text("common.edit", props.locale, "Edit")),
+                        )
                         .on_click(crate::r#virtual::dispatch(
                             weak,
                             on_action,
@@ -5996,6 +6114,9 @@ fn own_profile_body<T: 'static>(
                     .id(("business-category", index))
                     .role(Role::Button)
                     .aria_label(name.clone())
+                    .max_w_full()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
                     .px(px(theme.spacing.s3))
                     .py(px(theme.spacing.s1_5))
                     .rounded_full()
@@ -6006,12 +6127,20 @@ fn own_profile_body<T: 'static>(
                     .text_size(px(theme.type_scale.body2))
                     .text_color(colors.text_primary.gpui())
                     .cursor_pointer()
-                    .child(name.clone())
-                    .child(icons::element_resting(
-                        Icon::X,
-                        icons::SIZE_BADGE,
-                        colors.text_secondary,
-                    ))
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .child(name.clone()),
+                    )
+                    .child(
+                        div().flex_none().child(icons::element_resting(
+                            Icon::X,
+                            icons::SIZE_BADGE,
+                            colors.text_secondary,
+                        )),
+                    )
                     .on_click(crate::r#virtual::dispatch(
                         weak,
                         on_action,
@@ -6075,6 +6204,9 @@ fn own_profile_body<T: 'static>(
                             .id(("business-category-offered", index))
                             .role(Role::Button)
                             .aria_label(name.to_owned())
+                            .max_w_full()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
                             .px(px(theme.spacing.s3))
                             .py(px(theme.spacing.s1_5))
                             .rounded_full()
@@ -6085,7 +6217,13 @@ fn own_profile_body<T: 'static>(
                             .text_size(px(theme.type_scale.body2))
                             .text_color(colors.text_primary.gpui())
                             .cursor_pointer()
-                            .child(name.to_owned())
+                            .child(
+                                div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .child(name.to_owned()),
+                            )
                             .on_click(crate::r#virtual::dispatch(
                                 weak,
                                 on_action,
@@ -8648,6 +8786,98 @@ mod tests {
         let money = slice("fn money_row(", "fn status_chip_word(");
         assert_eq!(count(&money, chain), 2, "the money label and amount ellipsize");
         assert_eq!(count(&money, ".flex_none()"), 0, "the amount holds no fixed seat");
+    }
+
+    #[test]
+    fn tools_and_profile_text_ellipsizes_inside_the_panel() {
+        // Long tools and profile text shrinks and
+        // ellipsizes in its seat instead of pushing the
+        // fixed seats out of the panel: the tools row
+        // title and subtitle before the icon disc and
+        // chevron, the toggle and radio label and caption
+        // before the switch and ring, the section label,
+        // the form label and value, the quiet action
+        // label, the profile name, categories and open
+        // line, the business account line before its info
+        // seat, the hours status title and summary before
+        // the disc and chevron, the email and website link
+        // lines, the week rows, the own profile field
+        // label and value before the Edit pill and the
+        // Edit label inside it, the Add and Share labels
+        // inside their circles, and the category chip
+        // names inside the panel with only the remove seat
+        // fixed. Prose that wraps in native form (the
+        // description, the address, notices) keeps
+        // wrapping. The pin is structural, not a loose
+        // substring: each surface is sliced whole, all
+        // whitespace is stripped so formatting cannot break
+        // or fake it, the exact shrink chain is counted per
+        // segment, and a fixed seat on a text segment
+        // fails.
+        let source = include_str!(concat!("business", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+        };
+        let chain = ".min_w(px(0.0)).overflow_hidden().truncate()";
+        let count = |body: &str, needle: &str| body.matches(needle).count();
+        let text_button = slice("fn text_button_enabled<", "fn search_field<");
+        assert_eq!(count(&text_button, chain), 1, "the action label ellipsizes");
+        assert_eq!(count(&text_button, ".flex_none()"), 0, "no action text holds a seat");
+        let form = slice("fn form_field_enabled<", "fn switch(");
+        assert_eq!(count(&form, chain), 2, "the form label and value ellipsize");
+        assert_eq!(
+            count(&form, ".min_w(px(0.0)).overflow_hidden()"),
+            3,
+            "the label, box and value all shrink"
+        );
+        let toggle = slice("fn toggle_row_enabled<", "fn radio_row<");
+        assert_eq!(count(&toggle, chain), 2, "the toggle label and caption ellipsize");
+        assert_eq!(count(&toggle, ".flex_none()"), 0, "only the switch holds its seat");
+        let radio = slice("fn radio_row<", "fn nav_row<");
+        assert_eq!(count(&radio, chain), 2, "the radio label and caption ellipsize");
+        assert_eq!(count(&radio, ".flex_none()"), 1, "only the ring holds its seat");
+        let nav = slice("fn nav_row<", "fn section_label(");
+        assert_eq!(
+            count(&nav, ".flex_1().min_w(px(0.0)).overflow_hidden()"),
+            1,
+            "the tools text column shrinks"
+        );
+        assert_eq!(count(&nav, chain), 2, "the tools title and subtitle ellipsize");
+        assert_eq!(count(&nav, ".flex_none()"), 2, "only the disc and chevron hold");
+        let section = slice("fn section_label(", "fn divider(");
+        assert_eq!(count(&section, chain), 1, "the section label ellipsizes");
+        let link = slice("fn link_line<", "pub fn share_profile_text(");
+        assert_eq!(count(&link, chain), 2, "both link line forms ellipsize");
+        let identity = slice("fn identity_circle<", "fn other_profile_body<");
+        assert_eq!(count(&identity, chain), 1, "the circle label ellipsizes");
+        assert_eq!(count(&identity, ".max_w_full()"), 1, "the label stays in its circle seat");
+        assert_eq!(count(&identity, ".flex_none()"), 1, "only the disc holds its seat");
+        let other = slice("fn other_profile_body<", "fn hours_list(");
+        assert_eq!(
+            count(&other, chain),
+            6,
+            "name, categories, open line, account line, status title and summary ellipsize"
+        );
+        assert_eq!(count(&other, ".flex_none()"), 3, "only info, disc and chevron hold");
+        assert!(other.contains("business.this_is_business"), "the account line stands");
+        assert!(other.contains("profile.description"), "the wrapping description stands");
+        let week = slice("fn hours_list(", "fn profile_field_block<");
+        assert_eq!(count(&week, chain), 2, "the day and its hours ellipsize");
+        assert_eq!(count(&week, ".flex_none()"), 0, "no week text holds a fixed seat");
+        let field = slice("fn profile_field_block<", "fn own_profile_body<");
+        assert_eq!(count(&field, chain), 3, "field label, value and Edit label ellipsize");
+        assert_eq!(count(&field, ".flex_none()"), 1, "only the Edit pill holds its seat");
+        let own = slice("fn own_profile_body<", "fn hours_summary(");
+        assert_eq!(count(&own, chain), 2, "both category chip names ellipsize");
+        assert_eq!(count(&own, ".max_w_full()"), 2, "both chips stay inside the panel");
+        assert_eq!(count(&own, ".flex_none()"), 1, "only the remove seat holds");
     }
 
     #[test]
