@@ -28138,7 +28138,15 @@ impl Shell {
             wrapper = wrapper.child(banner);
         }
         let wrapper =
-            wrapper.child(div().flex_1().min_w(px(0.0)).w_full().overflow_hidden().child(content));
+            wrapper.child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .min_h(px(0.0))
+                    .w_full()
+                    .overflow_hidden()
+                    .child(content),
+            );
         match width {
             Some(width) => wrapper.w(px(width)).flex_none(),
             None => wrapper.flex_1().min_w(px(0.0)),
@@ -32225,7 +32233,16 @@ impl Render for Shell {
                     let page_is_panel =
                         self.mobile_page == MobilePage::Panel && !self.platform.drawer_open;
                     let page = self.single_pane_page(theme, cx);
-                    let column = div().size_full().flex().flex_col().child(page);
+                    // The page seat shrinks below its content
+                    // so the bottom bar keeps its own height
+                    // in flow: the panel and its list end
+                    // above the bar instead of running under
+                    // it and losing their last row to it.
+                    let column = div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .child(div().flex_1().min_h_0().flex().child(page));
                     if page_is_panel {
                         column.child(self.bottom_bar(theme, cx))
                     } else {
