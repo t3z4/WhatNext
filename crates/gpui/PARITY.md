@@ -23422,3 +23422,42 @@ Still UNVERIFIED: this seam against a live
 account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked;
 this integration claims no 1:1 surface.
+
+## Presence before the first Connected lane
+
+The stray latch integration left presence, typing
+and broadcast before the first Connected without a
+direct test. Audit of the family found the wire
+legs already correct by design: with no log-out
+latch standing, a presence report paints the
+bootstrap row online, a typing report marks it,
+both announce their upsert, and the broadcast
+seed reads whole, the restart rule the latch
+comments already state. Own presence and a fresh
+presence watch also stood down silently without
+a session. One leg did not: a watch marker
+manufactured before the first Connected fell
+through to the unsubscribe send, dispatching a
+command for a session that never stood, unlike
+the log-out latch branch and the own presence
+rule. The watch guard now stands down on
+`logged_out || !connected`, so the marker drops
+silently with its presence line and the first
+Connected earns the watch afresh. One new test
+locks the whole family directly with no Connected
+landing until the final leg. Lane gate once on
+the Upstash box `amusing-finch-73752`
+(folk-upstash-54) at `8527cb0c` over base
+`0f86eb6d`, the applied tree matching the lane
+head: fmt `-p gpui-app -- --check` exit 0,
+clippy `-p gpui-app --all-targets -- -D warnings`
+exit 0, and `cargo test -p gpui-app --lib` over
+the presence, typing and broadcast filters 18
+passed and 0 failed, the new test among them,
+with 1267 filtered out. A full package test run
+was started on the box but did not finish inside
+the client window and is not claimed. Still
+UNVERIFIED: this seam against a live account, a
+real GPU window, and Windows and macOS. The
+parity map items stand unchecked; this lane
+claims no 1:1 surface.
