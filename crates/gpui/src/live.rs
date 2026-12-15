@@ -5460,6 +5460,20 @@ impl LiveBackend {
                 }
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
+            // A stray send settlement behind the
+            // `LoggedOut` names the ended account: the
+            // confirmation would mint a fresh message id
+            // the relink sequence would skip and settle
+            // its archive rung over the next session's
+            // seed, the receipt would mint and file its
+            // history the same way, and the failure would
+            // settle a row and error nobody on this link
+            // holds, so the whole family drops, the
+            // stray answer rule above.
+            WireEvent::MessageSent { .. }
+            | WireEvent::MessageSendFailed { .. }
+            | WireEvent::Receipt { .. }
+                if self.logged_out => {}
             WireEvent::MessageSent { chat_jid, message_id, echo_id, link_preview } => {
                 // A correlated confirmation (a comment,
                 // whose protocol id the library assigned)
@@ -5494,7 +5508,7 @@ impl LiveBackend {
                 // The archive settlement above stands
                 // whole, but the announcement names only
                 // a chat this session already named: a
-                // stray confirmation after log-out mints
+                // confirmation for an unnamed chat mints
                 // no chat id for a row no surface holds.
                 let known = self.ids().known_chat(&chat_jid);
                 if let Some(chat_id) = known {
@@ -25642,6 +25656,170 @@ mod tests {
         assert_eq!(
             live.chat_id_for_jid(DM),
             Some(ChatId(chat_id.0 + 1)),
+            "the id sequence skips nothing for the strays"
+        );
+    }
+
+    /// A stray send confirmation, send failure or
+    /// receipt behind the log-out latch names the
+    /// ended account: it mints no message id the
+    /// relink sequence would skip, files no receipt,
+    /// settles no archive delivery rung and announces
+    /// nothing, even with the mirror still standing
+    /// behind the latch. The same reports after the
+    /// relink settle whole, and behind a real
+    /// `LoggedOut` reset they drop the same way.
+    #[test]
+    fn stray_message_sent_and_receipts_after_log_out_mint_nothing_and_relink_settles() {
+        let deliveries = Arc::new(Mutex::new(Vec::new()));
+        let sink = deliveries.clone();
+        let access = ArchiveAccess {
+            save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+                sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    format!("{delivery:?}"),
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        let status = live.messages[&(DM.to_owned(), "m1".to_owned())].status;
+        let failure = || backend::SendFailure {
+            kind: backend::SendFailureKind::Offline,
+            stage: backend::SendFailureStage::Write,
+        };
+        // The latch stands with the mirror behind it:
+        // the strays announce nothing, intern no fresh
+        // message, file no receipt, touch no archive
+        // rung and move no standing status or error.
+        live.logged_out = true;
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: "stray-sent".to_owned(),
+            echo_id: Some("m1".to_owned()),
+            link_preview: None,
+        });
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["stray-ack".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_500,
+            actor: Some(DM.to_owned()),
+        });
+        live.apply_wire_event(WireEvent::MessageSendFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            failure: failure(),
+        });
+        assert!(live.drain_events().is_empty(), "stray sent reports announce nothing");
+        assert_eq!(
+            live.ids().known_message(DM, "stray-sent"),
+            None,
+            "stray confirmation interns nothing"
+        );
+        assert_eq!(
+            live.ids().known_message(DM, "stray-ack"),
+            None,
+            "stray receipt interns nothing"
+        );
+        assert!(live.receipt_log.is_empty(), "stray receipt files no history");
+        assert!(deliveries.lock().unwrap().is_empty(), "stray reports settle no archive rung");
+        assert_eq!(live.messages[&(DM.to_owned(), "m1".to_owned())].status, status);
+        assert!(live.last_error.is_none(), "stray failure files no error");
+        // The same reports after the relink settle
+        // whole, exactly as if the strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            echo_id: None,
+            link_preview: None,
+        });
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::MessageSent { chat_id, message_id }],
+            "the relinked confirmation announces under the standing ids"
+        );
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["m1".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_600,
+            actor: Some(DM.to_owned()),
+        });
+        assert_eq!(live.message_receipts(message_id).len(), 1, "the relinked receipt files");
+        live.apply_wire_event(WireEvent::MessageSendFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            failure: failure(),
+        });
+        assert_eq!(
+            live.messages[&(DM.to_owned(), "m1".to_owned())].status,
+            MessageStatus::Failed,
+            "the relinked failure settles the row"
+        );
+        assert!(live.last_error.is_some(), "the relinked failure files its error");
+        assert_eq!(
+            deliveries.lock().unwrap().as_slice(),
+            [
+                (DM.to_owned(), "m1".to_owned(), "Sent".to_owned()),
+                (DM.to_owned(), "m1".to_owned(), "Failed".to_owned()),
+            ],
+            "the relinked reports settle their archive rungs"
+        );
+        live.drain_events();
+        // Behind a real log-out reset the same strays
+        // drop whole too, with no mirror left to name,
+        // and the relink message takes the very next id
+        // in sequence, exactly as if they never landed.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: "stray-sent-again".to_owned(),
+            echo_id: None,
+            link_preview: None,
+        });
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["stray-ack-again".to_owned()],
+            kind: ReceiptKind::Delivered,
+            at: 1_700_000_700,
+            actor: Some(DM.to_owned()),
+        });
+        live.apply_wire_event(WireEvent::MessageSendFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            failure: failure(),
+        });
+        assert!(live.drain_events().is_empty(), "strays behind the reset announce nothing");
+        assert!(live.ids().chats.is_empty(), "strays behind the reset intern no chat");
+        assert!(live.ids().messages.is_empty(), "strays behind the reset intern no message");
+        assert!(live.receipt_log.is_empty(), "strays behind the reset file no receipt");
+        assert_eq!(deliveries.lock().unwrap().len(), 2, "no archive rung settles behind the reset");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_800,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "back again",
+            1_700_000_800,
+            false,
+        )));
+        let relinked_chat = live.chat_id_for_jid(DM).unwrap();
+        assert_eq!(
+            live.messages(relinked_chat).unwrap()[0].id,
+            MessageId(message_id.0 + 1),
             "the id sequence skips nothing for the strays"
         );
     }
