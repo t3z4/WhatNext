@@ -26576,3 +26576,12 @@ the guarded frame sizes; it now rests
 empty instead of wrapping.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 status sheet height lane
+
+Status gap: a stray sheet height
+painted negative or infinite beside
+the guarded stage width; both sheets
+now rest finite and non-negative.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
