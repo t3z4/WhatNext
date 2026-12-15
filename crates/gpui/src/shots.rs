@@ -543,7 +543,10 @@ fn radii_array(corners: Corners<gpui::ScaledPixels>) -> [f32; 4] {
 
 impl Canvas {
     fn new(width: u32, height: u32) -> Self {
-        Self { width, height, pixels: vec![[0.0; 4]; (width * height) as usize] }
+        // An overflowing edge pair rests empty
+        // instead of wrapping the pixel count.
+        let count = width.checked_mul(height).map_or(0, |n| n as usize);
+        Self { width, height, pixels: vec![[0.0; 4]; count] }
     }
 
     fn into_image(self) -> RgbaImage {
