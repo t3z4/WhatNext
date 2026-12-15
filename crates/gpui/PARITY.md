@@ -27114,3 +27114,11 @@ non-finite beside the guarded cache;
 they now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 row menu checklist origin lane
+
+Row menu gap: stray checklist measures
+stood non-finite beside the guarded
+page rows; they now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
