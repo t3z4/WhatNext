@@ -22977,3 +22977,19 @@ alike. The same reports after the relink settle
 whole under the standing ids. Still UNVERIFIED: this
 seam against a live account. The parity map items
 stand unchecked; this lane claims no 1:1 surface.
+
+## Stray call history and stage reports after log-out
+
+A stray call history record, phase report,
+participant roster, reaction, waiting room, audio
+or video state, preview frame or remote access
+unit behind the log-out latch drops whole: it
+files no history, mints no call id the relink
+sequence would skip, ends no standing call,
+clears no resync mark and announces nothing, with
+the mirror still standing behind the latch and
+behind a real log-out reset alike. The same
+reports after the relink settle whole under the
+standing ids. Still UNVERIFIED: this seam against
+a live account. The parity map items stand
+unchecked; this lane claims no 1:1 surface.

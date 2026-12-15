@@ -7573,6 +7573,30 @@ impl LiveBackend {
                 }
                 let _ = chat_jid;
             }
+            // A stray call history record, phase
+            // report or standing-call report behind
+            // the `LoggedOut` names the ended
+            // account: filing the record or the phase
+            // end would resurrect its call history
+            // over the reset and mint call ids the
+            // relink sequence would skip, ending a
+            // standing call and clearing its resync
+            // mark behind the latch, and announcing
+            // the roster, reaction, waiting room,
+            // audio, video, preview frame or access
+            // unit would paint its call stage under
+            // the next account, so the whole family
+            // drops, the stray offer rule below.
+            WireEvent::CallHistoryRecord { .. }
+            | WireEvent::CallChanged { .. }
+            | WireEvent::CallParticipants { .. }
+            | WireEvent::CallReaction { .. }
+            | WireEvent::CallWaitingRoom { .. }
+            | WireEvent::CallAudioState { .. }
+            | WireEvent::CallVideoState { .. }
+            | WireEvent::CallVideoFrame { .. }
+            | WireEvent::CallVideoAu { .. }
+                if self.logged_out => {}
             WireEvent::CallHistoryRecord { record } => self.upsert_call(record),
             // A stray offer behind the `LoggedOut`
             // names the ended account: standing it
@@ -26263,6 +26287,200 @@ mod tests {
         }
         assert_eq!(live.calls().len(), 2, "the relinked reports file their history");
         assert_eq!(live.missed_call_count(), 1, "the relinked missed call counts");
+    }
+
+    /// A stray call history record, phase report or
+    /// standing-call report behind the log-out latch
+    /// names the ended account: it files no history,
+    /// mints no call id the relink sequence would
+    /// skip, ends no standing call, clears no resync
+    /// mark and announces nothing, even with the
+    /// mirror still standing behind the latch. The
+    /// same reports after the relink settle whole,
+    /// and behind a real `LoggedOut` reset they drop
+    /// the same way.
+    #[test]
+    fn stray_call_history_and_stage_reports_after_log_out_file_nothing_and_relink_settles() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // A call standing on the stage and the
+        // remote-video resync mark it left, both
+        // still held when the latch falls.
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-stage".to_owned(),
+            chat_jid: DM.to_owned(),
+            video: true,
+            group_jid: None,
+        });
+        live.call_au_resync.insert(Some(DM.to_owned()));
+        live.drain_events();
+        // Every history, phase and standing-call
+        // report the ended account could still land
+        // late.
+        let reports = || {
+            vec![
+                WireEvent::CallHistoryRecord {
+                    record: CallRecord {
+                        id: 0,
+                        call_id: "call-history".to_owned(),
+                        chat_jid: DM.to_owned(),
+                        video: false,
+                        outgoing: false,
+                        missed: true,
+                        duration_secs: 0,
+                        started_at: 1_700_000_900,
+                    },
+                },
+                WireEvent::CallChanged {
+                    call_id: "call-stage".to_owned(),
+                    chat_jid: DM.to_owned(),
+                    phase: WireCallPhase::Ended,
+                    seconds: 0,
+                    reason: None,
+                },
+                WireEvent::CallParticipants {
+                    participants: vec![backend::CallParticipant {
+                        jid: DM.to_owned(),
+                        state: "connected".to_owned(),
+                        hand_raised: true,
+                        sharing: false,
+                    }],
+                },
+                WireEvent::CallReaction { jid: DM.to_owned(), emoji: Some("\u{1f44d}".to_owned()) },
+                WireEvent::CallWaitingRoom {
+                    is_admin: true,
+                    approval_required: true,
+                    users: vec![backend::CallWaitingUser {
+                        jid: "10000000002@s.whatsapp.net".to_owned(),
+                        phone: Some("10000000002".to_owned()),
+                    }],
+                },
+                WireEvent::CallAudioState { muted: Some(true), speaker: Some(false) },
+                WireEvent::CallVideoState { local_on: false, remote_on: false, local_note: None },
+                WireEvent::CallVideoFrame { rgba: vec![0, 0, 0, 255], width: 1, height: 1 },
+                WireEvent::CallVideoAu {
+                    sender: Some(DM.to_owned()),
+                    data: vec![0, 0, 0, 1, 5],
+                    keyframe: true,
+                    orientation: 0,
+                },
+            ]
+        };
+        // The latch stands with the mirror behind
+        // it: the strays announce nothing, file no
+        // history or peer, intern no call, end no
+        // standing call and clear no resync mark.
+        live.logged_out = true;
+        for event in reports() {
+            live.apply_wire_event(event);
+        }
+        assert!(live.drain_events().is_empty(), "stray call reports announce nothing");
+        assert!(live.calls().is_empty(), "stray call reports file no history");
+        assert_eq!(live.missed_call_count(), 0, "stray reports count no missed call");
+        assert!(live.call_peers.is_empty(), "stray call reports file no peer");
+        assert!(live.ids().calls.is_empty(), "stray call reports intern no call");
+        assert_eq!(
+            live.live_call.as_ref().and_then(|call| call.call_id.as_deref()),
+            Some("call-stage"),
+            "the stray phase report ends no standing call"
+        );
+        assert!(
+            live.call_au_resync.contains(&Some(DM.to_owned())),
+            "the stray end and video reports clear no resync mark"
+        );
+        // The same reports after the relink settle
+        // whole, exactly as if the strays never
+        // landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        for event in reports() {
+            live.apply_wire_event(event);
+        }
+        let events = live.drain_events();
+        for announced in [
+            "history",
+            "phase",
+            "participants",
+            "reaction",
+            "waiting room",
+            "audio state",
+            "video state",
+            "preview frame",
+            "remote access unit",
+        ] {
+            let present = events.iter().any(|event| match announced {
+                "history" => matches!(event, PortEvent::CallHistoryChanged),
+                "phase" => matches!(
+                    event,
+                    PortEvent::CallPhaseChanged {
+                        call_id,
+                        chat_id: Some(id),
+                        phase: CallPhase::Ended,
+                        ..
+                    } if call_id == "call-stage" && *id == chat_id
+                ),
+                "participants" => matches!(
+                    event,
+                    PortEvent::CallParticipants(roster)
+                        if roster.len() == 1 && roster[0].chat_id == Some(chat_id)
+                ),
+                "reaction" => matches!(event, PortEvent::CallReaction { .. }),
+                "waiting room" => matches!(event, PortEvent::CallWaitingRoom { .. }),
+                "audio state" => matches!(event, PortEvent::CallAudioState { .. }),
+                "video state" => matches!(event, PortEvent::CallVideoState { .. }),
+                "preview frame" => matches!(event, PortEvent::CallPreviewFrame { .. }),
+                _ => matches!(event, PortEvent::CallRemoteAu { .. }),
+            });
+            assert!(present, "the relinked {announced} report announces");
+        }
+        assert_eq!(live.calls().len(), 2, "the relinked reports file their history");
+        assert_eq!(live.missed_call_count(), 2, "the relinked missed calls count");
+        assert!(live.live_call.is_none(), "the relinked phase report ends the standing call");
+        assert!(live.call_au_resync.is_empty(), "the relinked end clears the resync mark");
+        let last_call_id = live.calls().iter().map(|call| call.id.0).max().unwrap();
+        // Behind a real log-out reset the same
+        // strays drop whole too, with no mirror
+        // left to name.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        for event in reports() {
+            live.apply_wire_event(event);
+        }
+        assert!(live.drain_events().is_empty(), "strays behind the reset announce nothing");
+        assert!(live.calls().is_empty(), "strays behind the reset file no history");
+        assert_eq!(live.missed_call_count(), 0, "strays behind the reset count nothing");
+        assert!(live.call_peers.is_empty(), "strays behind the reset file no peer");
+        assert!(live.ids().chats.is_empty(), "strays behind the reset intern no chat");
+        assert!(live.ids().calls.is_empty(), "strays behind the reset intern no call");
+        assert!(live.live_call.is_none() && live.waiting_call.is_none());
+        // The relink history takes the very next
+        // call id in sequence, exactly as if the
+        // strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::CallHistoryRecord {
+            record: CallRecord {
+                id: 0,
+                call_id: "call-history".to_owned(),
+                chat_jid: DM.to_owned(),
+                video: false,
+                outgoing: false,
+                missed: true,
+                duration_secs: 0,
+                started_at: 1_700_000_900,
+            },
+        });
+        assert_eq!(live.calls().len(), 1, "the relinked history files");
+        assert_eq!(
+            live.calls()[0].id.0,
+            last_call_id + 1,
+            "the call id sequence skips nothing for the strays"
+        );
     }
 
     #[test]
