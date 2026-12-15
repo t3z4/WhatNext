@@ -36347,6 +36347,116 @@ mod tests {
         assert!(live.starred_messages().is_empty());
     }
 
+    /// Before the first Connected no log-out latch
+    /// stands, so the archive seed's starred rows
+    /// read whole and its chats page whole, the
+    /// restart rule: the starred read answers every
+    /// archive star newest first and files its star
+    /// targets, and the page read files every row,
+    /// settles a restored echo's rung back to the
+    /// archive and latches exhaustion, all without
+    /// a link ever standing.
+    #[test]
+    fn starred_and_page_reads_before_the_first_connected_read_whole() {
+        let starred_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let page_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let delivery_writes = Arc::new(Mutex::new(Vec::new()));
+        let starred_sink = starred_calls.clone();
+        let page_sink = page_calls.clone();
+        let delivery_sink = delivery_writes.clone();
+        let seed = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
+        let access = ArchiveAccess {
+            roster: Arc::new(move || Ok(vec![seed.clone()])),
+            starred: Arc::new(move || {
+                starred_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(vec![
+                    (
+                        LiveMessage::text(
+                            "star1",
+                            DM,
+                            Some("Sarah Miller".to_owned()),
+                            "kept forever",
+                            1_700_000_300,
+                            false,
+                        ),
+                        8,
+                    ),
+                    (
+                        LiveMessage::text(
+                            "star2",
+                            DM,
+                            Some("Sarah Miller".to_owned()),
+                            "also kept",
+                            1_700_000_200,
+                            false,
+                        ),
+                        8,
+                    ),
+                ])
+            }),
+            page: Arc::new(move |_chat_jid, _before_ts, _before_id, _limit| {
+                page_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut echo =
+                    LiveMessage::text("echo1", DM, None, "never confirmed", 1_700_000_100, true);
+                echo.delivery = Some(DeliveryState::Sending);
+                Ok(vec![
+                    (echo, 0),
+                    (
+                        LiveMessage::text(
+                            "peer1",
+                            DM,
+                            Some("Sarah Miller".to_owned()),
+                            "peer words",
+                            1_700_000_150,
+                            false,
+                        ),
+                        0,
+                    ),
+                ])
+            }),
+            save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+                delivery_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    delivery,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        assert!(live.account.is_none(), "no Connected ever landed");
+        assert!(!live.logged_out, "no log-out latch stands");
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        live.drain_events();
+        let hits = live.starred_messages();
+        assert_eq!(starred_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(hits.len(), 2, "every archive star reads before the link");
+        assert_eq!(hits[0].message.body, "kept forever", "newest first");
+        assert_eq!(hits[1].message.body, "also kept");
+        assert!(hits.iter().all(|hit| hit.message.starred), "the star mark stands");
+        assert!(hits.iter().all(|hit| hit.chat_name == "Sarah Miller"));
+        assert_eq!(live.archive_star_targets.lock().unwrap().len(), 2);
+        assert!(live.page_chat_fully(chat_id), "the archive page files before the link");
+        assert_eq!(page_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let messages = live.messages(chat_id).unwrap();
+        assert_eq!(messages.len(), 2, "every page row files");
+        assert_eq!(messages[0].body, "never confirmed");
+        assert_eq!(messages[0].status, MessageStatus::Failed, "the restored echo settles");
+        assert_eq!(messages[1].body, "peer words");
+        assert_eq!(
+            *delivery_writes.lock().unwrap(),
+            vec![(DM.to_owned(), "echo1".to_owned(), DeliveryState::Failed)],
+            "the settled rung writes back once"
+        );
+        assert!(live.archive_paged_to_start.contains(DM), "exhaustion latches");
+        assert!(!live.page_chat_fully(chat_id), "a latched chat pages no second read");
+        assert_eq!(page_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(live.pending.is_empty(), "an archive filing never notifies");
+        assert!(live.account.is_none(), "the reads needed no link");
+        assert!(!live.logged_out, "the reads raised no latch");
+    }
+
     #[test]
     fn starred_and_page_reads_while_logged_out_file_nothing_and_relink_reads() {
         let (live, _cmd_rx, chat_id) = seeded();
@@ -38112,6 +38222,50 @@ mod tests {
     /// stands read-only behind the latch and its
     /// figures do not move. The relinked session
     /// clears each leg whole.
+    /// Before the first Connected no log-out latch
+    /// stands, so each storage clear leg deletes
+    /// its whole shared folder, the restart rule:
+    /// Downloads takes every download and leaves
+    /// the cached videos standing, then VideoCache
+    /// takes every cached video, and the account
+    /// archive beside them never moves.
+    #[test]
+    fn storage_clears_before_the_first_connected_delete_whole() {
+        let (live, _cmd_rx) = manual();
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-storage-pre-connected-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("gpui");
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::create_dir_all(dir.join("downloads")).unwrap();
+        std::fs::create_dir_all(dir.join("video-cache")).unwrap();
+        std::fs::write(slot.join("archive.db"), vec![0u8; 64]).unwrap();
+        std::fs::write(dir.join("downloads/62812-AAA.jpg"), vec![0u8; 10]).unwrap();
+        std::fs::write(dir.join("downloads/99999-CCC.jpg"), vec![0u8; 5]).unwrap();
+        std::fs::write(dir.join("video-cache/62812-BBB.mp4"), vec![0u8; 20]).unwrap();
+        std::fs::write(dir.join("video-cache/99999-DDD.mp4"), vec![0u8; 7]).unwrap();
+        let mut live =
+            live.with_storage_roots(StorageRoots { data_dir: dir.clone(), slot_dir: slot });
+        assert!(live.account.is_none(), "no Connected ever landed");
+        assert!(!live.logged_out, "no log-out latch stands");
+        assert_eq!(live.storage_report().unwrap().total(), 106);
+        let downloads = live.clear_storage(StorageClear::Downloads).unwrap();
+        assert_eq!((downloads.files, downloads.bytes), (2, 15), "every download deletes");
+        assert!(!dir.join("downloads/62812-AAA.jpg").exists());
+        assert!(!dir.join("downloads/99999-CCC.jpg").exists());
+        assert!(dir.join("video-cache/62812-BBB.mp4").exists(), "the other leg stands");
+        assert!(dir.join("video-cache/99999-DDD.mp4").exists(), "the other leg stands");
+        assert_eq!(live.storage_report().unwrap().total(), 91);
+        let videos = live.clear_storage(StorageClear::VideoCache).unwrap();
+        assert_eq!((videos.files, videos.bytes), (2, 27), "every cached video deletes");
+        assert!(!dir.join("video-cache/62812-BBB.mp4").exists());
+        assert!(!dir.join("video-cache/99999-DDD.mp4").exists());
+        assert_eq!(live.storage_report().unwrap().total(), 64, "only the archive stands");
+        assert!(live.account.is_none(), "the clears needed no link");
+        assert!(!live.logged_out, "the clears raised no latch");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn storage_clears_after_logged_out_delete_nothing_and_relink_clears() {
         let (live, _cmd_rx) = manual();
