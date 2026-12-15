@@ -526,20 +526,36 @@ pub fn mention_popup_max_width(theme: Theme) -> f32 {
     theme.layout.chat_list
 }
 
+/// Lines the pill shows before it stops growing and the
+/// draft scrolls inside it, the native composer cap.
+pub const COMPOSER_MAX_LINES: usize = 5;
+
+/// The pill's standing height for a draft of `line_count`
+/// lines: one leading per line plus the field's vertical
+/// padding, never below the one-line seat and capped at
+/// [`COMPOSER_MAX_LINES`] lines, past which the field
+/// scrolls instead of growing. One line rests at the
+/// 48 seat, three lines stand 96, five lines 144. The
+/// cap is five lines, not five seats: five seats stood
+/// 240 and let the pill swallow nine lines of draft
+/// before scrolling, far past the native growth.
+#[must_use]
+pub fn composer_field_height(theme: Theme, line_count: usize) -> f32 {
+    let lines = line_count.clamp(1, COMPOSER_MAX_LINES) as f32;
+    (lines * theme.type_scale.leading_body + theme.spacing.s3 * 2.0).max(theme.layout.composer)
+}
+
 /// How far above the composer root's bottom edge a
 /// fragment popup (mention or quick reply) floats: the
 /// field's standing height plus the one gap, the egui
 /// anchor above the whole composer stack. The field
 /// grows a leading per line between its one-line seat
-/// and its five-seat cap, so a fixed one-line offset
+/// and its five-line cap, so a fixed one-line offset
 /// painted the popup over the upper lines of a
 /// multiline draft instead of above the composer.
 #[must_use]
 pub fn composer_popup_bottom(theme: Theme, line_count: usize) -> f32 {
-    let lines = line_count.max(1) as f32;
-    let field = (lines * theme.type_scale.leading_body + theme.spacing.s3 * 2.0)
-        .clamp(theme.layout.composer, theme.layout.composer * 5.0);
-    field + theme.spacing.s2
+    composer_field_height(theme, line_count) + theme.spacing.s2
 }
 
 /// Candidates matching the active mention query, best
@@ -2413,8 +2429,12 @@ impl ComposerView {
         .apply(div().id("composer-field"))
         .relative()
         .flex_1()
-        .min_h(px(theme.layout.composer))
-        .max_h(px(theme.layout.composer * 5.0))
+        // The floor is the logical line height and the
+        // cap is five lines, so a long draft that wraps
+        // grows the pill like native while past five
+        // visual lines the draft scrolls inside it.
+        .min_h(px(composer_field_height(theme, self.state.line_count())))
+        .max_h(px(composer_field_height(theme, COMPOSER_MAX_LINES)))
         .overflow_y_scroll()
         .rounded(px(theme.radius.sheet))
         .bg(colors.bg_panel_alt.gpui())
@@ -2454,6 +2474,11 @@ impl ComposerView {
             self.locale,
         ))
         .apply(div().id("composer-primary"))
+        // The native round send seat: one composer seat
+        // across, bottom anchored beside the pill by the
+        // row's end alignment, so it holds the bottom
+        // line while the pill grows above it instead of
+        // stretching or drifting to the middle.
         .size(px(theme.layout.composer))
         .flex_none()
         .rounded_full()
@@ -2470,7 +2495,13 @@ impl ComposerView {
         ));
         if send {
             return button.on_click(cx.listener(move |this, _event, window, cx| {
-                this.send(window, cx);
+                // Covered, a press that reached the seat
+                // past a backdrop never sends the draft
+                // the covering layer stands over, the same
+                // hold the mic, emoji and attach seats keep.
+                if !this.covered {
+                    this.send(window, cx);
+                }
             }));
         }
         // The mic is press-and-hold, the native gesture:
@@ -2791,8 +2822,25 @@ mod tests {
         assert_eq!(composer_popup_bottom(theme, 1), 56.0);
         assert_eq!(composer_popup_bottom(theme, 3), 104.0);
         assert_eq!(composer_popup_bottom(theme, 5), 152.0);
-        assert_eq!(composer_popup_bottom(theme, 20), 248.0);
+        assert_eq!(composer_popup_bottom(theme, 20), 152.0);
         assert_eq!(composer_popup_bottom(Theme::light(), 3), 104.0);
+    }
+
+    #[test]
+    fn composer_pill_grows_one_leading_per_line_to_five() {
+        // The native growth the parity map diffs at one,
+        // three and five lines: the one-line seat, a
+        // leading per added line, then the cap, past
+        // which the draft scrolls inside the pill
+        // instead of growing it further.
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(composer_field_height(theme, 0), 48.0);
+            assert_eq!(composer_field_height(theme, 1), 48.0);
+            assert_eq!(composer_field_height(theme, 3), 96.0);
+            assert_eq!(composer_field_height(theme, 5), 144.0);
+            assert_eq!(composer_field_height(theme, 6), 144.0);
+            assert_eq!(composer_field_height(theme, 20), 144.0);
+        }
     }
 
     #[test]

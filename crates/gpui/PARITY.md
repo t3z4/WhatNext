@@ -24048,6 +24048,36 @@ window, and Windows and macOS all stand unproven.
 The parity map items stand unchecked; this lane
 claims no 1:1 surface.
 
+## Composer pill growth lane
+
+Audit over base `346512b0`: the pill capped its growth
+at five composer seats, 240 tall, so a draft grew the
+field through nine lines before scrolling, and the
+fragment popup anchor clamped to the same five seats.
+The native growth stops at five lines. One measure now
+stands behind both: `composer_field_height` reads one
+leading per line plus the field padding, floored at
+the one-line seat and capped at five lines, so one
+line stands 48, three lines 96 and five lines 144 in
+both schemes, and past five the draft scrolls inside
+the pill. The field paints that standing height
+directly and the mention and quick reply popups float
+one gap above the same measure. The round send seat
+keeps its one-seat size bottom anchored beside the
+grown pill, and a press reaching it while a layer
+covers the composer no longer sends, the same hold
+the mic, emoji and attach seats already kept. One new
+test locks the one, three and five line heights and
+the cap in both schemes, and the popup test now stops
+rising at the five line height. No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: this lane ran
+no build, test, clippy, check or capture by
+instruction, so the new test, the pill and send seat
+against a same framing native capture at one, three
+and five lines in light and dark, a real GPU window,
+and Windows and macOS all stand unproven. The parity
+map composer item stands unchecked; this lane claims
+no 1:1 surface.
 ## Chat list header and search pill lane
 
 Audit over base `346512b0` against the settled egui
