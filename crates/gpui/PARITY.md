@@ -23924,3 +23924,39 @@ test, a real crash file through a real export, a real
 GPU window, and Windows and macOS all stand unproven.
 The parity map items stand unchecked; this lane claims
 no 1:1 surface.
+## Icons centered ink lane
+
+Audit over base `a308e8ff`: the ten WDS glyphs paint
+their verbatim SVG outlines and the other 118 icons
+paint the extracted Material outlines, with no hand
+drawn or traced path in the facade, but every mark
+centered on its design grid alone. The egui shell
+splits that placement: layout icons keep the grid,
+while a mark centered in a disc or tile centers on
+its ink through `draw_centered_ink`, because the
+Communities ink center sits half a grid unit above
+the box center and reads high in its tile. The GPUI
+facade had no centered ink entry, so the avatar disc
+marks could only take grid placement. `icons.rs` now
+carries `ink_bounds`, read off the same WDS and
+Material outlines with curve extrema from the segment
+equations and arcs from their center form, and
+`element_centered_ink`, which shifts the paint so
+the ink center lands on the box center while layout
+icons keep `element` and its grid placement. A test
+pins the disc marks against the assets: Communities
+ink center at (12, 11.5), person at (12, 11.9),
+group at (12, 11.9125), and channel and Meta AI
+already centered at (12, 12), plus real ink inside
+the grid for every icon in both states. This lane is
+facade only by scope, so no surface moves yet: the
+avatar disc call site migration onto
+`element_centered_ink` is still owed, and no visual
+change is claimed. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction,
+so the new test, the disc marks against a same
+framing native capture in light and dark, a real GPU
+window, and Windows and macOS all stand unproven.
+The parity map items stand unchecked; this lane
+claims no 1:1 surface.
