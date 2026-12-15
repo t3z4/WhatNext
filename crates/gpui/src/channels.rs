@@ -801,7 +801,7 @@ impl Post {
     /// Total reactions across the summary.
     #[must_use]
     pub fn reaction_total(&self) -> u32 {
-        self.reactions.iter().map(|(_, count)| count).sum()
+        self.reactions.iter().fold(0u32, |total, (_, count)| total.saturating_add(*count))
     }
 
     /// The view counter this role may see: the server
@@ -6873,6 +6873,13 @@ mod tests {
         assert_eq!(node.label.as_deref(), Some("Mute notifications"));
         let node = a11y::radio("Spam", true, 1, ReportReason::ALL.len());
         assert_eq!(node.label.as_deref(), Some("Spam"));
+    }
+
+    #[test]
+    fn reaction_total_saturates_at_the_ceiling() {
+        let mut update = post("1", "Morning update");
+        update.reactions = vec![("a".to_owned(), u32::MAX), ("b".to_owned(), 1)];
+        assert_eq!(update.reaction_total(), u32::MAX);
     }
 
     #[test]
