@@ -26,7 +26,7 @@ the evidence; this table only summarises it honestly.
 | Attach menu, emoji sticker gif picker, doc preview, location | Coded, headless-proven; picker sheets localized EN and ID, live picker wire UNVERIFIED |
 | Contact group channel community info dock and subpages | Coded, headless-proven; live data UNVERIFIED |
 | Status list, viewer, text status, status composer sheets | Coded; live status wire UNVERIFIED |
-| Channels followed owned, directory, channel admin | Coded; directory and channel report have no backend contract, both paint honest unavailable states |
+| Channels followed owned, create, directory, channel admin | Coded; create and admin writes stand on the backend contract, directory and channel report have none and paint honest unavailable states, promoting a follower to admin has no contract and no menu entry |
 | Communities list, create, join, community view | Coded; live community wire UNVERIFIED |
 | Calls list, dialpad, favorites, link join send, call overlay | Coded; live call media UNVERIFIED |
 | Settings profile privacy chats notifications appearance help | Coded, headless-proven; every persisted advanced row has a GPUI lever (batch 30), keep chats archived applies on incoming (batch 31) |
@@ -24546,6 +24546,63 @@ unproven. The parity map status privacy and mute
 items stand unchecked; this lane claims no 1:1
 surface.
 
+## Channels create and admin lane
+
+Audit over base `abffa7fa` against the settled egui
+construction (the create page in
+`crates/app/src/panels/channels.rs`, the admin section
+in `crates/app/src/panels/channel_admin.rs`) and the
+backend contract, which already carries create, edit,
+picture change and removal, follower-activity mute,
+demote and ownership transfer in the demo and live
+adapters. Promoting a follower to admin has no
+contract and keeps no menu entry, the documented
+limit; the directory and report pages keep their
+honest unavailable states. No new surface, action or
+wording stands in this lane, so the i18n pins stand.
+
+The create page claimed its action pinned to the
+panel foot and painted it under the fields instead;
+the body now stands full height over a flexible
+spacer, the egui construction and the business list
+create pattern, and the photo disc plus badge takes
+the egui seat beside the camera. The draft also
+stayed editable while its create was in flight, so
+the settlement could clear edits it never sent: the
+photo disc, name and description fields and emoji
+door now rest disabled while pending, the state
+settles their focus and picker asks without handing
+them to the caller, and the shell stands its typing
+target and emoji append down over the flight, the
+communities create rule. The doors reopen on
+failure with the draft standing for a retry.
+
+The admin page drilled away from the channel
+identity its picture actions act on; it now paints
+the identity row the report page carries, avatar,
+name and follower count, above the follower mute
+and edit form, the identity the egui dock holds
+above its admin section. Both action pill rows wrap
+inside the 440pt panel instead of shrinking their
+labels, and the save pill reads the form ready rule
+(a change present, the name not emptied, no save in
+flight) instead of standing live over an emptied
+name. The local refusals for an emptied name and an
+invalid admin target parked as catalog English in
+every locale; the error line now resolves them into
+the standing locale while backend failures pass
+through in their own words. Tests pin the pending
+rest and reopening, the localized refusals, the
+edit ready rule, and the pinned submit, identity
+and wrapping pill rows by source shape. Still
+UNVERIFIED: this lane ran no build, test, clippy,
+check or capture by instruction, so the new tests,
+the create and admin pages against a same framing
+native capture in light and dark, a real GPU
+window, the live wire behind create and admin
+writes, and Windows and macOS all stand unproven.
+The parity map create channel and admin item stands
+unchecked; this lane claims no 1:1 surface.
 ## Archive settings lane
 
 Audit over base `abffa7fa` against the settled egui

@@ -16,10 +16,14 @@
 //! note, mute switch, media row, invite link, creation
 //! day, admin count, the follower sample, then favorite,
 //! unfollow, block and report), the admin settings page
-//! (follower-activity mute, the edit form, picture change
-//! and removal, and for the owner the admin target field
-//! with demote and transfer), the followers page, and the
-//! report flow.
+//! (the channel identity, follower-activity mute, the
+//! edit form, picture change and removal, and for the
+//! owner the admin target field with demote and
+//! transfer), the followers page, and the report flow.
+//! Promoting a follower to admin has no backend contract
+//! and no menu entry here, the documented limit; the
+//! create draft rests while its create is in flight, so
+//! the settlement never clears edits it did not send.
 //!
 //! Discipline, following `calls`, `business` and `media`:
 //! pure state the caller entity owns ([`ChannelsState`]
@@ -1536,6 +1540,16 @@ impl EditDraft {
         name.is_some() || description.is_some()
     }
 
+    /// Whether the save action stands live: a change is
+    /// present, the name is not emptied, and no save is
+    /// already in flight, the create action's rule. The
+    /// emptied name still refuses in place on a stray
+    /// submit, so the guard and the pill agree.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        self.dirty() && !self.name.trim().is_empty() && !self.saving
+    }
+
     /// Marks the seeded channel's save dispatched: the
     /// form rests until that save's own outcome lands,
     /// and the dispatch joins the outstanding queue so
@@ -1974,7 +1988,24 @@ impl ChannelsState {
                 None => false,
             },
             ChannelsAction::FocusField(field) => {
+                // The create draft rests while its create
+                // is in flight: the settlement clears or
+                // fails the values that were dispatched,
+                // so a focus ask for its fields settles
+                // here and edits nothing.
+                if self.create.pending
+                    && matches!(field, Field::CreateName | Field::CreateDescription)
+                {
+                    return true;
+                }
                 self.focused = Some(field);
+                true
+            }
+            ChannelsAction::PickCreatePhoto | ChannelsAction::PickCreateEmoji
+                if self.create.pending =>
+            {
+                // The same rest: no picker opens over a
+                // create already in flight.
                 true
             }
             ChannelsAction::ClearSearch(target) => {
@@ -2061,9 +2092,10 @@ impl ChannelsState {
                     // The disabled action already rests
                     // here; the guard keeps a stray submit
                     // honest, in the catalog's words. The
-                    // locale resolves at render, so the
                     // refusal parks as the key's English
-                    // until the caller rewords it.
+                    // and `error_line` resolves it into
+                    // the standing locale at render, so a
+                    // locale switch rewords it too.
                     self.create.error = Some(s("channels.name_required", Locale::En).to_owned());
                     return true;
                 }
@@ -3031,16 +3063,31 @@ fn partial_failed_row<T: 'static>(
         ))
 }
 
+/// One standing form error in `locale`: the local
+/// refusals park as their catalog English (the state
+/// carries no locale), so they resolve back through
+/// their key here; a backend failure in its own words
+/// passes through unchanged.
+#[must_use]
+pub fn localized_refusal(error: &str, locale: Locale) -> String {
+    for key in ["channels.name_required", "channels.target_invalid"] {
+        if error == s(key, Locale::En) {
+            return s(key, locale).to_owned();
+        }
+    }
+    error.to_owned()
+}
+
 /// Error line under a form, danger ink, only while
 /// blocked for a reason worth saying before the tap.
-fn error_line(theme: Theme, error: Option<String>) -> Div {
+fn error_line(theme: Theme, locale: Locale, error: Option<String>) -> Div {
     match error {
         Some(error) => div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s2))
             .text_size(px(theme.type_scale.body2))
             .text_color(theme.colors.danger.gpui())
-            .child(error),
+            .child(localized_refusal(&error, locale)),
         None => div(),
     }
 }
@@ -3807,8 +3854,9 @@ fn directory_body<T: 'static>(
 // ----------------------------------------------------------------
 
 /// The create page's photo disc: the picked picture
-/// previewed, or the camera glyph with its plus badge.
-/// The whole disc is the picker.
+/// previewed, or the camera glyph with its plus badge
+/// at the egui seat beside the camera. The whole disc
+/// is the picker, resting while a create is in flight.
 fn create_photo_disc<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
@@ -3817,7 +3865,8 @@ fn create_photo_disc<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let draft = &props.state.create;
-    let node = a11y::button(s("channels.add_photo", props.locale).to_owned());
+    let node =
+        a11y::button(s("channels.add_photo", props.locale).to_owned()).with_disabled(draft.pending);
     let disc = div()
         .id("channels-create-photo")
         .size(px(CREATE_PHOTO_DISC))
@@ -3828,8 +3877,9 @@ fn create_photo_disc<T: 'static>(
         .items_center()
         .justify_center()
         .relative()
-        .cursor_pointer()
-        .hover(|style| style.bg(colors.bg_tile_alt.gpui()))
+        .when(!draft.pending, |disc| {
+            disc.cursor_pointer().hover(|style| style.bg(colors.bg_tile_alt.gpui()))
+        })
         .child(match &draft.photo {
             Some(source) => avatar(
                 theme,
@@ -3851,16 +3901,22 @@ fn create_photo_disc<T: 'static>(
                 .into_any_element(),
         })
         .when(draft.photo.is_none(), |disc| {
-            disc.child(div().absolute().top(px(14.0)).right(px(14.0)).child(icons::element(
+            // The egui badge seat: centre plus (16, -16)
+            // for the 16pt plus on the 120pt disc.
+            disc.child(div().absolute().top(px(36.0)).right(px(36.0)).child(icons::element(
                 Icon::Plus,
                 icons::SIZE_ROW,
                 colors.text_secondary,
                 false,
             )))
-        })
-        .on_click(cx.listener(move |this, _event, _window, cx| {
+        });
+    let disc = if draft.pending {
+        disc
+    } else {
+        disc.on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::PickCreatePhoto, cx);
-        }));
+        }))
+    };
     node.apply(disc)
 }
 
@@ -3886,14 +3942,15 @@ fn create_body<T: 'static>(
         s("channels.name_placeholder", locale),
         draft.name.clone(),
         s("channels.name_placeholder", locale),
-    );
+    )
+    .with_disabled(draft.pending);
     let name_field = div()
         .id("channels-create-name")
         .flex_1()
         .min_h(px(theme.layout.search_pill))
         .flex()
         .items_center()
-        .cursor_pointer()
+        .when(!draft.pending, |field| field.cursor_pointer())
         .child(
             div()
                 .flex_1()
@@ -3908,21 +3965,26 @@ fn create_body<T: 'static>(
                 } else {
                     draft.name.clone()
                 }),
-        )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
+        );
+    let name_field = if draft.pending {
+        name_field
+    } else {
+        name_field.on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::FocusField(Field::CreateName), cx);
-        }));
+        }))
+    };
     let desc_empty = draft.description.trim().is_empty();
     let desc_node = a11y::multiline_input(
         s("channels.desc_label", locale),
         draft.description.clone(),
         s("channels.desc_hint", locale),
-    );
+    )
+    .with_disabled(draft.pending);
     let desc_field = div()
         .id("channels-create-description")
         .min_h(px(96.0))
         .flex()
-        .cursor_pointer()
+        .when(!draft.pending, |field| field.cursor_pointer())
         .child(
             div()
                 .flex_1()
@@ -3936,13 +3998,48 @@ fn create_body<T: 'static>(
                 } else {
                     draft.description.clone()
                 }),
-        )
-        .on_click(cx.listener(move |this, _event, _window, cx| {
+        );
+    let desc_field = if draft.pending {
+        desc_field
+    } else {
+        desc_field.on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::FocusField(Field::CreateDescription), cx);
-        }));
+        }))
+    };
+    // The emoji door rests with the draft while a create
+    // is in flight, announced disabled like the fields.
+    let emoji_button: AnyElement = if draft.pending {
+        a11y::button(s("emoji.tab", locale).to_owned())
+            .with_disabled(true)
+            .apply(
+                div()
+                    .id("channels-create-emoji")
+                    .size(px(40.0))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element(Icon::Smile, icons::SIZE_MENU, colors.text_faint, false)),
+            )
+            .into_any_element()
+    } else {
+        icon_button(
+            theme,
+            "channels-create-emoji",
+            Icon::Smile,
+            s("emoji.tab", locale).to_owned(),
+            colors.text_secondary,
+            ChannelsAction::PickCreateEmoji,
+            cx,
+            on_action,
+        )
+        .into_any_element()
+    };
     div()
         .flex()
         .flex_col()
+        .h_full()
         .child(
             div()
                 .pt(px(theme.spacing.s6))
@@ -3962,16 +4059,7 @@ fn create_body<T: 'static>(
                         .items_center()
                         .gap(px(theme.spacing.s2))
                         .child(name_node.apply(name_field))
-                        .child(icon_button(
-                            theme,
-                            "channels-create-emoji",
-                            Icon::Smile,
-                            s("emoji.tab", locale).to_owned(),
-                            colors.text_secondary,
-                            ChannelsAction::PickCreateEmoji,
-                            cx,
-                            on_action,
-                        )),
+                        .child(emoji_button),
                 )
                 .child(
                     div().h(px(1.5)).bg(if state.focused == Some(Field::CreateName) {
@@ -4010,7 +4098,12 @@ fn create_body<T: 'static>(
                 )
                 .child(desc_node.apply(desc_field)),
         )
-        .child(error_line(theme, draft.error.clone()))
+        .child(error_line(theme, locale, draft.error.clone()))
+        // The create action pins to the panel foot, the
+        // egui construction and the business list create
+        // pattern: a flexible spacer over the full-height
+        // body, the action centred in the foot strip.
+        .child(div().flex_1())
         .child(div().flex().justify_center().pt(px(theme.spacing.s6)).child(pill_button(
             theme,
             "channels-create-submit",
@@ -5077,19 +5170,22 @@ fn info_body<T: 'static>(
 // ----------------------------------------------------------------
 
 /// The admin settings page, for the roles the official
-/// client gives it to: the follower-activity mute switch,
+/// client gives it to: the channel identity the picture
+/// actions stand on, the follower-activity mute switch,
 /// the edit form with its save, picture change and
 /// removal, and for the owner the admin target field with
-/// demote and transfer. Both destructive actions park in
-/// the confirm sheet; nothing here sends them. A role
-/// without the surface gets the honest empty view, never
-/// a form it cannot submit.
+/// demote and transfer. The action pills wrap inside the
+/// panel width instead of shrinking their labels. Both
+/// destructive actions park in the confirm sheet; nothing
+/// here sends them. A role without the surface gets the
+/// honest empty view, never a form it cannot submit.
 fn admin_settings_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
     let Some(entry) = props.open_channel.filter(|entry| entry.role.can_admin()) else {
@@ -5103,6 +5199,41 @@ fn admin_settings_body<T: 'static>(
     let mut body = div()
         .flex()
         .flex_col()
+        // The identity row the report page paints, so the
+        // picture change and removal below stand on the
+        // photo they act on; the egui dock carries this
+        // identity above its admin section.
+        .child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s3))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(avatar(
+                    theme,
+                    &entry.name,
+                    crate::avatar::AvatarKind::Channel,
+                    entry.photo.as_ref(),
+                    theme.layout.avatar_header,
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .flex()
+                        .flex_col()
+                        .gap(px(theme.spacing.half))
+                        .child(name_line(theme, entry, theme.type_scale.body, FontWeight::MEDIUM))
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(followers_text(entry.followers, locale)),
+                        ),
+                ),
+        )
+        .child(divider(theme))
         .child(toggle_row(
             theme,
             "channels-admin-follower-mute",
@@ -5138,18 +5269,19 @@ fn admin_settings_body<T: 'static>(
             cx,
             on_action,
         )))
-        .child(error_line(theme, state.edit.error.clone()))
+        .child(error_line(theme, locale, state.edit.error.clone()))
         .child(
             div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s3))
                 .flex()
+                .flex_wrap()
                 .gap(px(theme.spacing.s2))
                 .child(pill_button(
                     theme,
                     "channels-edit-save",
                     s("channels.edit_save", locale).to_owned(),
-                    state.edit.dirty() && !state.edit.saving,
+                    state.edit.ready(),
                     true,
                     ChannelsAction::EditSave,
                     cx,
@@ -5204,12 +5336,13 @@ fn admin_settings_body<T: 'static>(
                 cx,
                 on_action,
             )))
-            .child(error_line(theme, state.admin_error.clone()))
+            .child(error_line(theme, locale, state.admin_error.clone()))
             .child(
                 div()
                     .px(px(theme.spacing.s4))
                     .pt(px(theme.spacing.s3))
                     .flex()
+                    .flex_wrap()
                     .gap(px(theme.spacing.s2))
                     .child(pill_button(
                         theme,
@@ -5467,7 +5600,7 @@ fn report_body<T: 'static>(
             cx,
             on_action,
         )))
-        .child(error_line(theme, state.report.error.clone()))
+        .child(error_line(theme, locale, state.report.error.clone()))
         .child(div().flex().justify_center().pt(px(theme.spacing.s5)).child(pill_button(
             theme,
             "channels-report-submit",
@@ -6216,6 +6349,80 @@ mod tests {
     }
 
     #[test]
+    fn create_draft_rests_while_the_create_is_in_flight() {
+        // The dispatched draft cannot be edited under
+        // its own settlement: focus asks and both
+        // pickers settle in the state and never reach
+        // the caller, and the doors reopen on failure.
+        let mut state = ChannelsState { page: ChannelsPage::Create, ..ChannelsState::default() };
+        state.create.name = "Weekend Builds".to_owned();
+        assert!(!state.apply(ChannelsAction::CreateSubmit));
+        assert!(state.create.pending);
+        for action in [
+            ChannelsAction::FocusField(Field::CreateName),
+            ChannelsAction::FocusField(Field::CreateDescription),
+            ChannelsAction::PickCreatePhoto,
+            ChannelsAction::PickCreateEmoji,
+        ] {
+            assert!(state.apply(action), "the pending draft rests");
+        }
+        assert_eq!(state.focused, None, "no field took focus over the flight");
+        state.note_create_failed("That name is taken.".to_owned());
+        assert!(state.apply(ChannelsAction::FocusField(Field::CreateName)));
+        assert_eq!(state.focused, Some(Field::CreateName));
+        assert!(!state.apply(ChannelsAction::PickCreatePhoto), "the picker reopens");
+        assert!(!state.apply(ChannelsAction::PickCreateEmoji), "the emoji door reopens");
+    }
+
+    #[test]
+    fn local_refusals_resolve_into_the_standing_locale() {
+        // The state parks its refusals as catalog
+        // English; the error line resolves them into
+        // the standing locale, and a backend failure in
+        // its own words passes through unchanged.
+        assert_eq!(
+            localized_refusal(s("channels.name_required", Locale::En), Locale::Id),
+            s("channels.name_required", Locale::Id)
+        );
+        assert_eq!(
+            localized_refusal(s("channels.target_invalid", Locale::En), Locale::Id),
+            s("channels.target_invalid", Locale::Id)
+        );
+        assert_eq!(
+            localized_refusal(s("channels.name_required", Locale::En), Locale::En),
+            s("channels.name_required", Locale::En)
+        );
+        assert_eq!(localized_refusal("That name is taken.", Locale::Id), "That name is taken.");
+    }
+
+    #[test]
+    fn create_submit_pins_to_the_foot_and_admin_pills_wrap() {
+        // The create action pins to the panel foot over
+        // a full-height body and a flexible spacer, the
+        // egui construction; the admin page paints the
+        // channel identity its picture actions stand on
+        // and wraps both action pill rows inside the
+        // panel width.
+        let source = include_str!(concat!("channels", ".rs"));
+        let create = source
+            .split("fn create_body<")
+            .nth(1)
+            .and_then(|rest| rest.split("// Channel view").next())
+            .expect("the create body stands in this file");
+        assert!(create.contains(".h_full()"), "the create body stands full height");
+        assert!(create.contains(".child(div().flex_1())"), "a spacer pins the submit");
+        assert!(create.contains("draft.pending"), "the draft rests while pending");
+        let admin = source
+            .split("fn admin_settings_body<")
+            .nth(1)
+            .and_then(|rest| rest.split("// Followers").next())
+            .expect("the admin body stands in this file");
+        assert!(admin.contains("AvatarKind::Channel"), "the identity paints");
+        assert_eq!(admin.matches(".flex_wrap()").count(), 2, "both pill rows wrap");
+        assert!(admin.contains("state.edit.ready()"), "the save pill reads ready");
+    }
+
+    #[test]
     fn edit_delta_sends_only_changed_fields() {
         let mut channel = entry("1@newsletter", "City News", Role::Owner);
         channel.description = "Headlines".to_owned();
@@ -6225,6 +6432,7 @@ mod tests {
         assert!(state.apply(ChannelsAction::EditSave), "a clean form sends nothing");
         state.edit.description = "Headlines and weather".to_owned();
         assert_eq!(state.edit.delta(), (None, Some("Headlines and weather".to_owned())));
+        assert!(state.edit.ready(), "a changed form with a name saves");
         // A refresh landing mid-edit does not reseed.
         channel.description = "Server words".to_owned();
         state.seed_edit(&channel);
@@ -6236,6 +6444,7 @@ mod tests {
         state.edit.description = "Headlines".to_owned();
         assert!(state.edit.dirty(), "reverting to the pre-save value is a change again");
         state.edit.name = "   ".to_owned();
+        assert!(!state.edit.ready(), "an emptied name rests the save pill");
         assert!(state.apply(ChannelsAction::EditSave));
         assert!(state.edit.error.is_some(), "an emptied name refuses locally");
     }

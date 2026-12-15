@@ -16625,6 +16625,19 @@ impl Shell {
             return;
         }
         if let ChannelsAction::FocusField(field) = action {
+            // The create draft rests while its create is
+            // in flight, the communities create rule: no
+            // typing target stands over the dispatched
+            // values until the settlement lands.
+            if self.channels_state.create.pending
+                && matches!(
+                    field,
+                    channels::Field::CreateName | channels::Field::CreateDescription
+                )
+            {
+                cx.notify();
+                return;
+            }
             self.channels_state.apply(ChannelsAction::FocusField(field));
             self.text_target = TextTarget::Channels(field);
             self.pending_focus = PendingFocus::Shell;
@@ -19789,8 +19802,12 @@ impl Shell {
                     self.lists_emoji_open = false;
                 } else if self.channels_emoji_open {
                     // The egui create page rule: a pick
-                    // appends to the channel name.
-                    self.channels_state.create.name.push_str(&glyph);
+                    // appends to the channel name, unless
+                    // the create already stands in flight
+                    // and the draft rests.
+                    if !self.channels_state.create.pending {
+                        self.channels_state.create.name.push_str(&glyph);
+                    }
                     self.channels_emoji_open = false;
                 } else if self.conversation_painted() {
                     self.pending_emoji = Some(glyph);
@@ -27221,10 +27238,17 @@ impl Shell {
             TextTarget::Channels(field) => match field {
                 channels::Field::FollowedSearch => edit(&mut self.channels_state.query),
                 channels::Field::DirectorySearch => edit(&mut self.channels_state.directory_query),
-                channels::Field::CreateName => edit(&mut self.channels_state.create.name),
-                channels::Field::CreateDescription => {
+                // The create draft rests while its create
+                // is in flight, the communities rule: a
+                // typing target left standing edits
+                // nothing until settlement.
+                channels::Field::CreateName if !self.channels_state.create.pending => {
+                    edit(&mut self.channels_state.create.name)
+                }
+                channels::Field::CreateDescription if !self.channels_state.create.pending => {
                     edit(&mut self.channels_state.create.description)
                 }
+                channels::Field::CreateName | channels::Field::CreateDescription => {}
                 channels::Field::EditName => edit(&mut self.channels_state.edit.name),
                 channels::Field::EditDescription => edit(&mut self.channels_state.edit.description),
                 channels::Field::AdminTarget => edit(&mut self.channels_state.admin_target),
