@@ -25518,3 +25518,10 @@ now rests empty instead of painting an infinite
 child row width.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 avatar initial lane
+
+Avatar gap: a stray non-finite disc size now rests
+empty instead of painting the initial at NaN size.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
