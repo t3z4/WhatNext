@@ -294,8 +294,8 @@ impl WindowPlacement {
     #[must_use]
     pub fn sanitized(x: f32, y: f32, width: f32, height: f32, maximized: bool) -> Self {
         Self {
-            x: if x.is_finite() { x } else { 0.0 },
-            y: if y.is_finite() { y } else { 0.0 },
+            x: if x.is_finite() { x.clamp(-16_384.0, 16_384.0) } else { 0.0 },
+            y: if y.is_finite() { y.clamp(-16_384.0, 16_384.0) } else { 0.0 },
             size: WindowSize::sanitized(width, height),
             maximized,
         }
