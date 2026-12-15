@@ -911,7 +911,7 @@ impl VariableList {
         viewport_height: f64,
     ) -> f64 {
         self.scroll_for_anchor(
-            ScrollAnchor { index: anchor.index + prepended, ..anchor },
+            ScrollAnchor { index: anchor.index.saturating_add(prepended), ..anchor },
             viewport_height,
         )
     }
