@@ -6117,6 +6117,15 @@ impl LiveBackend {
                     }
                 }
             }
+            // A stray blocklist seed behind the
+            // `LoggedOut` names the ended account:
+            // filing it would replace the reset set
+            // and persist that account's blocks for
+            // the next link to inherit, so it drops
+            // whole, the stray answer rule. The
+            // connect seed stands: `Connected` lands
+            // first and clears the latch.
+            WireEvent::Blocklist(_) if self.logged_out => {}
             WireEvent::Blocklist(jids) => {
                 // The server's set replaces the persisted
                 // copy wholesale. A queued block write
@@ -6318,6 +6327,14 @@ impl LiveBackend {
                 }
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            // A stray sticker favorite report behind
+            // the `LoggedOut` names the ended
+            // account: filing it would persist that
+            // account's favorite into the reset set
+            // and announce it under the next link,
+            // so it drops whole, the stray answer
+            // rule.
+            WireEvent::StickerFavoriteChanged { .. } if self.logged_out => {}
             WireEvent::StickerFavoriteChanged { filehash, favorite } => {
                 if favorite {
                     self.synced_sticker_favorites.insert(filehash);
@@ -8241,6 +8258,21 @@ impl LiveBackend {
                     }
                 }
             }
+            // A stray label report behind the
+            // `LoggedOut` names the ended account:
+            // filing it would write definitions and
+            // associations through to the archive,
+            // tombstone an id, or replace the custom
+            // subset whole over the reset, and
+            // announce it under the next link, so
+            // every label report drops whole, the
+            // stray answer rule.
+            WireEvent::LabelEdited { .. }
+            | WireEvent::MessageLabelChanged { .. }
+            | WireEvent::ChatLabelChanged { .. }
+            | WireEvent::LabelDeleted { .. }
+            | WireEvent::LabelsRebuilt { .. }
+                if self.logged_out => {}
             WireEvent::LabelEdited { label_id, name, color, predefined_id, list_type, deleted } => {
                 self.pending_label_saves.remove(&label_id);
                 if deleted {
@@ -8627,6 +8659,18 @@ impl LiveBackend {
                 self.order_loads.insert((chat_jid, order_id), BusinessOrderLoad::Failed(message));
                 self.pending.push(PortEvent::BusinessChanged);
             }
+            // A stray quick reply report behind the
+            // `LoggedOut` names the ended account:
+            // filing it would save or delete a reply
+            // in the archive over the reset, and
+            // the delete answers would settle the
+            // editor a second time, so every quick
+            // reply report drops whole, the stray
+            // answer rule.
+            WireEvent::QuickReplyEdited { .. }
+            | WireEvent::QuickReplyDeleted { .. }
+            | WireEvent::QuickReplyDeleteFailed { .. }
+                if self.logged_out => {}
             WireEvent::QuickReplyEdited { id, shortcut, message, keywords, count, deleted } => {
                 self.pending_quick_saves.remove(&id);
                 if deleted {
@@ -25607,6 +25651,196 @@ mod tests {
             Some(BusinessOrderLoad::Loaded(_))
         ));
         live.drain_events();
+    }
+
+    #[test]
+    fn stray_persist_reports_after_log_out_drop_whole_and_relink_files() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let account_writes = Arc::new(Mutex::new(Vec::<AccountSets>::new()));
+        let account_save = account_writes.clone();
+        let label_writes = Arc::new(Mutex::new(Vec::<String>::new()));
+        let label_save = label_writes.clone();
+        let label_delete = label_writes.clone();
+        let label_chat = label_writes.clone();
+        let label_message = label_writes.clone();
+        let label_replace = label_writes.clone();
+        let quick_writes = Arc::new(Mutex::new(Vec::<String>::new()));
+        let quick_save = quick_writes.clone();
+        let quick_delete = quick_writes.clone();
+        let mut live = live
+            .with_account_sets(AccountSetsStore {
+                load: Arc::new(AccountSets::default),
+                save: Arc::new(move |sets| {
+                    account_save.lock().unwrap().push(sets.clone());
+                    true
+                }),
+            })
+            .with_label_archive(LabelArchiveStore {
+                load: Arc::new(LabelArchive::default),
+                save_label: Arc::new(move |label| {
+                    label_save.lock().unwrap().push(format!("save {} {}", label.id, label.name));
+                }),
+                delete_label: Arc::new(move |label_id| {
+                    label_delete.lock().unwrap().push(format!("delete {label_id}"));
+                }),
+                set_chat_label: Arc::new(move |label_id, chat_jid, labeled| {
+                    label_chat
+                        .lock()
+                        .unwrap()
+                        .push(format!("chat {label_id} {chat_jid} {labeled}"));
+                }),
+                set_message_label: Arc::new(move |label_id, chat_jid, message_id, labeled| {
+                    label_message
+                        .lock()
+                        .unwrap()
+                        .push(format!("message {label_id} {chat_jid} {message_id} {labeled}"));
+                }),
+                replace_custom_labels: Arc::new(move |labels, chat_labels| {
+                    label_replace.lock().unwrap().push(format!(
+                        "replace {} {}",
+                        labels.len(),
+                        chat_labels.len()
+                    ));
+                }),
+            })
+            .with_quick_reply_archive(QuickReplyArchiveStore {
+                load: Arc::new(Vec::new),
+                save_reply: Arc::new(move |reply| {
+                    quick_save.lock().unwrap().push(format!("save {} {}", reply.id, reply.message));
+                }),
+                delete_reply: Arc::new(move |id| {
+                    quick_delete.lock().unwrap().push(format!("delete {id}"));
+                }),
+            });
+        // Every report that files or persists account
+        // state, as the ended account's late answers
+        // would name it.
+        let reports = || {
+            vec![
+                WireEvent::Blocklist(vec![DM.to_owned()]),
+                WireEvent::StickerFavoriteChanged { filehash: "hash-a".to_owned(), favorite: true },
+                WireEvent::LabelEdited {
+                    label_id: "l1".to_owned(),
+                    name: Some("Work".to_owned()),
+                    color: Some(2),
+                    predefined_id: None,
+                    list_type: Some(5),
+                    deleted: false,
+                },
+                WireEvent::MessageLabelChanged {
+                    label_id: "l1".to_owned(),
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    labeled: true,
+                },
+                WireEvent::ChatLabelChanged {
+                    label_id: "l1".to_owned(),
+                    chat_jid: DM.to_owned(),
+                    labeled: true,
+                },
+                WireEvent::LabelDeleted { label_id: "l1".to_owned() },
+                WireEvent::LabelsRebuilt {
+                    labels: vec![backend::LiveLabel {
+                        id: "l2".to_owned(),
+                        name: "Fresh".to_owned(),
+                        color: 3,
+                        predefined_id: None,
+                        list_type: Some(5),
+                    }],
+                    chat_labels: vec![("l2".to_owned(), DM.to_owned())],
+                },
+                WireEvent::QuickReplyEdited {
+                    id: "q1".to_owned(),
+                    shortcut: "thanks".to_owned(),
+                    message: "Thank you".to_owned(),
+                    keywords: vec![],
+                    count: 1,
+                    deleted: false,
+                },
+                WireEvent::QuickReplyDeleted { id: "q1".to_owned() },
+                WireEvent::QuickReplyDeleteFailed {
+                    id: "q1".to_owned(),
+                    message: "delete refused".to_owned(),
+                },
+            ]
+        };
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let account_standing = account_writes.lock().unwrap().len();
+        let label_standing = label_writes.lock().unwrap().len();
+        let quick_standing = quick_writes.lock().unwrap().len();
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        assert!(live.drain_events().is_empty(), "stray persist reports announce nothing");
+        assert!(live.blocked_jids.is_empty(), "stray blocklist files nothing");
+        assert!(live.synced_sticker_favorites.is_empty(), "stray favorite files nothing");
+        assert!(live.labels().is_empty(), "stray label reports file nothing");
+        assert!(live.chat_labels.is_empty() && live.message_labels.is_empty());
+        assert!(live.deleted_label_ids.is_empty(), "stray deletion tombstones nothing");
+        assert!(live.quick_replies().is_empty(), "stray quick replies file nothing");
+        assert_eq!(account_writes.lock().unwrap().len(), account_standing, "no set persists");
+        assert_eq!(label_writes.lock().unwrap().len(), label_standing, "no label persists");
+        assert_eq!(quick_writes.lock().unwrap().len(), quick_standing, "no reply persists");
+        assert!(live.ids().chats.is_empty(), "stray persist reports intern nothing");
+        // The same backend relinks, the roster refills
+        // under the very next id in sequence, and the
+        // same reports file, persist, announce, and
+        // settle whole again.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_600,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_600,
+            false,
+        )));
+        let relinked_chat = live.chats(ChatFilter::All, "")[0].id;
+        assert_eq!(relinked_chat, ChatId(chat_id.0 + 1), "the id sequence skips nothing");
+        live.drain_events();
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::StickerFavoritesChanged));
+        assert!(events.contains(&PortEvent::LabelsChanged));
+        assert!(events.contains(&PortEvent::BusinessChanged));
+        assert!(events.contains(&PortEvent::BusinessSaveSettled { success: true, message: None }));
+        assert!(events.contains(&PortEvent::BusinessSaveSettled {
+            success: false,
+            message: Some("delete refused".to_owned()),
+        }));
+        assert!(live.chat(relinked_chat).unwrap().blocked, "the relinked seed files");
+        assert_eq!(live.synced_sticker_favorites(), vec!["hash-a".to_owned()]);
+        let labels = live.labels();
+        assert_eq!(labels.len(), 1, "the rebuild set stands after the deletion");
+        assert_eq!(labels[0].id, "l2");
+        assert_eq!(labels[0].chat_ids, vec![relinked_chat]);
+        assert!(live.quick_replies().is_empty(), "the relinked delete settles");
+        let account_last = account_writes.lock().unwrap().last().unwrap().clone();
+        assert_eq!(account_last.blocked_jids, vec![DM]);
+        assert_eq!(account_last.sticker_favorites, vec!["hash-a"]);
+        assert_eq!(
+            label_writes.lock().unwrap()[label_standing..],
+            [
+                "save l1 Work".to_owned(),
+                format!("message l1 {DM} m1 true"),
+                format!("chat l1 {DM} true"),
+                "delete l1".to_owned(),
+                "replace 1 1".to_owned(),
+            ]
+        );
+        assert_eq!(
+            quick_writes.lock().unwrap()[quick_standing..],
+            ["save q1 Thank you".to_owned(), "delete q1".to_owned()]
+        );
     }
 
     #[test]
