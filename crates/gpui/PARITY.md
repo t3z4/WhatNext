@@ -24996,3 +24996,13 @@ no longer stand on. The overlay now names the
 measured frame count, and a ring with no measured
 frame says so. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction.
+
+## Batch 8 voice lane
+
+Voice waveform levels now rest empty when a tap
+is non-finite or negative, instead of poisoning
+the peak normalization and the waveform bytes a
+send carries. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction, and
+no live voice send stands proven end to end, so
+the parity map voice item stays unchecked.
