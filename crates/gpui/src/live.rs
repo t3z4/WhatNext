@@ -6524,6 +6524,15 @@ impl LiveBackend {
                     }
                 }
             }
+            // A stray demote or transfer behind the
+            // `LoggedOut` names the ended account: the
+            // info refetch would dispatch to the dead
+            // worker and the transfer would file its
+            // role over the reset, so both drop whole
+            // and the relinked session reads its own
+            // roles from its own list answer.
+            WireEvent::ChannelAdminDemoted { .. } if self.logged_out => {}
+            WireEvent::ChannelOwnershipTransferred { .. } if self.logged_out => {}
             WireEvent::ChannelAdminDemoted { jid, .. } => {
                 if let Some(snapshot) = self.channel_snapshot(&jid) {
                     self.pending.push(PortEvent::ChannelUpdated(snapshot));
@@ -6566,6 +6575,15 @@ impl LiveBackend {
                 }
                 self.settle_channel(ChannelActionKind::SetPicture, Some(&jid), true, None);
             }
+            // A stray poll creation or post edit behind
+            // the `LoggedOut` settles nothing and pulls
+            // no page: the pending waits already settled
+            // failed at the boundary, so a success
+            // settlement here would speak for a write
+            // the ended session owned, and the history
+            // fetch would dispatch to the dead worker.
+            WireEvent::ChannelPollCreated { .. } if self.logged_out => {}
+            WireEvent::ChannelUpdateEdited { .. } if self.logged_out => {}
             WireEvent::ChannelPollCreated { jid } => {
                 // No local echo exists for a channel poll:
                 // pull the newest page so it lands from the
@@ -7835,6 +7853,15 @@ impl LiveBackend {
                     }
                 }
             }
+            // A stray picture change behind the
+            // `LoggedOut` retires nothing and refetches
+            // nothing: the funnel below would dispatch
+            // to the dead worker and file the asked and
+            // loading marks over the reset, suppressing
+            // the fresh session's own ask on a backend
+            // reused without a respawn, the contact
+            // details rule whole.
+            WireEvent::AvatarChanged { .. } if self.logged_out => {}
             WireEvent::AvatarChanged { jid } => {
                 // An identity already asked about is on
                 // screen; refresh now instead of painting
@@ -11719,8 +11746,19 @@ impl LiveBackend {
     /// poll or an edited update lands from the backend's
     /// own record, the egui convergence rule. Best
     /// effort: a dead worker already answered through the
-    /// settlement.
+    /// settlement. Between log-out and the relink the
+    /// pull is a no-op at the funnel itself, so no caller
+    /// can dispatch to the dead worker: the wire arms
+    /// above drop whole under the same latch, and the
+    /// explicit callers (the channel reaction, the
+    /// conversation poll vote and the channel poll vote
+    /// loading refusals) already refuse unavailable
+    /// before reaching here, so the gate changes nothing
+    /// for them and the connected pull stands whole.
     fn fetch_channel_page(&self, jid: &str) {
+        if self.logged_out {
+            return;
+        }
         let channel_name =
             self.channels.get(jid).map_or_else(String::new, |entry| entry.channel.name.clone());
         let _ = self.send(WireCommand::FetchChannelHistory {
@@ -24355,6 +24393,257 @@ mod tests {
         assert!(live.status_privacy_asked, "the relinked adoption spends the mark");
         assert_eq!(live.privacy.get("last").map(String::as_str), Some("none"));
         assert_eq!(live.settings.last_seen_privacy, Privacy::Nobody);
+    }
+
+    /// A stray channel poll creation or post edit
+    /// behind the log-out latch pulls no history page
+    /// and settles no wait, even with the channel entry
+    /// and both pending waits still standing behind the
+    /// latch: the funnel itself stands down, so no
+    /// caller dispatches to the dead worker. The same
+    /// events after the relink pull the page and settle
+    /// whole, and a stray behind a real `LoggedOut`
+    /// reset drops the same way.
+    #[test]
+    fn stray_channel_history_funnel_after_log_out_dispatches_nothing_and_relink_pulls() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "City News",
+            LiveChatKind::Channel,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        for kind in [ChannelActionKind::CreatePoll, ChannelActionKind::EditPost] {
+            live.pending_channel_actions.push(PendingChannelAction {
+                kind,
+                channel_jid: Some(CHANNEL.to_owned()),
+                edit_snapshot: None,
+            });
+        }
+        live.drain_events();
+        let _ = cmd_rx.try_iter().count();
+        // The latch stands with the entry and the waits
+        // behind it: the strays announce nothing, spend
+        // no settlement and dispatch no page pull, and
+        // the funnel called direct stands down too.
+        live.logged_out = true;
+        live.apply_wire_event(WireEvent::ChannelPollCreated { jid: CHANNEL.to_owned() });
+        live.apply_wire_event(WireEvent::ChannelUpdateEdited {
+            jid: CHANNEL.to_owned(),
+            message_id: "post1".to_owned(),
+        });
+        live.fetch_channel_page(CHANNEL);
+        assert!(live.drain_events().is_empty(), "stray history answers announce nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray history answers dispatch nothing");
+        assert_eq!(live.pending_channel_actions.len(), 2, "no wait settles behind the latch");
+        // The same events after the relink pull the
+        // newest page each and settle their waits
+        // success, exactly as if the strays never
+        // landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::ChannelPollCreated { jid: CHANNEL.to_owned() });
+        live.apply_wire_event(WireEvent::ChannelUpdateEdited {
+            jid: CHANNEL.to_owned(),
+            message_id: "post1".to_owned(),
+        });
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 2, "one page pull per relinked answer: {sent:?}");
+        assert!(sent.iter().all(|command| matches!(
+            command,
+            WireCommand::FetchChannelHistory { jid, count: 30, before: None, .. }
+                if jid == CHANNEL
+        )));
+        let events = live.drain_events();
+        for kind in [ChannelActionKind::CreatePoll, ChannelActionKind::EditPost] {
+            assert!(
+                events.iter().any(|event| matches!(
+                    event,
+                    PortEvent::ChannelActionSettled { action, success: true, .. }
+                        if *action == kind
+                )),
+                "the relinked {kind:?} wait settles: {events:?}"
+            );
+        }
+        assert!(live.pending_channel_actions.is_empty());
+        // Behind a real log-out reset the same stray
+        // drops whole too, with no entry left to name.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let _ = cmd_rx.try_iter().count();
+        live.apply_wire_event(WireEvent::ChannelPollCreated { jid: CHANNEL.to_owned() });
+        assert!(live.drain_events().is_empty(), "stray behind the reset announces nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray behind the reset dispatches nothing");
+    }
+
+    /// A stray channel admin demote or ownership
+    /// transfer behind the log-out latch refetches no
+    /// info record and files no role, even with the
+    /// channel entry still standing behind the latch.
+    /// The same events after the relink refetch whole
+    /// and the transfer lands its admin standing.
+    #[test]
+    fn stray_channel_info_refetch_after_log_out_dispatches_nothing_and_relink_refetches() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "City News",
+            LiveChatKind::Channel,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        assert_eq!(live.channels()[0].role, ChannelRole::Owner);
+        live.drain_events();
+        let _ = cmd_rx.try_iter().count();
+        live.logged_out = true;
+        live.apply_wire_event(WireEvent::ChannelAdminDemoted {
+            jid: CHANNEL.to_owned(),
+            user_jid: "10000000001@s.whatsapp.net".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChannelOwnershipTransferred {
+            jid: CHANNEL.to_owned(),
+            user_jid: "10000000002@s.whatsapp.net".to_owned(),
+        });
+        assert!(live.drain_events().is_empty(), "stray info answers announce nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray info answers dispatch nothing");
+        assert_eq!(live.channels()[0].role, ChannelRole::Owner, "no role files behind the latch");
+        // After the relink the demote refetches the
+        // info record and the transfer lands the admin
+        // standing beside its own refetch.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::ChannelAdminDemoted {
+            jid: CHANNEL.to_owned(),
+            user_jid: "10000000001@s.whatsapp.net".to_owned(),
+        });
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelInfo { ref jid }) if jid == CHANNEL
+        ));
+        live.apply_wire_event(WireEvent::ChannelOwnershipTransferred {
+            jid: CHANNEL.to_owned(),
+            user_jid: "10000000002@s.whatsapp.net".to_owned(),
+        });
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelInfo { ref jid }) if jid == CHANNEL
+        ));
+        assert_eq!(live.channels()[0].role, ChannelRole::Admin, "owner stays on as admin");
+        assert!(live.channels()[0].following);
+        live.drain_events();
+        // Behind a real log-out reset the same strays
+        // drop whole too, with no entry left to name.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let _ = cmd_rx.try_iter().count();
+        live.apply_wire_event(WireEvent::ChannelAdminDemoted {
+            jid: CHANNEL.to_owned(),
+            user_jid: "10000000001@s.whatsapp.net".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChannelOwnershipTransferred {
+            jid: CHANNEL.to_owned(),
+            user_jid: "10000000002@s.whatsapp.net".to_owned(),
+        });
+        assert!(live.drain_events().is_empty(), "strays behind the reset announce nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "strays behind the reset dispatch nothing");
+        assert!(live.channels().is_empty(), "no channel resurrects behind the reset");
+    }
+
+    /// A stray avatar change behind the log-out latch
+    /// retires no picture and refetches nothing, even
+    /// with an asked entry still standing behind the
+    /// latch: no dispatch to the dead worker and no
+    /// asked or loading mark filed over the reset. The
+    /// same change after the relink refetches whole,
+    /// and behind a real `LoggedOut` reset it drops
+    /// without suppressing the next session's ask.
+    #[test]
+    fn stray_avatar_change_after_log_out_dispatches_nothing_and_relink_refetches() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2);
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: DM.to_owned(),
+            generation: pending_avatar_generation(&live, DM),
+            picture_id: Some("pic-1".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 1],
+        });
+        assert!(live.chat(chat_id).unwrap().photo.is_some());
+        assert!(live.chats[DM].avatar_asked, "the identity stands asked");
+        live.drain_events();
+        live.logged_out = true;
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert!(live.drain_events().is_empty(), "stray avatar change announces nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray avatar change dispatches nothing");
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_some() && !chat.photo_loading, "the picture stands whole");
+        assert!(live.chats[DM].avatar_asked, "no mark moves behind the latch");
+        assert_eq!(live.chats[DM].picture_id.as_deref(), Some("pic-1"));
+        // After the relink the same change retires the
+        // bytes and the asked identity refetches at
+        // once, loading until its answer lands.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "one relinked refetch: {sent:?}");
+        assert!(
+            matches!(&sent[0], WireCommand::FetchAvatar { jid, community: false, .. } if jid == DM)
+        );
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.photo.is_none() && chat.photo_loading, "the refetch loads again");
+        assert!(live.chats[DM].avatar_asked);
+        live.drain_events();
+        // Behind a real log-out reset the same stray
+        // drops whole, and the next session asks fresh
+        // instead of standing suppressed by a mark the
+        // stray filed.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let _ = cmd_rx.try_iter().count();
+        live.apply_wire_event(WireEvent::AvatarChanged { jid: DM.to_owned() });
+        assert!(live.drain_events().is_empty(), "stray behind the reset announces nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray behind the reset dispatches nothing");
+        assert!(live.chats.is_empty() && live.sender_avatars.is_empty(), "no mark files");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        live.drain_events();
+        live.request_contact_details(&[chat_id]).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 2, "about and avatar ask fresh on the relink");
+        assert!(live.chat(chat_id).unwrap().photo_loading, "the fresh ask loads");
     }
 
     #[test]
