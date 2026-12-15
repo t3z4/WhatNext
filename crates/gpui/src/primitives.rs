@@ -526,11 +526,13 @@ impl DialogState {
                 DialogOutcome::Cancelled
             }
             NavKey::Tab if self.focus_count > 0 => {
-                self.focus_index = (self.focus_index + 1) % self.focus_count;
+                self.focus_index = (self.focus_index % self.focus_count + 1) % self.focus_count;
                 DialogOutcome::None
             }
             NavKey::BackTab if self.focus_count > 0 => {
-                self.focus_index = (self.focus_index + self.focus_count - 1) % self.focus_count;
+                self.focus_index =
+                    (self.focus_index % self.focus_count + self.focus_count - 1)
+                        % self.focus_count;
                 DialogOutcome::None
             }
             _ => DialogOutcome::None,
