@@ -360,10 +360,13 @@ fn body_hash(text: &str) -> u64 {
 }
 
 fn dim_pt(dim: &latex_rust::Dim) -> f32 {
-    match dim.as_ratio() {
+    let value = match dim.as_ratio() {
         Some((num, den)) if den != 0 => num as f32 / den as f32,
         _ => 0.0,
-    }
+    };
+    // A stray ratio rests capped instead of handing
+    // layout an unbounded formula measure.
+    if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { 0.0 }
 }
 
 /// Typesets one formula, or returns None when latex-rust
