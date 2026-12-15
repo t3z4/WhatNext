@@ -25027,3 +25027,13 @@ Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction, and no numeric
 diff against the frozen reference stands, so the
 parity map storage item stays unchecked.
+
+## Batch 8 search lane
+
+A zero-width search snippet window now paints
+nothing instead of indexing past the text. The
+window math stands only where a window exists.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction, and no numeric
+diff against the frozen reference stands, so the
+parity map search item stays unchecked.

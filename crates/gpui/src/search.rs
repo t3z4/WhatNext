@@ -994,6 +994,11 @@ pub fn highlight_segments(text: &str, query: &str) -> Vec<(String, bool)> {
 /// never sits flush against the row's left edge.
 #[must_use]
 pub fn snippet_segments(text: &str, query: &str, max_chars: usize) -> Vec<(String, bool)> {
+    // A zero-width window paints nothing: indexing
+    // its start would walk past the text.
+    if max_chars == 0 {
+        return Vec::new();
+    }
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     if chars.len() <= max_chars {
         return highlight_segments(text, query);
@@ -4886,6 +4891,7 @@ mod tests {
         // No match windows from the start.
         let head = snippet_segments(&text, "absent", 10);
         assert_eq!(head.first().map(|(s, _)| s.as_str()), Some("aaaaaaaaaa"));
+        assert!(snippet_segments(&text, "needle", 0).is_empty());
     }
 
     #[test]
