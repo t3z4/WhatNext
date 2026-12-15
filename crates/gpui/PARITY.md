@@ -25326,3 +25326,14 @@ media surfaces have no frozen frame, call media has no
 backend, and business orders and payments still have no
 contract command. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction.
+
+## Batch 10 surface gaps lane four
+
+Gap registry, connect through backend: roster display
+after restart, passkey, update download, tray and
+notifications on Windows and macOS, GPU frame time,
+screen reader order and emoji color pixels stay
+unproven, and daily use replacing the old shell plus
+three-platform release builds still need execution
+proof. Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction.
