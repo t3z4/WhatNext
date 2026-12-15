@@ -19041,12 +19041,31 @@ impl BackendPort for LiveBackend {
     }
 
     fn clear_storage(&mut self, target: StorageClear) -> BackendResult<ClearOutcome> {
+        self.poll();
+        // Between log-out and the relink a stale clear
+        // refuses and deletes nothing: its confirm
+        // named the ended account's storage page, and
+        // the shared media folders hold the next
+        // session's files as much as the ended one's.
+        // The report above only measures, so it stands
+        // read-only behind the latch. Before the first
+        // link no latch stands and the local folders
+        // still clear, as they did.
+        if self.logged_out {
+            return Err(BackendError::Unavailable("you were logged out".to_owned()));
+        }
         let roots =
             self.storage_roots.as_ref().ok_or(BackendError::Unsupported("clear storage"))?;
         Ok(roots.clear(target))
     }
 
     fn clear_chat_media(&mut self, user_part: &str) -> BackendResult<usize> {
+        self.poll();
+        // The per-chat leg of the storage clear above:
+        // behind the log-out latch it deletes nothing.
+        if self.logged_out {
+            return Err(BackendError::Unavailable("you were logged out".to_owned()));
+        }
         let roots =
             self.storage_roots.as_ref().ok_or(BackendError::Unsupported("clear chat media"))?;
         Ok(roots.clear_chat_media(user_part))
@@ -37924,6 +37943,61 @@ mod tests {
         assert_eq!(report.video_cache_bytes, 20);
         assert_eq!(report.per_chat.len(), 1);
         assert_eq!(live.clear_chat_media("62812").unwrap(), 2);
+        assert_eq!(live.storage_report().unwrap().total(), 64);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Between log-out and the relink a stale storage
+    /// clear refuses and deletes nothing: the confirm
+    /// behind it named the ended account's page, and
+    /// the shared media folders hold the next
+    /// session's files as much as the ended one's.
+    /// The report beside it only measures, so it
+    /// stands read-only behind the latch and its
+    /// figures do not move. The relinked session
+    /// clears each leg whole.
+    #[test]
+    fn storage_clears_after_logged_out_delete_nothing_and_relink_clears() {
+        let (live, _cmd_rx) = manual();
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-storage-logged-out-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("gpui");
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::create_dir_all(dir.join("downloads")).unwrap();
+        std::fs::create_dir_all(dir.join("video-cache")).unwrap();
+        std::fs::write(slot.join("archive.db"), vec![0u8; 64]).unwrap();
+        std::fs::write(dir.join("downloads/62812-AAA.jpg"), vec![0u8; 10]).unwrap();
+        std::fs::write(dir.join("downloads/99999-CCC.jpg"), vec![0u8; 5]).unwrap();
+        std::fs::write(dir.join("video-cache/62812-BBB.mp4"), vec![0u8; 20]).unwrap();
+        std::fs::write(dir.join("video-cache/99999-DDD.mp4"), vec![0u8; 7]).unwrap();
+        let mut live =
+            live.with_storage_roots(StorageRoots { data_dir: dir.clone(), slot_dir: slot });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let report = live.storage_report().expect("roots attached");
+        assert_eq!(report.total(), 106, "the report only measures behind the latch");
+        assert!(live.clear_storage(StorageClear::Downloads).is_err());
+        assert!(live.clear_storage(StorageClear::VideoCache).is_err());
+        assert!(live.clear_chat_media("62812").is_err());
+        for name in [
+            "downloads/62812-AAA.jpg",
+            "downloads/99999-CCC.jpg",
+            "video-cache/62812-BBB.mp4",
+            "video-cache/99999-DDD.mp4",
+        ] {
+            assert!(dir.join(name).exists(), "the stray clear deleted {name}");
+        }
+        assert_eq!(live.storage_report().unwrap().total(), 106);
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        assert_eq!(live.clear_chat_media("62812").unwrap(), 2);
+        let downloads = live.clear_storage(StorageClear::Downloads).unwrap();
+        assert_eq!((downloads.files, downloads.bytes), (1, 5));
+        let videos = live.clear_storage(StorageClear::VideoCache).unwrap();
+        assert_eq!((videos.files, videos.bytes), (1, 7));
         assert_eq!(live.storage_report().unwrap().total(), 64);
         let _ = std::fs::remove_dir_all(&dir);
     }
