@@ -1278,8 +1278,8 @@ fn demo_event_standing(fields: &EventDraftFields, canceled: bool) -> EventMessag
     EventMessage {
         name: fields.name.trim().to_owned(),
         description: fields.description.trim().to_owned(),
-        start_time: fields.start_wall_minutes * 60,
-        end_time: fields.end_wall_minutes.map_or(0, |end| end * 60),
+        start_time: fields.start_wall_minutes.saturating_mul(60),
+        end_time: fields.end_wall_minutes.map_or(0, |end| end.saturating_mul(60)),
         start_wall_minutes: fields.start_wall_minutes,
         end_wall_minutes: fields.end_wall_minutes.unwrap_or(0),
         location: fields.location.trim().to_owned(),
