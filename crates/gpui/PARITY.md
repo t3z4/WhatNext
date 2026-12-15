@@ -26483,3 +26483,12 @@ composite beside the guarded preview
 geometry; it now rests unpainted.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 new chat highlight lane
+
+New chat gap: a stale highlight past
+the row list overflowed its step
+beside the guarded menu steps; it
+now wraps from inside the list.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
