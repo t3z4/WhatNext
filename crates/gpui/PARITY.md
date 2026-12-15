@@ -26787,3 +26787,12 @@ guarded text and sticker overlays;
 it rests finite now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 checklist height lane
+
+Row menu gap: a huge label count
+beside an unbounded viewport stood
+a checklist height past the paint
+ceiling; it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
