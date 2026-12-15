@@ -24965,3 +24965,14 @@ padding. Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction, and no numeric
 diff against the frozen reference stands, so the
 parity map message info item stays unchecked.
+
+## Batch 8 diagnostics lane
+
+Frame statistics now count only measured frames.
+A non-finite or non-positive sample no longer
+poisons the mean, the fps or the p95 in the
+performance overlay. Still UNVERIFIED: no build,
+test, clippy, check or capture ran by instruction,
+and no numeric diff against the frozen reference
+stands, so the parity map diagnostics item stays
+unchecked.
