@@ -26841,3 +26841,12 @@ ceiling beside the guarded menu
 width; it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 app lock dial lane
+
+App lock gap: a huge dial index
+stood an unbounded key angle
+beside the guarded dial centre;
+it now wraps on the ring.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

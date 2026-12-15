@@ -226,7 +226,7 @@ pub fn wipe(text: &mut String) {
 /// The angle of dial digit `index` (0 is "1", 9 is "0"):
 /// reading order clockwise from the top of the ring.
 fn dial_angle(index: usize) -> f32 {
-    -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::TAU / 10.0
+    -std::f32::consts::FRAC_PI_2 + (index % 10) as f32 * std::f32::consts::TAU / 10.0
 }
 
 /// The centre of dial digit `index` on a ring of `radius`
