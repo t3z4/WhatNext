@@ -23498,3 +23498,29 @@ with 1277 filtered out. Still UNVERIFIED: this
 seam against a live account, a real GPU window,
 and Windows and macOS. The parity map items
 stand unchecked; this lane claims no 1:1 surface.
+
+## Presence and queued log-out integration gate
+
+The two critic-debt lanes over `0f86eb6d` merged
+into `26db9150`, with the critic non-blocking
+note fix at `6ad2074c`: presence, typing and
+broadcast before the first Connected locked
+directly with the manufactured watch standing
+down, and the queued log-out shared reads locked
+as they stand with the storage doc comment back
+on its own test. Independent criticism passed
+with no blocking finding. Full gate once on the
+Upstash box `fair-mongrel-33026` (folk-upstash-53)
+at `26db9150`: fmt `--all -- --check` exit 0,
+clippy default and headless-shots exit 0, test
+1286 default and 1345 headless-shots passed with
+0 failed, capture 310 PNG with `missing_tiles=0`
+on 310 of 310, and `cargo check --features
+whatsapp` exit 0. The comment-only delta at
+`6ad2074c` gated on the same box: fmt and clippy
+exit 0, the two new tests plus the stray latch
+test 3 passed and 0 failed. Still UNVERIFIED:
+this seam against a live account, a real GPU
+window, and Windows and macOS. The parity map
+items stand unchecked; this integration claims
+no 1:1 surface.
