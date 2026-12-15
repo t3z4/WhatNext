@@ -687,7 +687,7 @@ fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
 /// than the letter it centres.
 fn initial_font_size(size: f32) -> f32 {
     if size.is_finite() {
-        size.max(0.0) * 0.425
+        size.clamp(0.0, 16_384.0) * 0.425
     } else {
         0.0
     }
