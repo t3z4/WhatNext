@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1831 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (227
+//! this central catalog (1839 keys) and the module tables in
+//! `calls`, `channels`, `communities` and `status` (233
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 576 keys only
+//! keys resolves in both locales, plus 590 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -18,7 +18,8 @@
 //! a value that drifts from the catalog is a bug, not a
 //! variant. The exceptions are a native settings page the
 //! egui shell folded elsewhere (Account, Storage, wallpaper,
-//! font size, backup, history) and the info-drawer lines the
+//! font size, backup, history, linked devices) and the
+//! info-drawer lines the
 //! egui catalogs never carried (the broadcast title, the
 //! business and reported loading lines, the members,
 //! group-settings, starred and no-contacts empty states,
@@ -1797,6 +1798,13 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.download_wifi_mobile", "Wi-Fi + mobile"),
     ("settings.downloads_caption", "{size}; files you saved"),
     ("settings.free_up_space", "Free up space"),
+    ("settings.linked_active_now", "Active now"),
+    ("settings.linked_device_status", "Device status"),
+    ("settings.linked_loading", "Loading linked devices\u{2026}"),
+    ("settings.linked_none", "No linked devices"),
+    ("settings.linked_none_caption", "Devices you link will appear here."),
+    ("settings.linked_other_note", "Other linked devices are managed from WhatsApp on your phone."),
+    ("settings.linked_this_device", "This device"),
     ("settings.live_account", "Live account"),
     ("settings.manage_storage", "Manage storage"),
     ("settings.manage_storage_caption", "Review and delete large items"),
@@ -1817,6 +1825,7 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.panel_chats_sub_wallpaper", "Theme, wallpaper, chat settings"),
     ("settings.panel_help", "Help and feedback"),
     ("settings.panel_help_sub", "Help Center, contact us, Privacy Policy"),
+    ("settings.panel_linked_sub", "This device, log out"),
     ("settings.panel_mood_hint", "Share a thought"),
     ("settings.panel_notifications_sub", "Messages, groups, sounds"),
     ("settings.panel_privacy", "Privacy"),
@@ -3646,6 +3655,13 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.download_wifi_mobile", "Wi-Fi + data seluler"),
     ("settings.downloads_caption", "{size}; file yang Anda simpan"),
     ("settings.free_up_space", "Kosongkan ruang"),
+    ("settings.linked_active_now", "Aktif sekarang"),
+    ("settings.linked_device_status", "Status perangkat"),
+    ("settings.linked_loading", "Memuat perangkat tertaut\u{2026}"),
+    ("settings.linked_none", "Tidak ada perangkat tertaut"),
+    ("settings.linked_none_caption", "Perangkat yang Anda tautkan akan muncul di sini."),
+    ("settings.linked_other_note", "Perangkat tertaut lainnya dikelola dari WhatsApp di telepon Anda."),
+    ("settings.linked_this_device", "Perangkat ini"),
     ("settings.live_account", "Akun aktif"),
     ("settings.manage_storage", "Kelola penyimpanan"),
     ("settings.manage_storage_caption", "Tinjau dan hapus item besar"),
@@ -3666,6 +3682,7 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.panel_chats_sub_wallpaper", "Tema, wallpaper, pengaturan chat"),
     ("settings.panel_help", "Bantuan dan masukan"),
     ("settings.panel_help_sub", "Pusat Bantuan, hubungi kami, Kebijakan Privasi"),
+    ("settings.panel_linked_sub", "Perangkat ini, keluar dari akun"),
     ("settings.panel_mood_hint", "Bagikan pemikiran"),
     ("settings.panel_notifications_sub", "Pesan, grup, suara"),
     ("settings.panel_privacy", "Privasi"),
@@ -4033,7 +4050,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1831, "central catalog key count");
+            assert_eq!(table.len(), 1839, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4047,7 +4064,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (576), with no key in two tables: a duplicate would
+        // (590), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4067,7 +4084,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2058, "1482 egui keys plus 576 GPUI-only");
+        assert_eq!(seen.len(), 2072, "1482 egui keys plus 590 GPUI-only");
     }
 
     #[test]
@@ -18368,7 +18385,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 576 GPUI-only keys have no file to lock
+        // keys; the 590 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18392,6 +18409,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x7fd2_439d_52ba_5f15, "a table value changed; see the test note");
+        assert_eq!(hash, 0xc0b7_bbf8_ac32_b128, "a table value changed; see the test note");
     }
 }

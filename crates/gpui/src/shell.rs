@@ -10154,7 +10154,10 @@ impl Shell {
                     Some(KebabRow::Settings) => {
                         self.go(Destination::Surface(Surface::Settings), cx)
                     }
-                    Some(KebabRow::LinkedDevices) => self.go(Destination::Connect, cx),
+                    Some(KebabRow::LinkedDevices) => {
+                        self.settings_state.page = SettingsPage::LinkedDevices;
+                        self.go(Destination::Surface(Surface::Settings), cx);
+                    }
                     Some(KebabRow::About) => self.go(Destination::Surface(Surface::About), cx),
                     Some(KebabRow::Separator) | None => {}
                 }
@@ -13641,6 +13644,20 @@ impl Shell {
             SettingsAction::OpenLockedChat(index) => {
                 if let Some(id) = self.locked_ids().get(index).copied() {
                     self.open_locked_chat(id, cx);
+                }
+                return;
+            }
+            SettingsAction::LogOutLinkedDevice(index) => {
+                // Only this device's row stands, and only
+                // its log out can run here; any other index
+                // names no row this shell painted, so it
+                // answers unavailable instead of unlinking
+                // a device from the wrong seat. The confirm
+                // is the standing log out dialog whole.
+                if index == 0 && self.backend.can_log_out() {
+                    self.confirm_log_out(cx);
+                } else {
+                    self.unavailable("account.log_out", cx);
                 }
                 return;
             }
@@ -27998,6 +28015,37 @@ impl Shell {
         props.phone = phone.as_deref();
         props.blocked = &blocked;
         props.locked_chats = &locked;
+        // The device status list: this device alone,
+        // because a linked device cannot read the
+        // account's other devices. Loading while the
+        // session state lands or a log out runs, empty
+        // in demo or with no link standing, and the one
+        // backed row while the link stands.
+        let linked_feed = linked_devices_feed(
+            self.mode,
+            &self.platform.connect.phase,
+            self.backend.can_log_out(),
+        );
+        let linked_subtitle = match linked_feed {
+            LinkedDevicesFeed::ThisDevice { active: true } => format!(
+                "{} \u{b7} {}",
+                i18n::t("settings.linked_this_device", self.locale),
+                i18n::t("settings.linked_active_now", self.locale)
+            ),
+            LinkedDevicesFeed::ThisDevice { active: false } => {
+                i18n::t("settings.linked_this_device", self.locale).to_owned()
+            }
+            LinkedDevicesFeed::Loading | LinkedDevicesFeed::Empty => String::new(),
+        };
+        let linked_owned: Vec<settings_deep::LinkedDeviceRow<'_>> = if linked_subtitle.is_empty() {
+            Vec::new()
+        } else {
+            vec![settings_deep::LinkedDeviceRow { name: "WhatNext", subtitle: &linked_subtitle }]
+        };
+        props.linked_devices = match linked_feed {
+            LinkedDevicesFeed::Loading => None,
+            LinkedDevicesFeed::Empty | LinkedDevicesFeed::ThisDevice { .. } => Some(&linked_owned),
+        };
         props.privacy_contacts = &privacy_contacts;
         let status_record = self.backend.status_audience().unwrap_or_default();
         props.status_share_facebook = status_record.share_facebook;
@@ -32843,6 +32891,52 @@ fn settings_escape_action(
         return None;
     }
     Some(if language_menu_open { SettingsAction::ToggleLanguageMenu } else { SettingsAction::Back })
+}
+
+/// What the linked devices page paints for the standing
+/// session: the loading line, the empty state, or this
+/// device's one backed row. A linked device cannot read
+/// the account's other devices, so no other row ever
+/// stands here; the phone's list owns those.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkedDevicesFeed {
+    /// The session state has not landed, or a log out
+    /// is in flight.
+    Loading,
+    /// Demo, or no link standing.
+    Empty,
+    /// The link stands; `active` while connected now,
+    /// quiet while the link is held through a drop.
+    ThisDevice {
+        /// Connected now, the native Active now line.
+        active: bool,
+    },
+}
+
+/// Classify the standing session for the linked devices
+/// page from the mode, the connect phase and the
+/// backend's log out standing, the three facts the shell
+/// already paints elsewhere.
+fn linked_devices_feed(
+    mode: ShellMode,
+    phase: &platform::ConnectPhase,
+    can_log_out: bool,
+) -> LinkedDevicesFeed {
+    match mode {
+        ShellMode::Demo => LinkedDevicesFeed::Empty,
+        ShellMode::Live if can_log_out => {
+            LinkedDevicesFeed::ThisDevice { active: *phase == platform::ConnectPhase::Linked }
+        }
+        ShellMode::Live
+            if matches!(
+                phase,
+                platform::ConnectPhase::Starting | platform::ConnectPhase::LoggingOut
+            ) =>
+        {
+            LinkedDevicesFeed::Loading
+        }
+        ShellMode::Live => LinkedDevicesFeed::Empty,
+    }
 }
 
 /// Where focus lands when Back steps onto the settings
@@ -43510,6 +43604,43 @@ mod tests {
         assert!(state.apply(SettingsAction::Back));
         assert_eq!(state.page, SettingsPage::CustomTheme);
         assert_eq!(settings_back_landing(Destination::Surface(Surface::Theme), state.page), None);
+    }
+
+    #[test]
+    fn linked_devices_feed_names_loading_empty_and_this_device() {
+        use platform::ConnectPhase;
+        // Demo never invents a device, whatever the
+        // phase behind it claims.
+        assert_eq!(
+            linked_devices_feed(ShellMode::Demo, &ConnectPhase::Linked, true),
+            LinkedDevicesFeed::Empty
+        );
+        // The standing link paints this device, active
+        // while connected and quiet while the link is
+        // held through a drop.
+        assert_eq!(
+            linked_devices_feed(ShellMode::Live, &ConnectPhase::Linked, true),
+            LinkedDevicesFeed::ThisDevice { active: true }
+        );
+        assert_eq!(
+            linked_devices_feed(ShellMode::Live, &ConnectPhase::Lost("drop".to_owned()), true),
+            LinkedDevicesFeed::ThisDevice { active: false }
+        );
+        // Before the session lands and while a log out
+        // runs, the loading line stands; with no link
+        // standing, the empty state does.
+        for phase in [ConnectPhase::Starting, ConnectPhase::LoggingOut] {
+            assert_eq!(
+                linked_devices_feed(ShellMode::Live, &phase, false),
+                LinkedDevicesFeed::Loading
+            );
+        }
+        for phase in [ConnectPhase::WaitingQr, ConnectPhase::LoggedOut] {
+            assert_eq!(
+                linked_devices_feed(ShellMode::Live, &phase, false),
+                LinkedDevicesFeed::Empty
+            );
+        }
     }
 
     #[test]
