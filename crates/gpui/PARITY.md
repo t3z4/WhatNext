@@ -27122,3 +27122,11 @@ stood non-finite beside the guarded
 page rows; they now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 status caption band lane
+
+Status gap: a stray caption offset stood
+non-finite beside the guarded stage;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

@@ -5347,6 +5347,9 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
 /// The media caption: wrapped and centred on a dark band
 /// across the stage foot, readable over a bright photo.
 fn caption_band(props: &StatusProps<'_>, caption: &str, bottom: f32) -> Div {
+    // A stray band offset rests finite instead of
+    // placing the caption without bound.
+    let bottom = if bottom.is_finite() { bottom.clamp(0.0, 16_384.0) } else { 0.0 };
     let theme = props.theme;
     div()
         .absolute()
