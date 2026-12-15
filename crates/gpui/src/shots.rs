@@ -293,7 +293,7 @@ impl PlatformAtlas for CpuAtlas {
         let Some((size, bytes)) = build()? else {
             return Ok(None);
         };
-        state.next_id += 1;
+        state.next_id = state.next_id.saturating_add(1);
         let id = state.next_id;
         let tile = AtlasTile {
             texture_id: AtlasTextureId { index: 0, kind: key.texture_kind() },
@@ -493,7 +493,7 @@ fn background_rgba(background: Background, stats: &mut SceneStats) -> Option<Rgb
     match background.as_solid() {
         Some(color) => Some(hsla_rgba(color)),
         None => {
-            stats.skipped_backgrounds += 1;
+            stats.skipped_backgrounds = stats.skipped_backgrounds.saturating_add(1);
             None
         }
     }
@@ -789,7 +789,7 @@ impl Canvas {
         // glyph tiles are a few hundred bytes, so this stays
         // cheap next to the per-pixel work.
         let Some((tile_width, tile_height, bytes)) = atlas.tile(sprite.tile.tile_id) else {
-            stats.missing_tiles += 1;
+            stats.missing_tiles = stats.missing_tiles.saturating_add(1);
             return;
         };
         for y in y0..y1 {
@@ -816,7 +816,7 @@ impl Canvas {
         };
         let color = scene_rgba(sprite.color);
         let Some((tile_width, tile_height, bytes)) = atlas.tile(sprite.tile.tile_id) else {
-            stats.missing_tiles += 1;
+            stats.missing_tiles = stats.missing_tiles.saturating_add(1);
             return;
         };
         for y in y0..y1 {
@@ -862,7 +862,7 @@ impl Canvas {
             return;
         };
         let Some((tile_width, tile_height, bytes)) = atlas.tile(sprite.tile.tile_id) else {
-            stats.missing_tiles += 1;
+            stats.missing_tiles = stats.missing_tiles.saturating_add(1);
             return;
         };
         for y in y0..y1 {
