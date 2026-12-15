@@ -26371,3 +26371,12 @@ left edge still raw beside their
 guarded siblings; both rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 yuyv frame lane
+
+Shell gap: a huge camera frame size
+wrapped its byte count beside the
+guarded frame conversions; the size
+now checks before any allocation.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
