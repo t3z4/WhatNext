@@ -26464,3 +26464,13 @@ verdict trusting a non-finite
 distance; both rest finite now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 frame probe lane
+
+Diagnostics gap: negative or huge
+finite probe intervals poisoned the
+summary mean beside the guarded
+percentiles; only sane gaps enter
+and the mean scales first.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

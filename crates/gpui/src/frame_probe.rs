@@ -77,11 +77,20 @@ fn summary(frames: u64, elapsed: Duration, intervals_ms: &[f64], viewport: (f32,
     // A stray non-finite interval would poison the
     // mean and every percentile past it; only real
     // frame gaps enter the summary.
-    let mut sorted: Vec<f64> =
-        intervals_ms.iter().copied().filter(|ms| ms.is_finite()).collect();
+    let mut sorted: Vec<f64> = intervals_ms
+        .iter()
+        .copied()
+        .filter(|ms| ms.is_finite() && *ms >= 0.0)
+        .collect();
     sorted.sort_by(f64::total_cmp);
-    let mean =
-        if sorted.is_empty() { 0.0 } else { sorted.iter().sum::<f64>() / sorted.len() as f64 };
+    // Scaled sum: huge finite gaps must not overflow
+    // the mean to infinity.
+    let count = sorted.len() as f64;
+    let mean = if sorted.is_empty() {
+        0.0
+    } else {
+        sorted.iter().map(|ms| ms / count).sum::<f64>()
+    };
     let fps = if elapsed.as_secs_f64() > 0.0 { frames as f64 / elapsed.as_secs_f64() } else { 0.0 };
     format!(
         "frame_probe_frames={frames}\n\
