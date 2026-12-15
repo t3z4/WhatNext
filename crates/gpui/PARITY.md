@@ -23723,4 +23723,28 @@ added. Still UNVERIFIED: no gate ran in this lane,
 close-to-tray residence itself stays unwired while
 gpui-ce has no window hide API, and tray runtime on
 Windows and macOS. The parity map tray item stands
+
+## Business catalog text ellipsizing lane
+
+Long catalog text now shrinks and ellipsizes inside the
+panel instead of pushing fixed seats out or clipping its
+neighbours away. The header title, search query, product
+name and collection header carry the shrink chain, the
+product detail name and its sale and regular price do
+the same, and every price line segment ellipsizes in its
+seat: the money, the struck regular price and the stock
+or hidden note alike, with only the separator holding a
+fixed seat, so a long segment no longer pushes the notes
+out of the line. The cart name and line total and both
+sides of a money row, label and amount, ellipsize the
+same way; only icon, thumbnail, add, stepper and
+separator seats stay fixed. The add control names its
+product. The static pin counts the exact shrink chain
+per segment over whitespace stripped surface slices and
+fails if a text segment regains a fixed seat. No build,
+test, clippy, check or capture ran for this critic fix
+round; that gate is owed at integration. Still
+UNVERIFIED: the catalog against a same framing native
+capture, a live catalog account, a real GPU window, and
+Windows and macOS. The parity map business item stands
 unchecked; this lane claims no 1:1 surface.
