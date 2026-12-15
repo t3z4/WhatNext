@@ -459,7 +459,7 @@ fn clear_media_dir(dir: &Path) -> ClearOutcome {
             Ok(meta) => meta,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => {
-                outcome.failed += 1;
+                outcome.failed = outcome.failed.saturating_add(1);
                 continue;
             }
         };
@@ -468,11 +468,11 @@ fn clear_media_dir(dir: &Path) -> ClearOutcome {
         }
         match remove_verified(&path) {
             Removal::Removed => {
-                outcome.files += 1;
-                outcome.bytes += meta.len();
+                outcome.files = outcome.files.saturating_add(1);
+                outcome.bytes = outcome.bytes.saturating_add(meta.len());
             }
             Removal::AlreadyGone => {}
-            Removal::Failed => outcome.failed += 1,
+            Removal::Failed => outcome.failed = outcome.failed.saturating_add(1),
         }
     }
     outcome
@@ -504,7 +504,7 @@ fn clear_chat_in(dir: &Path, user_part: &str) -> usize {
         if entry.file_type().is_ok_and(|kind| kind.is_file())
             && matches!(remove_verified(&entry.path()), Removal::Removed)
         {
-            removed += 1;
+            removed = removed.saturating_add(1);
         }
     }
     removed
