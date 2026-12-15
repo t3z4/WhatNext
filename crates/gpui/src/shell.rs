@@ -33667,7 +33667,7 @@ fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
         LayoutMode::Portrait => window_width,
     };
     if width.is_finite() {
-        width.max(0.0)
+        width.clamp(0.0, 16_384.0)
     } else {
         0.0
     }
