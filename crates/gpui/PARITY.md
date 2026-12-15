@@ -26380,3 +26380,12 @@ guarded frame conversions; the size
 now checks before any allocation.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 frame source lane
+
+Video gap: a huge decoded frame size
+wrapped its byte count beside the
+guarded transport measures; the size
+now checks before presenting.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

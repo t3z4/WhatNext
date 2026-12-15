@@ -418,10 +418,14 @@ pub fn gif_loop_restart(ended: bool, autoplay: bool) -> bool {
 /// conversion, so both stages mint and retire atlas
 /// tiles the same way.
 pub fn frame_source(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<RenderImage>> {
-    let mut bgra = rgba.to_vec();
-    if bgra.len() != width as usize * height as usize * 4 {
+    // Checked size: a stray huge frame measure must
+    // refuse, never wrap onto a short buffer length
+    // and present a torn picture.
+    let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    if width == 0 || height == 0 || rgba.len() != expected {
         return None;
     }
+    let mut bgra = rgba.to_vec();
     swap_red_blue(&mut bgra);
     let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
