@@ -6884,7 +6884,9 @@ fn storage_bar_widths(shares: [f32; 3], bar_width: f32, gap: f32) -> [f32; 3] {
     }
     let gaps = clean(gap) * (standing - 1) as f32;
     let room = (clean(bar_width) - gaps).max(0.0);
-    shares.map(|share| if share > 0.0 { room * share.min(1.0) } else { 0.0 })
+    let total: f32 = shares.iter().sum();
+    let scale = if total > 1.0 { 1.0 / total } else { 1.0 };
+    shares.map(|share| if share > 0.0 { room * share * scale } else { 0.0 })
 }
 
 /// One storage bucket row: the legend dot in the bar
@@ -11028,5 +11030,6 @@ mod batch12_storage_bar_tests {
         let widths = storage_bar_widths([f32::INFINITY, 0.5, f32::NAN], 100.0, 4.0);
         assert_eq!(widths, [0.0, 48.0, 0.0]);
         assert_eq!(storage_bar_widths([0.5, 0.5, 0.0], f32::NAN, 4.0), [0.0; 3]);
+        assert_eq!(storage_bar_widths([2.0, 2.0, 0.0], 104.0, 4.0), [50.0, 50.0, 0.0]);
     }
 }
