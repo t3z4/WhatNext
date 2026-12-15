@@ -25840,3 +25840,12 @@ saturates instead of overflowing a
 wire count at its ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 harness frame lane
+
+Diagnostics gap: the frame sample
+total now saturates and the mean
+divisor clamps instead of truncating
+a sample count past the u32 ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
