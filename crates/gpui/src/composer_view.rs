@@ -1897,8 +1897,10 @@ impl ComposerView {
         let y = (theme.spacing.s3 + line as f32 * theme.type_scale.leading_body)
             .clamp(0.0, 16_384.0);
         Point {
-            x: bounds.origin.x + px(if x.is_finite() { x } else { 0.0 }),
-            y: bounds.origin.y + px(if y.is_finite() { y } else { 0.0 }),
+            x: px((f32::from(bounds.origin.x) + if x.is_finite() { x } else { 0.0 })
+                .clamp(-16_384.0, 16_384.0)),
+            y: px((f32::from(bounds.origin.y) + if y.is_finite() { y } else { 0.0 })
+                .clamp(-16_384.0, 16_384.0)),
         }
     }
 
