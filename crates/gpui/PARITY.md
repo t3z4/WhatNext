@@ -27250,3 +27250,9 @@ clippy, check or capture ran.
 Huge finite chat chevron offsets measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 25 conversation card width lane
+
+Huge finite conversation card width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
