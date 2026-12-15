@@ -26162,6 +26162,105 @@ mod tests {
     }
 
     #[test]
+    fn stray_name_directory_reports_logged_out_file_nothing_and_relink_learns() {
+        let renamed = Arc::new(Mutex::new(Vec::new()));
+        let rename_sink = renamed.clone();
+        let access = ArchiveAccess {
+            rename_chat: Arc::new(move |chat_jid, title, authoritative| {
+                rename_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    title.to_owned(),
+                    authoritative,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx) = manual();
+        let mut live = live.with_archive(access);
+        // The name reports are bootstrap evidence on a
+        // fresh link: landing before the first
+        // `Connected`, with no log-out latch standing,
+        // they learn whole, the sync seed rule.
+        live.apply_wire_event(WireEvent::SenderNamed {
+            sender_jid: DM.to_owned(),
+            name: "Sarah Miller".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: DM.to_owned(),
+            title: "Sarah Miller".to_owned(),
+            authoritative: true,
+        });
+        assert_eq!(
+            live.names.get(DM).map(String::as_str),
+            Some("Sarah Miller"),
+            "the pre-connected bootstrap reports learn"
+        );
+        assert_eq!(renamed.lock().unwrap().len(), 1, "the bootstrap rename archives");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.names.is_empty(), "the log-out clears the name directory");
+        // The same reports landing late name the ended
+        // account, beside the member and certified-name
+        // legs that file into the same directory: none
+        // refills what the reset cleared, the rename
+        // writes no archive title for the next
+        // session's seed, and nothing announces.
+        live.apply_wire_event(WireEvent::SenderNamed {
+            sender_jid: DM.to_owned(),
+            name: "Ben Carter".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: DM.to_owned(),
+            title: "Ben Carter".to_owned(),
+            authoritative: true,
+        });
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: GROUP.to_owned(),
+            members: vec![(DM.to_owned(), "Sofia Member".to_owned(), false, None)],
+            own_admin: false,
+            own_label: None,
+        });
+        live.apply_wire_event(WireEvent::CommunityLinkedParticipants {
+            community_jid: COMMUNITY.to_owned(),
+            members: vec![(DM.to_owned(), "Sofia Member".to_owned(), false, None)],
+        });
+        live.apply_wire_event(WireEvent::VerifiedNameResult {
+            jid: DM.to_owned(),
+            name: Some("Dana Studio".to_owned()),
+        });
+        assert!(live.names.is_empty(), "stray name reports refill no directory: {:?}", live.names);
+        assert!(live.verified_names.is_empty(), "the stray certified name files nothing");
+        assert!(live.group_members.is_empty(), "the stray member list files nothing");
+        assert!(live.community_members.is_empty(), "the stray participant list files nothing");
+        assert_eq!(renamed.lock().unwrap().len(), 1, "the stray rename archives nothing");
+        assert!(live.drain_events().is_empty(), "stray name reports announce nothing");
+        assert!(
+            !live.spell_names().iter().any(|name| name == "Ben Carter"),
+            "the stray name seeds no spelling"
+        );
+        // The relink reports learn whole again, exactly
+        // as if the strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::SenderNamed {
+            sender_jid: DM.to_owned(),
+            name: "Ben Carter".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: DM.to_owned(),
+            title: "Ben Carter".to_owned(),
+            authoritative: true,
+        });
+        assert_eq!(
+            live.names.get(DM).map(String::as_str),
+            Some("Ben Carter"),
+            "the relinked reports learn"
+        );
+        assert_eq!(renamed.lock().unwrap().len(), 2, "the relinked rename archives");
+    }
+
+    #[test]
     fn stray_call_and_media_answers_after_log_out_file_nothing_and_relink_settles() {
         let (mut live, _cmd_rx, _chat_id) = seeded();
         // Every call report, call link answer and
