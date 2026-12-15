@@ -14275,6 +14275,21 @@ impl BackendPort for LiveBackend {
     }
 
     fn page_chat_fully(&mut self, chat_id: ChatId) -> bool {
+        self.poll();
+        // Between log-out and the relink the page
+        // read is a no-op, the ensure funnels' rule:
+        // filing the ended account's archive rows
+        // would refill the roster the reset cleared,
+        // latch the chat paged to its start for the
+        // next session and write a restored echo's
+        // settled rung back to the archive, all for
+        // a jump no surface can still hold. Before
+        // the first Connected the archive seed's
+        // chats still page whole, the restart rule;
+        // only the latch stands the read down.
+        if self.logged_out {
+            return false;
+        }
         let Ok(jid) = self.chat_jid(chat_id) else {
             return false;
         };
@@ -16057,6 +16072,19 @@ impl BackendPort for LiveBackend {
     }
 
     fn starred_messages(&self) -> Vec<SearchHit> {
+        // Between log-out and the relink the starred
+        // read answers empty, the page read's rule:
+        // the archive rows name the ended account,
+        // and reading them would mint chat and
+        // message ids into the roster the reset
+        // cleared and file star targets the next
+        // session never earned. Before the first
+        // Connected the archive stars still read
+        // whole, the restart rule; only the latch
+        // stands the read down.
+        if self.logged_out {
+            return Vec::new();
+        }
         let unstarred: HashSet<MessageId> = self
             .archive_unstarred
             .lock()
