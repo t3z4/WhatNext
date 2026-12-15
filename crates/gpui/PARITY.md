@@ -25998,3 +25998,13 @@ now saturates in u64, so a standing
 option list cannot overflow the sum.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 checkpoint 33 repair lane
+
+The checkpoint review found the picker
+wrapper could refuse to shrink below
+its scroll content, and the channel
+poll percent total still summed raw
+beside the saturated conversation one.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

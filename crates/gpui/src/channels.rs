@@ -743,7 +743,10 @@ impl Poll {
     /// large channel's poll.
     #[must_use]
     pub fn percent(&self, index: usize) -> u32 {
-        let total: u64 = self.options.iter().map(|option| u64::from(option.votes)).sum();
+        let total: u64 = self
+            .options
+            .iter()
+            .fold(0_u64, |total, option| total.saturating_add(u64::from(option.votes)));
         match self.options.get(index) {
             Some(option) if total > 0 => {
                 ((u64::from(option.votes) * 100 + total / 2) / total) as u32
