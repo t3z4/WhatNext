@@ -25594,3 +25594,11 @@ instead of overflowing when standing line
 quantities sum past the ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 channel reaction total lane
+
+Channels gap: a post reaction total now saturates
+instead of overflowing when summary counts sum
+past the ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
