@@ -512,7 +512,11 @@ pub fn seek_knob(filled_w: f32, duration: f64, hovered: bool) -> Option<(f32, f3
 /// `track_width`, clamped to the track.
 #[must_use]
 pub fn seek_fraction(pointer_x: f32, track_left: f32, track_width: f32) -> f64 {
-    if track_width <= 0.0 || !pointer_x.is_finite() {
+    if track_width <= 0.0
+        || !track_width.is_finite()
+        || !track_left.is_finite()
+        || !pointer_x.is_finite()
+    {
         return 0.0;
     }
     f64::from(((pointer_x - track_left) / track_width).clamp(0.0, 1.0))
@@ -524,7 +528,11 @@ pub fn seek_fraction(pointer_x: f32, track_left: f32, track_width: f32) -> f64 {
 /// announced numeric step is the same measure.
 #[must_use]
 pub fn seek_step(duration: f64) -> f64 {
-    (duration / 20.0).max(1.0)
+    if duration.is_finite() && duration > 0.0 {
+        (duration / 20.0).max(1.0)
+    } else {
+        1.0
+    }
 }
 
 /// The seek target one key press asks for while the
@@ -537,7 +545,7 @@ pub fn seek_step(duration: f64) -> f64 {
 /// around the focused slider.
 #[must_use]
 pub fn seek_key_target(key: &str, position: f64, duration: f64) -> Option<f64> {
-    if duration <= 0.0 {
+    if !duration.is_finite() || duration <= 0.0 {
         return None;
     }
     let target = match key {
@@ -547,7 +555,7 @@ pub fn seek_key_target(key: &str, position: f64, duration: f64) -> Option<f64> {
         "end" => duration,
         _ => return None,
     };
-    Some(target.clamp(0.0, duration))
+    target.is_finite().then(|| target.clamp(0.0, duration))
 }
 
 /// The localized sentence for one typed video failure,
@@ -1078,5 +1086,20 @@ mod tests {
             );
             assert!(codec.contains("hvc1"), "{codec}");
         }
+    }
+}
+
+#[cfg(test)]
+mod batch12_video_seek_tests {
+    use super::*;
+
+    #[test]
+    fn stray_seek_reads_rest() {
+        assert_eq!(seek_fraction(50.0, f32::NAN, 100.0), 0.0);
+        assert_eq!(seek_fraction(50.0, 0.0, f32::NAN), 0.0);
+        assert_eq!(seek_step(f64::NAN), 1.0);
+        assert_eq!(seek_key_target("left", f64::NAN, 60.0), None);
+        assert_eq!(seek_key_target("end", 0.0, f64::NAN), None);
+        assert_eq!(seek_key_target("end", 0.0, 60.0), Some(60.0));
     }
 }
