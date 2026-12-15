@@ -591,7 +591,9 @@ pub const COMPOSER_MAX_LINES: usize = 5;
 #[must_use]
 pub fn composer_field_height(theme: Theme, line_count: usize) -> f32 {
     let lines = line_count.clamp(1, COMPOSER_MAX_LINES) as f32;
-    (lines * theme.type_scale.leading_body + theme.spacing.s3 * 2.0).max(theme.layout.composer)
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 1_024.0) } else { 0.0 };
+    let height = lines * clean(theme.type_scale.leading_body) + clean(theme.spacing.s3) * 2.0;
+    height.max(clean(theme.layout.composer)).min(16_384.0)
 }
 
 /// How far above the composer root's bottom edge a
