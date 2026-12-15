@@ -23247,3 +23247,41 @@ passed each. Still UNVERIFIED: this seam against a
 live account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked; this
 lane claims no 1:1 surface.
+
+## Archive and storage legs before the first Connected
+
+The pre-first-Connected legs audited against the
+restart rule. Before the first Connected no
+log-out latch stands, so the archive seed's
+starred rows read whole, its chats page whole,
+and both storage clear legs delete their whole
+shared folders; the standing tests locked that
+only for the per-chat media clear, while the
+starred and page reads and the Downloads and
+VideoCache clears carried no direct assert on
+that side of the latch. No production change
+was needed: two new tests now lock the family
+directly, with no Connected ever landing. The
+starred read answers both archive stars newest
+first with their marks, chat name and star
+targets filed, and the page read files both
+rows, settles the restored echo's rung back to
+the archive once, latches exhaustion and pages
+no second read. Each clear leg deletes every
+file in its own folder with exact file and byte
+counts, leaves the other leg standing until its
+own clear, and never moves the account archive
+beside them. Lane gate once on the Upstash box
+`fair-mongrel-33026` (folk-upstash-53) at
+`f9624d4e` over base `756eeb57`, the applied
+tree matching the lane head: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit
+0, and `cargo test -p gpui-app --lib` over the
+before-the-first-Connected, starred and page,
+and storage clear filters 5 passed and 0
+failed, the two new tests among them, with
+1275 filtered out. Still UNVERIFIED: this seam
+against a live account, a real GPU window, and
+Windows and macOS. The parity map items stand
+unchecked; this lane claims no 1:1 surface.
