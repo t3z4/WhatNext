@@ -1212,6 +1212,9 @@ pub fn ring_segments(count: usize) -> Vec<(f32, f32)> {
 /// length, clamped to the segment.
 #[must_use]
 pub fn item_progress(elapsed_secs: f64, seconds: f64) -> f32 {
+    if seconds == f64::INFINITY {
+        return 0.0;
+    }
     if !seconds.is_finite() || seconds <= 0.0 {
         return 1.0;
     }
@@ -7481,6 +7484,7 @@ mod batch12_status_stage_tests {
         assert_eq!(stage_width(f32::NAN, 32.0, STAGE_MAX_W), 0.0);
         assert_eq!(stage_width(462.0, 32.0, STAGE_MAX_W), STAGE_MAX_W);
         assert_eq!(item_progress(1.0, f64::NAN), 1.0);
+        assert_eq!(item_progress(1.0, f64::INFINITY), 0.0);
         assert_eq!(item_progress(f64::NAN, 10.0), 0.0);
     }
 }

@@ -25486,3 +25486,11 @@ at the measured floor and a stray slider track rests
 at the low end instead of NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 checkpoint 33 repair lane
+
+The checkpoint review found an infinite item length
+read as finished; it now rests at zero progress,
+while a missing length still reads finished.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
