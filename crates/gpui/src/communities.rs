@@ -599,7 +599,7 @@ impl Community {
     /// joinable, the egui total.
     #[must_use]
     pub fn total_groups(&self) -> usize {
-        self.groups.len() + self.other_groups.len()
+        self.groups.len().saturating_add(self.other_groups.len())
     }
 
     /// Joined groups outside the archive, in order.
