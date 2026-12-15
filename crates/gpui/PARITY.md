@@ -27178,3 +27178,9 @@ measures stood beside the capped row
 menu; they now rest capped.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 25 app lock dial center lane
+
+Huge finite app lock dial center measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
