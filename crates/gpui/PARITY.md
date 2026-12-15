@@ -25272,3 +25272,12 @@ surface paints its unavailable state up front instead of
 inventing rows, counts or a success toast. Still
 UNVERIFIED: no build, test, clippy, check or capture ran
 by instruction.
+
+## Batch 10 fixture leakage lane
+
+Fixture scan across the GPUI crate: invented names and
+rows in production code stand only inside the labelled
+demo model; every other hit is a test, a capture seed or
+a grammar example in a comment. No fixture row reaches
+the live shell. Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
