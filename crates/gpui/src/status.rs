@@ -1267,6 +1267,17 @@ pub fn segment_fill(segment: usize, index: usize, shown_frac: f32) -> f32 {
 
 /// A stage measure from a props width: a stray
 /// non-finite read rests empty instead of NaN geometry.
+/// A sheet height share of the surface height: a
+/// stray non-finite or negative read rests empty
+/// instead of painting unbounded geometry.
+fn sheet_height(height: f32, share: f32) -> f32 {
+    if height.is_finite() && share.is_finite() {
+        (height * share).clamp(0.0, f32::MAX)
+    } else {
+        0.0
+    }
+}
+
 fn stage_width(width: f32, inset: f32, cap: f32) -> f32 {
     // The inset and cap stand beside the width:
     // a non-finite cap would panic the clamp
@@ -6223,7 +6234,7 @@ fn emoji_sheet<T: 'static>(
         .left(px(0.0))
         .right(px(0.0))
         .bottom(px(0.0))
-        .h(px(340.0_f32.min(props.height * 0.55)))
+        .h(px(sheet_height(props.height, 0.55).min(340.0)))
         .rounded(px(theme.radius.panel))
         .bg(colors.bg_panel.gpui())
         .text_color(colors.text_primary.gpui())
@@ -6290,7 +6301,7 @@ fn privacy_sheet<T: 'static>(
     let sheet = div()
         .id("status-privacy-sheet")
         .w(px(width))
-        .max_h(px(props.height * 0.85))
+        .max_h(px(sheet_height(props.height, 0.85)))
         .rounded(px(theme.radius.panel))
         .bg(colors.bg_panel.gpui())
         .text_color(colors.text_primary.gpui())
