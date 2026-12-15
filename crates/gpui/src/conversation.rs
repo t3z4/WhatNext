@@ -5525,7 +5525,11 @@ fn poll_option_row<T: 'static>(
                             .child(
                                 div()
                                     .h(px(4.0))
-                                    .w(px((card_w - 21.0).max(0.0) * share))
+                                    .w(px(if card_w.is_finite() {
+                                        ((card_w - 21.0).max(0.0) * share).min(16_384.0)
+                                    } else {
+                                        0.0
+                                    }))
                                     .rounded_full()
                                     .bg(colors.accent.gpui()),
                             ),
