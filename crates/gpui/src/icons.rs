@@ -1856,8 +1856,11 @@ pub fn element_meta_ai(icon_size: f32) -> AnyElement {
         |_bounds, _window, _cx| {},
         move |bounds, _state, window, _cx| {
             let box_size = f32::from(bounds.size.width).min(f32::from(bounds.size.height));
+            if !box_size.is_finite() || box_size <= 0.0 {
+                return;
+            }
             let scale = box_size / VIEW_BOX;
-            let bands = box_size.ceil().max(1.0) as u32;
+            let bands = (box_size.ceil().max(1.0) as u32).min(512);
             let band_h = box_size / bands as f32;
             for band in 0..bands {
                 let y = f32::from(bounds.origin.y) + band as f32 * band_h;

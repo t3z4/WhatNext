@@ -1095,11 +1095,16 @@ fn blend_pixel(image: &mut image::RgbaImage, x: i64, y: i64, color: [u8; 3], alp
 
 /// Stamps a filled disc of `radius` px at a pixel point.
 fn stamp_disc(image: &mut image::RgbaImage, center: [f32; 2], radius: f32, color: [u8; 3]) {
+    if !center[0].is_finite() || !center[1].is_finite() || !radius.is_finite() {
+        return;
+    }
     let r = radius.max(0.5);
-    let x0 = (center[0] - r).floor() as i64;
-    let x1 = (center[0] + r).ceil() as i64;
-    let y0 = (center[1] - r).floor() as i64;
-    let y1 = (center[1] + r).ceil() as i64;
+    // The scan stays inside the image however wide
+    // the brush or far the centre stands.
+    let x0 = ((center[0] - r).floor() as i64).max(0);
+    let x1 = ((center[0] + r).ceil() as i64).min(i64::from(image.width()) - 1);
+    let y0 = ((center[1] - r).floor() as i64).max(0);
+    let y1 = ((center[1] + r).ceil() as i64).min(i64::from(image.height()) - 1);
     for y in y0..=y1 {
         for x in x0..=x1 {
             let dx = x as f32 + 0.5 - center[0];
