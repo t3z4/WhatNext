@@ -26931,3 +26931,12 @@ beside the guarded initial font;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 quote thumbnail lane
+
+Conversation gap: a stray side
+measure stood a non-finite quote
+thumbnail beside the guarded
+bubble; it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
