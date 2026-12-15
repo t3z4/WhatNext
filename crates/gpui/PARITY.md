@@ -26291,3 +26291,12 @@ panicked its clamp and a non-finite
 inset poisoned it; all three rest now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 avatar radius lane
+
+Avatar gap: the corner radius took
+the seat size raw beside the guarded
+composite geometry; a stray size now
+rests empty there too.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
