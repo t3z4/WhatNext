@@ -384,7 +384,7 @@ pub fn parse_vmrss(status: &str) -> Option<u64> {
     for line in status.lines() {
         if let Some(rest) = line.strip_prefix("VmRSS:") {
             let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
-            return Some(kb * 1024);
+            return Some(kb.saturating_mul(1024));
         }
     }
     None
@@ -400,7 +400,7 @@ pub fn file_family_bytes(path: &Path) -> u64 {
             "{}{suffix}",
             path.file_name().unwrap_or_default().to_string_lossy()
         ));
-        total += std::fs::metadata(side).map_or(0, |m| m.len());
+        total = total.saturating_add(std::fs::metadata(side).map_or(0, |m| m.len()));
     }
     total
 }
