@@ -550,7 +550,9 @@ fn plan(body: &str, spans: &[MentionSpan]) -> Option<Vec<Row>> {
     for raw_line in body.split('\n') {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         let line_offset = offset;
-        offset += raw_line.len() + 1;
+        // Saturating: line lengths plus separators
+        // cannot overflow the body offset.
+        offset = offset.saturating_add(raw_line.len()).saturating_add(1);
         let Some(block) = block_line(line, &mut in_fence) else {
             continue;
         };
