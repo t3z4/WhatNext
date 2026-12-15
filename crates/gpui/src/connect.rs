@@ -1929,7 +1929,7 @@ fn brand_bytes(dark: bool) -> &'static [u8] {
 /// rule.
 fn brand_mark_size(size: f32) -> f32 {
     if size.is_finite() {
-        size.max(0.0)
+        size.clamp(0.0, 16_384.0)
     } else {
         0.0
     }
