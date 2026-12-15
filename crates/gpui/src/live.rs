@@ -25317,6 +25317,158 @@ mod tests {
         );
     }
 
+    /// The announce-only reports name a chat this
+    /// session already minted, but the known id alone
+    /// is not the guard: behind the log-out latch,
+    /// with the row and its id still standing, none of
+    /// them announces over the reset surface. The same
+    /// reports after the relink announce whole.
+    #[test]
+    fn stray_known_chat_announcements_logged_out_announce_nothing_and_relink_announces() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        let announcements = || {
+            vec![
+                WireEvent::SpamReported { chat_jid: DM.to_owned() },
+                WireEvent::ClearChatFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "could not clear".to_owned(),
+                },
+                WireEvent::DeleteChatFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "could not delete".to_owned(),
+                },
+                WireEvent::MessageSent {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    echo_id: None,
+                    link_preview: None,
+                },
+                WireEvent::ChatCleared {
+                    chat_jid: DM.to_owned(),
+                    delete_starred: true,
+                    last_message_timestamp: None,
+                },
+                WireEvent::ChatDeleted { chat_jid: DM.to_owned() },
+            ]
+        };
+        live.logged_out = true;
+        for announcement in announcements() {
+            live.apply_wire_event(announcement);
+        }
+        assert!(live.drain_events().is_empty(), "stray announcements announce nothing");
+        // The same reports after the relink announce
+        // whole, exactly as if the strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_400,
+            false,
+        )));
+        let relinked_id = live.chat_id_for_jid(DM).unwrap();
+        live.drain_events();
+        for announcement in announcements() {
+            live.apply_wire_event(announcement);
+        }
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::ChatReported { chat_id: relinked_id }), "{events:?}");
+        assert!(
+            events.contains(&PortEvent::ChatClearFailed {
+                chat_id: relinked_id,
+                message: "could not clear".to_owned(),
+            }),
+            "{events:?}"
+        );
+        assert!(
+            events.contains(&PortEvent::ChatDeleteFailed {
+                chat_id: relinked_id,
+                message: "could not delete".to_owned(),
+            }),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::MessageSent { chat_id, .. } if *chat_id == relinked_id
+            )),
+            "{events:?}"
+        );
+        assert!(events.contains(&PortEvent::ChatCleared(relinked_id)), "{events:?}");
+        assert!(events.contains(&PortEvent::ChatDeleted(relinked_id)), "{events:?}");
+    }
+
+    /// Quick replies and orders both settle through
+    /// `BusinessChanged` at the log-out boundary, but
+    /// the boundary speaks it once: a shell reusing
+    /// this backend repaints the cleared business
+    /// state one time, ahead of the `LoggedOut`.
+    #[test]
+    fn logged_out_with_quick_replies_and_orders_settles_business_once() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        live.quick_replies.push(QuickReply {
+            id: "quick-1".to_owned(),
+            shortcut: "thanks".to_owned(),
+            message: "Thank you".to_owned(),
+            keywords: Vec::new(),
+            count: 0,
+        });
+        let mut order = LiveMessage::text(
+            "m-order",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Order",
+            1_700_000_500,
+            false,
+        );
+        order.kind = LiveMessageKind::Order {
+            order_id: "order-1".to_owned(),
+            token: "order-token".to_owned(),
+            item_count: 2,
+            total_amount_1000: 2000,
+            currency: "IDR".to_owned(),
+            status: "INQUIRY".to_owned(),
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(order));
+        assert_eq!(live.business_orders().len(), 1);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert_eq!(
+            events.iter().filter(|event| matches!(event, PortEvent::BusinessChanged)).count(),
+            1,
+            "the boundary settles business once: {events:?}"
+        );
+        assert!(
+            events[..logged_out.unwrap()]
+                .iter()
+                .any(|event| matches!(event, PortEvent::BusinessChanged)),
+            "the settlement lands ahead of the log-out: {events:?}"
+        );
+        assert!(live.quick_replies().is_empty() && live.business_orders().is_empty());
+        // A business report after the relink still
+        // announces its own change whole.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::QuickReplyEdited {
+            id: "quick-1".to_owned(),
+            shortcut: "thanks".to_owned(),
+            message: "Thank you".to_owned(),
+            keywords: Vec::new(),
+            count: 0,
+            deleted: false,
+        });
+        assert_eq!(live.drain_events(), vec![PortEvent::BusinessChanged]);
+    }
+
     #[test]
     fn stray_incoming_call_after_log_out_rings_nothing_and_relink_calls() {
         let (mut live, _cmd_rx, chat_id) = seeded();
