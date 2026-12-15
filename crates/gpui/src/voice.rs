@@ -265,7 +265,7 @@ pub fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
     // A level is a magnitude: a non-finite or negative
     // tap rests empty instead of poisoning the peak
     // normalization and the waveform bytes.
-    let clean = |level: f32| if level.is_finite() { level.max(0.0) } else { 0.0 };
+    let clean = |level: f32| if level.is_finite() { level.clamp(0.0, 16_384.0) } else { 0.0 };
     if levels.len() <= bars {
         let mut out: Vec<f32> = levels.iter().copied().map(clean).collect();
         out.resize(bars, 0.0);
