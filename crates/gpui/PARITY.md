@@ -24440,3 +24440,45 @@ dark, a real GPU window, the live wire behind each
 row pick, and Windows and macOS all stand unproven.
 The parity map attach menu item stands unchecked;
 this lane claims no 1:1 surface.
+
+## Shell adoption lane: attach toggle and delete forms
+
+The shell now adopts the composer attach contract
+the attach menu lane left owed. Each render feeds
+`set_attach_open` from `attach_state.open` beside
+`set_covered`, so the attach button paints active,
+reports expanded, and reads its next press as a
+dismissal exactly while the menu stands, however
+it closed. `attach_requested` toggles: a second
+press on the composer button and a second Alt+A
+dismiss the standing menu and return the ring
+where the opening press took it from, the Escape
+rule, instead of reopening over itself and
+resetting the highlight. `open_emoji_panel`
+closes the attach menu before it opens, so the
+picker and the menu never stack, the native
+mutual exclusion.
+
+The delete forms settle the same way. A tombstone
+pick now clears locally: Delete for me deletes
+through the port, while Delete for everyone stays
+refused through the settled and deleted gate, so
+a stale dialog stacking both forms dispatches
+only the for-me form. The gallery delete dialog
+reads that same gate against the item's own chat
+before it stacks any form, so an unsettled own
+echo or a tombstone stacks for-me alone outside a
+channel and never everyone, and a group admin
+reaches everyone only on another member's settled
+message. Tests pin the tombstone pick both ways
+and the attach toggle, Alt+A toggle and emoji
+exclusion faces. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by
+instruction, so the new tests, the button and menu
+against a same framing native capture in light and
+dark, a real GPU window, the live wire behind the
+delete forms, and Windows and macOS all stand
+unproven. The parity map attach menu and delete
+items stand unchecked; this lane claims no 1:1
+surface.
