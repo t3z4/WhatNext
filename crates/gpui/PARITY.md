@@ -23247,3 +23247,39 @@ passed each. Still UNVERIFIED: this seam against a
 live account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked; this
 lane claims no 1:1 surface.
+
+## Poll-first legs locked against a queued log out
+
+The page read and the storage clears already
+polled before judging the log-out latch, but
+their standing tests set or applied the latch
+directly, so deleting any of those polls left
+every test green: the queued shape the poll
+exists for was never exercised, and the manual
+test helper dropped the event sender that shape
+needs. The helper now has a variant that keeps
+the sender, and two tests queue a real
+`LoggedOut` on the channel and call the leg with
+no manual poll ahead of it. The page leg files
+nothing, runs no archive read, latches no
+exhaustion and writes no settled rung back. Each
+storage leg stands on a fresh backend, so one
+leg's poll cannot settle the latch for the next:
+the downloads clear, the video cache clear and
+the per-chat clear each refuse and delete
+nothing. No production change was made; the
+audit found the legs already poll-first. The
+lock was proven by mutation on the box: with
+each leg's `self.poll()` deleted in turn, the
+matching test failed, and the deletion was not
+committed. Lane gate once on the Upstash box
+`free-octopus-27055` (folk-upstash-51) at
+`f7c45ff9` over base `756eeb57`: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0,
+and `cargo test -p gpui-app --lib logged_out` 19
+passed and 0 failed, the two new tests among
+them. Still UNVERIFIED: this seam against a live
+account, a real GPU window, and Windows and
+macOS. The parity map items stand unchecked;
+this lane claims no 1:1 surface.
