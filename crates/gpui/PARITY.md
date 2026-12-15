@@ -24047,3 +24047,37 @@ framing native capture in light and dark, a real GPU
 window, and Windows and macOS all stand unproven.
 The parity map items stand unchecked; this lane
 claims no 1:1 surface.
+
+## Chat list header and search pill lane
+
+Audit over base `346512b0` against the settled egui
+construction (chatlist header and kebab, ui-kit
+`panel_kebab`, `green_circle_button`, `icon_button` and
+the shared `search_pill`): the GPUI header painted the
+kebab as a second 40 pt disc beside the green new-chat
+circle, drew the WDS new-chat mark at the 20 pt menu
+step, hovered the green disc toward the text ink, and
+ringed it in the accent, green on green, while the
+search pill kept its glyph faint under the accent focus
+ring and washed the clear cross across its whole 24 pt
+seat at the 16 pt row step. `chat_list.rs` now keeps
+the native measures: the kebab is the 32 pt icon button
+at the hit-target floor with its menu glyph, the green
+disc stays 40 pt with the mark at 22, its hover is the
+fill's own hover step and its keyboard ring the
+on-accent ink, and a plain disc keeps the search rung
+wash and accent ring. The search glyph takes the accent
+with the field ring while the edit stands and rests
+faint without it, the pill text and the header title
+stay on one line, and the clear cross stands at 15 on
+the 22 pt wash disc inside its fixed 24 pt seat, lit
+from the whole seat with the pointing hand. A test pins
+the measures and both schemes' hover, ring and glyph
+ink derivations. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+test, the header and pill against a same framing
+native capture in light and dark, a real GPU window,
+and Windows and macOS all stand unproven. The parity
+map header and search pill item stands unchecked; this
+lane claims no 1:1 surface.

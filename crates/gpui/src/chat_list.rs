@@ -3,8 +3,9 @@
 //! Anatomy ported from the settled egui shell
 //! (`crates/app/src/chatlist/` plus the shared list-row, chip,
 //! search-pill and entry-row widgets in ui-kit), not invented:
-//! panel inset 16, semibold 22 title with the green new-chat disc
-//! and kebab at the right edge, 40 pt search pill, one 28 pt
+//! panel inset 16, semibold 22 title with the 32 pt kebab and
+//! the green 40 pt new-chat disc at the right edge, 40 pt
+//! search pill, one 28 pt
 //! filter-chip row (All, Unread, Favorites, Groups, counted
 //! labels) scrolling sideways in a narrow panel with the
 //! lists chevron fixed at its right end, the 44 pt Archived
@@ -117,8 +118,34 @@ const PIN_GLYPH_SIZE: f32 = icons::SIZE_BADGE;
 /// bubble meta glyph size, the icon grid's row step, for
 /// the ticks and the sending clock alike.
 const TICK_GLYPH_SIZE: f32 = icons::SIZE_ROW;
-/// Header action disc diameter (new chat, kebab).
+/// Header row height and the green new-chat disc diameter:
+/// ui-kit `green_circle_button` stands 40 pt, and the row
+/// keeps that height in the Archived back form too.
 const HEADER_DISC: f32 = 40.0;
+/// Header kebab disc diameter: ui-kit `panel_kebab` is the
+/// shared icon button at 32 pt, the hit-target floor, not
+/// a second 40 pt disc beside the new-chat circle. Its
+/// glyph stays the menu step, the egui snap of 32 x 0.58.
+const KEBAB_DISC: f32 = 32.0;
+/// New-chat glyph size inside the green disc: ui-kit
+/// `green_circle_button` draws its mark at 22 pt, above
+/// the menu grid step the plain header discs carry.
+const NEW_CHAT_GLYPH: f32 = 22.0;
+/// Search clear seat: the ui-kit search pill keeps a
+/// 24 pt slot inside the 40 pt field so the pill geometry
+/// never moves when a query lands.
+const SEARCH_CLEAR_SEAT: f32 = 24.0;
+/// Search clear wash disc inside its seat: the ui-kit
+/// pill paints the hover and focus disc at radius 11,
+/// not across the whole 24 pt slot.
+const SEARCH_CLEAR_DISC: f32 = 22.0;
+/// Search clear glyph size: the ui-kit pill draws the
+/// cross at 15 pt inside that disc.
+const SEARCH_CLEAR_GLYPH: f32 = 15.0;
+/// Hover group for the search clear disc, so the wash
+/// lights from the whole seat, the egui expanded hit
+/// rect's reach, not only from the painted disc.
+const SEARCH_CLEAR_GROUP: &str = "chat-list-search-clear-group";
 /// Archived back disc diameter: the egui filtered back
 /// row's 28 pt icon button, smaller than the plain
 /// header's action discs because the destination header
@@ -635,6 +662,7 @@ fn header<T: 'static>(
         .min_w(px(0.0))
         .overflow_hidden()
         .truncate()
+        .whitespace_nowrap()
         .text_size(px(title_size))
         .font_weight(title_weight)
         .child(if archived { i18n::t("chats.filter_archived", locale) } else { "WhatNext" });
@@ -679,7 +707,7 @@ fn header<T: 'static>(
             theme,
             FOCUS_KEBAB,
             Icon::MoreVert,
-            HEADER_DISC,
+            KEBAB_DISC,
             icons::SIZE_MENU,
             i18n::t("conversation.more_options", locale).to_owned(),
             theme.colors.text_secondary,
@@ -694,7 +722,7 @@ fn header<T: 'static>(
             FOCUS_NEW_CHAT,
             Icon::ChatPlus,
             HEADER_DISC,
-            icons::SIZE_MENU,
+            NEW_CHAT_GLYPH,
             i18n::t("chats.new_chat", locale).to_owned(),
             theme.colors.on_accent,
             Some(theme.colors.accent),
@@ -720,12 +748,32 @@ fn header_title(theme: Theme, archived: bool) -> (f32, FontWeight) {
     }
 }
 
+/// The header disc's hover wash: the search rung for a
+/// plain disc (ui-kit `icon_button`), the fill's own
+/// hover step for the green disc (ui-kit
+/// `green_circle_button` crossfades the accent toward
+/// `hover_step(accent)`), never a mix toward the text
+/// ink, which darkened the light scheme's disc toward
+/// black instead of stepping the fill.
+fn header_disc_hover(theme: Theme, fill: Option<Color>) -> Color {
+    fill.map_or(theme.colors.bg_search, |fill| fill.hover_step())
+}
+
+/// The header disc's keyboard focus ring ink: the accent
+/// for a plain disc (ui-kit `icon_button`), the on-accent
+/// ink for the green disc (ui-kit `green_circle_button`
+/// rings in `on_accent`), so the ring never paints green
+/// on the green fill it has to stand out from.
+fn header_focus_ring(theme: Theme, fill: Option<Color>) -> Color {
+    fill.map_or(theme.colors.accent, |_| theme.colors.on_accent)
+}
+
 /// One header disc at its stated diameter and glyph
-/// size: 40 pt with the menu glyph for the plain
-/// header's actions, 28 pt with the row glyph for the
-/// Archived back disc. `fill` is the green new-chat
-/// disc; without it the disc is flat on the panel with
-/// a hover wash.
+/// size: the 32 pt kebab and the green 40 pt new-chat
+/// disc on the plain header, 28 pt with the row glyph
+/// for the Archived back disc. `fill` is the green
+/// new-chat disc; without it the disc is flat on the
+/// panel with a hover wash.
 #[allow(clippy::too_many_arguments)]
 fn icon_disc<T: 'static>(
     theme: Theme,
@@ -741,8 +789,8 @@ fn icon_disc<T: 'static>(
     on_action: ChatListHandler<T>,
     action: ChatListAction,
 ) -> Stateful<Div> {
-    let hover =
-        fill.map_or(theme.colors.bg_search, |fill| fill.mix(theme.colors.text_primary, 0.08));
+    let hover = header_disc_hover(theme, fill);
+    let ring = header_focus_ring(theme, fill);
     a11y::button(label)
         .with_accessibility_id(id)
         .apply(
@@ -755,12 +803,26 @@ fn icon_disc<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .when(focused, |disc| disc.border_2().border_color(theme.colors.focus_ring.gpui()))
+                .when(focused, |disc| disc.border_2().border_color(ring.gpui()))
                 .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
                 .hover(move |style| style.bg(hover.gpui()))
                 .child(icons::element_resting(icon, glyph, ink)),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action, cx)))
+}
+
+/// The search glyph's ink: the faint rung at rest, the
+/// accent while the field holds the edit, the ui-kit
+/// search pill's focus crossfade (`mix(text_faint,
+/// accent, focus_p)`) at its settled ends. The glyph
+/// and the field ring land in the accent together,
+/// never the ring alone.
+fn search_glyph_ink(theme: Theme, focused: bool) -> Color {
+    if focused {
+        theme.colors.accent
+    } else {
+        theme.colors.text_faint
+    }
 }
 
 fn search_pill<T: 'static>(
@@ -773,6 +835,7 @@ fn search_pill<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let searching = !query.is_empty();
+    let focused = focused_stop == Some(FOCUS_SEARCH);
     let hint = i18n::t("chats.search_hint", locale);
     let text = if searching { query.to_owned() } else { hint.to_owned() };
     let ink = if searching { colors.text_primary } else { colors.text_secondary };
@@ -793,22 +856,20 @@ fn search_pill<T: 'static>(
                 // the fill at rest, so the pill never shifts
                 // when the ring lands, typing or tabbed to.
                 .border_1()
-                .border_color(
-                    if focused_stop == Some(FOCUS_SEARCH) {
-                        colors.accent
-                    } else {
-                        colors.bg_search
-                    }
-                    .gpui(),
-                )
+                .border_color(if focused { colors.accent } else { colors.bg_search }.gpui())
                 .cursor_pointer()
-                .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
+                .child(icons::element_resting(
+                    Icon::Search,
+                    icons::SIZE_MENU,
+                    search_glyph_ink(theme, focused),
+                ))
                 .child(
                     div()
                         .flex_1()
                         .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.dialog_body))
                         .text_color(ink.gpui())
                         .child(text),
@@ -820,25 +881,42 @@ fn search_pill<T: 'static>(
                             .apply(
                                 div()
                                     .id(FOCUS_SEARCH_CLEAR)
-                                    .size(px(24.0))
+                                    .group(SEARCH_CLEAR_GROUP)
+                                    .size(px(SEARCH_CLEAR_SEAT))
                                     .flex_none()
-                                    .rounded_full()
-                                    // The egui disc's accent ring
-                                    // while the disc holds the
-                                    // keyboard, inside its fixed
-                                    // 24 pt seat.
-                                    .when(focused_stop == Some(FOCUS_SEARCH_CLEAR), |disc| {
-                                        disc.border_2().border_color(colors.accent.gpui())
-                                    })
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-                                    .child(icons::element_resting(
-                                        Icon::X,
-                                        icons::SIZE_ROW,
-                                        colors.text_secondary,
-                                    )),
+                                    .cursor_pointer()
+                                    .child(
+                                        div()
+                                            .size(px(SEARCH_CLEAR_DISC))
+                                            .flex_none()
+                                            .rounded_full()
+                                            // The egui disc's accent
+                                            // ring while the disc
+                                            // holds the keyboard, on
+                                            // the painted 22 pt disc
+                                            // inside its fixed seat.
+                                            .when(
+                                                focused_stop == Some(FOCUS_SEARCH_CLEAR),
+                                                |disc| {
+                                                    disc.border_2()
+                                                        .border_color(colors.accent.gpui())
+                                                },
+                                            )
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .group_hover(SEARCH_CLEAR_GROUP, move |style| {
+                                                style.bg(colors.bg_panel_alt.gpui())
+                                            })
+                                            .child(icons::element_resting(
+                                                Icon::X,
+                                                SEARCH_CLEAR_GLYPH,
+                                                colors.text_secondary,
+                                            )),
+                                    ),
                             )
                             .on_click(cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, ChatListAction::ClearSearch, cx);
@@ -2783,6 +2861,41 @@ mod tests {
         }
         assert_eq!(BACK_DISC, 28.0);
         assert_eq!(HEADER_DISC, 40.0);
+    }
+
+    #[test]
+    fn header_and_search_pill_keep_the_native_measures() {
+        // The egui header construction whole: the kebab
+        // is the shared 32 pt icon button at the hit
+        // floor beside the green 40 pt disc, whose WDS
+        // new-chat mark draws at 22, and the search
+        // pill's clear cross stands at 15 on its 22 pt
+        // wash disc inside the fixed 24 pt seat.
+        assert_eq!(KEBAB_DISC, 32.0);
+        assert_eq!(NEW_CHAT_GLYPH, 22.0);
+        assert_eq!(SEARCH_CLEAR_SEAT, 24.0);
+        assert_eq!(SEARCH_CLEAR_DISC, 22.0);
+        assert_eq!(SEARCH_CLEAR_GLYPH, 15.0);
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(KEBAB_DISC, theme.layout.hit_target_min);
+            // The green disc hovers on its own fill step
+            // and rings in the on-accent ink, never green
+            // on green; a plain disc keeps the search
+            // rung wash and the accent ring.
+            assert_eq!(
+                header_disc_hover(theme, Some(theme.colors.accent)),
+                theme.colors.accent.hover_step()
+            );
+            assert_eq!(header_disc_hover(theme, None), theme.colors.bg_search);
+            assert_eq!(header_focus_ring(theme, Some(theme.colors.accent)), theme.colors.on_accent);
+            assert_ne!(header_focus_ring(theme, Some(theme.colors.accent)), theme.colors.accent);
+            assert_eq!(header_focus_ring(theme, None), theme.colors.accent);
+            // The search glyph takes the accent with the
+            // field ring while the edit stands and rests
+            // faint without it.
+            assert_eq!(search_glyph_ink(theme, true), theme.colors.accent);
+            assert_eq!(search_glyph_ink(theme, false), theme.colors.text_faint);
+        }
     }
 
     #[test]
