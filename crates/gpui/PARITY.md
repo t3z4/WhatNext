@@ -25432,3 +25432,11 @@ size, viewport or margin now rests at the margin
 instead of painting NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 photo crop lane
+
+Media gap: a degenerate image, aspect or crop corner
+now rests on the whole frame, and a stray preview or
+element move rests instead of NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

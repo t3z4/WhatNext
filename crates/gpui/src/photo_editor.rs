@@ -788,6 +788,11 @@ impl PhotoEditor {
 /// of the target pixel aspect. Pure geometry, shared by
 /// the aspect presets.
 fn reframed_crop(image_w: u32, image_h: u32, aspect: f32) -> [f32; 4] {
+    // A degenerate image or aspect keeps the whole frame
+    // instead of dividing into NaN geometry.
+    if image_w == 0 || image_h == 0 || !aspect.is_finite() || aspect <= 0.0 {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
     let (w, h) = (image_w as f32, image_h as f32);
     let (mut cw, mut ch) = (w, h);
     if w / h > aspect {
@@ -804,6 +809,13 @@ fn reframed_crop(image_w: u32, image_h: u32, aspect: f32) -> [f32; 4] {
 /// sane minimum size on each axis.
 fn clamped_crop(mut crop: [f32; 4]) -> [f32; 4] {
     const MIN: f32 = 0.05;
+    // A stray non-finite corner rests at its frame edge
+    // instead of poisoning every later crop read.
+    for (index, value) in crop.iter_mut().enumerate() {
+        if !value.is_finite() {
+            *value = if index < 2 { 0.0 } else { 1.0 };
+        }
+    }
     crop[0] = crop[0].clamp(0.0, 1.0 - MIN);
     crop[1] = crop[1].clamp(0.0, 1.0 - MIN);
     crop[2] = crop[2].clamp(crop[0] + MIN, 1.0);
@@ -817,7 +829,15 @@ fn clamped_crop(mut crop: [f32; 4]) -> [f32; 4] {
 /// native full-window editor. A degenerate image or stage
 /// paints nothing.
 fn editor_preview_size(tex: (f32, f32), avail: (f32, f32)) -> (f32, f32) {
-    if tex.0 <= 0.0 || tex.1 <= 0.0 || avail.0 <= 0.0 || avail.1 <= 0.0 {
+    if !tex.0.is_finite()
+        || !tex.1.is_finite()
+        || !avail.0.is_finite()
+        || !avail.1.is_finite()
+        || tex.0 <= 0.0
+        || tex.1 <= 0.0
+        || avail.0 <= 0.0
+        || avail.1 <= 0.0
+    {
         return (0.0, 0.0);
     }
     let scale = (avail.0 / tex.0).min(avail.1 / tex.1);
@@ -856,8 +876,12 @@ fn move_element(element: &mut OverlayElement, delta: [f32; 2]) {
         OverlayElement::Stroke { .. } => return,
         OverlayElement::Text { center, .. } | OverlayElement::Sticker { center, .. } => center,
     };
-    center[0] = (center[0] + delta[0]).clamp(0.0, 1.0);
-    center[1] = (center[1] + delta[1]).clamp(0.0, 1.0);
+    // A stray non-finite delta or centre rests centred
+    // instead of losing the element off the frame.
+    for axis in 0..2 {
+        let moved = center[axis] + delta[axis];
+        center[axis] = if moved.is_finite() { moved.clamp(0.0, 1.0) } else { 0.5 };
+    }
 }
 
 /// A movable element's half extent in normalized space,
@@ -3474,5 +3498,18 @@ mod tests {
         assert!(!legacy.exists(), "the legacy root pattern is swept");
         assert!(picked.exists(), "the sweep touches nothing else");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod batch11_crop_tests {
+    use super::*;
+
+    #[test]
+    fn stray_crop_rests_on_the_frame() {
+        assert_eq!(reframed_crop(0, 100, 1.0), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(reframed_crop(100, 100, f32::NAN), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(clamped_crop([f32::NAN, 0.1, f32::INFINITY, 0.9]), [0.0, 0.1, 1.0, 0.9]);
+        assert_eq!(editor_preview_size((f32::INFINITY, 100.0), (400.0, 400.0)), (0.0, 0.0));
     }
 }
