@@ -2506,6 +2506,9 @@ fn verified_badge(theme: Theme) -> AnyElement {
 /// ellipsizes on this one line, the native row, with the
 /// badge past the name ink.
 fn name_line(theme: Theme, entry: &ChannelEntry, size: f32, weight: FontWeight) -> Div {
+    // A stray name size rests finite instead of
+    // painting the row text without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 1_024.0) } else { 0.0 };
     div()
         .min_w(px(0.0))
         .flex()

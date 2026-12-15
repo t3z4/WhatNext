@@ -27066,3 +27066,11 @@ non-finite beside the guarded stage;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 channels name lane
+
+Channels gap: a stray name size stood
+non-finite beside the guarded rows;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
