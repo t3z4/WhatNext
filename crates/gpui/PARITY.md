@@ -25146,3 +25146,13 @@ build, test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map
 row menu item stays unchecked.
+
+## Batch 9 status lane
+
+A very long status run no longer sweeps its
+ring segments backwards once the fixed gap
+outgrows each share. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map
+status item stays unchecked.
