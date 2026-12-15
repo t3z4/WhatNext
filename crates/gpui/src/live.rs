@@ -4974,8 +4974,13 @@ impl LiveBackend {
                 // the other in-flight waits first and
                 // ride the same settlement, so the
                 // release announces nothing of its own
-                // on this boundary.
+                // on this boundary. Standing quick
+                // replies settle through the same event
+                // in the mirror reset below, so when
+                // both stood the boundary still speaks
+                // it once, never twice.
                 let orders_standing = !self.orders.is_empty() || !self.order_loads.is_empty();
+                let quick_replies_standing = !self.quick_replies.is_empty();
                 self.release_rich_session_state(false);
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
@@ -4999,7 +5004,7 @@ impl LiveBackend {
                 self.qr = None;
                 self.passkey_stage = None;
                 self.fail_pending_own_profile("Saving your profile failed: you were logged out.");
-                if orders_standing {
+                if orders_standing && !quick_replies_standing {
                     self.pending.push(PortEvent::BusinessChanged);
                 }
                 self.pending.push(PortEvent::LoggedOut);
@@ -5312,10 +5317,17 @@ impl LiveBackend {
                 // stray deletion after log-out cleared
                 // the roster and the intern maps emits
                 // nothing and burns no id the relink
-                // roster sequence would then skip.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatDeleted(chat_id));
+                // roster sequence would then skip. The
+                // known id alone is not the guard either:
+                // behind the log-out latch, with the row
+                // and its id still standing, the stray
+                // announces nothing over the reset
+                // surface, the delete-for-me rule below.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatDeleted(chat_id));
+                    }
                 }
             }
             WireEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp } => {
@@ -5364,17 +5376,26 @@ impl LiveBackend {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.preview.clear();
                     entry.chat.preview_sender = None;
-                    let snapshot = entry.chat.clone();
-                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    // Behind the log-out latch the mirror
+                    // cleanup stands but neither the row
+                    // restamp nor the clear below
+                    // announces over the reset surface,
+                    // the deletion rule beside it.
+                    if !self.logged_out {
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
                 }
                 // The same no-mint rule as the deletion
                 // beside it: a clear for a chat this
                 // session never named cleans the mirror
                 // and archive above and announces
                 // nothing.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatCleared(chat_id));
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatCleared(chat_id));
+                    }
                 }
             }
             WireEvent::ClearChatFailed { chat_jid, message } => {
@@ -5390,19 +5411,26 @@ impl LiveBackend {
                 // nothing, since no busy notice or row
                 // in this session can hold it, and burns
                 // no id the relink sequence would skip.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatClearFailed { chat_id, message });
+                // Behind the latch with the id still
+                // standing it announces nothing either.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatClearFailed { chat_id, message });
+                    }
                 }
             }
             WireEvent::DeleteChatFailed { chat_jid, message } => {
                 self.last_error = Some(message.clone());
                 // The clear failure's no-mint rule: a
                 // stray failure for a chat this session
-                // never named announces nothing.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatDeleteFailed { chat_id, message });
+                // never named, or behind the log-out
+                // latch, announces nothing.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatDeleteFailed { chat_id, message });
+                    }
                 }
             }
             WireEvent::LeaveGroupFailed { chat_jid, message } => {
@@ -5513,6 +5541,16 @@ impl LiveBackend {
                 let known = self.ids().known_chat(&chat_jid);
                 if let Some(chat_id) = known {
                     self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+
+                // stray confirmation after log-out mints
+                // no chat id for a row no surface holds,
+                // and behind the latch with the id still
+                // standing it announces nothing either.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+                    }
                 }
             }
             WireEvent::MessageSendFailed { chat_jid, message_id, failure } => {
@@ -6764,10 +6802,13 @@ impl LiveBackend {
             WireEvent::SpamReported { chat_jid } => {
                 // Announce-only, so the no-mint rule
                 // holds: a stray report for a chat this
-                // session never named speaks nowhere.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatReported { chat_id });
+                // session never named, or behind the
+                // log-out latch, speaks nowhere.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatReported { chat_id });
+                    }
                 }
             }
             WireEvent::SpamReportFailed { message } => {
@@ -25802,6 +25843,49 @@ mod tests {
         assert!(live.receipt_log.is_empty(), "strays behind the reset file no receipt");
         assert_eq!(deliveries.lock().unwrap().len(), 2, "no archive rung settles behind the reset");
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+
+    /// The announce-only reports name a chat this
+    /// session already minted, but the known id alone
+    /// is not the guard: behind the log-out latch,
+    /// with the row and its id still standing, none of
+    /// them announces over the reset surface. The same
+    /// reports after the relink announce whole.
+    #[test]
+    fn stray_known_chat_announcements_logged_out_announce_nothing_and_relink_announces() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        let announcements = || {
+            vec![
+                WireEvent::SpamReported { chat_jid: DM.to_owned() },
+                WireEvent::ClearChatFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "could not clear".to_owned(),
+                },
+                WireEvent::DeleteChatFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "could not delete".to_owned(),
+                },
+                WireEvent::MessageSent {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    echo_id: None,
+                    link_preview: None,
+                },
+                WireEvent::ChatCleared {
+                    chat_jid: DM.to_owned(),
+                    delete_starred: true,
+                    last_message_timestamp: None,
+                },
+                WireEvent::ChatDeleted { chat_jid: DM.to_owned() },
+            ]
+        };
+        live.logged_out = true;
+        for announcement in announcements() {
+            live.apply_wire_event(announcement);
+        }
+        assert!(live.drain_events().is_empty(), "stray announcements announce nothing");
+        // The same reports after the relink announce
+        // whole, exactly as if the strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
             "Sarah Miller",
@@ -25822,6 +25906,111 @@ mod tests {
             MessageId(message_id.0 + 1),
             "the id sequence skips nothing for the strays"
         );
+
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_400,
+            false,
+        )));
+        let relinked_id = live.chat_id_for_jid(DM).unwrap();
+        live.drain_events();
+        for announcement in announcements() {
+            live.apply_wire_event(announcement);
+        }
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::ChatReported { chat_id: relinked_id }), "{events:?}");
+        assert!(
+            events.contains(&PortEvent::ChatClearFailed {
+                chat_id: relinked_id,
+                message: "could not clear".to_owned(),
+            }),
+            "{events:?}"
+        );
+        assert!(
+            events.contains(&PortEvent::ChatDeleteFailed {
+                chat_id: relinked_id,
+                message: "could not delete".to_owned(),
+            }),
+            "{events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::MessageSent { chat_id, .. } if *chat_id == relinked_id
+            )),
+            "{events:?}"
+        );
+        assert!(events.contains(&PortEvent::ChatCleared(relinked_id)), "{events:?}");
+        assert!(events.contains(&PortEvent::ChatDeleted(relinked_id)), "{events:?}");
+    }
+
+    /// Quick replies and orders both settle through
+    /// `BusinessChanged` at the log-out boundary, but
+    /// the boundary speaks it once: a shell reusing
+    /// this backend repaints the cleared business
+    /// state one time, ahead of the `LoggedOut`.
+    #[test]
+    fn logged_out_with_quick_replies_and_orders_settles_business_once() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        live.quick_replies.push(QuickReply {
+            id: "quick-1".to_owned(),
+            shortcut: "thanks".to_owned(),
+            message: "Thank you".to_owned(),
+            keywords: Vec::new(),
+            count: 0,
+        });
+        let mut order = LiveMessage::text(
+            "m-order",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Order",
+            1_700_000_500,
+            false,
+        );
+        order.kind = LiveMessageKind::Order {
+            order_id: "order-1".to_owned(),
+            token: "order-token".to_owned(),
+            item_count: 2,
+            total_amount_1000: 2000,
+            currency: "IDR".to_owned(),
+            status: "INQUIRY".to_owned(),
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(order));
+        assert_eq!(live.business_orders().len(), 1);
+        live.drain_events();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert_eq!(
+            events.iter().filter(|event| matches!(event, PortEvent::BusinessChanged)).count(),
+            1,
+            "the boundary settles business once: {events:?}"
+        );
+        assert!(
+            events[..logged_out.unwrap()]
+                .iter()
+                .any(|event| matches!(event, PortEvent::BusinessChanged)),
+            "the settlement lands ahead of the log-out: {events:?}"
+        );
+        assert!(live.quick_replies().is_empty() && live.business_orders().is_empty());
+        // A business report after the relink still
+        // announces its own change whole.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::QuickReplyEdited {
+            id: "quick-1".to_owned(),
+            shortcut: "thanks".to_owned(),
+            message: "Thank you".to_owned(),
+            keywords: Vec::new(),
+            count: 0,
+            deleted: false,
+        });
+        assert_eq!(live.drain_events(), vec![PortEvent::BusinessChanged]);
     }
 
     #[test]
