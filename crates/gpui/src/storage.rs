@@ -129,7 +129,13 @@ impl StorageReport {
     /// Total measured bytes.
     #[must_use]
     pub const fn total(&self) -> u64 {
-        self.chats_bytes + self.downloads_bytes + self.video_cache_bytes + self.other_bytes
+        // Saturating: a hostile or corrupt measure
+        // must never wrap the page total back to a
+        // small figure or panic the settings page.
+        self.chats_bytes
+            .saturating_add(self.downloads_bytes)
+            .saturating_add(self.video_cache_bytes)
+            .saturating_add(self.other_bytes)
     }
 }
 
@@ -575,6 +581,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let roots = StorageRoots { data_dir: root.clone(), slot_dir: root.join("accounts/gpui") };
         assert_eq!(roots.measure(), StorageReport::default());
+        let huge = StorageReport { chats_bytes: u64::MAX, downloads_bytes: 1, ..Default::default() };
+        assert_eq!(huge.total(), u64::MAX, "the total saturates, never wraps");
         assert_eq!(roots.clear(StorageClear::Downloads), ClearOutcome::default());
         assert_eq!(roots.clear_chat_media("62812"), 0);
     }
