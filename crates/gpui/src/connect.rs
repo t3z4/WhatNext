@@ -1932,6 +1932,7 @@ fn brand_mark(dark: bool, size: f32) -> AnyElement {
 /// the egui `paint_qr_center` proportions (disc about 27
 /// percent of the code, mark about 21 percent).
 fn qr_center_geometry(side: f32) -> (f32, f32) {
+    let side = if side.is_finite() { side.max(0.0) } else { 0.0 };
     (side * 0.27, side * 0.21)
 }
 
@@ -4838,6 +4839,7 @@ mod tests {
         assert!((disc - 71.28).abs() < 0.01, "{disc}");
         assert!((mark - 55.44).abs() < 0.01, "{mark}");
         assert!(mark < disc);
+        assert_eq!(qr_center_geometry(f32::NAN), (0.0, 0.0));
         // Both grounds name a packaged raster the paint can
         // sniff, and the two variants are not one file
         // standing in for both.
