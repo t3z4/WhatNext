@@ -23568,3 +23568,29 @@ with 1283 filtered out. Still UNVERIFIED: this
 seam against a live account, a real GPU window, and
 Windows and macOS. The parity map items stand
 unchecked; this lane claims no 1:1 surface.
+## Attach location and contact send seam
+
+Audit over base `fddff15c`: every attach door already
+wires end to end (photo and video, document and audio
+pickers, camera capture, location, contact, poll and
+event all reach their backend send), so no door was
+invented. One silent seam stood: a contact pick the
+roster no longer offers settled with no toast and no
+send, against the stated rule that a refused card
+stays picked with its refusal named. It now names
+`shell.contact_unavailable` and stays picked under
+the open picker. The new headless test locks the
+location door end to end (menu pick, picked place
+arms the pin, Send files the location message and
+closes the picker) beside that stale contact pick.
+Lane gate once on the Upstash box
+`obliging-salmon-73968` (folk-upstash-59) at
+`53a4a544`: fmt `-p gpui-app -- --check` exit 0,
+clippy `-p gpui-app --all-targets --features
+headless-shots -- -D warnings` clean, and the new
+test plus the fresh-draft and send-door tests 3
+passed and 0 failed with 1344 filtered out. Still
+UNVERIFIED: this seam against a live account, a
+real GPU window, and Windows and macOS. The parity
+map items stand unchecked; this lane claims no 1:1
+surface.
