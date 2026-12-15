@@ -4888,6 +4888,10 @@ fn progress_segments(
     let shown = item_progress(elapsed, item.view_seconds());
     let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     let (seg_w, seg_gap) = segment_geometry(stage_w, run_len);
+    // A stray segment rests finite instead of painting
+    // the progress bar without bound.
+    let seg_w = if seg_w.is_finite() { seg_w.clamp(0.0, 16_384.0) } else { 0.0 };
+    let seg_gap = if seg_gap.is_finite() { seg_gap.clamp(0.0, 16_384.0) } else { 0.0 };
     let label = format!("{} of {}", index + 1, run_len.max(1));
     let node = a11y::progress(
         label,
