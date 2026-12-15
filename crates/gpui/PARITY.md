@@ -23620,3 +23620,49 @@ ground against a same-seed native phone frame, a real
 GPU window, and Windows and macOS. The parity map
 mobile item stands unchecked; this lane claims no 1:1
 surface.
+## Draft persistence lane: edits and refused sends keep the parked draft
+
+Per-chat drafts already park in the port, persist in
+the live slot document, restore after a restart and
+clear on log-out, so the audit walked the shell seams
+around them and found the losses there. While a
+message edit stood, a typed change parked the edited
+body over the chat's real draft, a chat switch or
+close dropped the edit target before saving and
+parked the body the same way, and cancelling or
+landing the edit erased the parked draft outright. A
+synchronously refused send (the live broadcast
+refusal is the standing case, a plain or edit refusal
+beside it) also ate its words: the composer clears
+before the shell handler runs, and only the comment
+and covered routes restored the text, so the trailing
+cleared change erased the parked draft too. The
+parking decision is now one pure rule: an armed edit
+parks nothing, typed or refilled alike, the switch
+and close save before the edit target drops, cancel
+and a landed edit hand the parked draft back to the
+composer, and every refused send restores its words
+and mentions as the standing draft, the comment
+route's rule whole. A successful send still clears
+the draft, an emptied composer still clears the
+parked copy, and drafts stay per chat with no leak
+across chats or accounts. Two tests lock it: the
+pure parking rule beside the typing rule, and a
+headless shell walk over switch away and back, edit
+typing and cancel, and refused edit and plain sends.
+Lane gate once on the Upstash box
+`relaxed-anemone-21822` (folk-upstash-58) at
+`e0bff232` over base `fddff15c`, the applied tree
+matching the lane head: fmt `--all -- --check` exit
+0, clippy `-p gpui-app --all-targets -- -D warnings`
+exit 0 in the default and headless-shots
+configurations, and `cargo test -p gpui-app --lib`
+over the draft and programmatic filters 22 passed
+default and 24 passed headless-shots, 0 failed, the
+new tests among them. The box disk stood full of
+stale lane targets at the first attempt; those
+regenerable target directories were removed and the
+gate reran whole. Still UNVERIFIED: this seam against
+a live account, a real GPU window, and Windows and
+macOS. The parity map composer item stands
+unchecked; this lane claims no 1:1 surface.
