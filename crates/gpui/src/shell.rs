@@ -20006,9 +20006,14 @@ impl Shell {
     }
 
     /// The delete forms one gallery item offers, the
-    /// egui gallery delete: everyone for mine or a group
-    /// admin on another member's message, for-me outside
-    /// channels. The pick dialog is the confirmation
+    /// egui gallery delete. The forms read the same
+    /// settled and deleted gate the message menu
+    /// stacks, against the item's own chat, before
+    /// the dialog stands: an unsettled own echo and
+    /// a tombstone stack for-me alone outside a
+    /// channel, never everyone, and a group admin
+    /// reaches everyone on another member's settled
+    /// message. The pick dialog is the confirmation
     /// step; nothing deletes on the menu tap itself.
     fn open_gallery_delete_forms(&mut self, id: media::MediaId, cx: &mut Context<Self>) {
         let item = self.media_items().into_iter().find(|item| item.id == id);
@@ -20020,16 +20025,34 @@ impl Shell {
             self.toast_media_unavailable(cx);
             return;
         };
-        let in_channel = item.in_channel;
         if !media::delete_eligible(&item) {
             self.toast_media_unavailable(cx);
             return;
         }
-        let admin_can_delete = !item.mine
-            && self.model().chat(chat_id).is_some_and(|chat| chat.is_group())
+        let Some(message) = self
+            .model()
+            .messages_for(chat_id)
+            .into_iter()
+            .find(|message| message.id == MessageId(id.0))
+            .cloned()
+        else {
+            self.toast_media_unavailable(cx);
+            return;
+        };
+        let chat = self.model().chat(chat_id);
+        let admin_can_delete = chat.is_some_and(|chat| chat.is_group())
             && self.backend.group_info(chat_id).is_some_and(|info| info.own_admin);
-        let everyone = item.mine || admin_can_delete;
-        let for_me = !in_channel;
+        let (everyone, for_me) = msgmenu::delete_forms(
+            &message,
+            MessageMenuContext {
+                in_channel: item.in_channel,
+                live: self.mode == ShellMode::Live,
+                admin_can_delete,
+                admin_reports_allowed: false,
+                editable: false,
+                in_announcement: false,
+            },
+        );
         if everyone || for_me {
             self.msg_choice = Some(MsgChoice::DeleteForms {
                 chat_id,
@@ -23934,6 +23957,19 @@ impl Shell {
             return;
         }
         self.end_caption_edit();
+        // A second press dismisses, the native
+        // toggle: the composer button and Alt+A
+        // answer through this one door, so neither
+        // reopens the standing menu over itself.
+        // The ring returns where the opening press
+        // took it from, the Escape rule.
+        if self.attach_state.open {
+            self.attach_state.close();
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.pending_focus = PendingFocus::Shell;
+            cx.notify();
+            return;
+        }
         self.attach_state.open_first(self.attach_disabled());
         self.focus_return = self.focus_stop.clone();
         self.focus_stop = Some("media-attach".to_owned());
@@ -23948,8 +23984,16 @@ impl Shell {
     /// while the column paints; a picker standing
     /// where the column stopped painting closes.
     fn open_emoji_panel(&mut self, tab: PickerTab, cx: &mut Context<Self>) {
+        // The picker and the attach menu never
+        // stack, the native mutual exclusion: the
+        // emoji door dismisses a standing attach
+        // menu instead of painting over it, and a
+        // stale menu beside an unpainted column
+        // closes with the picker it would cover.
+        let attach_stood = self.attach_state.open;
+        self.attach_state.close();
         if !self.conversation_painted() {
-            if self.emoji_open {
+            if self.emoji_open || attach_stood {
                 self.emoji_open = false;
                 cx.notify();
             }
@@ -29568,10 +29612,12 @@ impl Shell {
                         in_announcement: false,
                     },
                 );
-                if message.deleted
-                    || (for_everyone && !everyone_now)
-                    || (!for_everyone && !for_me_now)
-                {
+                // A tombstone already stands deleted
+                // for everyone, so that form stays
+                // refused through the gate above;
+                // Delete for me still clears it
+                // locally through the port.
+                if (for_everyone && !everyone_now) || (!for_everyone && !for_me_now) {
                     cx.notify();
                     return;
                 }
@@ -32279,7 +32325,17 @@ impl Render for Shell {
         // raised between the pick and this frame, then
         // lands when it lifts.
         let covered = composer_holds(escape_layer(self.escape_stack()), self.gate.is_some());
-        self.composer.update(cx, |composer, cx| composer.set_covered(covered, cx));
+        // The attach menu stands in this shell, so
+        // each render feeds its standing back to
+        // the composer beside the cover: the button
+        // paints active, reports expanded, and reads
+        // its next press as a dismissal exactly
+        // while the menu stands, however it closed.
+        let attach_open = self.attach_state.open;
+        self.composer.update(cx, |composer, cx| {
+            composer.set_covered(covered, cx);
+            composer.set_attach_open(attach_open, cx);
+        });
         if !covered {
             if let Some(glyph) = self.pending_emoji.take() {
                 self.composer.update(cx, |composer, cx| {
@@ -42217,6 +42273,24 @@ mod tests {
                 "attach beside chats opens and ends caption",
                 shell.attach_state.open && !caption_stands(shell),
             ));
+            // A second press dismisses through the
+            // same door, and Alt+A toggles alike:
+            // neither reopens the standing menu.
+            shell.attach_requested(cx);
+            faces.push(("attach second press dismisses", !shell.attach_state.open));
+            shell.shortcut(ShortcutAction::AttachOptions, cx);
+            faces.push(("attach shortcut opens", shell.attach_state.open));
+            shell.shortcut(ShortcutAction::AttachOptions, cx);
+            faces.push(("attach shortcut second press dismisses", !shell.attach_state.open));
+            // The emoji door dismisses a standing
+            // attach menu instead of stacking.
+            shell.attach_requested(cx);
+            shell.open_emoji_panel(PickerTab::Emoji, cx);
+            faces.push((
+                "emoji panel closes attach menu",
+                shell.emoji_open && !shell.attach_state.open,
+            ));
+            shell.emoji_open = false;
 
             // The shot doors mutate nothing behind a
             // gate or beside a whole-window screen.
@@ -46781,6 +46855,62 @@ mod tests {
             assert!(
                 picked.iter().all(|id| !shell.media_items().iter().any(|item| item.id == *id)),
                 "the armed tap deletes the pick"
+            );
+        });
+    }
+
+    /// A tombstone pick clears locally: Delete for
+    /// everyone stays refused on a message already
+    /// deleted for everyone, while Delete for me
+    /// still deletes it through the port.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn tombstone_delete_for_me_clears_and_everyone_refuses() {
+        with_headless_shell(|shell, cx| {
+            let (chat_id, message_id) = shell
+                .model()
+                .chats()
+                .iter()
+                .filter(|chat| !chat.is_channel())
+                .find_map(|chat| {
+                    shell
+                        .model()
+                        .messages_for(chat.id)
+                        .into_iter()
+                        .find(|message| message.sender == Sender::Me && !message.deleted)
+                        .map(|message| (chat.id, message.id))
+                })
+                .expect("demo carries an own message outside a channel");
+            shell.backend.delete_message_for_everyone(message_id).unwrap();
+            shell.drain_backend_events();
+            assert!(
+                shell
+                    .model()
+                    .messages_for(chat_id)
+                    .iter()
+                    .any(|message| message.id == message_id && message.deleted),
+                "the tombstone stands"
+            );
+            // A stale dialog stacking both forms: the
+            // everyone pick dispatches nothing.
+            shell.msg_choice =
+                Some(MsgChoice::DeleteForms { chat_id, message_id, everyone: true, for_me: true });
+            shell.on_msg_choice_pick(0, cx);
+            assert!(
+                shell
+                    .model()
+                    .messages_for(chat_id)
+                    .iter()
+                    .any(|message| message.id == message_id && message.deleted),
+                "everyone stays refused on the tombstone"
+            );
+            // The for-me pick deletes it for real.
+            shell.msg_choice =
+                Some(MsgChoice::DeleteForms { chat_id, message_id, everyone: true, for_me: true });
+            shell.on_msg_choice_pick(1, cx);
+            assert!(
+                !shell.model().messages_for(chat_id).iter().any(|message| message.id == message_id),
+                "delete for me clears the tombstone"
             );
         });
     }
