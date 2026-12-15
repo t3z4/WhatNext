@@ -27316,3 +27316,9 @@ clippy, check or capture ran.
 Huge finite virtual offset bottom measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 26 voice position secs lane
+
+Huge finite voice position secs measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
