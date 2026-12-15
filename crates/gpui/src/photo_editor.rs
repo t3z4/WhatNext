@@ -1690,7 +1690,7 @@ fn toolbar_action_widths(locale: Locale) -> [f32; 6] {
 /// Below that the actions wrap onto their own rows
 /// under the title, the egui narrow rule.
 fn toolbar_one_row(window_w: f32, locale: Locale) -> bool {
-    let avail = (window_w - PAD_X * 2.0).max(0.0);
+    let avail = (window_w - PAD_X * 2.0).max(0.0).min(16_384.0);
     let title = 26.0 + 8.0 + label_w(i18n::t("editor.title", locale)) * 1.5;
     let actions: f32 = toolbar_action_widths(locale).iter().sum::<f32>() + 8.0 * 5.0;
     title + 8.0 + actions <= avail
