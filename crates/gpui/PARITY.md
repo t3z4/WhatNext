@@ -26886,3 +26886,12 @@ the guarded QR slot; it now
 saturates and rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 connect qr lane
+
+Connect gap: a huge QR run
+overflowed its row cursor beside
+the guarded slot side; it now
+saturates and rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
