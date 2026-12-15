@@ -25804,3 +25804,11 @@ sequence now saturates instead of
 overflowing at its ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 voice granule lane
+
+Composer gap: the voice note granule
+position now saturates instead of
+overflowing at its ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

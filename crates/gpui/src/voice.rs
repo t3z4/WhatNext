@@ -834,7 +834,7 @@ fn encode_ogg_opus_inner(pcm: &[i16]) -> Result<Vec<u8>, String> {
         let mut frame = [0i16; FRAME];
         frame[..chunk.len()].copy_from_slice(chunk);
         let written = encoder.encode(&frame, &mut packet).map_err(|_| fail())?;
-        granule += chunk.len() as u64;
+        granule = granule.saturating_add(chunk.len() as u64);
         let last = granule as usize >= pcm.len();
         writer
             .write_packet(
