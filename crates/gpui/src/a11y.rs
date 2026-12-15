@@ -1508,17 +1508,20 @@ impl ContrastFinding {
 /// either scheme. Decorative hairlines and borders are excluded
 /// on purpose: they separate surfaces that already differ, carry
 /// no information, and sit near 1.2:1 in the native tables by
-/// design. One listed pairing is a known native failure, kept
-/// in the audit so it stays visible instead of being edited
+/// design. Two listed pairings are known native failures, kept
+/// in the audit so they stay visible instead of being edited
 /// around: faint timestamp text on the outgoing bubble measures
-/// about 3.0:1 dark and 4.2:1 light, below the 4.5 text floor.
-/// The test suite pins exactly that one failure per scheme, and
-/// [`high_contrast_theme`] clears it. Every other pairing must
-/// clear AA; a token edit that drops one fails the suite.
+/// about 3.0:1 dark and 4.2:1 light, and the destructive
+/// context-menu text on its menu ground measures about 3.3:1
+/// dark while clearing the floor in light, both below the 4.5
+/// text floor where they fail. The test suite pins exactly
+/// those failures per scheme, and [`high_contrast_theme`]
+/// clears them. Every other pairing must clear AA; a token
+/// edit that drops one fails the suite.
 #[must_use]
 pub fn audit_theme_contrast(theme: Theme) -> Vec<ContrastFinding> {
     let c = theme.colors;
-    let pairs: [(&'static str, Color, Color, ContrastKind); 24] = [
+    let pairs: [(&'static str, Color, Color, ContrastKind); 25] = [
         ("text_primary on bg_panel", c.text_primary, c.bg_panel, ContrastKind::Text),
         ("text_primary on bg_app", c.text_primary, c.bg_app, ContrastKind::Text),
         ("text_primary on bg_chat", c.text_primary, c.bg_chat, ContrastKind::Text),
@@ -1536,6 +1539,13 @@ pub fn audit_theme_contrast(theme: Theme) -> Vec<ContrastFinding> {
         ("on_accent on accent", c.on_accent, c.accent, ContrastKind::Text),
         ("badge_text on badge_bg", c.badge_text, c.badge_bg, ContrastKind::Text),
         ("danger on popup", c.danger, c.popup, ContrastKind::Text),
+        // Known native failure in dark, see the audit doc comment.
+        (
+            "context_menu_danger on context_menu",
+            c.context_menu_danger,
+            c.context_menu,
+            ContrastKind::Text,
+        ),
         ("danger on bg_panel", c.danger, c.bg_panel, ContrastKind::Text),
         ("on_danger on danger", c.on_danger, c.danger, ContrastKind::Text),
         ("system_text on system_chip", c.system_text, c.system_chip, ContrastKind::Text),
@@ -1791,7 +1801,8 @@ pub struct FocusRingSpec {
 }
 
 /// The high-contrast strengthening of a native theme: secondary
-/// and faint text step toward primary, borders and hairlines
+/// and faint text and the destructive context-menu ink step
+/// toward primary, borders and hairlines
 /// become visible structure instead of decoration, the selection
 /// wash deepens, and the focus ring steps toward primary so it
 /// separates from the accent fills it can land on. Surfaces and
@@ -1803,6 +1814,7 @@ pub fn high_contrast_theme(theme: Theme) -> Theme {
     let primary = theme.colors.text_primary;
     let c = &mut theme.colors;
     c.text_secondary = c.text_secondary.mix(primary, 0.45);
+    c.context_menu_danger = c.context_menu_danger.mix(primary, 0.45);
     c.text_faint = c.text_faint.mix(primary, 0.55);
     c.border = c.border.mix(primary, 0.35);
     c.hairline = c.hairline.mix(primary, 0.35);
@@ -2349,15 +2361,27 @@ mod tests {
     }
 
     #[test]
-    fn native_schemes_clear_aa_except_the_known_timestamp_pair() {
+    fn native_schemes_clear_aa_except_the_known_native_pairs() {
         for scheme in [Scheme::Dark, Scheme::Light] {
             let theme = Theme::for_scheme(scheme);
             let findings = audit_theme_contrast(theme);
-            assert_eq!(findings.len(), 24);
+            assert_eq!(findings.len(), 25);
             let failures = contrast_failures(theme);
-            assert_eq!(failures.len(), 1, "{scheme:?} failures: {failures:?}");
-            assert_eq!(failures[0].pair, "text_faint on bubble_out");
-            assert!(failures[0].ratio < CONTRAST_AA_TEXT);
+            // The faint timestamp pair fails in both schemes;
+            // the destructive context-menu text fails only on
+            // the dark menu ground and clears AA in light.
+            let expected: &[&str] = match scheme {
+                Scheme::Dark => {
+                    &["text_faint on bubble_out", "context_menu_danger on context_menu"]
+                }
+                Scheme::Light => &["text_faint on bubble_out"],
+            };
+            assert_eq!(
+                failures.iter().map(|f| f.pair).collect::<Vec<_>>(),
+                expected,
+                "{scheme:?} failures: {failures:?}"
+            );
+            assert!(failures.iter().all(|f| f.ratio < CONTRAST_AA_TEXT));
         }
         // The tightest native pairing is light faint text; pin
         // its headroom so a token drift is visible, not silent.
@@ -2430,6 +2454,7 @@ mod tests {
             assert_eq!(strong.colors.bg_panel, base.colors.bg_panel);
             assert_eq!(strong.colors.bubble_out, base.colors.bubble_out);
             assert_ne!(strong.colors.text_faint, base.colors.text_faint);
+            assert_ne!(strong.colors.context_menu_danger, base.colors.context_menu_danger);
             assert_ne!(strong.colors.border, base.colors.border);
             assert_eq!(strong.colors.selection.alpha, 160);
 

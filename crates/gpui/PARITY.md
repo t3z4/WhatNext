@@ -23924,3 +23924,25 @@ test, a real crash file through a real export, a real
 GPU window, and Windows and macOS all stand unproven.
 The parity map items stand unchecked; this lane claims
 no 1:1 surface.
+
+## Accessibility context-menu contrast lane
+
+Audit over base `a308e8ff`, `a11y.rs` only. The contrast
+audit claimed every text pairing the shell paints, but the
+destructive context-menu text was missing from it: the menu
+rows paint that ink on the context-menu ground, where the
+native dark table measures about 3.3:1, below the 4.5 AA
+text floor, while light clears it. The pairing now stands
+in the audit as a known native failure beside the faint
+timestamp pair, pinned per scheme by the test, so the
+native ink stays as measured and the shortfall stays
+visible instead of being edited around. The high-contrast
+strengthening steps that ink toward primary with the
+secondary text step, and the strengthened theme clears AA
+in both schemes. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test, clippy,
+check or capture by instruction, so the updated tests, the
+strengthened ink against a native context-menu capture, a
+real GPU window, and Windows and macOS all stand unproven.
+The parity map items stand unchecked; this lane claims no
+1:1 surface.
