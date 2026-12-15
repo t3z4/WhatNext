@@ -985,14 +985,14 @@ pub fn drain_link_inbox(slot_dir: &std::path::Path) -> Vec<String> {
         }
         let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
         if size > crate::platform::MAX_LINK_LEN as u64 {
-            files_left -= 1;
+            files_left = files_left.saturating_sub(1);
             let _ = std::fs::remove_file(&path);
             continue;
         }
         if (bytes_left as u64) < size {
             break;
         }
-        files_left -= 1;
+        files_left = files_left.saturating_sub(1);
         if let Ok(bytes) = std::fs::read(&path) {
             match String::from_utf8(bytes) {
                 Ok(text) => {
