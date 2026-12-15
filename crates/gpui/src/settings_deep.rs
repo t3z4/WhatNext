@@ -6368,7 +6368,12 @@ fn wallpaper_body<T: 'static>(
     };
     let mut children: Vec<AnyElement> = vec![preview];
     // Swatch grid: one tile per choice, check on the standing
-    // one, label under each tile.
+    // one, label under each tile. Five 72 pt tiles and their
+    // gaps fill the 440 pt panel exactly, so the grid wraps
+    // and each label ellipsizes inside its tile column: a
+    // wider localized label or a narrower column moves the
+    // last tile to the next line instead of clipping it off
+    // the page edge, the egui card row's no-floor rule.
     let tiles: Vec<AnyElement> = WallpaperChoice::ALL
         .iter()
         .enumerate()
@@ -6383,6 +6388,8 @@ fn wallpaper_body<T: 'static>(
             );
             let focused = stop_focused(props, &stop_id);
             div()
+                .w(px(72.0))
+                .flex_none()
                 .flex()
                 .flex_col()
                 .items_center()
@@ -6437,6 +6444,11 @@ fn wallpaper_body<T: 'static>(
                 )
                 .child(
                     div()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_center()
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(label(choice.label_key(), choice.label(), props.locale)),
@@ -6449,6 +6461,7 @@ fn wallpaper_body<T: 'static>(
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s3))
             .flex()
+            .flex_wrap()
             .gap(px(theme.spacing.s3))
             .children(tiles)
             .into_any_element(),
@@ -9774,7 +9787,16 @@ mod tests {
         assert_eq!(theme_dialog_width(1440.0), 320.0);
         assert_eq!(theme_dialog_width(320.0), 288.0);
         assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
+        // The wallpaper swatch grid wraps inside the panel
+        // and each label ellipsizes in its tile column, so
+        // no choice clips off the page edge.
         let src = include_str!(concat!("settings_deep", ".rs"));
+        let wall_start = src.find("fn wallpaper_body").expect("wallpaper body");
+        let wall_end =
+            wall_start + src[wall_start..].find("fn notifications_body").expect("notifications");
+        let wall = &src[wall_start..wall_end];
+        assert!(wall.contains(concat!("flex_", "wrap()")), "the swatch grid wraps");
+        assert!(wall.contains(concat!("trun", "cate()")), "swatch labels ellipsize");
         let start = src.find("fn chats_body").expect("chats body");
         let end = start + src[start..].find("fn spell_personal_editor").expect("spell editor");
         let body = &src[start..end];
