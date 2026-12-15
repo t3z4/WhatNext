@@ -25974,3 +25974,11 @@ picker now stands Stateful whole and
 both counters name their exact type.
 Still UNVERIFIED: no further build,
 test, clippy, check or capture ran.
+
+## Batch 16 model badge lane
+
+Home gap: the model unread badge sum
+now saturates, so wire-maximum counts
+cannot overflow the rail badge total.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
