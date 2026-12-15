@@ -494,7 +494,7 @@ impl Window {
     #[must_use]
     pub fn offset_bottom(&self, rendered_height: f64) -> f64 {
         let rest = self.total_height - self.offset_top - rendered_height;
-        if rest.is_finite() { rest.max(0.0) } else { 0.0 }
+        if rest.is_finite() { rest.clamp(0.0, 16_777_216.0) } else { 0.0 }
     }
 }
 
