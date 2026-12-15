@@ -4707,12 +4707,12 @@ impl DemoBackend {
                     MessageReceipt { kind: ReceiptKind::Sent, at_minutes: sent_at, actor: None },
                     MessageReceipt {
                         kind: ReceiptKind::Delivered,
-                        at_minutes: sent_at + 1,
+                        at_minutes: sent_at.saturating_add(1),
                         actor: None,
                     },
                     MessageReceipt {
                         kind: ReceiptKind::Read,
-                        at_minutes: sent_at + 2,
+                        at_minutes: sent_at.saturating_add(2),
                         actor: None,
                     },
                 ],
