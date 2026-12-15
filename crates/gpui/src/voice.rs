@@ -1311,6 +1311,9 @@ impl VoicePlayer {
         if state.pcm.is_empty() {
             return 1.0;
         }
+        if !state.pos.is_finite() {
+            return 0.0;
+        }
         (state.pos / state.pcm.len() as f64).clamp(0.0, 1.0) as f32
     }
 

@@ -26345,3 +26345,11 @@ the guarded seek fraction; it now
 rests silent.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 voice progress lane
+
+Voice gap: a non-finite playhead read
+as NaN progress beside the guarded
+sample; progress now rests at zero.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
