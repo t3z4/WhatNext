@@ -25186,3 +25186,13 @@ clippy, check or capture ran by instruction,
 and no numeric diff against the frozen
 reference stands, so the parity map
 primitives item stays unchecked.
+
+## Batch 9 settings lane
+
+Storage usage sums now saturate instead of
+wrapping or panicking on stray byte counts.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction, and no
+numeric diff against the frozen reference
+stands, so the parity map settings item
+stays unchecked.
