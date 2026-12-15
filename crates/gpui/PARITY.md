@@ -25962,3 +25962,15 @@ id multiplications raw beside the
 saturated conversation ids.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 16 compile proof repair lane
+
+First proof compile found three errors:
+the picker column mixed Div and
+Stateful<Div> branches, and two storage
+counters left their integer type
+ambiguous beside saturating_add. The
+picker now stands Stateful whole and
+both counters name their exact type.
+Still UNVERIFIED: no further build,
+test, clippy, check or capture ran.
