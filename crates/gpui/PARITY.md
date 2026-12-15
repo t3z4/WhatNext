@@ -26650,6 +26650,15 @@ stroke radius; both rest finite now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
 
+## Batch 21 media emoji cell lane
+
+Media gap: a stray pane width painted
+a negative or non-finite emoji cell
+beside the guarded picker geometry;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
+
 ## Batch 21 media sticker cell lane
 
 Media gap: a stray pane width painted
