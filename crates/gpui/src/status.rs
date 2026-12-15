@@ -195,6 +195,22 @@ pub const SEGMENT_H: f32 = 3.0;
 pub const SEGMENT_GAP: f32 = 4.0;
 /// Composer send FAB diameter.
 pub const SEND_FAB: f32 = 56.0;
+/// Staged-file chip top offset: just under the 64pt
+/// composer top bar, as the egui composer seats it.
+pub const STAGED_CHIP_TOP: f32 = 68.0;
+/// Staged-file chip height.
+pub const STAGED_CHIP_H: f32 = 32.0;
+
+/// The widest the staged-file chip may stand in a stage
+/// `width` wide: the chip insets 20pt from the left edge
+/// and keeps the same inset at the right, so a long file
+/// name ellipsizes inside the chip instead of pushing the
+/// remove action off the stage.
+#[must_use]
+pub fn staged_chip_max_w(width: f32) -> f32 {
+    (width - 40.0).max(0.0)
+}
+
 /// Share placeholder creation circle diameter.
 pub const SHARE_CIRCLE: f32 = 64.0;
 /// A status's lifetime: it leaves the feed 24 hours after
@@ -5599,6 +5615,7 @@ pub fn render_composer<T: 'static>(
         .child(composer_top_bar(props, cx, on_action));
     if media {
         root = root.child(composer_media_stage(props));
+        root = root.child(composer_staged_chip(props, cx, on_action));
         root = root.child(composer_caption(props, cx, on_action));
     } else {
         root = root.child(composer_text_field(props, cx, on_action));
@@ -5797,10 +5814,56 @@ fn composer_media_stage(props: &StatusProps<'_>) -> Div {
     stage
 }
 
+/// The staged file's chip over the media stage, under
+/// the top bar at the left like the egui composer seats
+/// it, never stacked over the caption pill: dark
+/// translucent, the name and size ellipsized inside the
+/// stage width, the remove action at its right end.
+fn composer_staged_chip<T: 'static>(
+    props: &StatusProps<'_>,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let Some(staged) = props.state.composer.as_ref().and_then(|c| c.staged.as_ref()) else {
+        return div();
+    };
+    div()
+        .absolute()
+        .top(px(STAGED_CHIP_TOP))
+        .left(px(theme.spacing.s5))
+        .max_w(px(staged_chip_max_w(props.width)))
+        .h(px(STAGED_CHIP_H))
+        .pl(px(theme.spacing.s3))
+        .pr(px(theme.spacing.s1))
+        .rounded(px(theme.radius.panel))
+        .bg(CAPTION_FILL.gpui())
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.caption))
+                .child(format!("{} · {}", staged.name, staged.size_label)),
+        )
+        .child(stage_button(
+            "status-composer-unstage",
+            Icon::X,
+            s("common.remove", props.locale).to_owned(),
+            STAGE_INK,
+            false,
+            StatusAction::RemoveStaged,
+            cx,
+            on_action,
+        ))
+}
+
 /// The caption pill over the media stage, above the
-/// bottom bar: dark translucent, centred text. The
-/// staged file's chip rides under the top bar at the
-/// left, with its remove action.
+/// bottom bar: dark translucent, centred text.
 fn composer_caption<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -5835,37 +5898,12 @@ fn composer_caption<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, StatusAction::FocusField(Field::ComposerCaption), cx);
         }));
-    let mut column =
-        div().flex().flex_col().items_center().gap(px(theme.spacing.s3)).pb(px(theme.spacing.s2));
-    if let Some(staged) = &composer.staged {
-        column = column.child(
-            div()
-                .h(px(32.0))
-                .pl(px(theme.spacing.s3))
-                .pr(px(theme.spacing.s1))
-                .rounded(px(theme.radius.panel))
-                .bg(CAPTION_FILL.gpui())
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.caption))
-                        .child(format!("{} · {}", staged.name, staged.size_label)),
-                )
-                .child(stage_button(
-                    "status-composer-unstage",
-                    Icon::X,
-                    s("common.remove", props.locale).to_owned(),
-                    STAGE_INK,
-                    false,
-                    StatusAction::RemoveStaged,
-                    cx,
-                    on_action,
-                )),
-        );
-    }
-    column.child(node.apply(pill))
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .pb(px(theme.spacing.s2))
+        .child(node.apply(pill))
 }
 
 /// The stage notice: the inline error pill, or the
@@ -6389,6 +6427,20 @@ mod tests {
             plain,
             "the preview wraps with the cycle"
         );
+    }
+
+    #[test]
+    fn staged_chip_stays_inside_the_stage_width() {
+        // The chip insets 20pt at each edge, so its widest
+        // stand is the stage width less both insets; a
+        // stage narrower than the insets clamps to zero
+        // rather than a negative width.
+        assert_eq!(staged_chip_max_w(440.0), 400.0);
+        assert_eq!(staged_chip_max_w(40.0), 0.0);
+        assert_eq!(staged_chip_max_w(0.0), 0.0);
+        // The chip seats just under the 64pt top bar.
+        assert_eq!(STAGED_CHIP_TOP, 68.0);
+        assert_eq!(STAGED_CHIP_H, 32.0);
     }
 
     #[test]
