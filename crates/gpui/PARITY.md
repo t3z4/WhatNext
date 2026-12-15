@@ -23422,3 +23422,40 @@ Still UNVERIFIED: this seam against a live
 account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked;
 this integration claims no 1:1 surface.
+
+## Queued log-out shared read legs
+
+The `&self` search, day, starred, broadcast and
+search-failure reads cannot poll, so a `LoggedOut`
+still queued on the event channel settles only at
+the next poll; the shell polls once per frame, so
+the window is one frame. No production fix was
+taken: the latch is a plain field read across the
+adapter, and making it settle inside a shared read
+would mean interior mutability through that whole
+surface for a one-frame window. One new test locks
+the boundary as it stands: while the log-out
+queues, every shared read answers the standing
+session whole, archive legs included, and the
+filed search failure stands; the next poll
+settles it whole, every read answers empty with
+no archive leg run, the failure clears and no
+minted id survives the reset. Each read point now
+carries a note stating the queued rule. The
+storage clear doc comment the pre-first-Connected
+lane left stacked on its neighbour moved back
+onto the logged-out storage test it describes,
+wording unchanged. Lane gate once on the Upstash
+box `polished-mosquito-23217` (folk-upstash-55)
+at `10f3b460` over base `0f86eb6d`, the applied
+tree matching the lane head: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit
+0, and `cargo test -p gpui-app --lib` over the
+queued shared read, search, starred and page,
+storage clear and stray broadcast filters 8
+passed and 0 failed, the new test among them,
+with 1277 filtered out. Still UNVERIFIED: this
+seam against a live account, a real GPU window,
+and Windows and macOS. The parity map items
+stand unchecked; this lane claims no 1:1 surface.
