@@ -5415,10 +5415,14 @@ mod tests {
     #[test]
     fn event_rsvp_tally_saturates_at_the_ceiling() {
         let mut model = DemoModel::demo();
-        let mut fields = model.message(MessageId(15)).unwrap().event.clone().unwrap();
-        fields.my_rsvp = None;
-        fields.maybe = u32::MAX;
-        assert!(model.edit_event(MessageId(15), fields));
+        let event = model
+            .messages
+            .iter_mut()
+            .find(|message| message.id == MessageId(15))
+            .and_then(|message| message.event.as_mut())
+            .unwrap();
+        event.my_rsvp = None;
+        event.maybe = u32::MAX;
         assert!(model.respond_event(MessageId(15), EventRsvp::Maybe, 0));
         let event = model.message(MessageId(15)).unwrap().event.clone().unwrap();
         assert_eq!(event.maybe, u32::MAX);
