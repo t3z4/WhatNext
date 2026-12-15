@@ -26512,3 +26512,12 @@ their guarded siblings; both rest
 finite now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 status cycle lane
+
+Status gap: a stale background or font
+index past its palette overflowed the
+cycle step beside the guarded menu
+steps; both now wrap from inside.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
