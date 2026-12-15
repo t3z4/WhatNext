@@ -25533,3 +25533,11 @@ the whole bar painting past its inset; they now
 scale down together to end on the inset.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 channels guest notice lane
+
+Channels gap: a stray non-finite pane width now
+stacks the guest notice, the safe shape, instead of
+painting it over the row beside it.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

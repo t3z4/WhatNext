@@ -1351,8 +1351,8 @@ pub fn admin_jid(input: &str) -> Option<String> {
 /// Whether the guest notice stacks instead of sitting on
 /// one row at this pane width (egui `guest_notice_stacks`).
 #[must_use]
-pub const fn guest_notice_stacks(pane_width: f32) -> bool {
-    pane_width < GUEST_NOTICE_STACK_BELOW
+pub fn guest_notice_stacks(pane_width: f32) -> bool {
+    !pane_width.is_finite() || pane_width < GUEST_NOTICE_STACK_BELOW
 }
 
 /// The followed rows a query leaves standing: title match
@@ -6971,5 +6971,17 @@ mod tests {
             assert_ne!(theme.colors.bubble_in, theme.colors.text_primary);
             assert_eq!(theme.layout.chat_list, WIDTH);
         }
+    }
+}
+
+#[cfg(test)]
+mod batch12_guest_notice_tests {
+    use super::*;
+
+    #[test]
+    fn stray_pane_width_stacks() {
+        assert!(guest_notice_stacks(f32::NAN));
+        assert!(guest_notice_stacks(100.0));
+        assert!(!guest_notice_stacks(999.0));
     }
 }
