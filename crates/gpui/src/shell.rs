@@ -32475,7 +32475,7 @@ impl Shell {
                     for (index, ms) in graph_frames.iter().enumerate() {
                         let at = point(
                             origin.x + px(step * index as f32),
-                            origin.y + px(height - (ms.min(50.0) / 50.0) * height),
+                            origin.y + px(height - ((if ms.is_finite() { ms.clamp(0.0, 50.0) } else { 0.0 }) / 50.0) * height),
                         );
                         if index == 0 {
                             line.move_to(at);
