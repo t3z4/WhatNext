@@ -26218,3 +26218,12 @@ the hover group table; it now rests
 on the nearest row group.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 composer point lane
+
+Composer gap: the pointer point offset
+summed line lengths and separators
+raw; it now saturates instead of
+overflowing beside the capped column.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
