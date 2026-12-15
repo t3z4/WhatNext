@@ -26904,3 +26904,12 @@ beside the guarded box size;
 they now rest unpainted.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 calls tile lane
+
+Calls gap: a stray tile measure
+stood an unbounded action tile
+beside the guarded tile edge;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

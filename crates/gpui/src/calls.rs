@@ -4233,6 +4233,7 @@ fn action_tile<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let tile = if tile.is_finite() { tile.clamp(0.0, 16_384.0) } else { 0.0 };
     let node = a11y::button(label.to_owned());
     let element = div()
         .id(id)
