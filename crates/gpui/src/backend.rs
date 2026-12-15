@@ -6038,7 +6038,7 @@ impl BackendPort for DemoBackend {
             // of replacing it, the live accounting.
             if let Some(mine) = &post.my_reaction {
                 match post.reactions.iter_mut().find(|(emoji, _)| emoji == mine) {
-                    Some((_, count)) => *count += 1,
+                    Some((_, count)) => *count = count.saturating_add(1),
                     None => post.reactions.push((mine.clone(), 1)),
                 }
             }

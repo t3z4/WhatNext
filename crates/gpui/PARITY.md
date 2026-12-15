@@ -25831,3 +25831,12 @@ instead of wrapping back onto ids
 already standing.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 channel reaction lane
+
+Channels gap: folding my reaction
+into the standing channel tally now
+saturates instead of overflowing a
+wire count at its ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
