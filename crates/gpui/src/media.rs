@@ -6611,8 +6611,15 @@ fn sticker_body<T: 'static>(
         };
         empty_state(theme, Icon::Sticker, title, body).into_any_element()
     } else {
-        let cell = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
-            / STICKER_COLS as f32;
+        // A stray pane width rests at an empty cell
+        // instead of painting a negative or non-finite grid.
+        let cell = if props.width.is_finite() {
+            ((props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
+                / STICKER_COLS as f32)
+                .clamp(0.0, 16_384.0)
+        } else {
+            0.0
+        };
         let rows: Vec<AnyElement> = visible
             .chunks(STICKER_COLS)
             .enumerate()
