@@ -1403,7 +1403,7 @@ pub fn plan_popups(
             continue;
         }
         match groups.iter_mut().find(|(rep, _)| rep.chat_id == req.chat_id) {
-            Some((_, count)) => *count += 1,
+            Some((_, count)) => *count = count.saturating_add(1),
             None => groups.push((req, 1)),
         }
     }
