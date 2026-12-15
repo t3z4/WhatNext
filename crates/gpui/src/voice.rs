@@ -778,7 +778,7 @@ fn levels_with_partial(cap: &Capture) -> Vec<f32> {
 /// sub-second note never sends as a 0:00 bubble.
 fn recorded_secs(samples: usize) -> u32 {
     let rate = TARGET_RATE as usize;
-    u32::try_from((samples + rate / 2) / rate).unwrap_or(u32::MAX).max(1)
+    u32::try_from(samples.saturating_add(rate / 2) / rate).unwrap_or(u32::MAX).max(1)
 }
 
 // ---------------------------------------------------------------------------
