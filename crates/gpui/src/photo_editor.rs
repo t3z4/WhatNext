@@ -1629,7 +1629,9 @@ const STICKER_ROW_H: f32 = 48.0;
 /// stage rectangle reads the same allocated heights
 /// the render paints, so paint and pointer agree.
 fn label_w(label: &str) -> f32 {
-    label.chars().count() as f32 * 8.0
+    // A stray huge label rests capped instead of
+    // widening the chrome without bound.
+    label.chars().count().min(2_048) as f32 * 8.0
 }
 
 /// One toolbar button's painted width: its label plus
