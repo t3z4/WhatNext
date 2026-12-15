@@ -1953,7 +1953,7 @@ fn brand_mark(dark: bool, size: f32) -> AnyElement {
 /// the egui `paint_qr_center` proportions (disc about 27
 /// percent of the code, mark about 21 percent).
 fn qr_center_geometry(side: f32) -> (f32, f32) {
-    let side = if side.is_finite() { side.max(0.0) } else { 0.0 };
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     (side * 0.27, side * 0.21)
 }
 
@@ -1997,6 +1997,9 @@ fn code_tiles(theme: Theme, tiles: [Option<char>; 8]) -> Div {
 /// The caller guarantees the gate; this paints what it is
 /// handed and nothing code-shaped otherwise.
 fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
+    // A stray slot side rests empty instead of painting
+    // a negative or non-finite code.
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let cell = side / matrix.width.max(1) as f32;
     let mut rows = div().flex().flex_col().size(px(side));
     for row in 0..matrix.width {
