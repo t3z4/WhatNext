@@ -26078,3 +26078,12 @@ non-finite point or extreme span cannot
 turn one stroke into an endless run.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 latex size lane
+
+Conversation gap: math typesetting now
+refuses a non-finite, empty or extreme
+em size before it reaches the layout
+dimension, falling back to raw source.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
