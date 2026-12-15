@@ -23666,3 +23666,31 @@ gate reran whole. Still UNVERIFIED: this seam against
 a live account, a real GPU window, and Windows and
 macOS. The parity map composer item stands
 unchecked; this lane claims no 1:1 surface.
+## Update staging refusal lane
+
+Audit over base `f97b6196`: the update worker already
+refused unverifiable releases typed and deleted a
+checksum-mismatched download, but two staging refusals
+left an unverified file standing in the updates folder
+while their wording said nothing was changed, and the
+`.part` file was created with a truncating open that
+follows a planted symlink, so a download could be
+written through it onto another file and the owner-only
+mode landed on that file too. The part file now stands
+fresh: any entry already at the path is removed and the
+file is created exclusively with its owner-only mode on
+Unix, a staged file that cannot be read for its
+checksum verdict is deleted like a mismatched one, and
+a failed rename into the staged name deletes the part
+remainder with the refusal. A verified staged installer
+and a verified binary whose swap failed still stand for
+their retry and manual recovery. Two new Unix tests lock
+the planted-symlink part creation beside the crashed
+remainder replacement, and the unreadable staged
+deletion beside the untouched running binary. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED: this
+lane ran no build, test, clippy, check or capture by
+instruction, so the new tests and the staging paths
+against a real release download, a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+items stand unchecked; this lane claims no 1:1 surface.
