@@ -22,6 +22,15 @@
 //! notes, Cancel and Create community), and the Join
 //! group dialog (one invite link field, the two-step
 //! preview-then-join primary button, the preview card).
+//! For admins the home also carries the parent group's
+//! settings in the native group-settings anatomy (approve
+//! new members, then who can send messages, edit group
+//! info, add members and share the invite link), backed
+//! by the caller's observed permission record; with no
+//! record observed the section states its unavailable
+//! line instead of painting a standing choice nobody
+//! read, and an unreported field checks no radio and
+//! shows the unknown mark in place of a switch.
 //!
 //! Discipline, following `calls`, `media`, `business` and
 //! `settings_deep`: pure state the caller entity owns
@@ -513,6 +522,63 @@ pub struct Community {
     /// Groups that could be linked in: my admin groups
     /// carrying no community of their own.
     pub link_candidates: Vec<GroupRow>,
+    /// The parent group's permission standings, once
+    /// the caller observed any of them. `None` paints
+    /// the settings section's unavailable line; a
+    /// standing record with an unreported field checks
+    /// no radio for it and never invents its switch.
+    pub permissions: Option<CommunityPermissions>,
+}
+
+/// The community parent group's permission standings
+/// as the settings section paints them, the group
+/// settings record whole: `None` per field is
+/// unreported and paints no standing choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CommunityPermissions {
+    /// Approve new members.
+    pub approval: Option<bool>,
+    /// Only admins can send messages.
+    pub announce: Option<bool>,
+    /// Only admins can edit group info.
+    pub locked: Option<bool>,
+    /// Only admins can add members.
+    pub member_add_admins_only: Option<bool>,
+    /// Only admins can share the invite link.
+    pub member_link_admins_only: Option<bool>,
+}
+
+impl CommunityPermissions {
+    /// Whether any standing was observed at all. A
+    /// record of pure unknowns is no record: the
+    /// section stands down behind its unavailable
+    /// line rather than offering blind writes.
+    #[must_use]
+    pub fn observed(&self) -> bool {
+        self.approval.is_some()
+            || self.announce.is_some()
+            || self.locked.is_some()
+            || self.member_add_admins_only.is_some()
+            || self.member_link_admins_only.is_some()
+    }
+}
+
+/// Which community permission a settings row writes.
+/// The value riding the action is the exact choice
+/// the row promised, never re-derived at write time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Permission {
+    /// Approve new members, on or off.
+    Approval,
+    /// Who can send messages, admins only or everyone.
+    Announce,
+    /// Who can edit group info, admins only or everyone.
+    Locked,
+    /// Who can add members, admins only or everyone.
+    MemberAddAdminsOnly,
+    /// Who can share the invite link, admins only or
+    /// everyone.
+    MemberLinkAdminsOnly,
 }
 
 impl std::fmt::Debug for Community {
@@ -999,6 +1065,9 @@ pub enum CommunitiesAction {
     AskExit,
     /// Confirmed: leave it.
     ExitCommunity,
+    /// A settings row's choice: write this permission
+    /// to exactly this value on the parent group.
+    SetPermission(Permission, bool),
 }
 
 /// Callback into the caller entity, one action per tap.
@@ -1480,6 +1549,7 @@ impl CommunitiesState {
             }
             A::PickCreatePhoto => self.create_pending,
             A::OpenChat(_)
+            | A::SetPermission(_, _)
             | A::RetryLoad
             | A::OpenExamples
             | A::FetchInvite
@@ -2715,6 +2785,7 @@ fn overview_snapshot(community: &Community) -> Community {
     slim.link_candidates.clear();
     slim.description = None;
     slim.invite_link = None;
+    slim.permissions = None;
     slim
 }
 
@@ -2764,6 +2835,12 @@ enum HomeItem {
     Exit,
     Invite {
         link: Option<String>,
+    },
+    /// The parent group's settings, admin only: the
+    /// observed record, or `None` for the unavailable
+    /// line in its place.
+    Settings {
+        permissions: Option<CommunityPermissions>,
     },
     ManageHead,
     NoCandidates,
@@ -2888,6 +2965,14 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
         // dock's; copy and reset act on the last reported
         // link.
         items.push(HomeItem::Invite { link: community.invite_link.clone() });
+        // Parent group settings in the native anatomy,
+        // backed by the observed record alone: an
+        // unobserved record stands the section down
+        // behind its unavailable line, never a checked
+        // radio or a switch painted from a default.
+        items.push(HomeItem::Settings {
+            permissions: community.permissions.filter(|record| record.observed()),
+        });
         // Group management behind the pinned Add group
         // bar: native reaches group adding from that
         // action, not from a section always on the page.
@@ -2971,6 +3056,217 @@ fn push_group_run(
             total,
         });
     }
+}
+
+/// The native switch, the info dock's construction:
+/// accent track when on, search-rung track when off,
+/// panel knob riding the active end.
+fn switch(theme: Theme, on: bool) -> Div {
+    div()
+        .w(px(40.0))
+        .h(px(22.0))
+        .rounded_full()
+        .px(px(theme.spacing.half))
+        .flex()
+        .items_center()
+        .when(on, |track| track.justify_end())
+        .bg(if on { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+        .child(
+            div().size(px(18.0)).rounded_full().bg(if on {
+                theme.colors.on_accent
+            } else {
+                theme.colors.text_secondary
+            }
+            .gpui()),
+        )
+}
+
+/// Radio ring for a permission choice, accent-filled
+/// with a panel dot when selected, the info dock's
+/// construction.
+fn radio(theme: Theme, selected: bool) -> Div {
+    div()
+        .size(px(20.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if selected { theme.colors.accent } else { theme.colors.text_faint }.gpui())
+        .bg(if selected { theme.colors.accent } else { theme.colors.bg_panel }.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(selected, |ring| {
+            ring.child(div().size(px(8.0)).rounded_full().bg(theme.colors.on_accent.gpui()))
+        })
+}
+
+/// One admins-only permission choice block: the native
+/// title over Everyone and Only admins radios. An
+/// unreported standing checks neither radio; either
+/// tap writes exactly the choice it names.
+#[allow(clippy::too_many_arguments)]
+fn permission_radios<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    id: &'static str,
+    title_key: &'static str,
+    permission: Permission,
+    current: Option<bool>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: CommunitiesHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let title = s(title_key, locale).to_owned();
+    let mut block = div().flex().flex_col().child(section_label(theme, title.clone()));
+    for (index, (label_key, admins_only)) in
+        [("profile.everyone", false), ("profile.only_admins", true)].into_iter().enumerate()
+    {
+        let label = s(label_key, locale).to_owned();
+        let selected = current == Some(admins_only);
+        let node = a11y::radio(format!("{title}: {label}"), selected, index + 1, 2);
+        block = block.child(
+            node.apply(
+                div()
+                    .id((id, index))
+                    .min_h(px(40.0))
+                    .px(px(theme.spacing.s4))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .child(radio(theme, selected))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
+                            .text_size(px(theme.type_scale.body))
+                            .text_color(colors.text_primary.gpui())
+                            .child(label),
+                    )
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        CommunitiesAction::SetPermission(permission, admins_only),
+                        false,
+                    )),
+            ),
+        );
+    }
+    block
+}
+
+/// The parent group's settings section, admin only:
+/// approve new members, then the four who-can choices,
+/// the native group settings order. No observed record
+/// paints the unavailable line alone; an unreported
+/// approval reads the unknown mark with no switch to
+/// flip from a standing nobody read.
+fn settings_section<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    permissions: Option<CommunityPermissions>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: CommunitiesHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, s("profile.group_settings", locale).to_owned()));
+    let Some(permissions) = permissions else {
+        return body.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(s("profile.group_settings_empty", locale).to_owned()),
+        );
+    };
+    let approval_label = s("profile.approve_members", locale).to_owned();
+    let approval_row = div()
+        .id("communities-settings-approval")
+        .min_h(px(ROW_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.text_primary.gpui())
+                .child(approval_label.clone()),
+        );
+    body = body.child(match permissions.approval {
+        Some(on) => {
+            let node = a11y::switch(approval_label, on);
+            node.apply(
+                approval_row
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .child(switch(theme, on))
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        CommunitiesAction::SetPermission(Permission::Approval, !on),
+                        false,
+                    )),
+            )
+            .into_any_element()
+        }
+        // Unreported: the unknown mark stands where the
+        // switch would, and the row answers no tap.
+        None => approval_row
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(colors.text_faint.gpui())
+                    .child("-"),
+            )
+            .into_any_element(),
+    });
+    for (id, title_key, permission, current) in [
+        (
+            "communities-settings-announce",
+            "profile.send_messages_permission",
+            Permission::Announce,
+            permissions.announce,
+        ),
+        (
+            "communities-settings-locked",
+            "profile.edit_group_info_permission",
+            Permission::Locked,
+            permissions.locked,
+        ),
+        (
+            "communities-settings-add",
+            "profile.add_members_permission",
+            Permission::MemberAddAdminsOnly,
+            permissions.member_add_admins_only,
+        ),
+        (
+            "communities-settings-link",
+            "profile.share_link_permission",
+            Permission::MemberLinkAdminsOnly,
+            permissions.member_link_admins_only,
+        ),
+    ] {
+        body = body.child(permission_radios(
+            theme, locale, id, title_key, permission, current, weak, on_action,
+        ));
+    }
+    body
 }
 
 fn home_item<T: 'static>(
@@ -3239,6 +3535,9 @@ fn home_item<T: 'static>(
             };
             body.into_any_element()
         }
+        HomeItem::Settings { permissions } => {
+            settings_section(theme, locale, *permissions, weak, on_action).into_any_element()
+        }
         HomeItem::ManageHead => div()
             .flex()
             .flex_col()
@@ -3363,6 +3662,7 @@ fn home_body<T: 'static>(
             props.state.link_picker_open,
             community.description.as_deref(),
             community.invite_link.is_some(),
+            community.permissions,
             community
                 .groups
                 .iter()
@@ -4432,6 +4732,7 @@ mod tests {
             own_admin: false,
             invite_link: None,
             link_candidates: Vec::new(),
+            permissions: None,
         }
     }
 
@@ -5246,17 +5547,19 @@ mod tests {
                 HomeItem::AndMore(_) => "and-more",
                 HomeItem::Exit => "exit",
                 HomeItem::Invite { .. } => "invite",
+                HomeItem::Settings { .. } => "settings",
                 HomeItem::ManageHead => "manage",
                 HomeItem::NoCandidates => "no-candidates",
                 HomeItem::SubgroupForm { .. } => "subgroup-form",
                 HomeItem::Danger => "danger",
             })
             .collect();
-        // Admin order, the egui home: joined groups with
-        // kebabs (archived included), members, invite,
-        // manage with the link candidate, subgroup form,
-        // danger, then the joinable groups. No exit-only
-        // row stands in for management.
+        // Admin order: joined groups with kebabs
+        // (archived included), members, invite, the
+        // parent group settings, manage with the link
+        // candidate, subgroup form, danger, then the
+        // joinable groups. No exit-only row stands in
+        // for management.
         assert_eq!(
             kinds,
             [
@@ -5271,6 +5574,7 @@ mod tests {
                 "section",
                 "member-admin-view",
                 "invite",
+                "settings",
                 "manage",
                 "group-link-pill",
                 "subgroup-form",
@@ -5295,14 +5599,15 @@ mod tests {
         unique.dedup();
         assert_eq!(kebab_ids.len(), unique.len());
 
-        // A plain member gets no invite, manage or danger
-        // section; the exit row stands instead.
+        // A plain member gets no invite, settings, manage
+        // or danger section; the exit row stands instead.
         let member = community();
         let props = CommunitiesProps { communities: std::slice::from_ref(&member), ..props };
         let kinds: Vec<&str> = home_items(&props, &member)
             .iter()
             .filter_map(|item| match item {
                 HomeItem::Invite { .. } => Some("invite"),
+                HomeItem::Settings { .. } => Some("settings"),
                 HomeItem::ManageHead => Some("manage"),
                 HomeItem::Danger => Some("danger"),
                 HomeItem::Exit => Some("exit"),
@@ -5310,6 +5615,57 @@ mod tests {
             })
             .collect();
         assert_eq!(kinds, ["exit"]);
+    }
+
+    #[test]
+    fn settings_section_waits_for_an_observed_record() {
+        // No record, and a record of pure unknowns, both
+        // stand the section down: the item carries no
+        // permissions, so the unavailable line paints in
+        // place of any standing choice. One observed
+        // field stands the whole record up, its
+        // unreported neighbours still unknown.
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let settings_of = |community: &Community| {
+            let props = CommunitiesProps {
+                theme: Theme::dark(),
+                locale: Locale::En,
+                state: &state,
+                communities: std::slice::from_ref(community),
+                load: &load,
+                own_addresses: &[],
+                live_mode: true,
+                create_photo: None,
+            };
+            home_items(&props, community).into_iter().find_map(|item| match item {
+                HomeItem::Settings { permissions } => Some(permissions),
+                _ => None,
+            })
+        };
+        let mut admin = community();
+        admin.own_admin = true;
+        assert_eq!(settings_of(&admin), Some(None), "no record, unavailable line");
+        admin.permissions = Some(CommunityPermissions::default());
+        assert_eq!(settings_of(&admin), Some(None), "pure unknowns, unavailable line");
+        let record = CommunityPermissions { announce: Some(true), ..Default::default() };
+        admin.permissions = Some(record);
+        assert_eq!(settings_of(&admin), Some(Some(record)));
+        assert!(!CommunityPermissions::default().observed());
+        assert!(record.observed());
+        // A plain member never reaches the section, even
+        // with a record standing.
+        let mut member = community();
+        member.permissions = Some(record);
+        assert_eq!(settings_of(&member), None);
+        // A settings choice is the caller's to run, with
+        // the exact value the row promised.
+        let mut state = CommunitiesState::default();
+        assert!(!state.apply(CommunitiesAction::SetPermission(Permission::Announce, true)));
+        assert!(!state.apply(CommunitiesAction::SetPermission(Permission::Approval, false)));
+        // The overview snapshot drops the record with the
+        // rest of the home-only data.
+        assert_eq!(overview_snapshot(&admin).permissions, None);
     }
 
     #[test]

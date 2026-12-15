@@ -24545,3 +24545,49 @@ privacy writes, and Windows and macOS all stand
 unproven. The parity map status privacy and mute
 items stand unchecked; this lane claims no 1:1
 surface.
+
+## Community permissions and settings lane
+
+Audit over base `abffa7fa` against the settled egui
+community home and the native group settings anatomy
+the info dock already paints. The community home
+carried members, invite, group management and
+deactivation for admins, but no permissions or
+settings surface at all: approving new members and
+the who-can choices for the parent group were only
+reachable by opening the announcement chat and its
+group settings page. The home now carries that
+section for admins in the native order (approve new
+members, then who can send messages, edit group
+info, add members and share the invite link, each
+Everyone against Only admins), reusing the standing
+catalog wording and the info dock switch and radio
+construction, with no new surface wording. The
+record is the parent group's observed permission
+standings, read by the shell off the announcement
+chat's group record and asked for beside the home
+structure fetch; a choice writes through the same
+backend port the group settings page writes, with
+exactly the value the row promised, and a community
+with no parent chat standing refuses honestly
+instead of writing blind.
+
+Honest unavailable, the status privacy rule: with
+no permission standing observed (the demo
+announcement has no parent chat record, a live
+record has not landed) the section paints the
+group settings unavailable line alone, no checked
+radio and no switch painted from a default, and no
+blind write is offered. A standing record with an
+unreported field checks neither radio for it, and
+an unreported approval reads the unknown mark with
+no switch to flip. Plain members never reach the
+section. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+tests, the section against a same framing native
+capture in light and dark, a real GPU window, the
+live wire behind each permission write, and Windows
+and macOS all stand unproven. The parity map
+communities item stands unchecked; this lane claims
+no 1:1 surface.
