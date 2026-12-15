@@ -1851,9 +1851,20 @@ fn identity_weak<T: 'static>(
                     )))
                 }),
         )
+        // The subtitle line under the name, centred in
+        // the secondary tone, ellipsizing on one line
+        // inside the drawer like the name above it and
+        // the username line below: a long group member
+        // summary never wraps over the action circles
+        // or paints past the drawer edges.
         .when(!chat.subtitle.is_empty(), |block| {
             block.child(
                 div()
+                    .max_w_full()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
                     .text_color(theme.colors.text_secondary.gpui())
                     .text_size(px(theme.type_scale.body2))
                     .child(chat.subtitle.clone()),
@@ -4868,6 +4879,30 @@ mod tests {
         assert!(
             compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
             "the title seat carries the one-line ellipsis pattern whole"
+        );
+    }
+
+    #[test]
+    fn identity_subtitle_ellipsizes_on_one_line() {
+        // A long group member summary under the name
+        // never wraps over the action circles: the
+        // subtitle seat carries the same one-line
+        // ellipsis pattern as the title seat, capped
+        // at the drawer width.
+        let source = include_str!(concat!("info_dock", ".rs"));
+        let identity = source
+            .split("fn identity_weak<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn action_circle_weak").next())
+            .expect("the identity block stands in this file");
+        let compact: String = identity.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(
+                ".max_w_full().min_w(px(0.0)).overflow_hidden().truncate()\
+                 .whitespace_nowrap().text_color(theme.colors.text_secondary.gpui())\
+                 .text_size(px(theme.type_scale.body2)).child(chat.subtitle.clone())"
+            ),
+            "the subtitle seat carries the one-line ellipsis pattern whole"
         );
     }
 
