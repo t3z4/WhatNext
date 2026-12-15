@@ -25166,3 +25166,13 @@ test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map
 video item stays unchecked.
+
+## Batch 9 checkpoint repair lane
+
+The second review found two rests too blunt:
+a finite but extreme page quotient could still
+saturate the step, and a long status ring
+swept nothing where a shrinking gap keeps
+each segment paintable. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction.
