@@ -109,7 +109,13 @@
 //! header over the identity, voice / video / message
 //! actions, then that peer's entries newest first, or
 //! the honest no-calls line when the peer has none.
-//! That page is UNVERIFIED against a native frame.
+//! That page is UNVERIFIED against a native frame. The
+//! in-call discs carry no hover text yet (the egui stage
+//! paints the label on hover); their labels stand in the
+//! a11y nodes alone until a tooltip seat exists, and no
+//! screen-share or switch-camera disc is drawn, because
+//! no backend send stands behind either: an unavailable
+//! control is absent, never a disc that eats its tap.
 
 use std::time::{Duration, Instant};
 
@@ -146,6 +152,23 @@ pub const FAVORITES_COLLAPSED: usize = 3;
 pub const FAVORITE_CALL_KINDS: [CallKind; 2] = [CallKind::Video, CallKind::Voice];
 /// In-call control disc diameter (egui `CALL_DISC`).
 pub const DISC: f32 = 56.0;
+/// Reaction disc diameter as painted (the egui reaction
+/// seat); its hit seat keeps the 40pt floor below.
+pub const REACTION_DISC: f32 = 36.0;
+/// Reaction hit seat: the house touch-target floor,
+/// wider than the painted disc it centers.
+pub const REACTION_SEAT: f32 = 40.0;
+/// Hover groups for the six reaction seats, one per
+/// reaction, so the wash paints the disc inside the seat
+/// the pointer stands on and never its square corners.
+const REACTION_GROUPS: [&str; 6] = [
+    "calls-reaction-0",
+    "calls-reaction-1",
+    "calls-reaction-2",
+    "calls-reaction-3",
+    "calls-reaction-4",
+    "calls-reaction-5",
+];
 /// Stage identity avatar diameter (egui
 /// `STAGE_AVATAR_RADIUS` doubled).
 pub const STAGE_AVATAR: f32 = 96.0;
@@ -1493,7 +1516,23 @@ impl ActiveCall {
     /// state cannot perform is not drawn, and a tap that
     /// races a phase change is eaten here).
     pub fn flip_control(&mut self, kind: ControlKind) -> Option<bool> {
-        if !matches!(self.phase, CallPhase::Connecting | CallPhase::Active) {
+        // The discs stand from the outgoing ring on, the
+        // native stage: mute, speaker and camera answer
+        // while the peer still rings, so the flip must too,
+        // or a drawn disc eats its tap in silence. The hand
+        // disc stands only on the group row (connecting or
+        // active), and its guard matches its drawing. While
+        // an accept, decline or end send stands latched,
+        // every disc rests, the pending row's rule.
+        let drawn = match kind {
+            ControlKind::Hand => {
+                self.shape.group && matches!(self.phase, CallPhase::Connecting | CallPhase::Active)
+            }
+            _ => {
+                matches!(self.phase, CallPhase::Ringing | CallPhase::Connecting | CallPhase::Active)
+            }
+        };
+        if self.action_pending || !drawn {
             return None;
         }
         let (current, queue) = match kind {
@@ -1624,7 +1663,7 @@ impl ActiveCall {
     /// to send (`None` inside clears), or `None` outside
     /// when the phase cannot perform it.
     pub fn send_reaction(&mut self, emoji: &str) -> Option<Option<String>> {
-        if self.phase != CallPhase::Active {
+        if self.action_pending || self.phase != CallPhase::Active {
             return None;
         }
         let next =
@@ -2619,8 +2658,21 @@ impl CallsState {
                 false
             }
             CallsAction::OpenInvitePicker => {
-                self.invite_search.clear();
-                self.sheet = Sheet::InvitePicker;
+                // The add-people disc stands only on the
+                // group row, connecting or active, and rests
+                // while an accept, decline or end send is
+                // latched; a tap outside that drawing is
+                // eaten, never a sheet over a ringing or
+                // ending stage.
+                let drawn = self.active.as_ref().is_some_and(|call| {
+                    call.shape.group
+                        && !call.action_pending
+                        && matches!(call.phase, CallPhase::Connecting | CallPhase::Active)
+                });
+                if drawn {
+                    self.invite_search.clear();
+                    self.sheet = Sheet::InvitePicker;
+                }
                 true
             }
             CallsAction::AskClearPeerHistory => {
@@ -6582,8 +6634,11 @@ fn waiting_room<T: 'static>(
     ))
 }
 
-/// The reaction row, Active only: six discs, mine ringed
-/// in the accent. Tapping mine again clears it.
+/// The reaction row, Active only: six painted 36pt discs
+/// centered in contiguous 40pt hit seats, mine ringed in
+/// the accent. Tapping mine again clears it. While an
+/// accept, decline or end send stands latched the row
+/// rests dimmed with the discs below it.
 fn stage_reactions<T: 'static>(
     props: &CallsProps<'_>,
     call: &ActiveCall,
@@ -6595,35 +6650,53 @@ fn stage_reactions<T: 'static>(
     if call.phase != CallPhase::Active {
         return div();
     }
-    div()
-        .pt(px(theme.spacing.s4))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(theme.spacing.s1))
-        .children(REACTIONS.into_iter().enumerate().map(|(i, emoji)| {
+    let pending = call.action_pending;
+    div().pt(px(theme.spacing.s4)).flex().items_center().justify_center().children(
+        REACTIONS.into_iter().enumerate().map(|(i, emoji)| {
             let mine = call.my_reaction.as_deref() == Some(emoji);
-            let node = a11y::toggle_button(emoji.to_owned(), mine);
-            let disc = div()
-                .id(("calls-reaction", i))
-                .size(px(40.0))
+            let node = a11y::toggle_button(emoji.to_owned(), mine).with_disabled(pending);
+            // The painted disc dims toward the stage ground
+            // while pending, the control discs' rule; the
+            // seat itself never paints.
+            let wash = if pending {
+                colors.ground_step(0.045, 1.0).mix(colors.bg_app, 0.45)
+            } else {
+                colors.ground_step(0.045, 1.0)
+            };
+            let mut painted = div()
+                .size(px(REACTION_DISC))
+                .flex_none()
                 .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .cursor_pointer()
                 .when(mine, |disc| {
-                    disc.bg(colors.ground_step(0.045, 1.0).gpui())
-                        .border_1()
-                        .border_color(colors.accent.gpui())
+                    disc.bg(wash.gpui()).border_1().border_color(colors.accent.gpui())
                 })
-                .hover(|style| style.bg(colors.ground_step(0.045, 1.0).gpui()))
-                .child(div().text_size(px(theme.type_scale.heading)).child(emoji))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, CallsAction::SendReaction(emoji.to_owned()), cx);
-                }));
-            node.apply(disc)
-        }))
+                .child(div().text_size(px(theme.type_scale.heading)).child(emoji));
+            if !pending {
+                painted =
+                    painted.group_hover(REACTION_GROUPS[i], move |style| style.bg(wash.gpui()));
+            }
+            let mut seat = div()
+                .id(("calls-reaction", i))
+                .group(REACTION_GROUPS[i])
+                .size(px(REACTION_SEAT))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(painted);
+            if !pending {
+                seat = seat.cursor_pointer().on_click(cx.listener(
+                    move |this, _event, _window, cx| {
+                        on_action(this, CallsAction::SendReaction(emoji.to_owned()), cx);
+                    },
+                ));
+            }
+            node.apply(seat)
+        }),
+    )
 }
 
 /// One control disc before rendering.
@@ -6766,9 +6839,26 @@ fn stage_discs<T: 'static>(
     rows
 }
 
+/// The gap between control discs for `count` discs in
+/// `available` points: the egui disc row spreads its discs
+/// across the stage column with the gap clamped to
+/// 12..32, so a wide stage breathes and a narrow one
+/// tightens instead of wrapping a disc onto a second line
+/// native never paints.
+#[must_use]
+pub fn disc_gap(available: f32, count: usize) -> f32 {
+    if count < 2 {
+        return 0.0;
+    }
+    let n = count as f32;
+    ((available - n * DISC) / (n - 1.0)).clamp(12.0, 32.0)
+}
+
 /// One row of unlabeled discs. Pending dims the row and
-/// eats its taps; the label lives in the a11y node and
-/// the tooltip the shell hangs off it.
+/// eats its taps; the label lives in the a11y node. No
+/// hover text stands behind it yet, unlike the egui
+/// stage's hover label: that gap is stated, not papered
+/// over with a painted caption native does not carry.
 fn disc_row<T: 'static>(
     props: &CallsProps<'_>,
     discs: Vec<Disc>,
@@ -6777,13 +6867,13 @@ fn disc_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    let gap = disc_gap(props.width - 2.0 * theme.spacing.s4, discs.len());
     div()
         .w_full()
         .flex()
-        .flex_wrap()
         .items_center()
         .justify_center()
-        .gap(px(theme.spacing.s5))
+        .gap(px(gap))
         .children(discs.into_iter().map(|disc| control_disc(props, disc, pending, cx, on_action)))
 }
 
@@ -7585,6 +7675,50 @@ mod tests {
         assert!(state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
         assert!(!state.apply(CallsAction::AcceptCall));
         assert!(state.apply(CallsAction::EndCall), "pending accept eats end");
+    }
+
+    #[test]
+    fn ringing_discs_answer_and_the_pending_latch_rests_every_control() {
+        let mut state = CallsState::new();
+        let mut call = ActiveCall::fresh(
+            "1",
+            "a",
+            "Emma",
+            CallKind::Voice,
+            CallShape { outgoing: true, group: false, link: false },
+            100,
+        );
+        // The outgoing ring draws mute, speaker and camera;
+        // each flip must answer there, never eat its tap.
+        assert_eq!(call.phase, CallPhase::Ringing);
+        state.active = Some(call);
+        for kind in [ControlKind::Mute, ControlKind::Speaker, ControlKind::Camera] {
+            assert!(!state.apply(CallsAction::ToggleControl(kind)), "{kind:?} answers ringing");
+        }
+        // The hand disc is not drawn on a 1:1 ring.
+        assert!(state.apply(CallsAction::ToggleControl(ControlKind::Hand)));
+        assert!(state.apply(CallsAction::OpenInvitePicker));
+        assert_eq!(state.sheet, Sheet::None, "no invite sheet over a 1:1 ring");
+        // Once the end send latches, flips and reactions
+        // rest with the dimmed discs.
+        let call = state.active.as_mut().unwrap();
+        call.phase = CallPhase::Active;
+        call.action_pending = true;
+        assert!(state.apply(CallsAction::ToggleControl(ControlKind::Mute)));
+        assert!(state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
+        assert!(state.active.as_ref().unwrap().my_reaction.is_none());
+    }
+
+    #[test]
+    fn disc_gap_spreads_and_clamps_like_the_native_row() {
+        assert_eq!(disc_gap(720.0, 1), 0.0);
+        assert_eq!(disc_gap(720.0, 4), 32.0, "a wide stage caps the gap");
+        assert_eq!(disc_gap(280.0, 4), 12.0, "a narrow stage floors the gap");
+        // Four discs in 320 points: (320 - 224) / 3 = 32,
+        // the cap; in 260 points the spread is exact.
+        assert_eq!(disc_gap(260.0, 4), 12.0);
+        assert!((disc_gap(290.0, 4) - 22.0).abs() < f32::EPSILON);
+        assert!(REACTION_DISC < REACTION_SEAT, "the seat keeps the hit floor");
     }
 
     #[test]

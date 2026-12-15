@@ -24603,3 +24603,88 @@ window, the live wire behind create and admin
 writes, and Windows and macOS all stand unproven.
 The parity map create channel and admin item stands
 unchecked; this lane claims no 1:1 surface.
+## Archive settings lane
+
+Audit over base `abffa7fa` against the settled egui
+ruling (`crates/app/src/settings/chats.rs`): keep
+chats archived paints no switch in Chat settings or
+the Archived panel, because its home is Settings >
+Chats on the phone; the persisted value loads,
+applies on an incoming message in the live and demo
+paths, and folds back unchanged. Two gaps stood
+against that ruling. The deep settings state still
+flipped the carried value on a stray
+`Toggle(KeepChatsArchived)` action no row emits, and
+the shell would have persisted that flip, settling a
+choice no surface offered and desyncing it from the
+phone; the toggle now joins the backup switches in
+the honest gate, settles nothing, and the shell
+answers with its unavailable line. And both Archived
+explainers (the chat-list destination and the search
+Archived page) always claimed chats stay archived
+when new messages are received, even while the
+standing value moves them back to the chat list.
+Both now paint the line for the standing value
+through one i18n helper, the shell and the shot
+fixtures pass the model value into `SearchProps`
+(whose default stands at the seeded on value, so an
+unsupplied choice never paints the move-back line),
+and both lines still name the phone home. The
+move-back line is one new GPUI-only key in both
+locales (`chats.archived_explainer_unarchive`); the
+tables recount at 1840 central plus 234 module keys,
+2074 in all (592 GPUI-only), value hash
+0xb9ece9be2e5b701c, recomputed from the tables
+themselves. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by
+instruction, so the new tests, the explainer in
+both states against a same framing native capture
+in light and dark, a real GPU window, the live
+incoming-message rule, and Windows and macOS all
+stand unproven. The parity map archive items stand
+unchecked; this lane claims no 1:1 surface.
+## Community permissions and settings lane
+
+Audit over base `abffa7fa` against the settled egui
+community home and the native group settings anatomy
+the info dock already paints. The community home
+carried members, invite, group management and
+deactivation for admins, but no permissions or
+settings surface at all: approving new members and
+the who-can choices for the parent group were only
+reachable by opening the announcement chat and its
+group settings page. The home now carries that
+section for admins in the native order (approve new
+members, then who can send messages, edit group
+info, add members and share the invite link, each
+Everyone against Only admins), reusing the standing
+catalog wording and the info dock switch and radio
+construction, with no new surface wording. The
+record is the parent group's observed permission
+standings, read by the shell off the announcement
+chat's group record and asked for beside the home
+structure fetch; a choice writes through the same
+backend port the group settings page writes, with
+exactly the value the row promised, and a community
+with no parent chat standing refuses honestly
+instead of writing blind.
+
+Honest unavailable, the status privacy rule: with
+no permission standing observed (the demo
+announcement has no parent chat record, a live
+record has not landed) the section paints the
+group settings unavailable line alone, no checked
+radio and no switch painted from a default, and no
+blind write is offered. A standing record with an
+unreported field checks neither radio for it, and
+an unreported approval reads the unknown mark with
+no switch to flip. Plain members never reach the
+section. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+tests, the section against a same framing native
+capture in light and dark, a real GPU window, the
+live wire behind each permission write, and Windows
+and macOS all stand unproven. The parity map
+communities item stands unchecked; this lane claims
+no 1:1 surface.

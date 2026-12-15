@@ -651,7 +651,11 @@ pub fn render_localized<T: 'static>(
         ));
     }
     if archived {
-        panel = panel.child(archived_explainer(theme, locale));
+        panel = panel.child(archived_explainer(
+            theme,
+            locale,
+            model.settings.keep_chats_archived,
+        ));
     } else {
         panel = panel
             .child(search_pill(theme, model.search_query(), locale, focused_stop, cx, on_action))
@@ -1326,13 +1330,20 @@ fn archived_entry<T: 'static>(
         }))
 }
 
-fn archived_explainer(theme: Theme, locale: Locale) -> Div {
+/// The Archived destination explainer, the native panel's
+/// whole header note. No keep-chats-archived switch stands
+/// here or in Chat settings (its home is Settings > Chats
+/// on the phone, the egui ruling), so the line names the
+/// behavior the standing persisted value drives: kept on,
+/// chats stay archived on a new message; off, they move
+/// back to the chat list.
+fn archived_explainer(theme: Theme, locale: Locale, keep_chats_archived: bool) -> Div {
     div()
         .py(px(theme.spacing.s1))
         .text_size(px(theme.type_scale.caption))
         .line_height(px(theme.type_scale.leading_caption))
         .text_color(theme.colors.text_secondary.gpui())
-        .child(i18n::t("chats.archived_explainer", locale))
+        .child(i18n::archived_explainer(keep_chats_archived, locale))
 }
 
 // ----------------------------------------------------------------

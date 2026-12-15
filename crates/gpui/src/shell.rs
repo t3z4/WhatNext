@@ -17174,6 +17174,22 @@ impl Shell {
                         })
                         .collect(),
                     own_admin: community.own_admin,
+                    // The parent group's observed
+                    // permission record, read off the
+                    // announcement chat's group record;
+                    // no announcement chat or no record
+                    // observed yet keeps the settings
+                    // section on its unavailable line.
+                    permissions: community
+                        .announcement_chat
+                        .and_then(|chat_id| self.backend.group_info(chat_id))
+                        .map(|info| communities::CommunityPermissions {
+                            approval: info.permissions.approval,
+                            announce: info.permissions.announce,
+                            locked: info.permissions.locked,
+                            member_add_admins_only: info.permissions.member_add_admins_only,
+                            member_link_admins_only: info.permissions.member_link_admins_only,
+                        }),
                     invite_link: community.invite_link.clone(),
                     link_candidates: community
                         .link_candidates
@@ -17284,6 +17300,18 @@ impl Shell {
                 // The home's structure fetch, once per
                 // community per session behind the port.
                 let _ = self.backend.request_community_details(community_id);
+                // The settings section reads the parent
+                // group's permission record; ask for it
+                // beside the structure fetch.
+                if let Some(chat_id) = self
+                    .backend
+                    .communities()
+                    .iter()
+                    .find(|community| community.id == community_id)
+                    .and_then(|community| community.announcement_chat)
+                {
+                    let _ = self.backend.request_group_info(chat_id);
+                }
                 self.drain_backend_events();
             }
         }
@@ -17439,6 +17467,51 @@ impl Shell {
                     self.dispatch_community(result, cx);
                 } else {
                     cx.notify();
+                }
+            }
+            CommunitiesAction::SetPermission(permission, value) => {
+                // The write lands on the parent group,
+                // the announcement chat, with exactly the
+                // value the row promised; no parent chat
+                // standing refuses honestly instead of
+                // writing blind.
+                let parent = self.open_community_id().and_then(|id| {
+                    self.backend
+                        .communities()
+                        .iter()
+                        .find(|community| community.id == id)
+                        .and_then(|community| community.announcement_chat)
+                });
+                match parent {
+                    Some(chat_id) => {
+                        let result = match permission {
+                            communities::Permission::Approval => {
+                                self.backend.set_group_approval(chat_id, value)
+                            }
+                            communities::Permission::Announce => {
+                                self.backend.set_group_announce(chat_id, value)
+                            }
+                            communities::Permission::Locked => {
+                                self.backend.set_group_locked(chat_id, value)
+                            }
+                            communities::Permission::MemberAddAdminsOnly => {
+                                self.backend.set_group_permission(
+                                    chat_id,
+                                    crate::backend::GroupPermission::MemberAddAdminsOnly,
+                                    value,
+                                )
+                            }
+                            communities::Permission::MemberLinkAdminsOnly => {
+                                self.backend.set_group_permission(
+                                    chat_id,
+                                    crate::backend::GroupPermission::MemberLinkAdminsOnly,
+                                    value,
+                                )
+                            }
+                        };
+                        self.dispatch_community(result, cx);
+                    }
+                    None => self.unavailable("shell.action_community", cx),
                 }
             }
             CommunitiesAction::CopyInvite(link) => {
@@ -18088,6 +18161,7 @@ impl Shell {
                 }
                 _ => search::LoadState::Ready,
             },
+            keep_chats_archived: self.model().settings.keep_chats_archived,
             session_only: !self.backend.search_covers_archive(),
         }
     }

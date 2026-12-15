@@ -11087,11 +11087,12 @@ impl LiveBackend {
         // Keep chats archived off: a new incoming
         // message brings an archived chat back to the
         // main list, the WhatsApp rule the egui
-        // upsert applies. The switch persisted and
-        // painted in Settings > Chats history; this
-        // is the seam it drives. Own messages never
-        // unarchive here: sending already settles the
-        // row through the send path.
+        // upsert applies. The switch lives on the
+        // phone (Settings > Chats there); no page here
+        // paints it, the persisted value is carried
+        // unchanged, and this is the seam it drives. Own
+        // messages never unarchive here: sending already
+        // settles the row through the send path.
         if archive_flags.is_none()
             && !live.from_me
             && !self.settings.keep_chats_archived
