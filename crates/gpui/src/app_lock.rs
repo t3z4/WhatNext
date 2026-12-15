@@ -246,7 +246,10 @@ fn dial_key_center(cx: f32, cy: f32, radius: f32, index: usize) -> (f32, f32) {
 /// visibly has more seats and the model never implies a
 /// fixed four-digit code.
 fn pin_arc_seats(entry_len: usize) -> usize {
-    entry_len.max(MIN_CODE_LEN)
+    // The arc paints one seat per expected digit; a
+    // stray huge entry rests capped instead of looping
+    // an unbounded seat row.
+    entry_len.max(MIN_CODE_LEN).min(64)
 }
 
 /// The rotary PIN dial at `diameter`: tick marks on the
