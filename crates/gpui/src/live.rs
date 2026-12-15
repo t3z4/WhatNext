@@ -12562,7 +12562,8 @@ impl LiveBackend {
             _ => self.group_members.get(jid).cloned().unwrap_or_default(),
         };
         if community.member_count == 0 {
-            community.member_count = community.members.len() as u32;
+            community.member_count =
+                u32::try_from(community.members.len()).unwrap_or(u32::MAX);
         }
         community.own_admin = self.group_own_admin.get(jid).copied().unwrap_or(false);
         community.announcement_chat = self.chats.get(jid).map(|entry| entry.chat.id);
