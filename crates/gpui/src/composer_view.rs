@@ -241,7 +241,19 @@ pub fn mention_send_set(body: &str, picks: &[MentionPick]) -> Vec<String> {
         .filter_map(|pick| {
             body.match_indices(&pick.span)
                 .find(|(at, span)| {
-                    !body[at + span.len()..].starts_with(|c: char| c.is_ascii_digit())
+                    // The span must stand as its own token:
+                    // glued to a word on either side (an
+                    // address typed by hand, a name edited
+                    // longer) it is plain text, not a pick.
+                    let before_ok = body[..*at]
+                        .chars()
+                        .next_back()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '@' && c != '_');
+                    let after_ok = body[at + span.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                    before_ok && after_ok
                 })
                 .map(|(at, _)| (at, pick.address.as_str()))
         })
@@ -2933,6 +2945,10 @@ mod tests {
         // nothing, and a removed span attaches nothing.
         assert!(mention_send_set("hi @6281119", &picks[1..]).is_empty());
         assert!(mention_send_set("hi there", &picks).is_empty());
+        // A span glued to a word on either side stands
+        // as plain text and attaches nobody.
+        assert!(mention_send_set("mail@628111", &picks[1..]).is_empty());
+        assert!(mention_send_set("hi @628111x", &picks[1..]).is_empty());
     }
 
     #[test]
