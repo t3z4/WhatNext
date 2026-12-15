@@ -16302,6 +16302,10 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_messages_on(&self, query: &str, day: Option<i64>) -> Vec<SearchHit> {
+        // Like the search read this takes `&self` and
+        // cannot poll, so a queued `LoggedOut` leaves
+        // the standing day readable until the next
+        // poll settles it.
         // The day read stands down behind the latch
         // with the search read: its archive leg
         // would mint the ended account's ids the
