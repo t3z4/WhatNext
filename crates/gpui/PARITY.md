@@ -26877,3 +26877,12 @@ the avatar disc still unbounded
 beside its initial; both rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 invite qr lane
+
+Drawer gap: a huge invite matrix
+overflowed its module count beside
+the guarded QR slot; it now
+saturates and rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
