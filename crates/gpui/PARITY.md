@@ -26922,3 +26922,12 @@ matrix width beside the saturated
 cursors; the rows rest capped now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 avatar composite lane
+
+Avatar gap: a stray circle measure
+stood a non-finite composite disc
+beside the guarded initial font;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

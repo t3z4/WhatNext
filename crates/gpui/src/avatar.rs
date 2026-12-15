@@ -661,6 +661,9 @@ fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
 /// glyph at 0.58 of the diameter in the group seed's
 /// tint pair.
 fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
+    // A stray circle measure rests finite instead of
+    // painting an unbounded disc and glyph.
+    let circle = if circle.is_finite() { circle.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, AvatarKind::Group, seed);
     div()
         .size(px(circle))
