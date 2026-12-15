@@ -25982,3 +25982,11 @@ now saturates, so wire-maximum counts
 cannot overflow the rail badge total.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 live badge lane
+
+Backend gap: the live unread badge sum
+now saturates like the model badge, so
+wire-maximum counts cannot overflow it.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

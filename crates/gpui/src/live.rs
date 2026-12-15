@@ -13835,8 +13835,9 @@ impl BackendPort for LiveBackend {
                     && !entry.chat.muted
                     && !entry.chat.locked
             })
-            .map(|entry| entry.chat.unread_count)
-            .sum()
+            .fold(0_u32, |total, entry| {
+                total.saturating_add(entry.chat.unread_count)
+            })
     }
 
     fn archived_count(&self) -> usize {
