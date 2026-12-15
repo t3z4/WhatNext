@@ -468,9 +468,9 @@ impl MediaCounts {
             for tab in MediaTab::ALL {
                 if tab.includes(message) {
                     match tab {
-                        MediaTab::Media => counts.media += 1,
-                        MediaTab::Links => counts.links += 1,
-                        MediaTab::Docs => counts.docs += 1,
+                        MediaTab::Media => counts.media = counts.media.saturating_add(1),
+                        MediaTab::Links => counts.links = counts.links.saturating_add(1),
+                        MediaTab::Docs => counts.docs = counts.docs.saturating_add(1),
                     }
                 }
             }
