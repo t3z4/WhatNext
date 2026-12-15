@@ -25627,3 +25627,11 @@ normalize by their peak instead of summing to
 infinity and scaling every segment away.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 calls timestamp lane
+
+Calls gap: a stray extreme timestamp now saturates
+through the local day, clock and relative day
+reads instead of overflowing them.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

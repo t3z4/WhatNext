@@ -603,14 +603,14 @@ pub fn format_clock(seconds: u32) -> String {
 /// never guesses one.
 #[must_use]
 pub fn local_day(unix: i64, tz_offset_minutes: i32) -> i64 {
-    (unix + i64::from(tz_offset_minutes) * 60).div_euclid(86_400)
+    unix.saturating_add(i64::from(tz_offset_minutes) * 60).div_euclid(86_400)
 }
 
 /// Civil date for a day number (Howard Hinnant's
 /// algorithm): year, month 1..=12, day 1..=31.
 #[must_use]
 pub fn civil_from_days(day: i64) -> (i64, u32, u32) {
-    let z = day + 719_468;
+    let z = day.saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -634,7 +634,7 @@ pub fn date_label(unix: i64, tz_offset_minutes: i32) -> String {
 /// rows write it.
 #[must_use]
 pub fn time_label(unix: i64, tz_offset_minutes: i32) -> String {
-    let secs = (unix + i64::from(tz_offset_minutes) * 60).rem_euclid(86_400);
+    let secs = unix.saturating_add(i64::from(tz_offset_minutes) * 60).rem_euclid(86_400);
     format!("{:02}:{:02}", secs / 3600, (secs % 3600) / 60)
 }
 
@@ -646,11 +646,11 @@ pub fn time_label(unix: i64, tz_offset_minutes: i32) -> String {
 pub fn relative_day(unix: i64, now_unix: i64, tz_offset_minutes: i32, locale: Locale) -> String {
     let day = local_day(unix, tz_offset_minutes);
     let today = local_day(now_unix, tz_offset_minutes);
-    match day - today {
+    match day.saturating_sub(today) {
         0 => s("time.today", locale).to_owned(),
         -1 => s("time.yesterday", locale).to_owned(),
         // Epoch day 0 was a Thursday; names index from Sunday.
-        -6..=-2 => i18n::weekday_name(locale, (day + 4).rem_euclid(7) as u32).to_owned(),
+        -6..=-2 => i18n::weekday_name(locale, day.saturating_add(4).rem_euclid(7) as u32).to_owned(),
         _ => date_label(unix, tz_offset_minutes),
     }
 }
@@ -7036,6 +7036,8 @@ mod tests {
         let weekday = relative_day(unix - 3 * 86_400, unix, 480, Locale::En);
         assert_eq!(weekday, i18n::weekday_name(Locale::En, 3));
         assert_eq!(relative_day(unix - 30 * 86_400, unix, 480, Locale::En), "24/09/2026");
+        assert!(local_day(i64::MAX, 480) > 0);
+        assert!(relative_day(i64::MAX, i64::MIN, 480, Locale::En).contains('/'));
     }
 
     #[test]
