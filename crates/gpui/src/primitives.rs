@@ -2180,6 +2180,9 @@ pub fn spinner_arc(size: f32, start: f32) -> Vec<(f32, f32)> {
 /// stands; with animation off the arc rests.
 #[must_use]
 pub fn spinner(color: Color, size: f32, now_ms: u64, animated: bool) -> AnyElement {
+    // A stray seat rests finite beside the guarded
+    // arc instead of sizing the canvas without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let points = spinner_arc(size, spinner_angle(now_ms, animated));
     canvas(
         |_bounds, _window, _cx| {},
