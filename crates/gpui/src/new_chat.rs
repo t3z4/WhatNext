@@ -996,6 +996,11 @@ pub fn composed_phone(dial: &str, national: &str) -> Option<String> {
             digits = stripped.to_owned();
         }
     }
+    // The trunk drop cannot leave a stub: what stands
+    // after it still owes the national minimum.
+    if digits.len() < PHONE_NATIONAL_MIN {
+        return None;
+    }
     let composed = format!("{dial}{digits}");
     (composed.len() <= PHONE_DIGITS_MAX).then_some(composed)
 }
@@ -5198,6 +5203,7 @@ mod tests {
         assert_eq!(composed_phone("44", "020 7946 0958").as_deref(), Some("442079460958"));
         assert_eq!(composed_phone("1", "415-555-0132").as_deref(), Some("14155550132"));
         assert_eq!(composed_phone("44", "123"), None);
+        assert_eq!(composed_phone("44", "0123"), None);
         assert_eq!(composed_phone("", "2079460958"), None);
         assert_eq!(composed_phone("44", "20794609580000"), None);
     }
