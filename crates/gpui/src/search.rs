@@ -1793,8 +1793,6 @@ fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
     crate::avatar::element(theme, name, kind, None, theme.layout.avatar_list)
 }
 
-/// Unread badge: the native green disc, quiet on muted
-/// chats, capped the way the chat list caps it.
 /// The mention circle beside the count pill, the chat
 /// list badge stack on the search row: badge fill and
 /// ink at the pill's height, never greyed by mute.
@@ -1814,13 +1812,14 @@ fn mention_badge(theme: Theme) -> Div {
         .child("@")
 }
 
+/// Unread badge: the native green disc, the grey muted
+/// derivation on muted chats (`Colors::muted_badge`, the
+/// chat row's treatment), capped the way the chat list
+/// caps it.
 fn unread_badge(theme: Theme, unread: u32, muted: bool) -> Div {
     let colors = theme.colors;
-    let (fill, ink) = if muted {
-        (colors.bg_search, colors.text_secondary)
-    } else {
-        (colors.badge_bg, colors.badge_text)
-    };
+    let (fill, ink) =
+        if muted { colors.muted_badge() } else { (colors.badge_bg, colors.badge_text) };
     div()
         .min_w(px(BADGE_H))
         .h(px(BADGE_H))

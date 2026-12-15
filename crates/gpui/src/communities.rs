@@ -1914,6 +1914,14 @@ fn group_row<T: 'static>(
                 );
             }
             if group.unread > 0 {
+                // Muted groups wear the grey muted
+                // derivation, the chat row's treatment
+                // (`Colors::muted_badge`).
+                let (fill, ink) = if group.muted {
+                    colors.muted_badge()
+                } else {
+                    (colors.badge_bg, colors.badge_text)
+                };
                 marks = marks.child(
                     div()
                         .min_w(px(20.0))
@@ -1923,13 +1931,10 @@ fn group_row<T: 'static>(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(if group.muted { colors.bg_tile_alt } else { colors.badge_bg }.gpui())
+                        .bg(fill.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(
-                            if group.muted { colors.text_secondary } else { colors.badge_text }
-                                .gpui(),
-                        )
+                        .text_color(ink.gpui())
                         .child(group.unread.to_string()),
                 );
             }
