@@ -4105,8 +4105,9 @@ pub trait BackendPort {
     /// an answered or in-flight chat is skipped, and the
     /// answers land on the chat rows themselves (`about`,
     /// `photo`) with a [`BackendEvent::ChatUpserted`]. The
-    /// demo backend carries its demo About and photo in
-    /// the model already, so the default is a no-op; the
+    /// demo backend carries its demo About in the model
+    /// already and no profile photo fixture, so the
+    /// default is a no-op; the
     /// live adapter sends `FetchContactAbout` and
     /// `FetchAvatar` per chat, never a bulk roster fetch
     /// (the egui picker's rule: only rows actually shown
