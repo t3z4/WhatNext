@@ -16030,6 +16030,19 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_messages(&self, query: &str) -> Vec<SearchHit> {
+        // Between log-out and the relink the search
+        // read answers empty, the starred read's
+        // rule: the archive rows and the session
+        // cache alike name the ended account, and
+        // reading the archive would mint chat and
+        // message ids into the roster the reset
+        // cleared. Before the first Connected the
+        // archive search still reads whole, the
+        // restart rule; only the latch stands the
+        // read down.
+        if self.logged_out {
+            return Vec::new();
+        }
         let query = query.trim();
         if query.is_empty() {
             return Vec::new();
@@ -16066,6 +16079,14 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_failure(&self) -> Option<String> {
+        // No archive read stands behind the latch,
+        // so a failure the ended session filed
+        // paints nothing there; the reset clears
+        // the record and the relinked session files
+        // its own.
+        if self.logged_out {
+            return None;
+        }
         self.search_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
@@ -16227,6 +16248,14 @@ impl BackendPort for LiveBackend {
     }
 
     fn search_messages_on(&self, query: &str, day: Option<i64>) -> Vec<SearchHit> {
+        // The day read stands down behind the latch
+        // with the search read: its archive leg
+        // would mint the ended account's ids the
+        // same way, and its cache leg names that
+        // account too.
+        if self.logged_out {
+            return Vec::new();
+        }
         if !query.trim().is_empty() || day.is_none() {
             // The store search has no date parameter; the
             // day narrows its bounded hit page.
