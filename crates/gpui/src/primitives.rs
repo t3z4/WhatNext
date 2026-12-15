@@ -2549,7 +2549,8 @@ mod batch11_clamp_origin_tests {
 
     #[test]
     fn stray_origin_rests_at_the_margin() {
-        assert_eq!(clamp_origin(f32::NAN, f32::INFINITY, 200.0, 100.0, (800.0, 600.0), 8.0), (8.0, 8.0));
+        let origin = clamp_origin(f32::NAN, f32::INFINITY, 200.0, 100.0, (800.0, 600.0), 8.0);
+        assert_eq!(origin, (8.0, 8.0));
         assert_eq!(clamp_origin(700.0, 550.0, 200.0, 100.0, (800.0, 600.0), 8.0), (592.0, 492.0));
         assert_eq!(clamp_origin(10.0, 10.0, 200.0, 100.0, (800.0, 600.0), f32::NAN), (10.0, 10.0));
     }

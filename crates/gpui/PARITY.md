@@ -25448,3 +25448,10 @@ rests at the measured floor instead of painting the
 app lock dial at NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 final repair lane
+
+The final review found one overlong test line in the
+clamp origin lane; it now wraps in the plain form.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
