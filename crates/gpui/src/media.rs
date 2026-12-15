@@ -6534,12 +6534,16 @@ fn sticker_body<T: 'static>(
             i18n::t("pickers.no_packs_yet", props.locale).to_string(),
         );
     }
+    // A standing query searches every pack, so no pack
+    // chip stands selected over results it does not own;
+    // clearing the query re-seats the open pack.
+    let searching = !state.query.trim().is_empty();
     let mut pack_row: Vec<AnyElement> = vec![pack_chip(
         theme,
         0,
         None,
         i18n::t("picker.favorites_recents", props.locale).to_string(),
-        state.pack.is_none(),
+        state.pack.is_none() && !searching,
         None,
         cx,
         on_action,
@@ -6552,7 +6556,7 @@ fn sticker_body<T: 'static>(
             index + 1,
             Some(initial),
             pack.name.clone(),
-            state.pack == Some(index),
+            state.pack == Some(index) && !searching,
             Some(index),
             cx,
             on_action,
