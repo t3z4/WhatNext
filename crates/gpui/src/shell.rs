@@ -22350,7 +22350,13 @@ impl Shell {
         let dir = backend_data_dir().join("pasted");
         let _ = std::fs::create_dir_all(&dir);
         static CAMERA_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let counter = CAMERA_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let counter = CAMERA_COUNTER
+            .fetch_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |value| Some(value.saturating_add(1)),
+            )
+            .unwrap_or(u64::MAX);
         let path = dir.join(format!(
             "pasted-{}-{}-{counter}.png",
             self.snapshot_now_unix(),

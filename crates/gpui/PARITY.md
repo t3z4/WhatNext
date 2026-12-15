@@ -25886,3 +25886,12 @@ of wrapping onto a name an earlier
 staged paste still points at.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 camera counter lane
+
+Composer gap: the camera capture
+name counter now saturates instead
+of wrapping onto a pasted file name
+already staged in the tray.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
