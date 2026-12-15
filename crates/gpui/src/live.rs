@@ -7944,7 +7944,12 @@ impl LiveBackend {
                 });
             }
             WireEvent::QrCode { payload, valid_for } => {
-                self.qr = Some((payload, std::time::Instant::now() + valid_for));
+                self.qr = Some((
+                    payload,
+                    std::time::Instant::now()
+                        .checked_add(valid_for.min(std::time::Duration::from_secs(3600)))
+                        .unwrap_or_else(std::time::Instant::now),
+                ));
             }
             WireEvent::QrExpired => {
                 self.qr = None;
