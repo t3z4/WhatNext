@@ -24710,3 +24710,26 @@ framing native capture in light and dark, a real GPU
 window, and Windows and macOS all stand unproven. The
 parity map search items stand unchecked; this lane
 claims no 1:1 surface.
+
+## Sticker and GIF picker lane
+
+Audit over base `ca6b3f85`. The sticker search stopped
+at the favorites and recents seat: a sticker that was
+neither never answered a query from the picker's first
+stop, and opening its pack first was the only way to
+find it, while the emoji query beside it already
+crossed categories. A standing query now searches
+every pack on this device, favorites first, then
+recents, then the remaining matches in pack order,
+deduplicated by id, and a pack's own name answers the
+query beside its stickers' labels. At rest nothing
+changes: the favorites seat and the open pack paint
+exactly as before. The GIF tab stays local only, no
+remote provider, by owner ruling. No new wording, so
+the i18n pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction,
+so the extended test, the picker against a same
+framing native capture in light and dark, a real GPU
+window, and Windows and macOS all stand unproven. The
+parity map picker items stand unchecked; this lane
+claims no 1:1 surface.

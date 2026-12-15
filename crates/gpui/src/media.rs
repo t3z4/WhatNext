@@ -2703,29 +2703,45 @@ impl PickerState {
 
     /// Stickers visible for the open pack or favorites, under
     /// the query. Favorites first, then recents, deduplicated
-    /// by id so a favorite recent shows once.
+    /// by id so a favorite recent shows once. A standing
+    /// query searches every pack on this device, the way
+    /// the emoji query crosses categories: the favorites
+    /// seat is the resting first stop, not a wall the
+    /// search stops at, and a pack's own name answers the
+    /// query beside its stickers' labels.
     #[must_use]
     pub fn visible_stickers<'a>(&self, packs: &'a [StickerPack]) -> Vec<&'a StickerItem> {
         let query = self.query.trim().to_lowercase();
-        let matches = |sticker: &StickerItem| {
-            query.is_empty() || sticker.label.to_lowercase().contains(&query)
+        let matches = |pack: &StickerPack, sticker: &StickerItem| {
+            query.is_empty()
+                || sticker.label.to_lowercase().contains(&query)
+                || pack.name.to_lowercase().contains(&query)
         };
-        match self.pack.and_then(|index| packs.get(index)) {
-            Some(pack) => pack.stickers.iter().filter(|s| matches(s)).collect(),
-            None => {
-                let mut seen = BTreeSet::new();
-                let mut out = Vec::new();
-                for pass in 0..2 {
-                    for sticker in packs.iter().flat_map(|pack| &pack.stickers) {
-                        let wanted = if pass == 0 { sticker.favorite } else { sticker.recent };
-                        if wanted && matches(sticker) && seen.insert(sticker.id) {
-                            out.push(sticker);
-                        }
-                    }
-                }
-                out
+        if query.is_empty() {
+            if let Some(pack) = self.pack.and_then(|index| packs.get(index)) {
+                return pack.stickers.iter().collect();
             }
         }
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        // Favorites, then recents, then, under a query,
+        // every other match in pack order.
+        let passes = if query.is_empty() { 2 } else { 3 };
+        for pass in 0..passes {
+            for pack in packs {
+                for sticker in &pack.stickers {
+                    let wanted = match pass {
+                        0 => sticker.favorite,
+                        1 => sticker.recent,
+                        _ => true,
+                    };
+                    if wanted && matches(pack, sticker) && seen.insert(sticker.id) {
+                        out.push(sticker);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Local GIFs answering the query, recents first.
@@ -8668,6 +8684,26 @@ mod tests {
             ],
         }];
         assert_eq!(picker.visible_stickers(&packs).len(), 2, "favorite recent shows once");
+        // A query searches past the favorites seat: a
+        // sticker neither favorite nor recent still
+        // answers, by label and by its pack's name.
+        let packs = vec![StickerPack {
+            id: 2,
+            name: "Cats".to_string(),
+            stickers: vec![StickerItem {
+                id: 3,
+                label: "sleepy".to_string(),
+                thumb: None,
+                favorite: false,
+                recent: false,
+            }],
+        }];
+        picker.query = "sleep".to_string();
+        assert_eq!(picker.visible_stickers(&packs).len(), 1, "query crosses packs");
+        picker.query = "cats".to_string();
+        assert_eq!(picker.visible_stickers(&packs).len(), 1, "pack name answers");
+        picker.query.clear();
+        assert!(picker.visible_stickers(&packs).is_empty(), "rest stays favorites");
         let gifs = vec![
             GifItem {
                 id: 1,
