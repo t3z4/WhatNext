@@ -24942,3 +24942,14 @@ clippy, check or capture ran by instruction, and
 no numeric diff against the frozen reference
 stands, so the parity map primitives item stays
 unchecked.
+
+## Batch 8 asset cache lane
+
+The image cache scale now accepts only the percents
+the Advanced page offers. A stray zero no longer
+evicts every cached image and a stray huge value
+cannot overflow the cap arithmetic. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran by instruction, and no numeric diff
+against the frozen reference stands, so the parity
+map asset item stays unchecked.

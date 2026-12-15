@@ -234,6 +234,12 @@ thread_local! {
 /// caches. Eviction itself still runs on the frame
 /// drain, so a shrink lands on the next frame.
 pub fn set_cache_scale(percent: u32) {
+    // Only the offered percents stand: a stray zero
+    // would evict every image and a stray huge value
+    // would overflow the cap arithmetic.
+    if !matches!(percent, 50 | 100 | 200 | 400) {
+        return;
+    }
     REGISTRY.with(|registry| {
         let mut registry = registry.borrow_mut();
         registry.caps = [
@@ -487,6 +493,10 @@ mod tests {
 
     #[test]
     fn caps_are_the_egui_texture_caps() {
+        // A percent the page never offers settles
+        // nothing, the display-photo cap rule.
+        set_cache_scale(0);
+        set_cache_scale(u32::MAX);
         assert_eq!(MAX_MEDIA_IMAGES, 128);
         assert_eq!(MAX_AVATAR_IMAGES, 256);
         assert_eq!(MAX_STICKER_IMAGES, 256);
