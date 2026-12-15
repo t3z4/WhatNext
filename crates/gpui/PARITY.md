@@ -25077,3 +25077,13 @@ Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction, and no numeric
 diff against the frozen reference stands, so the
 parity map theme item stays unchecked.
+
+## Batch 8 avatar lane
+
+Community composite avatar geometry now rests
+empty on a stray negative or non-finite size
+instead of painting a broken square and circle.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction, and no numeric
+diff against the frozen reference stands, so the
+parity map avatar item stays unchecked.
