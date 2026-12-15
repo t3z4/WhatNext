@@ -1302,7 +1302,7 @@ impl VoicePlayer {
     #[must_use]
     pub fn position_secs(&self) -> f64 {
         let pos = lock(&self.state).pos;
-        if pos.is_finite() { pos.max(0.0) / f64::from(TARGET_RATE) } else { 0.0 }
+        if pos.is_finite() { pos.clamp(0.0, 16_777_216.0) / f64::from(TARGET_RATE) } else { 0.0 }
     }
 
     /// Progress through the note, 0.0 to 1.0.
