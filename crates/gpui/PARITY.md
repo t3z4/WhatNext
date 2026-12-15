@@ -25239,3 +25239,13 @@ step. A test pins the audited anchors. Still UNVERIFIED:
 no build, test, clippy, check or capture ran by
 instruction, and no color changes without a reference
 frame.
+
+## Batch 10 icon lane
+
+Icon stems audited against the frozen WhatsApp Web icon
+manifest: eight of the ten WDS stems match verbatim, and
+the switch-account and lock-person stems carry the same
+path data as their manifest entries under the packaging
+name, now documented in the icon facade. Still
+UNVERIFIED: no build, test, clippy, check or capture ran
+by instruction.
