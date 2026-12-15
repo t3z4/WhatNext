@@ -1519,12 +1519,12 @@ impl ComposerView {
         let quick_count = self.quick_reply_candidates().len();
         if count > 0 {
             // The egui chooser wraps at both ends.
-            self.mention_highlight = (self.mention_highlight(count) + count - 1) % count;
+            self.mention_highlight = self.mention_highlight(count).saturating_add(count).saturating_sub(1) % count;
             self.mention_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if quick_count > 0 {
             let highlight = self.quick_reply_highlight(quick_count);
-            self.quick_reply_highlight = (highlight + quick_count - 1) % quick_count;
+            self.quick_reply_highlight = highlight.saturating_add(quick_count).saturating_sub(1) % quick_count;
             self.quick_reply_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if self.state.move_up(false) {
