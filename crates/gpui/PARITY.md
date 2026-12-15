@@ -26318,3 +26318,12 @@ as a standing ratio; it now refuses
 like the free preset.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 checkpoint 67 repair lane
+
+The checkpoint review found the photo
+element half extent unbounded beside
+the guarded crop ratio, so an infinite
+measure hit everywhere; it caps now.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
