@@ -27154,3 +27154,11 @@ non-finite beside the guarded rows;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 primitives spinner lane
+
+Primitives gap: a stray spinner seat
+stood non-finite beside the guarded
+arc; it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
