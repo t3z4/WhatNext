@@ -1131,7 +1131,13 @@ fn composite_stroke(
     for pair in points.windows(2) {
         let (a, b) = (to_px(pair[0]), to_px(pair[1]));
         let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-        let steps = (length / (radius / 2.0).max(1.0)).ceil() as u32;
+        // A stray non-finite point or an extreme span
+        // stamps a bounded run, never an endless one.
+        let steps = if length.is_finite() {
+            ((length / (radius / 2.0).max(1.0)).ceil() as u32).min(8192)
+        } else {
+            0
+        };
         for step in 0..=steps {
             let f = if steps == 0 { 0.0 } else { step as f32 / steps as f32 };
             stamp_disc(image, [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], radius, color);
