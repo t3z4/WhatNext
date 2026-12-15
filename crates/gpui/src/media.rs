@@ -6471,7 +6471,7 @@ fn emoji_body<T: 'static>(
                         // toned glyph, the egui picker rule.
                         let glyph = apply_skin_tone(&entry.glyph, state.skin_tone);
                         div()
-                            .id(("media-emoji-cell", row_index * EMOJI_COLS + col_index))
+                            .id(("media-emoji-cell", row_index.saturating_mul(EMOJI_COLS).saturating_add(col_index)))
                             .role(Role::Button)
                             .aria_label(entry.name.clone())
                             .size(px(cell))

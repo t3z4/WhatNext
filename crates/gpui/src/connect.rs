@@ -4785,7 +4785,7 @@ fn bug_row_action<T: 'static>(
 ) -> Stateful<Div> {
     a11y::button(label).apply(
         div()
-            .id(("bug-row-action", index * 8 + slot))
+            .id(("bug-row-action", index.saturating_mul(8).saturating_add(slot)))
             .cursor_pointer()
             .text_color(
                 if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),

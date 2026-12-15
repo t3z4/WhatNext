@@ -733,7 +733,17 @@ impl SliderState {
     /// Set from a pointer fraction of the track (tap or drag).
     pub fn set_fraction(&mut self, fraction: f32) {
         if fraction.is_finite() {
-            self.set_value(self.min + fraction.clamp(0.0, 1.0) * (self.max - self.min));
+            let next = self.min + fraction.clamp(0.0, 1.0) * (self.max - self.min);
+            // A range spanning the finite extremes
+            // overflows the interpolation; the pointer
+            // still lands on the end it pointed at.
+            if next.is_finite() {
+                self.set_value(next);
+            } else if fraction >= 0.5 {
+                self.set_value(self.max);
+            } else {
+                self.set_value(self.min);
+            }
         }
     }
 

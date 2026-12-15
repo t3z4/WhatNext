@@ -25952,3 +25952,13 @@ multiplication instead of overflowing
 on a message id near the ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 final repair lane
+
+The final review found the slider
+pointer fraction still overflowing
+on an extreme range and two element
+id multiplications raw beside the
+saturated conversation ids.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
