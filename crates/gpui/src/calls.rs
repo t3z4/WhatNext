@@ -207,6 +207,7 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 pub const EN: &[(&str, &str)] = &[
     ("call.admit", "Admit"),
     ("call.answered_elsewhere", "Answered on another device"),
+    ("call.camera_preview_waiting", "Waiting for camera preview\u{2026}"),
     ("call.copy_link", "Copy link"),
     ("call.create_link", "Create a call link"),
     ("call.declined_elsewhere", "Declined on another device"),
@@ -241,6 +242,7 @@ pub const EN: &[(&str, &str)] = &[
     ("call.speaker", "Speaker"),
     ("call.unknown_caller", "No caller ID"),
     ("call.video", "Video"),
+    ("call.video_waiting", "Waiting for video\u{2026}"),
     ("call.waiting_for_host", "Waiting for the host to let you in\u{2026}"),
     ("call.waiting_room", "Waiting room"),
     ("calls.clear_history", "Delete call history?"),
@@ -262,6 +264,7 @@ pub const EN: &[(&str, &str)] = &[
 pub const ID: &[(&str, &str)] = &[
     ("call.admit", "Izinkan masuk"),
     ("call.answered_elsewhere", "Dijawab di perangkat lain"),
+    ("call.camera_preview_waiting", "Menunggu pratinjau kamera\u{2026}"),
     ("call.copy_link", "Salin tautan"),
     ("call.create_link", "Buat tautan panggilan"),
     ("call.declined_elsewhere", "Ditolak di perangkat lain"),
@@ -305,6 +308,7 @@ pub const ID: &[(&str, &str)] = &[
     ("call.speaker", "Speaker"),
     ("call.unknown_caller", "Tidak ada ID penelepon"),
     ("call.video", "Video"),
+    ("call.video_waiting", "Menunggu video\u{2026}"),
     ("call.waiting_for_host", "Menunggu penyelenggara mengizinkan Anda masuk\u{2026}"),
     ("call.waiting_room", "Ruang tunggu"),
     ("calls.clear_history", "Hapus riwayat panggilan?"),
@@ -1320,6 +1324,31 @@ impl ActiveCall {
         }
     }
 
+    /// The honest media line under the status pill, when
+    /// a media path is claimed but no frame proves it yet:
+    /// the peer's video is on with no decoded frame
+    /// standing anywhere, or my camera is on with no
+    /// preview frame. A standing frame needs no line, a
+    /// camera that is simply off claims nothing, and the
+    /// incoming prompt and the ended stage say nothing
+    /// about media at all. The backend's own video note
+    /// outranks this line where both stand.
+    #[must_use]
+    pub fn media_note(&self, locale: Locale) -> Option<String> {
+        if matches!(self.phase, CallPhase::Incoming | CallPhase::Ended) {
+            return None;
+        }
+        let frame_standing =
+            self.stage_frame.is_some() || self.participants.iter().any(|p| p.frame.is_some());
+        if self.remote_video_on && !frame_standing {
+            return Some(s("call.video_waiting", locale).to_owned());
+        }
+        if self.camera_on && self.preview.is_none() {
+            return Some(s("call.camera_preview_waiting", locale).to_owned());
+        }
+        None
+    }
+
     /// How this call ended, from the answer flags.
     #[must_use]
     pub fn outcome(&self) -> CallOutcome {
@@ -1416,7 +1445,14 @@ impl ActiveCall {
                     );
                 }
             }
-            return self.stage_holder().map(|p| p.name.clone());
+            // The holder names the caption only while
+            // their frame actually stands: an avatar tile
+            // is not a picture, and captioning it as one
+            // claims media the backend has not delivered.
+            return self
+                .stage_holder()
+                .filter(|p| p.frame.is_some())
+                .map(|p| p.name.clone());
         }
         None
     }
@@ -5865,6 +5901,8 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
     let colors = theme.colors;
     let contact = props.contact(&call.peer_id);
     let mut block = div()
+        .w_full()
+        .max_w(px(STAGE_MAX_WIDTH))
         .pt(px(24.0))
         .px(px(theme.spacing.s6))
         .flex()
@@ -5872,17 +5910,38 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
         .items_center()
         .gap(px(theme.spacing.s1));
     if !call.stage_on() {
-        block = block.child(avatar(
-            theme,
-            &call.title,
-            contact.and_then(|c| c.avatar.as_ref()),
-            STAGE_AVATAR,
-        ));
+        // The egui identity seat: an alt-panel disc with
+        // its hairline, 6pt proud of the avatar on every
+        // side, and the group glyph on a group call, never
+        // a person silhouette for a group.
+        block = block.child(
+            div()
+                .size(px(STAGE_AVATAR + 12.0))
+                .flex_none()
+                .rounded_full()
+                .bg(colors.bg_panel_alt.gpui())
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(avatar_kind(
+                    theme,
+                    &call.title,
+                    peer_avatar_kind(call.shape.group),
+                    contact.and_then(|c| c.avatar.as_ref()),
+                    STAGE_AVATAR,
+                )),
+        );
     }
     block = block
         .child(
             div()
+                .w_full()
                 .pt(px(theme.spacing.s2))
+                .overflow_hidden()
+                .truncate()
+                .text_center()
                 .text_size(px(theme.type_scale.title))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
@@ -5891,21 +5950,32 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
         .child({
             let seat = status_seat(theme);
             div()
+                .max_w_full()
                 .px(px(seat.pad_x))
                 .py(px(seat.pad_y))
                 .rounded(px(theme.radius.panel))
                 .bg(seat.bg.gpui())
+                .overflow_hidden()
+                .truncate()
+                .text_center()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(seat.ink.gpui())
                 .child(call.status_line(props.locale))
         });
-    if let Some(note) = &call.video_note {
+    // The backend's video note first; failing that, the
+    // honest waiting line while a claimed media path has
+    // no frame to prove it. The note wraps whole and
+    // centered: a reason is read, never ellipsized away.
+    let note = call.video_note.clone().or_else(|| call.media_note(props.locale));
+    if let Some(note) = note {
         block = block.child(
             div()
+                .w_full()
                 .pt(px(theme.spacing.s1))
+                .text_center()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
-                .child(note.clone()),
+                .child(note),
         );
     }
     block
@@ -5951,10 +6021,14 @@ fn stage_video<T: 'static>(
         area = area.child(
             div().pt(px(theme.spacing.s2)).flex().justify_center().child(
                 div()
+                    .max_w_full()
                     .px(px(theme.spacing.s3))
                     .py(px(theme.spacing.s1))
                     .rounded_full()
                     .bg(theme.colors.bg_tile.gpui())
+                    .overflow_hidden()
+                    .truncate()
+                    .text_center()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(theme.colors.text_primary.gpui())
                     .child(caption),
@@ -5990,9 +6064,10 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
             .flex()
             .items_center()
             .justify_center()
-            .child(avatar(
+            .child(avatar_kind(
                 theme,
                 &call.title,
+                peer_avatar_kind(call.shape.group),
                 contact.and_then(|c| c.avatar.as_ref()),
                 STAGE_AVATAR,
             ))
@@ -6009,14 +6084,28 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
     if call.camera_on {
         let preview: AnyElement = match &call.preview {
             Some(source) => frame_image(theme, source.clone(), theme.radius.panel),
+            // Camera claimed on, no preview frame yet: the
+            // tile says it is waiting instead of wearing a
+            // camera glyph that reads as sending.
             None => div()
                 .size_full()
                 .rounded(px(theme.radius.panel))
                 .bg(colors.bg_tile_alt.gpui())
+                .px(px(theme.spacing.s2))
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
+                .gap(px(theme.spacing.s1))
                 .child(icons::element(Icon::Videocam, icons::SIZE_LARGE, colors.text_faint, false))
+                .child(
+                    div()
+                        .max_w_full()
+                        .text_center()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(s("call.camera_preview_waiting", props.locale).to_owned()),
+                )
                 .into_any_element(),
         };
         frame = frame.child(
@@ -6153,6 +6242,7 @@ fn participant_tile<T: 'static>(
             div()
                 .absolute()
                 .left(px(theme.spacing.s2))
+                .right(px(theme.spacing.s2))
                 .bottom(px(theme.spacing.s2))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
@@ -6163,11 +6253,14 @@ fn participant_tile<T: 'static>(
                 .gap(px(theme.spacing.s1_5))
                 .child(
                     div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(Color::opaque(0xff_ff_ff).gpui())
                         .child(participant.name.clone()),
                 )
-                .child(marks),
+                .child(marks.flex_none()),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, CallsAction::PinStageParticipant(participant_id.clone()), cx);
@@ -6466,7 +6559,8 @@ fn stage_discs<T: 'static>(
     let locale = props.locale;
     let pending = call.action_pending;
     let mut rows = div()
-        .px(px(theme.spacing.s6))
+        .w_full()
+        .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s5))
         .pb(px(40.0))
         .flex()
@@ -6486,7 +6580,11 @@ fn stage_discs<T: 'static>(
             },
             Disc {
                 id: "calls-accept",
-                icon: if call.kind.is_video() { Icon::Videocam } else { Icon::Phone },
+                // The handset on every incoming call, the
+                // egui accept disc: the status line already
+                // names the kind, and a camera glyph would
+                // promise video answering itself.
+                icon: Icon::Phone,
                 label: s("call.accept", locale).to_owned(),
                 bg: colors.accent,
                 ink: colors.on_accent,
@@ -6501,14 +6599,21 @@ fn stage_discs<T: 'static>(
             id: "calls-mute",
             icon: if call.muted { Icon::MicOff } else { Icon::Mic },
             label: s(if call.muted { "common.unmute" } else { "common.mute" }, locale).to_owned(),
-            bg: if call.muted { colors.danger } else { colors.bg_panel_alt },
-            ink: if call.muted { colors.on_danger } else { colors.text_primary },
+            // Muted reads from the MicOff glyph alone on
+            // the resting fill, the egui disc: danger is
+            // the end and decline discs' fill, never a
+            // state tint on a toggle.
+            bg: colors.bg_panel_alt,
+            ink: colors.text_primary,
             pressed: Some(call.muted),
             action: CallsAction::ToggleControl(ControlKind::Mute),
         },
         Disc {
             id: "calls-speaker",
-            icon: if call.speaker { Icon::VolumeUp } else { Icon::VolumeOff },
+            // VolumeUp in both states, the egui disc: the
+            // accent fill carries the on state, and a
+            // crossed glyph would claim the call is silent.
+            icon: Icon::VolumeUp,
             label: s("call.speaker", locale).to_owned(),
             bg: if call.speaker { colors.accent } else { colors.bg_panel_alt },
             ink: if call.speaker { colors.on_accent } else { colors.text_primary },
@@ -6579,7 +6684,9 @@ fn disc_row<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     div()
+        .w_full()
         .flex()
+        .flex_wrap()
         .items_center()
         .justify_center()
         .gap(px(theme.spacing.s5))
@@ -6618,6 +6725,10 @@ fn control_disc<T: 'static>(
     // Pending dims toward the stage ground, the egui
     // 55-percent disc, without an opacity builder.
     let bg = if pending { disc.bg.mix(props.theme.colors.bg_app, 0.45) } else { disc.bg };
+    // The glyph dims with the disc, the egui pending
+    // rule: a bright glyph on a dimmed disc still reads
+    // as an answering control.
+    let ink = if pending { disc.ink.mix(props.theme.colors.bg_app, 0.45) } else { disc.ink };
     let mut element = div()
         .id(disc.id)
         .size(px(DISC))
@@ -6628,7 +6739,7 @@ fn control_disc<T: 'static>(
         .items_center()
         .justify_center()
         .shadow_lg()
-        .child(icons::element(disc.icon, icons::SIZE_TAB, disc.ink, disc.pressed.unwrap_or(false)));
+        .child(icons::element(disc.icon, icons::SIZE_TAB, ink, disc.pressed.unwrap_or(false)));
     if !pending {
         let hover = disc_hover_fill(disc.bg);
         element = element.cursor_pointer().hover(move |style| style.bg(hover.gpui())).on_click(
@@ -7475,6 +7586,80 @@ mod tests {
         assert_eq!(orphaned.len(), 1, "the departed sender's stage frame retires");
         assert!(call.stage_frame.is_none() && call.stage_sender.is_none());
         assert!(call.apply_roster(vec![Participant::new("a", "Emma")]).is_empty());
+    }
+
+    #[test]
+    fn media_note_waits_only_while_no_frame_proves_the_claim() {
+        fn frame() -> ImageSource {
+            ImageSource::Render(
+                crate::video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        }
+        let mut call = ActiveCall::fresh(
+            "1",
+            "peer",
+            "Emma",
+            CallKind::Video,
+            CallShape { outgoing: true, group: false, link: false },
+            100,
+        );
+        // Ringing with nothing claimed yet: the status
+        // line is the whole story.
+        assert_eq!(call.media_note(Locale::En), None);
+        call.phase = CallPhase::Active;
+        // A video call whose peer camera is off claims no
+        // media, so it waits for nothing.
+        assert_eq!(call.media_note(Locale::En), None);
+        // The peer's video is on but no frame has decoded:
+        // the stage says it is waiting, in both locales,
+        // instead of letting the avatar tile pass as video.
+        call.remote_video_on = true;
+        assert_eq!(call.media_note(Locale::En).as_deref(), Some("Waiting for video\u{2026}"));
+        assert_eq!(call.media_note(Locale::Id).as_deref(), Some("Menunggu video\u{2026}"));
+        // A standing frame retires the line.
+        call.stage_frame = Some(frame());
+        assert_eq!(call.media_note(Locale::En), None);
+        call.stage_frame = None;
+        call.remote_video_on = false;
+        // My camera on with no preview frame waits by name;
+        // the first preview frame retires that line too.
+        call.camera_on = true;
+        assert_eq!(
+            call.media_note(Locale::En).as_deref(),
+            Some("Waiting for camera preview\u{2026}")
+        );
+        call.preview = Some(frame());
+        assert_eq!(call.media_note(Locale::En), None);
+        // The incoming prompt never talks about media.
+        call.preview = None;
+        call.phase = CallPhase::Incoming;
+        assert_eq!(call.media_note(Locale::En), None);
+    }
+
+    #[test]
+    fn stage_caption_never_names_an_avatar_tile_as_a_picture() {
+        fn frame() -> ImageSource {
+            ImageSource::Render(
+                crate::video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        }
+        let mut call = ActiveCall::fresh(
+            "1",
+            "g",
+            "Group",
+            CallKind::Video,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        let mut emma = Participant::new("a", "Emma");
+        emma.video_on = true;
+        call.participants = vec![emma];
+        // Emma holds the stage rule but no frame stands:
+        // no caption claims her picture is on it.
+        assert_eq!(call.stage_caption(Locale::En), None);
+        call.participants[0].frame = Some(frame());
+        assert_eq!(call.stage_caption(Locale::En).as_deref(), Some("Emma"));
     }
 
     #[test]
