@@ -1232,6 +1232,27 @@ pub fn segment_fill(segment: usize, index: usize, shown_frac: f32) -> f32 {
     }
 }
 
+/// One progress segment's width and the gap between
+/// segments for a run of `run_len` on a stage `stage_w`
+/// wide: the native gap while the run is short, then a
+/// shrinking gap once the fixed gaps alone would crowd
+/// the stage, so a long run's segments stay inside the
+/// stage instead of spilling past its edges with no
+/// width left to paint. The gaps never take more than
+/// half the stage, so every segment keeps a share.
+#[must_use]
+pub fn segment_geometry(stage_w: f32, run_len: usize) -> (f32, f32) {
+    if run_len == 0 || !stage_w.is_finite() || stage_w <= 0.0 {
+        return (0.0, 0.0);
+    }
+    if run_len == 1 {
+        return (stage_w, SEGMENT_GAP);
+    }
+    let gaps = (run_len - 1) as f32;
+    let gap = SEGMENT_GAP.min(stage_w / (2.0 * gaps));
+    ((stage_w - gap * gaps) / run_len as f32, gap)
+}
+
 /// Where a viewer step lands: the clamped next index, and
 /// whether stepping back from the first item restarts it
 /// instead (the native viewer's tap-back on the first
@@ -4714,11 +4735,7 @@ fn progress_segments(
     let elapsed = viewer.map_or(0.0, |viewer| viewer.elapsed_secs);
     let shown = item_progress(elapsed, item.view_seconds());
     let stage_w = (props.width - 32.0).clamp(0.0, STAGE_MAX_W);
-    let seg_w = if run_len == 0 {
-        stage_w
-    } else {
-        (stage_w - SEGMENT_GAP * (run_len as f32 - 1.0).max(0.0)) / run_len as f32
-    };
+    let (seg_w, seg_gap) = segment_geometry(stage_w, run_len);
     let label = format!("{} of {}", index + 1, run_len.max(1));
     let node = a11y::progress(
         label,
@@ -4755,7 +4772,7 @@ fn progress_segments(
         .id("status-viewer-segments")
         .pt(px(theme.spacing.s3))
         .flex()
-        .gap(px(SEGMENT_GAP))
+        .gap(px(seg_gap))
         .children(segments);
     node.apply(bar)
 }
@@ -6510,6 +6527,20 @@ mod tests {
         assert_eq!(item_progress(2.5, 5.0), 0.5);
         assert_eq!(item_progress(99.0, 5.0), 1.0);
         assert_eq!(item_progress(1.0, 0.0), 1.0);
+        let (seg_w, gap) = segment_geometry(430.0, 3);
+        assert_eq!(gap, SEGMENT_GAP);
+        assert!((seg_w * 3.0 + gap * 2.0 - 430.0).abs() < 0.01);
+        assert_eq!(segment_geometry(430.0, 1), (430.0, SEGMENT_GAP));
+        for (stage_w, run_len) in [(430.0, 200), (100.0, 100), (328.0, 120)] {
+            let (seg_w, gap) = segment_geometry(stage_w, run_len);
+            assert!(seg_w > 0.0, "long run keeps a paintable segment");
+            assert!(gap < SEGMENT_GAP, "long run shrinks the gap");
+            let total = seg_w * run_len as f32 + gap * (run_len - 1) as f32;
+            assert!((total - stage_w).abs() < 0.01, "segments stay inside the stage");
+        }
+        assert_eq!(segment_geometry(430.0, 0), (0.0, 0.0));
+        assert_eq!(segment_geometry(0.0, 5), (0.0, 0.0));
+        assert_eq!(segment_geometry(f32::NAN, 5), (0.0, 0.0));
     }
 
     #[test]
