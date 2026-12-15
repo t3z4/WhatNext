@@ -6628,7 +6628,7 @@ fn sticker_body<T: 'static>(
                     .iter()
                     .enumerate()
                     .map(|(col_index, sticker)| {
-                        let index = row_index * STICKER_COLS + col_index;
+                        let index = row_index.saturating_mul(STICKER_COLS).saturating_add(col_index);
                         let content: AnyElement = match &sticker.thumb {
                             Some(source) => sized_image(
                                 theme,
@@ -6834,7 +6834,7 @@ fn gif_body<T: 'static>(
                 .iter()
                 .enumerate()
                 .map(|(col_index, gif)| {
-                    let index = row_index * GIF_COLS + col_index;
+                    let index = row_index.saturating_mul(GIF_COLS).saturating_add(col_index);
                     let content: AnyElement = match &gif.thumb {
                         Some(source) => sized_image(
                             theme,
@@ -6949,7 +6949,13 @@ pub fn render_camera<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let colors = theme.colors;
-    let preview_w = (props.width - theme.spacing.s4 * 2.0).max(160.0);
+    // A stray pane width rests at the preview floor
+    // instead of painting a non-finite stage.
+    let preview_w = if props.width.is_finite() {
+        (props.width - theme.spacing.s4 * 2.0).clamp(160.0, 16_384.0)
+    } else {
+        160.0
+    };
     let preview_h = preview_w * 0.75;
     let stage: AnyElement = if let Some(error) = props.error {
         div()
