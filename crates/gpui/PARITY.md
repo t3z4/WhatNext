@@ -26282,3 +26282,12 @@ body walk still adding raw; both now
 saturate with the walk.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 status stage lane
+
+Status gap: the stage width guarded
+only the width, so a non-finite cap
+panicked its clamp and a non-finite
+inset poisoned it; all three rest now.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
