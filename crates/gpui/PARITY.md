@@ -23149,3 +23149,39 @@ wire, recorded as debt. Still UNVERIFIED: this
 seam against a live account, a real GPU window,
 and Windows and macOS. The parity map items stand
 unchecked; this integration claims no 1:1 surface.
+
+## Stray storage clears and photo asks after log out
+
+The storage and photo legs audited against the
+log-out latch. The photo asks already stood safe:
+`request_photo_bytes` and `retry_photo_bytes` ride
+`fetch_photo_bytes`, which polls and returns whole
+behind the latch, so a stray ask dispatches nothing,
+files no loading mark and re-arms no failed fetch,
+and the relinked session asks once; the standing
+group funnels test locks that family. The storage
+report only measures the attached roots, so it
+stands read-only behind the latch with its figures
+unmoved and no change was made to it. The clears
+did not stand safe: `clear_storage` and its per-chat
+leg `clear_chat_media` deleted from the shared media
+folders behind the latch, and neither polled, so a
+queued `LoggedOut` had not even latched when the
+stray confirm landed. Both now poll and refuse
+unavailable behind the latch, deleting nothing;
+before the first link no latch stands and the local
+folders still clear as they did, and the relinked
+session clears each leg whole. One new test failed
+on the base at the stray downloads clear assert and
+now locks the family. Lane gate once on the Upstash
+box `vital-raven-02889` (folk-upstash-52) at
+`0d68e169` over base `a3a527cf`: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0,
+`cargo test -p gpui-app --lib logged_out` 16 passed
+and 0 failed with the new test among them, and the
+photo funnels and attached-roots storage tests 1
+passed each. Still UNVERIFIED: this seam against a
+live account, a real GPU window, and Windows and
+macOS. The parity map items stand unchecked; this
+lane claims no 1:1 surface.
