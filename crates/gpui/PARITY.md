@@ -25106,3 +25106,13 @@ build, test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map
 calls item stays unchecked.
+
+## Batch 9 chat list lane
+
+The hover chevron now centres on its seat when
+the snippet height is stray instead of standing
+at NaN offsets. Still UNVERIFIED: no build,
+test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map
+chat list item stays unchecked.

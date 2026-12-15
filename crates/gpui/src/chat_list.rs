@@ -351,7 +351,12 @@ pub fn bulk_focus_stop(action: BulkAction) -> &'static str {
 /// shift the title when it appears.
 #[must_use]
 pub fn chevron_offsets(snippet_height: f32) -> (f32, f32) {
-    (-2.0, (snippet_height - CHEVRON_SIZE) / 2.0)
+    let height = if snippet_height.is_finite() {
+        snippet_height.max(0.0)
+    } else {
+        CHEVRON_SIZE
+    };
+    (-2.0, (height - CHEVRON_SIZE) / 2.0)
 }
 
 /// Caller-owned list state: the variable-height list state
@@ -3337,6 +3342,8 @@ mod tests {
         // short of the row edge: the text column pads 6,
         // so the square stands 2 past the line's edge.
         assert_eq!(chevron_offsets(20.0), (-2.0, -4.0));
+        assert_eq!(chevron_offsets(f32::NAN), (-2.0, 0.0));
+        assert_eq!(chevron_offsets(-8.0).0, -2.0);
         // The reserve the preview truncates against: the
         // square's left edge 32 pt short of the row edge,
         // the preview 6 pt short of that, the egui right
