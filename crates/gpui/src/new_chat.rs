@@ -5171,8 +5171,8 @@ mod tests {
             Some(LookupQuery::Phone("442079460958".to_owned()))
         );
         assert_eq!(
-            classify_query("0062 851 9651"),
-            Some(LookupQuery::Phone("628519651".to_owned()))
+            classify_query("0044 20 7946 095"),
+            Some(LookupQuery::Phone("44207946095".to_owned()))
         );
         assert_eq!(classify_query("alex"), None);
         assert_eq!(classify_query("@ab"), None);
@@ -5420,12 +5420,12 @@ mod tests {
     #[test]
     fn lookup_outcomes_key_to_input() {
         let mut state = NewChatState::new();
-        state.begin_lookup(&LookupQuery::Phone("62851".to_owned()));
+        state.begin_lookup(&LookupQuery::Phone("44207".to_owned()));
         assert!(state.lookup.is_checking());
         state.settle_phone_not_found("999");
         assert!(state.lookup.is_checking(), "stale answer dropped");
-        state.settle_phone_not_found("62851");
-        assert_eq!(state.lookup, Lookup::PhoneNotFound("62851".to_owned()));
+        state.settle_phone_not_found("44207");
+        assert_eq!(state.lookup, Lookup::PhoneNotFound("44207".to_owned()));
         state.set_query("other");
         assert_eq!(state.lookup, Lookup::Idle);
         state.begin_lookup(&LookupQuery::Username("rifan".to_owned()));
@@ -5662,8 +5662,8 @@ mod tests {
     fn participant_address_order() {
         let mut c = contact("123@lid", "Andy");
         assert_eq!(c.address(), "123@lid");
-        c.phone = "62851".to_owned();
-        assert_eq!(c.address(), "62851");
+        c.phone = "44207".to_owned();
+        assert_eq!(c.address(), "44207");
         c.phone.clear();
         c.id.clear();
         assert_eq!(c.address(), "Andy");

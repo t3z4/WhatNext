@@ -1494,7 +1494,7 @@ mod driver {
         let mut state = CallsState::new();
         if kind == ShotKind::CallDialpad {
             state.sheet = calls::Sheet::Dialpad;
-            state.dial.number = "+62851".to_owned();
+            state.dial.number = "+44207".to_owned();
             return state;
         }
         // The call-link dialogs over the panel. The created
