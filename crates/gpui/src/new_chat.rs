@@ -3231,7 +3231,7 @@ fn picker_body<T: 'static>(
             Some(caption),
         ));
     }
-    let offset = state.keyboard_rows(props).len() - hits.len();
+    let offset = state.keyboard_rows(props).len().saturating_sub(hits.len());
     let size = hits.len();
     let mut position = 0usize;
     for (key, rows) in
