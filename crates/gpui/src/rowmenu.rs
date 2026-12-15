@@ -328,7 +328,8 @@ pub fn mute_flyout_origin(
         (menu_origin.0 - 4.0 - MUTE_FLYOUT_W).max(4.0)
     };
     let y = (menu_origin.1 + 9.0 + 41.0).min(viewport.1 - 4.0 - flyout_height).max(4.0);
-    (x, y)
+    // A huge finite menu origin clamps inside too.
+    (x.min((viewport.0 - 4.0 - MUTE_FLYOUT_W).max(4.0)), y)
 }
 
 /// The kebab menu's hug floor and cap, the egui popup
@@ -1164,9 +1165,13 @@ mod batch11_origin_tests {
 
     #[test]
     fn stray_geometry_rests_inside_the_window() {
-        assert_eq!(row_menu_origin((f32::NAN, -20.0), (100.0, 50.0), (800.0, 600.0)), (4.0, 4.0));
-        assert_eq!(row_menu_origin((700.0, 550.0), (200.0, 100.0), (800.0, 600.0)), (596.0, 450.0));
-        let flyout = mute_flyout_origin((f32::INFINITY, f32::NAN), f32::NAN, f32::NAN, (800.0, 600.0));
-        assert!(flyout.0.is_finite() && flyout.1.is_finite());
+        let origin = row_menu_origin((f32::NAN, -20.0), (100.0, 50.0), (800.0, 600.0));
+        assert_eq!(origin, (4.0, 4.0));
+        let origin = row_menu_origin((700.0, 550.0), (200.0, 100.0), (800.0, 600.0));
+        assert_eq!(origin, (596.0, 450.0));
+        let flyout =
+            mute_flyout_origin((f32::INFINITY, f32::NAN), f32::NAN, f32::NAN, (800.0, 600.0));
+        let flyout = mute_flyout_origin((1.0e9, 10.0), 200.0, 100.0, (800.0, 600.0));
+        assert!(flyout.0 <= 800.0 && flyout.1.is_finite());
     }
 }

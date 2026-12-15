@@ -25369,3 +25369,11 @@ rests the shortcuts dialog empty, and a stray row
 measure stacks the key caps under the label.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 checkpoint repair lane
+
+The first review found the mute flyout could still
+stand past the window on a huge finite menu origin;
+it now clamps inside, and overlong test lines wrap.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

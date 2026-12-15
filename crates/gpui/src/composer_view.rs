@@ -1900,7 +1900,8 @@ impl ComposerView {
         let rel_y = (point.y - bounds.origin.y).as_f32() - theme.spacing.s3;
         let rel_x = (point.x - bounds.origin.x).as_f32() - theme.spacing.s4;
         let lines = self.state.lines();
-        let (line, column) = point_line_column(rel_x, rel_y, char_width, line_height, lines.len());
+        let (line, column) =
+            point_line_column(rel_x, rel_y, char_width, line_height, lines.len());
         let mut offset: usize = lines[..line].iter().map(|l| l.len() + 1).sum();
         offset += lines[line].char_indices().nth(column).map_or(lines[line].len(), |(i, _)| i);
         offset
