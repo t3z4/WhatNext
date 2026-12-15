@@ -2588,12 +2588,16 @@ fn code_tiles_panel(
     column
 }
 
-/// Whether the pairing-code request can fire: the native
-/// Next button rests disabled until a digit stands in the
-/// number field, so an empty or punctuation-only field
-/// never requests a code. Validity of the full number is
-/// the request path's own check, as on the native page.
-fn pair_code_request_enabled(form: &PhoneForm) -> bool {
+/// Whether the pairing-code request can fire. The digit
+/// threshold is the egui dispatch rule: the egui connect
+/// panel requests a code only when the national number
+/// holds an ASCII digit. Painting Next disabled below
+/// that threshold, and resting silent there on click and
+/// Enter alike, is this lane's reading of the native
+/// page and stands UNVERIFIED against a frozen
+/// reference; see PARITY.md. Validity of the full number
+/// is the request path's own check.
+pub(crate) fn pair_code_request_enabled(form: &PhoneForm) -> bool {
     form.national_number.bytes().any(|byte| byte.is_ascii_digit())
 }
 
@@ -4938,11 +4942,16 @@ mod tests {
                 "connect-demo",
             ]
         );
-        // With no digit typed the native Next rests
-        // disabled and leaves the Tab order entirely.
+        // With no digit typed Next rests disabled and
+        // leaves the Tab order entirely; one digit, the
+        // egui dispatch threshold, enables it again.
         assert!(!pair_code_request_enabled(&phone));
         assert!(!pair_code_request_enabled(&PhoneForm {
             national_number: " - ".to_owned(),
+            ..PhoneForm::default()
+        }));
+        assert!(pair_code_request_enabled(&PhoneForm {
+            national_number: "8".to_owned(),
             ..PhoneForm::default()
         }));
         assert!(pair_code_request_enabled(&picker));
