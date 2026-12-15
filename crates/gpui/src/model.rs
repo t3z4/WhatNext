@@ -2154,7 +2154,13 @@ impl DemoModel {
 
         let chats = vec![emma, studio, meta_ai, liam, sofia, family, noah, ava];
 
-        let mut photo = Message::incoming(4, 1, "Emma Wilson", "the new hero slice", at(3, 18, 39));
+        let mut photo = Message::incoming(
+            4,
+            1,
+            "Emma Wilson",
+            "the table is all set for Saturday",
+            at(3, 18, 39),
+        );
         photo.kind = MessageKind::Image;
         // Labelled demo bytes in the same field the live
         // adapter fills from the wire thumbnail, so the
@@ -4664,11 +4670,11 @@ mod tests {
         let mut sealed = DemoModel::demo();
         let photo = sealed.messages.iter_mut().find(|m| m.id == MessageId(4)).unwrap();
         photo.view_once = true;
-        sealed.set_search_query("hero slice");
+        sealed.set_search_query("table is all set");
         assert!(sealed.visible_chats().is_empty(), "view-once caption stays sealed");
         let reply = sealed.messages.iter_mut().find(|m| m.id == MessageId(5)).unwrap();
         reply.deleted = true;
-        sealed.set_search_query("spike flag");
+        sealed.set_search_query("bring dessert");
         assert!(sealed.visible_chats().is_empty(), "deleted body never matches");
     }
 
@@ -4953,7 +4959,10 @@ mod tests {
             Some("Perfect, I will bring dessert.")
         );
         assert!(model.delete_message(MessageId(5)));
-        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Photo: the new hero slice"));
+        assert_eq!(
+            model.chat_preview(ChatId(1)).as_deref(),
+            Some("Photo: the table is all set for Saturday")
+        );
         assert!(!model.delete_message(MessageId(5)));
     }
 
