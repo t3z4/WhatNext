@@ -3335,7 +3335,7 @@ fn feed_items(props: &StatusProps<'_>, rows: &[FeedRow]) -> Vec<FeedItem> {
     let mut items = Vec::new();
     let mut position = 0usize;
     let push_row = |items: &mut Vec<FeedItem>, row: &FeedRow, position: &mut usize| {
-        *position += 1;
+        *position = position.saturating_add(1);
         items.push(FeedItem::Row {
             row: row.clone(),
             photo: photos.get(row.author_id.as_str()).and_then(|(_, photo)| (*photo).cloned()),

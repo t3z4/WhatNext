@@ -27880,3 +27880,9 @@ clippy, check or capture ran.
 Huge finite or stray shots tile id measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 32 status feed position lane
+
+Huge finite or stray status feed position measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
