@@ -24817,3 +24817,13 @@ build, test, clippy, check or capture ran by
 instruction, and the microphone path stands
 unproven on a device, so the parity map recording
 item stays unchecked.
+
+## Batch 7 group invite lane
+
+The group invite page treats a blank invite link
+as no link. It paints the Show link fetch instead
+of an empty page with copy and reset armed over
+nothing. Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction, and no live
+group invite stands proven, so the parity map
+invite item stays unchecked.
