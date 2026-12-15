@@ -77,7 +77,10 @@
 //! focus freeze the timer) all port the egui surfaces rule
 //! for rule.
 //!
-//! No fake final data anywhere: my statuses, the feed,
+//! No fake final data anywhere: an unobserved status
+//! privacy record paints as unavailable, never as the
+//! contacts default, and its rows and switches stand
+//! down until the record lands; my statuses, the feed,
 //! contacts, viewers, reactions and media are
 //! caller-supplied, an empty feed renders the native empty
 //! state, a sync in flight renders loading rows and never
@@ -389,6 +392,7 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.picker_search", "Search contacts"),
     ("updates.posting", "Posting…"),
     ("updates.privacy_none_caption", "Contacts you can choose from will show up here."),
+    ("updates.privacy_unavailable", "Status privacy is not available yet. Try again in a moment."),
     ("updates.react", "React"),
     ("updates.reply_send", "Send reply"),
     ("updates.selected_count", "{count} selected"),
@@ -463,6 +467,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.picker_search", "Cari kontak"),
     ("updates.posting", "Memposting…"),
     ("updates.privacy_none_caption", "Kontak yang bisa dipilih akan muncul di sini."),
+    ("updates.privacy_unavailable", "Privasi status belum tersedia. Coba lagi sebentar lagi."),
     ("updates.react", "Beri reaksi"),
     ("updates.reply_send", "Kirim balasan"),
     ("updates.selected_count", "{count} dipilih"),
@@ -1442,10 +1447,13 @@ pub enum StatusAction {
         author_id: String,
     },
     /// Mute or unmute one author's status updates. The
-    /// caller writes it; the feed repaints from its data.
+    /// caller writes exactly the value the row promised;
+    /// the feed repaints from its data.
     ToggleMuteAuthor {
         /// Author identity.
         author_id: String,
+        /// The mute value to write.
+        muted: bool,
     },
     /// Hidden row Show/Hide.
     ToggleMutedSection,
@@ -2111,11 +2119,13 @@ impl StatusState {
             StatusAction::ToggleCreateMenu => {
                 self.create_menu_open = !self.create_menu_open;
                 self.kebab_open = false;
+                self.context_author = None;
                 true
             }
             StatusAction::ToggleKebab => {
                 self.kebab_open = !self.kebab_open;
                 self.create_menu_open = false;
+                self.context_author = None;
                 true
             }
             StatusAction::CreateText => {
@@ -2161,6 +2171,8 @@ impl StatusState {
                 } else {
                     Some(author_id.clone())
                 };
+                self.create_menu_open = false;
+                self.kebab_open = false;
                 true
             }
             StatusAction::ToggleMuteAuthor { .. } => {
@@ -2457,8 +2469,11 @@ pub struct StatusProps<'a> {
     pub feed: &'a [StatusItem],
     /// Audience picker choices.
     pub contacts: &'a [StatusContact],
-    /// The standing status-privacy record.
-    pub audience: &'a AudienceRecord,
+    /// The standing status-privacy record, or `None`
+    /// while none has been observed yet. Unknown is not
+    /// the contacts default: the privacy surfaces paint
+    /// unavailable and offer no write until it lands.
+    pub audience: Option<&'a AudienceRecord>,
     /// My display name (My Status card, viewer header).
     pub my_name: &'a str,
     /// My photo, once fetched.
@@ -3038,36 +3053,46 @@ pub fn render<T: 'static>(
             ),
         ));
     }
-    if let Some(author_id) = &props.state.context_author {
-        let muted = props
-            .feed
-            .iter()
-            .find(|item| &item.author_id == author_id)
-            .is_some_and(|item| item.muted);
-        let label =
-            s(if muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned();
-        root = root.child(div().absolute().top(px(120.0)).right(px(theme.spacing.s4)).child(
-            menu_surface(
-                theme,
-                props.locale,
-                "status-author-menu",
-                vec![menu_row(
-                        theme,
-                        "status-author-mute",
-                        Some(if muted { Icon::Bell } else { Icon::BellOff }),
-                        label,
-                        false,
-                        StatusAction::ToggleMuteAuthor { author_id: author_id.clone() },
-                        cx,
-                        on_action,
-                    )
-                    .into_any_element()],
-                cx,
-                on_action,
-            ),
-        ));
+    if let Some(menu) = author_context_menu(props, 120.0, cx, on_action) {
+        root = root.child(menu);
     }
     root
+}
+
+/// The author context menu both feed doors open (the
+/// panel row and the portrait card, right-click like
+/// the settled shell): the one mute toggle row, naming
+/// the value it writes. `top` anchors it under the
+/// surface chrome that carries it.
+fn author_context_menu<T: 'static>(
+    props: &StatusProps<'_>,
+    top: f32,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Option<Div> {
+    let theme = props.theme;
+    let author_id = props.state.context_author.as_ref()?;
+    let muted =
+        props.feed.iter().find(|item| &item.author_id == author_id).is_some_and(|item| item.muted);
+    let label = s(if muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned();
+    Some(div().absolute().top(px(top)).right(px(theme.spacing.s4)).child(menu_surface(
+        theme,
+        props.locale,
+        "status-author-menu",
+        vec![menu_row(
+            theme,
+            "status-author-mute",
+            Some(if muted { Icon::Bell } else { Icon::BellOff }),
+            label,
+            false,
+            StatusAction::ToggleMuteAuthor { author_id: author_id.clone(), muted: !muted },
+            cx,
+            on_action,
+        )
+        .into_any_element()],
+        cx,
+        on_action,
+    )))
 }
 
 /// The Updates header: the destination title, the outline
@@ -3424,9 +3449,9 @@ fn failed_state<T: 'static>(
 }
 
 /// One author's feed row: ringed avatar, name, newest
-/// time. The shell binds right-click / long-press to
-/// [`StatusAction::AuthorContext`] for the mute menu, the
-/// native context menu's door.
+/// time. Right-click opens [`StatusAction::AuthorContext`]
+/// for the mute menu, the settled shell's context menu
+/// door; a plain click opens the run.
 fn feed_row<T: 'static>(
     props: &StatusProps<'_>,
     row: &FeedRow,
@@ -3472,6 +3497,7 @@ fn feed_row_parts<T: 'static>(
     };
     let node = a11y::list_item(label, row.unviewed > 0, position, total);
     let author_id = row.author_id.clone();
+    let context_id = row.author_id.clone();
     let open_index = row.open_index;
     let element = div()
         .id(("status-feed-row", position))
@@ -3506,6 +3532,15 @@ fn feed_row_parts<T: 'static>(
                         .child(subtitle),
                 ),
         )
+        .on_mouse_down(gpui::MouseButton::Right, {
+            let weak = weak.clone();
+            move |_event: &gpui::MouseDownEvent, _window, app| {
+                let author_id = context_id.clone();
+                let _ = weak.update(app, |this, cx| {
+                    on_action(this, StatusAction::AuthorContext { author_id }, cx);
+                });
+            }
+        })
         .on_click(crate::r#virtual::dispatch(
             weak,
             on_action,
@@ -3634,18 +3669,7 @@ fn privacy_page<T: 'static>(
                         .text_color(colors.text_secondary.gpui())
                         .child(s("privacy.status_privacy_caption", props.locale).to_owned()),
                 )
-                .children(audience_rows(props, cx, on_action))
-                .child(
-                    div()
-                        .px(px(theme.spacing.s4))
-                        .pt(px(theme.spacing.s4))
-                        .pb(px(theme.spacing.s2))
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_cross_post_caption", props.locale).to_owned()),
-                )
-                .child(cross_post_row(props, true, cx, on_action))
-                .child(cross_post_row(props, false, cx, on_action))
+                .children(privacy_controls(props, false, cx, on_action))
                 .child(
                     div()
                         .px(px(theme.spacing.s4))
@@ -3658,8 +3682,61 @@ fn privacy_page<T: 'static>(
         )
 }
 
+/// The privacy controls both surfaces share: the four
+/// audience rows and the cross-post switches (both on
+/// the panel page, Instagram alone in the composer
+/// sheet). While no record has been observed the whole
+/// block stands down behind one unavailable line: no
+/// radio, switch or picker seed is invented from the
+/// contacts default.
+fn privacy_controls<T: 'static>(
+    props: &StatusProps<'_>,
+    sheet: bool,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Vec<AnyElement> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    if props.audience.is_none() {
+        let line = s("updates.privacy_unavailable", props.locale).to_owned();
+        let node = a11y::status(line.clone());
+        return vec![node
+            .apply(
+                div()
+                    .id("status-privacy-unavailable")
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s3))
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(line),
+            )
+            .into_any_element()];
+    }
+    let mut controls = audience_rows(props, cx, on_action);
+    controls.push(
+        div()
+            .px(px(theme.spacing.s4))
+            .pt(px(if sheet { theme.spacing.s3 } else { theme.spacing.s4 }))
+            .pb(px(if sheet { theme.spacing.s1 } else { theme.spacing.s2 }))
+            .text_size(px(theme.type_scale.body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(s("privacy.status_cross_post_caption", props.locale).to_owned())
+            .into_any_element(),
+    );
+    if sheet {
+        controls.push(instagram_row(props, cx, on_action).into_any_element());
+    } else {
+        controls.push(cross_post_row(props, true, cx, on_action).into_any_element());
+        controls.push(cross_post_row(props, false, cx, on_action).into_any_element());
+    }
+    controls
+}
+
 /// The four audience rows, shared by the panel page and
-/// the composer sheet so both read identical.
+/// the composer sheet so both read identical. Only
+/// called with a record standing (see
+/// [`privacy_controls`]).
 fn audience_rows<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -3691,7 +3768,10 @@ fn audience_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let selected = props.audience.mode == mode;
+    let Some(record) = props.audience else {
+        return div().id(("status-audience-row", position));
+    };
+    let selected = record.mode == mode;
     let label = s(mode.label_key(), props.locale).to_owned();
     let node = a11y::radio(label.clone(), selected, position, total);
     let glyph =
@@ -3729,8 +3809,8 @@ fn audience_row<T: 'static>(
     }
     let subline: Option<String> = match mode {
         AudienceMode::Contacts => None,
-        AudienceMode::Except => Some(props.audience.excluded_short_label(props.locale)),
-        AudienceMode::ShareWith => Some(props.audience.summary_label(props.locale)),
+        AudienceMode::Except => Some(record.excluded_short_label(props.locale)),
+        AudienceMode::ShareWith => Some(record.summary_label(props.locale)),
         AudienceMode::CloseFriends => {
             Some(s("privacy.status_close_friends_include", props.locale).to_owned())
         }
@@ -3745,7 +3825,7 @@ fn audience_row<T: 'static>(
     if let Some(subline) = subline {
         let edit_label = format!("{}: {}", s("common.edit", props.locale), label);
         let edit_node = a11y::button(edit_label);
-        let list = props.audience.list.clone();
+        let list = record.list.clone();
         let edit = div()
             .id(("status-audience-edit", position))
             .min_h(px(24.0))
@@ -3805,7 +3885,10 @@ fn cross_post_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let on = if facebook { props.audience.share_facebook } else { props.audience.share_instagram };
+    let Some(record) = props.audience else {
+        return div().id(if facebook { "status-cross-facebook" } else { "status-cross-instagram" });
+    };
+    let on = if facebook { record.share_facebook } else { record.share_instagram };
     let label = s(
         if facebook { "privacy.status_share_facebook" } else { "privacy.status_share_instagram" },
         props.locale,
@@ -4388,6 +4471,9 @@ pub fn render_portrait<T: 'static>(
                 .child(create_menu(props, cx, on_action)),
         );
     }
+    if let Some(menu) = author_context_menu(props, 52.0, cx, on_action) {
+        section = section.child(menu);
+    }
     section
 }
 
@@ -4457,6 +4543,7 @@ fn author_card<T: 'static>(
     let photo = newest.and_then(|item| item.author_photo.as_ref());
     let node = a11y::button(row.name.clone());
     let author_id = row.author_id.clone();
+    let context_id = row.author_id.clone();
     let open_index = row.open_index;
     let card = div()
         .id(("status-author-card", index))
@@ -4506,6 +4593,12 @@ fn author_card<T: 'static>(
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if dark_cover { STAGE_INK.gpui() } else { colors.text_primary.gpui() })
                 .child(row.name.clone()),
+        )
+        .on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, StatusAction::AuthorContext { author_id: context_id.clone() }, cx);
+            }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(
@@ -4921,10 +5014,13 @@ fn viewer_menu<T: 'static>(
         menu_row(
             theme,
             "status-viewer-mute",
-            Some(Icon::BellOff),
+            Some(if item.muted { Icon::Bell } else { Icon::BellOff }),
             s(if item.muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned(),
             false,
-            StatusAction::ToggleMuteAuthor { author_id: item.author_id.clone() },
+            StatusAction::ToggleMuteAuthor {
+                author_id: item.author_id.clone(),
+                muted: !item.muted,
+            },
             cx,
             on_action,
         )
@@ -5947,7 +6043,10 @@ fn composer_bottom_bar<T: 'static>(
     let Some(composer) = &props.state.composer else {
         return div();
     };
-    let label = props.audience.pill_label(props.locale);
+    let label = props.audience.map_or_else(
+        || s("updates.privacy_unavailable", props.locale).to_owned(),
+        |record| record.pill_label(props.locale),
+    );
     let node = a11y::button(format!("{}: {}", s("updates.audience", props.locale), label));
     let pill = div()
         .id("status-composer-audience")
@@ -6208,17 +6307,7 @@ fn privacy_sheet<T: 'static>(
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .children(audience_rows(props, cx, on_action))
-                .child(
-                    div()
-                        .px(px(theme.spacing.s4))
-                        .pt(px(theme.spacing.s3))
-                        .pb(px(theme.spacing.s1))
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_cross_post_caption", props.locale).to_owned()),
-                )
-                .child(instagram_row(props, cx, on_action))
+                .children(privacy_controls(props, true, cx, on_action))
                 .child(
                     div()
                         .px(px(theme.spacing.s4))
@@ -6260,7 +6349,10 @@ fn instagram_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let on = props.audience.share_instagram;
+    let Some(record) = props.audience else {
+        return div().id("status-instagram-story");
+    };
+    let on = record.share_instagram;
     let label = s("updates.instagram_story", props.locale).to_owned();
     let node = a11y::switch(label.clone(), on);
     let row = div()
@@ -6820,6 +6912,75 @@ mod tests {
         assert!(state.apply(&StatusAction::ToggleViewerMenu, Locale::En));
         assert!(!state.apply(&StatusAction::Download { id: "1".to_owned() }, Locale::En));
         assert!(state.viewer.as_ref().is_some_and(|viewer| !viewer.menu_open));
+    }
+
+    #[test]
+    fn author_context_menu_is_the_mute_door_and_menus_exclude_each_other() {
+        // The feed row and portrait card right-clicks open
+        // the author context menu, the settled shell's mute
+        // door; it never stacks with the create or kebab
+        // menu, and a second press on the same author
+        // dismisses it.
+        let mut state = StatusState::new();
+        assert!(state.apply(&StatusAction::ToggleKebab, Locale::En));
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert_eq!(state.context_author.as_deref(), Some("Emma"));
+        assert!(!state.kebab_open && !state.create_menu_open);
+        assert!(state.apply(&StatusAction::ToggleCreateMenu, Locale::En));
+        assert!(state.context_author.is_none() && state.create_menu_open);
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert!(state.context_author.is_none());
+        // The mute pick closes the menu here and hands the
+        // exact value the row promised to the caller.
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert!(!state.apply(
+            &StatusAction::ToggleMuteAuthor { author_id: "Emma".to_owned(), muted: true },
+            Locale::En
+        ));
+        assert!(state.context_author.is_none());
+        // Both doors bind the right button, and the
+        // portrait section paints the menu it opens.
+        let source = include_str!(concat!("status", ".rs"));
+        // The patterns ride concat! so the literals in
+        // this test never count themselves.
+        assert_eq!(source.matches(concat!("gpui::MouseButton::", "Right")).count(), 2);
+        assert_eq!(source.matches(concat!("author_context_menu", "(props,")).count(), 2);
+    }
+
+    #[test]
+    fn unobserved_privacy_record_reads_unavailable_never_contacts() {
+        // No record observed yet is not the contacts
+        // default: the privacy block stands down behind
+        // the unavailable line in both locales, and the
+        // composer pill reads the same line.
+        assert_eq!(
+            s("updates.privacy_unavailable", Locale::En),
+            "Status privacy is not available yet. Try again in a moment."
+        );
+        assert_eq!(
+            s("updates.privacy_unavailable", Locale::Id),
+            "Privasi status belum tersedia. Coba lagi sebentar lagi."
+        );
+        let source = include_str!(concat!("status", ".rs"));
+        let controls = source
+            .split("fn privacy_controls<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn audience_rows<").next())
+            .expect("the privacy controls stand in this file");
+        assert!(controls.contains("props.audience.is_none()"));
+        assert!(controls.contains("status-privacy-unavailable"));
+        let gate = controls.find("props.audience.is_none()").expect("the gate");
+        let rows = controls.find("audience_rows(props").expect("the rows");
+        assert!(gate < rows, "the unavailable gate stands before any row");
     }
 
     #[test]

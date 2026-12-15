@@ -2770,7 +2770,8 @@ pub trait BackendPort {
     /// The standing status-privacy record, or `None`
     /// while no audience has been observed yet, which is
     /// not an all-contacts answer: the surface paints
-    /// the contacts default and the fetch below asks.
+    /// unavailable, offers no write, and the fetch below
+    /// asks.
     /// The demo record stands from the start.
     fn status_audience(&self) -> Option<StatusAudience> {
         None

@@ -1745,8 +1745,13 @@ pub struct SettingsDeepState {
     pub profile_photo: Option<Audience>,
     /// Privacy: About audience, `None` until fetched.
     pub about_audience: Option<Audience>,
-    /// Privacy: status audience.
-    pub status_audience: Audience,
+    /// Privacy: status audience, `None` until the
+    /// status privacy record lands. Unknown is not the
+    /// my-contacts default: the row reads the unknown
+    /// mark and the status page stands down behind the
+    /// unavailable line, no radio, count or cross-post
+    /// switch invented from a record nobody observed.
+    pub status_audience: Option<Audience>,
     /// Privacy: groups audience, `None` until fetched.
     pub groups_audience: Option<Audience>,
     /// Privacy: calls audience, `None` until fetched.
@@ -1866,7 +1871,7 @@ impl Default for SettingsDeepState {
             online: None,
             profile_photo: None,
             about_audience: None,
-            status_audience: Audience::MyContacts,
+            status_audience: None,
             groups_audience: None,
             calls_audience: None,
             read_receipts: true,
@@ -1929,16 +1934,15 @@ impl SettingsDeepState {
     /// The standing audience for a kind, for the Privacy row
     /// value and the picker check. `None` while the
     /// account record has not landed, so no radio checks
-    /// and the row reads the unknown mark; the status
-    /// audience always stands, its record defaulting to
-    /// my contacts the egui way.
+    /// and the row reads the unknown mark, the status
+    /// audience included.
     #[must_use]
     pub const fn audience(&self, kind: AudienceKind) -> Option<Audience> {
         match kind {
             AudienceKind::LastSeen => self.last_seen,
             AudienceKind::ProfilePhoto => self.profile_photo,
             AudienceKind::About => self.about_audience,
-            AudienceKind::Status => Some(self.status_audience),
+            AudienceKind::Status => self.status_audience,
             AudienceKind::Groups => self.groups_audience,
             AudienceKind::Calls => self.calls_audience,
         }
@@ -2101,7 +2105,7 @@ impl SettingsDeepState {
                     AudienceKind::LastSeen => self.last_seen = Some(audience),
                     AudienceKind::ProfilePhoto => self.profile_photo = Some(audience),
                     AudienceKind::About => self.about_audience = Some(audience),
-                    AudienceKind::Status => self.status_audience = audience,
+                    AudienceKind::Status => self.status_audience = Some(audience),
                     AudienceKind::Groups => self.groups_audience = Some(audience),
                     AudienceKind::Calls => self.calls_audience = Some(audience),
                 }
@@ -5185,7 +5189,12 @@ fn privacy_body<T: 'static>(
         audience_row(
             AudienceKind::Status,
             "settings-privacy-status",
-            status_audience_value(state.status_audience, props.audience_list_count, props.locale),
+            state.status_audience.map_or_else(
+                || "-".to_string(),
+                |audience| {
+                    status_audience_value(audience, props.audience_list_count, props.locale)
+                },
+            ),
             cx,
         ),
         switch_row(
@@ -5494,6 +5503,18 @@ fn audience_body<T: 'static>(
     let theme = props.theme;
     let state = props.state;
     let mut children: Vec<AnyElement> = Vec::new();
+    if kind == AudienceKind::Status && state.status_audience.is_none() {
+        // No record observed yet: the whole status block
+        // stands down behind the unavailable line, the
+        // Status panel rule. Painting the rows would check
+        // my contacts, count an empty list and switch
+        // cross-post off, all from a default nobody read.
+        children.push(
+            prose(theme, crate::status::s("updates.privacy_unavailable", props.locale))
+                .into_any_element(),
+        );
+        return div().flex().flex_col().children(children);
+    }
     if kind == AudienceKind::LastSeen {
         children.push(
             section_label(
@@ -5686,6 +5707,15 @@ fn privacy_contacts_body<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    if kind == AudienceKind::Status && props.state.status_audience.is_none() {
+        // The picker edits the standing list; with no
+        // record observed there is no list, and every
+        // contact unchecked would invent one.
+        return div().flex().flex_col().child(prose(
+            theme,
+            crate::status::s("updates.privacy_unavailable", props.locale),
+        ));
+    }
     let caption = match (kind, props.state.audience(kind)) {
         (AudienceKind::Status, Some(Audience::OnlyShareWith)) => {
             label("privacy.only_share_caption", "Only the people you pick here can see your status updates.", props.locale)
@@ -9679,13 +9709,15 @@ mod tests {
         // the session has not fetched yet and its picker
         // checks no radio; the default state here claimed
         // Everyone on every row instead. The status
-        // audience keeps its my-contacts standing, the
-        // egui status default whole.
+        // audience stands unfetched the same way: an
+        // unobserved record is not the my-contacts
+        // default, and its page stands down whole.
         let mut state = SettingsDeepState::default();
         for kind in [
             AudienceKind::LastSeen,
             AudienceKind::ProfilePhoto,
             AudienceKind::About,
+            AudienceKind::Status,
             AudienceKind::Groups,
             AudienceKind::Calls,
         ] {
@@ -9693,7 +9725,6 @@ mod tests {
             assert_eq!(audience_value(state.audience(kind), Locale::En), "-");
         }
         assert_eq!(state.online, None);
-        assert_eq!(state.audience(AudienceKind::Status), Some(Audience::MyContacts));
         assert_eq!(audience_value(Some(Audience::Nobody), Locale::En), "Nobody");
         // A pick lands as the known audience the row and
         // the picker then read.
@@ -9742,7 +9773,7 @@ mod tests {
             kind: AudienceKind::Status,
             audience: Audience::OnlyShareWith,
         }));
-        assert_eq!(state.status_audience, Audience::OnlyShareWith);
+        assert_eq!(state.status_audience, Some(Audience::OnlyShareWith));
         assert!(!state.apply(SettingsAction::ClearAllChats));
         assert!(!state.apply(SettingsAction::UnblockContact(0)));
         assert!(!state.apply(SettingsAction::OpenHelpCenter));

@@ -2408,7 +2408,7 @@ struct StatusFrameData {
     feed: Vec<status::StatusItem>,
     mine: Vec<status::StatusItem>,
     contacts: Vec<status::StatusContact>,
-    audience: status::AudienceRecord,
+    audience: Option<status::AudienceRecord>,
     emoji: Vec<status::EmojiEntry>,
 }
 
@@ -12730,14 +12730,17 @@ impl Shell {
                 PrivacyCategory::Calls => self.settings_state.calls_audience = Some(audience),
             }
         }
-        if let Some(record) = self.backend.status_audience() {
-            self.settings_state.status_audience = match record.mode {
+        // The status audience folds as an option: no
+        // record observed leaves (or returns) the row
+        // unknown, never the my-contacts default, and a
+        // stale standing value never outlives its record.
+        self.settings_state.status_audience =
+            self.backend.status_audience().map(|record| match record.mode {
                 StatusAudienceMode::Contacts => settings_deep::Audience::MyContacts,
                 StatusAudienceMode::Except => settings_deep::Audience::MyContactsExcept,
                 StatusAudienceMode::ShareWith => settings_deep::Audience::OnlyShareWith,
                 StatusAudienceMode::CloseFriends => settings_deep::Audience::CloseFriends,
-            };
-        }
+            });
     }
 
     /// The privacy category one audience kind writes, or
@@ -12783,6 +12786,23 @@ impl Shell {
         audience: settings_deep::Audience,
         cx: &mut Context<Self>,
     ) {
+        // No status record observed yet: a pick here,
+        // list audiences included, would seed the picker
+        // from the contacts default and a toggle would
+        // write it over the account record, so the door
+        // stands down as unavailable, the Status panel
+        // write rule.
+        if kind == settings_deep::AudienceKind::Status
+            && self.backend.status_audience().is_none()
+        {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         if audience.needs_list() {
             // The picker caption reads the audience being
             // edited; the standing record still decides
@@ -12823,6 +12843,20 @@ impl Shell {
         index: usize,
         cx: &mut Context<Self>,
     ) {
+        // The same unobserved-record guard as the pick:
+        // toggling against an invented empty list would
+        // write that list over the account record.
+        if kind == settings_deep::AudienceKind::Status
+            && self.backend.status_audience().is_none()
+        {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         let contacts = self.backend.status_contacts();
         let Some(contact) = contacts.get(index) else {
             return;
@@ -12835,8 +12869,8 @@ impl Shell {
         }
         let result = if kind == settings_deep::AudienceKind::Status {
             let mode = match self.settings_state.status_audience {
-                settings_deep::Audience::OnlyShareWith => StatusAudienceMode::ShareWith,
-                settings_deep::Audience::CloseFriends => StatusAudienceMode::CloseFriends,
+                Some(settings_deep::Audience::OnlyShareWith) => StatusAudienceMode::ShareWith,
+                Some(settings_deep::Audience::CloseFriends) => StatusAudienceMode::CloseFriends,
                 _ => StatusAudienceMode::Except,
             };
             self.backend.set_status_privacy(mode, &list, None, None)
@@ -15431,20 +15465,17 @@ impl Shell {
                 name: contact.name,
             })
             .collect();
-        let audience =
-            self.backend.status_audience().map_or_else(status::AudienceRecord::default, |record| {
-                status::AudienceRecord {
-                    mode: match record.mode {
-                        StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
-                        StatusAudienceMode::Except => status::AudienceMode::Except,
-                        StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
-                        StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
-                    },
-                    list: record.list,
-                    share_facebook: record.share_facebook,
-                    share_instagram: record.share_instagram,
-                }
-            });
+        let audience = self.backend.status_audience().map(|record| status::AudienceRecord {
+            mode: match record.mode {
+                StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
+                StatusAudienceMode::Except => status::AudienceMode::Except,
+                StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
+                StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
+            },
+            list: record.list,
+            share_facebook: record.share_facebook,
+            share_instagram: record.share_instagram,
+        });
         // Recents first, then the catalog, one cell per
         // glyph: the flat status grid has no sections to
         // repeat a recent under.
@@ -15478,7 +15509,7 @@ impl Shell {
             mine: &data.mine,
             feed: &data.feed,
             contacts: &data.contacts,
-            audience: &data.audience,
+            audience: data.audience.as_ref(),
             my_name: &self.model().settings.profile_name,
             my_photo: self.own_photo.as_ref().map(|(_, source)| source),
             load,
@@ -15888,6 +15919,19 @@ impl Shell {
         share_instagram: Option<bool>,
         cx: &mut Context<Self>,
     ) {
+        // No record observed yet: a write here would
+        // carry the contacts default and an empty list
+        // over the account record the phone holds, so
+        // the change stands down as unavailable instead.
+        if self.backend.status_audience().is_none() {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         let mode = match mode {
             status::AudienceMode::Contacts => StatusAudienceMode::Contacts,
             status::AudienceMode::Except => StatusAudienceMode::Except,
@@ -16002,14 +16046,8 @@ impl Shell {
             }
             StatusAction::VideoToggleFullscreen => self.toggle_window_fullscreen(cx),
             StatusAction::CreateMedia => self.prompt_status_media(cx),
-            StatusAction::ToggleMuteAuthor { author_id } => {
-                let muted = self
-                    .backend
-                    .statuses()
-                    .iter()
-                    .find(|update| update.author_address == author_id)
-                    .is_some_and(|update| update.author_muted);
-                match self.backend.set_status_author_muted(&author_id, !muted) {
+            StatusAction::ToggleMuteAuthor { author_id, muted } => {
+                match self.backend.set_status_author_muted(&author_id, muted) {
                     Ok(()) => {
                         self.drain_backend_events();
                         cx.notify();
