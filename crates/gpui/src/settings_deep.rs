@@ -3023,7 +3023,7 @@ fn shortcut_row_stacks(row_w: f32, label_w: f32, chord: &str) -> bool {
     if !row_w.is_finite() || !label_w.is_finite() {
         return true;
     }
-    label_w + 12.0 + shortcut_chips_width(chord) > row_w
+    label_w.min(16_384.0) + 12.0 + shortcut_chips_width(chord) > row_w.min(16_384.0)
 }
 
 /// The dialog card size for a window, the egui rule: the
