@@ -26172,3 +26172,12 @@ the ceiling could wrap onto a timer;
 it now compares in u64 whole.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 card width lane
+
+Conversation gap: a non-finite fixed
+card measure or furniture extra handed
+layout a NaN card and bubble width;
+both now rest finite beside the pane.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
