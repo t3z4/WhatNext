@@ -26751,3 +26751,12 @@ beside the guarded stroke geometry;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 photo sticker overlay lane
+
+Photo gap: a stray sticker width,
+aspect, centre or rect painted a
+non-finite overlay beside the guarded
+text overlay; it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

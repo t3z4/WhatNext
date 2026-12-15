@@ -2557,13 +2557,27 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                     // width-times-aspect; the preview
                     // paints that rectangle, not a square
                     // the sticker is contained in.
-                    let w = width * rect[2];
-                    let h = w * aspect;
+                    // A stray width, aspect or rect rests
+                    // empty instead of painting non-finite.
+                    let w = if width.is_finite() && rect[2].is_finite() {
+                        (width * rect[2]).clamp(0.0, 16_384.0)
+                    } else {
+                        0.0
+                    };
+                    let h = if aspect.is_finite() {
+                        (w * aspect).clamp(0.0, 16_384.0)
+                    } else {
+                        0.0
+                    };
+                    let rect_w = if rect[2].is_finite() { rect[2].clamp(0.0, 16_384.0) } else { 0.0 };
+                    let rect_h = if rect[3].is_finite() { rect[3].clamp(0.0, 16_384.0) } else { 0.0 };
+                    let center_x = if center[0].is_finite() { center[0].clamp(-16_384.0, 16_384.0) } else { 0.0 };
+                    let center_y = if center[1].is_finite() { center[1].clamp(-16_384.0, 16_384.0) } else { 0.0 };
                     parts.push(
                         div()
                             .absolute()
-                            .left(px(center[0] * rect[2] - w / 2.0))
-                            .top(px(center[1] * rect[3] - h / 2.0))
+                            .left(px((center_x * rect_w - w / 2.0).clamp(-16_384.0, 16_384.0)))
+                            .top(px((center_y * rect_h - h / 2.0).clamp(-16_384.0, 16_384.0)))
                             .w(px(w))
                             .h(px(h))
                             .child(
