@@ -1736,8 +1736,8 @@ fn emoticon_mapped_offset(text: &str, offset: usize) -> usize {
                 _ => new_start + inside,
             };
         }
-        old_start += chunk.len();
-        new_start += new_len;
+        old_start = old_start.saturating_add(chunk.len());
+        new_start = new_start.saturating_add(new_len);
     }
     new_start
 }
