@@ -299,6 +299,16 @@ pub fn bubble_max_width(pane_width: f32, extra: f32, channel_post: bool) -> f32 
     }
 }
 
+/// The safety card text floor for a card width: a
+/// stray non-finite read rests at the measured floor.
+fn safety_card_min_width(card_width: f32) -> f32 {
+    if card_width.is_finite() {
+        (card_width - 32.0).clamp(48.0, 240.0)
+    } else {
+        48.0
+    }
+}
+
 /// The album grid's geometry in a stream of `avail_w`
 /// points under a width `cap`: the tile size and the
 /// grid's total width, the egui `album_grid_capped`
@@ -2154,7 +2164,7 @@ pub fn safety_card<T: 'static>(
         .child(
             div()
                 .flex_1()
-                .min_w(px((card_width - 32.0).clamp(48.0, 240.0)))
+                .min_w(px(safety_card_min_width(card_width)))
                 .text_size(px(15.0))
                 .text_color(colors.text_primary.gpui())
                 .child(i18n::t("conversation.unknown_business_safety", locale)),
@@ -7975,5 +7985,17 @@ mod tests {
         // No bytes and no fetch: known-absent.
         chat.photo_loading = false;
         assert!(matches!(header_photo_state(&chat), AvatarPhotoBytes::Absent));
+    }
+}
+
+#[cfg(test)]
+mod batch12_safety_card_tests {
+    use super::*;
+
+    #[test]
+    fn stray_card_width_rests_at_floor() {
+        assert_eq!(safety_card_min_width(f32::NAN), 48.0);
+        assert_eq!(safety_card_min_width(200.0), 168.0);
+        assert_eq!(safety_card_min_width(999.0), 240.0);
     }
 }
