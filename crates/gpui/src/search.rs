@@ -1115,7 +1115,10 @@ impl InChatState {
     /// The counter the bar paints: `3/12` while matches
     /// stand, empty while the query is blank, and the
     /// catalog's no-results line once a query found nothing.
-    /// The caller passes the locale so the line localizes.
+    /// No standing match counts as the newest, the seat
+    /// stepping starts from, never a `0` the bar cannot
+    /// stand on. The caller passes the locale so the line
+    /// localizes.
     #[must_use]
     pub fn counter_label(&self, locale: Locale) -> String {
         if self.query.trim().is_empty() {
@@ -1125,7 +1128,11 @@ impl InChatState {
         } else if self.matches.is_empty() {
             i18n::t("search.no_results", locale).to_owned()
         } else {
-            format!("{}/{}", self.current.map_or(0, |index| index + 1), self.matches.len())
+            format!(
+                "{}/{}",
+                self.current.map_or(self.matches.len(), |index| index + 1),
+                self.matches.len()
+            )
         }
     }
 
@@ -1828,6 +1835,7 @@ fn icon_button_disabled(
     a11y::button(label)
         .with_disabled(true)
         .apply(div().id(id))
+        .cursor(gpui::CursorStyle::Arrow)
         .size(px(theme.layout.hit_target_min))
         .flex_none()
         .rounded_full()
@@ -1995,6 +2003,7 @@ fn search_pill<T: 'static>(
     let node = a11y::search_input(placeholder.to_owned(), query.to_owned(), placeholder.to_owned());
     let mut pill = node
         .apply(div().id(id))
+        .min_w(px(0.0))
         .h(px(theme.layout.search_pill))
         .px(px(theme.spacing.s4))
         .flex()
@@ -2007,8 +2016,10 @@ fn search_pill<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.dialog_body))
                 .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
                 .child(if empty { placeholder.to_owned() } else { query.to_owned() }),
@@ -4038,7 +4049,7 @@ pub fn render_in_chat_bar<T: 'static>(
         .bg(colors.bg_panel.gpui())
         .border_b_1()
         .border_color(colors.border.gpui())
-        .child(div().flex_1().overflow_hidden().child(search_pill(
+        .child(div().flex_1().min_w(px(0.0)).overflow_hidden().child(search_pill(
             theme,
             locale,
             "search-in-chat-pill",
@@ -4051,10 +4062,19 @@ pub fn render_in_chat_bar<T: 'static>(
         )));
     if !counter.is_empty() {
         bar = bar.child(
+            // A fixed, centered seat wide enough for a
+            // three-digit count on both sides, so stepping
+            // across a power of ten never moves the
+            // steppers; the no-results and failed lines
+            // take their full width past it instead of
+            // truncating into a claim they do not make,
+            // and the pill ellipsizes to make room.
             a11y::status(counter.clone())
                 .apply(div().id("search-in-chat-counter"))
                 .flex_none()
-                .min_w(px(48.0))
+                .min_w(px(56.0))
+                .text_center()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_secondary.gpui())
                 .child(counter),
@@ -4075,7 +4095,7 @@ pub fn render_in_chat_bar<T: 'static>(
     } else {
         bar.child(icon_button_disabled(
             theme,
-            "search-in-chat-previous-disabled",
+            "search-in-chat-previous",
             Icon::ChevronUp,
             i18n::t("search.previous_match", locale).to_owned(),
         ))
@@ -4095,7 +4115,7 @@ pub fn render_in_chat_bar<T: 'static>(
     } else {
         bar.child(icon_button_disabled(
             theme,
-            "search-in-chat-next-disabled",
+            "search-in-chat-next",
             Icon::ChevronDown,
             i18n::t("search.next_match", locale).to_owned(),
         ))
@@ -5007,6 +5027,18 @@ mod tests {
         assert_eq!(search.counter_label(Locale::Id), "Pencarian gagal");
         search.set_query("other");
         assert!(!search.failed, "a new query drops the old failure");
+    }
+
+    #[test]
+    fn in_chat_counter_without_a_standing_match_counts_the_newest() {
+        let mut search = InChatState::default();
+        search.open(ChatId(1));
+        search.set_query("slice");
+        search.matches = vec![MessageId(1), MessageId(2), MessageId(3)];
+        search.current = None;
+        assert_eq!(search.counter_label(Locale::En), "3/3");
+        assert!(!search.can_step_next());
+        assert!(search.can_step_previous());
     }
 
     #[test]
