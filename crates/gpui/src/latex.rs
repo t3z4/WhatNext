@@ -656,6 +656,9 @@ fn plan_cached(body: &str, spans: &[MentionSpan]) -> Option<Rc<Vec<Row>>> {
 /// bubble room, or the raw source as mono words when the
 /// typeset fails.
 fn formula_element(theme: Theme, tex: &str, display: bool, raw: &str, max_width: f32) -> Vec<Div> {
+    // A stray bubble room rests finite instead of
+    // scaling the formula without bound.
+    let max_width = if max_width.is_finite() { max_width.clamp(0.0, 16_384.0) } else { 0.0 };
     let size = theme.type_scale.body;
     let leading = theme.type_scale.leading_body;
     match render_math(tex, display, size, theme.colors.text_primary.hex) {

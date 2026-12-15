@@ -27484,3 +27484,9 @@ clippy, check or capture ran.
 Huge finite or stray theme pixel token measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 28 latex formula width lane
+
+Huge finite or stray latex formula width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
