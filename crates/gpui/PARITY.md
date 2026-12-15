@@ -26558,3 +26558,12 @@ the repaired forward path; it now
 saturates at the range edge.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 calls civil lane
+
+Calls gap: an extreme epoch day
+overflowed the era term beside the
+repaired search conversion; it now
+saturates at the range edge.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
