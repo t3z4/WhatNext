@@ -23720,13 +23720,17 @@ mod tests {
                 1_700_000_340,
                 false,
             )));
-            live.apply_wire_event(WireEvent::LabelEdited {
-                label_id: "l1".to_owned(),
-                name: Some("Work".to_owned()),
-                color: Some(2),
+            // The label seeds straight into the
+            // mirror like the quick reply below: a
+            // label report landing behind a log out
+            // is stray and files nothing, so the
+            // standing row the actions refuse over
+            // cannot ride the wire here.
+            live.labels.entry("l1".to_owned()).or_insert(LabelEntry {
+                name: "Work".to_owned(),
+                color: 2,
                 predefined_id: None,
                 list_type: None,
-                deleted: false,
             });
             if !live.quick_replies.iter().any(|reply| reply.id == "q1") {
                 live.quick_replies.push(QuickReply {
@@ -24040,7 +24044,7 @@ mod tests {
         );
         assert_eq!(live.draft(dm_id).unwrap(), "", "no draft parks");
         assert!(live.privacy.is_empty(), "no privacy mirror moves");
-        assert!(live.labels.is_empty(), "the stray label report files nothing");
+        assert_eq!(live.labels.len(), 1, "no label or list mints");
         assert!(live.chat_labels.is_empty(), "no chat label files");
         assert!(live.message_labels.is_empty(), "no message label files");
         assert_eq!(live.quick_replies[0].message, "Thanks", "the quick reply stands");
@@ -24088,7 +24092,7 @@ mod tests {
         assert_eq!(live.pending_channel_actions.len(), 6, "the channel waits file once");
         assert!(live.chats[DM].chat.archived, "the archive lands after the relink");
         assert_eq!(live.draft(dm_id).unwrap(), "See you soon", "the draft parks after the relink");
-        assert_eq!(live.labels.len(), 2, "the label and list mint after the relink");
+        assert_eq!(live.labels.len(), 3, "the label and list mint after the relink");
         assert!(live.live_call.is_some(), "the link join stands after the relink");
     }
 
