@@ -11,7 +11,8 @@
 //! counted set `chat_list` paints), then results in two
 //! sections, chats first and messages under them, each message
 //! row carrying its chat name, its date, and the matched term
-//! highlighted in the snippet. With no query standing, the
+//! highlighted in the snippet. With no query or date
+//! standing, a filter or kind chip alone included, the
 //! panel shows recent searches (tap to run again, the disc to
 //! forget one, one row to clear them all) over the caller's
 //! recent chats, never a fabricated history. Archived chats
@@ -68,7 +69,9 @@
 //! match counter as a polite status, confirmations as alert
 //! dialogs. Light and dark paint through the one [`Theme`]
 //! token set; the only derived fills are the row hover wash
-//! (the `chat_list` derivation) and the match highlight,
+//! (global result rows take the `chat_list` derivation
+//! whole, destination rows the panel-to-search mix) and
+//! the match highlight,
 //! which rests on the theme's selection wash because the
 //! token table carries no dedicated highlight rung
 //! (UNVERIFIED against a native capture, like the row wash).
@@ -1552,6 +1555,24 @@ impl SearchState {
             SearchAction::FocusSearch | SearchAction::FocusInChatSearch => false,
             SearchAction::ClearSearch => {
                 self.clear_page_query();
+                // On the global page the clear is the way
+                // back to rest, pill disc and no-match link
+                // alike: a standing filter, kind or date
+                // chip left behind would keep narrowing
+                // the next query from behind the recent
+                // panel, and a standing date would keep
+                // the panel in results, so the no-match
+                // link would loop back into the same
+                // empty results it promised to clear.
+                // Destination pages clear only their own
+                // query.
+                if self.page == SearchPage::Global {
+                    self.filter = SearchFilter::All;
+                    self.kind_filter = KindFilter::All;
+                    self.date_filter = None;
+                    self.date_day = None;
+                    self.date_picker_open = false;
+                }
                 true
             }
             SearchAction::SelectFilter(filter) => {
@@ -1713,6 +1734,24 @@ fn row_hover(theme: Theme) -> Color {
     theme.colors.bg_panel.mix(theme.colors.bg_search, 0.55)
 }
 
+/// Global result row hover wash: the `chat_list` row
+/// derivation whole, because global search replaces the
+/// chat list in place and its rows rest on the same
+/// ground. Dark steps from the panel toward the ink, so
+/// the wash follows the portrait ground the shell moves
+/// the panel rung to instead of painting the desktop
+/// search grey over it; light keeps the panel-to-search
+/// mix on its measured rung. Destination rows keep
+/// [`row_hover`]; only the global rows take this wash.
+fn global_row_hover(theme: Theme) -> Color {
+    let colors = theme.colors;
+    if theme.is_dark() {
+        colors.bg_panel.mix(colors.text_primary, 0.06)
+    } else {
+        colors.bg_panel.mix(colors.bg_search, 0.55)
+    }
+}
+
 /// A pressable row or control: id, a11y node, hover wash,
 /// one action. The caller adds geometry and children.
 fn pressable<T: 'static>(
@@ -1723,7 +1762,20 @@ fn pressable<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
-    let hover = row_hover(theme);
+    pressable_with_wash(row_hover(theme), id, node, action, cx, on_action)
+}
+
+/// [`pressable`] with the wash named by the caller, for
+/// the global rows whose wash follows the chat list.
+#[allow(clippy::too_many_arguments)]
+fn pressable_with_wash<T: 'static>(
+    hover: Color,
+    id: impl Into<gpui::ElementId>,
+    node: a11y::A11y,
+    action: SearchAction,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Stateful<Div> {
     node.apply(div().id(id).cursor_pointer().hover(move |style| style.bg(hover.gpui()))).on_click(
         cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -2030,6 +2082,9 @@ fn section_title(theme: Theme, label: &str, index: usize) -> Stateful<Div> {
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s4))
         .pb(px(theme.spacing.s1_5))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.colors.text_secondary.gpui())
@@ -2282,6 +2337,7 @@ fn chat_row<T: 'static>(
             .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.body))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text_primary.gpui())
@@ -2314,8 +2370,8 @@ fn chat_row<T: 'static>(
         glyphs = glyphs.child(unread_badge(theme, hit.unread_count, hit.muted));
     }
     meta = meta.child(glyphs);
-    pressable(
-        theme,
+    pressable_with_wash(
+        global_row_hover(theme),
         ("search-chat", hit.chat_id.0 as usize),
         a11y::list_item(label, false, position, size),
         action,
@@ -2323,7 +2379,13 @@ fn chat_row<T: 'static>(
         on_action,
     )
     .min_h(px(ROW_H))
-    .px(px(theme.spacing.s4))
+    // The wash stands inset and rounded like the chat
+    // list row it replaces; the s2 margin plus s2 padding
+    // keeps the avatar on the s4 seat the section title
+    // and pill already align to.
+    .mx(px(theme.spacing.s2))
+    .px(px(theme.spacing.s2))
+    .rounded(px(theme.radius.small))
     .py(px(theme.spacing.s2_5))
     .flex()
     .items_center()
@@ -2332,6 +2394,7 @@ fn chat_row<T: 'static>(
     .child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -2339,8 +2402,10 @@ fn chat_row<T: 'static>(
             .child(name_row)
             .child(
                 div()
+                    .min_w(px(0.0))
                     .overflow_hidden()
                     .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(theme.type_scale.body2))
                     .text_color(colors.text_secondary.gpui())
                     .child(highlighted_segments(
@@ -2351,6 +2416,15 @@ fn chat_row<T: 'static>(
             ),
     )
     .child(meta)
+}
+
+/// The sender prefix as highlight segments, colon
+/// standing unmarked after the name, so the row paints
+/// one truncatable run.
+fn sender_segments(sender: &str, query: &str) -> Vec<(String, bool)> {
+    let mut segments = highlight_segments(sender, query);
+    segments.push((":".to_owned(), false));
+    segments
 }
 
 /// One message result row: chat name and date on the title
@@ -2371,15 +2445,20 @@ fn message_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = format!("{}, {}", hit.chat_name, hit.snippet);
+    // The chat name marks the query like a chat row's
+    // name: a message surfaced by its chat's name alone
+    // still shows why it stands.
     let mut title_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.body))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text_primary.gpui())
-            .child(hit.chat_name.clone()),
+            .child(render_highlighted_text(theme, &hit.chat_name, query, None)),
     );
     if hit.starred {
         title_row = title_row.child(icons::element(
@@ -2410,24 +2489,49 @@ fn message_row<T: 'static>(
             snippet_row.child(icons::element_resting(icon, icons::SIZE_ROW, colors.text_secondary));
     }
     if let Some(sender) = &hit.sender_label {
-        snippet_row = snippet_row
-            .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(format!("{sender}:")));
+        // The sender prefix shrinks and ellipsizes ahead
+        // of the snippet instead of pushing it off the
+        // row, and marks the query like the snippet: a
+        // sender-name match shows its term.
+        snippet_row = snippet_row.child(
+            div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .font_weight(FontWeight::MEDIUM)
+                .child(highlighted_segments(theme, &sender_segments(sender, query), None)),
+        );
     }
     if hit.snippet.is_empty() {
         if let Some(kind_label) = hit.kind.label(locale, strings) {
-            snippet_row = snippet_row.child(div().child(kind_label.to_owned()));
+            snippet_row = snippet_row.child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
+                    .child(kind_label.to_owned()),
+            );
         }
     } else {
         snippet_row = snippet_row.child(
-            div().flex_1().min_w(px(0.0)).overflow_hidden().truncate().child(highlighted_segments(
-                theme,
-                &snippet_segments(&hit.snippet, query, SNIPPET_CHARS),
-                None,
-            )),
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .child(highlighted_segments(
+                    theme,
+                    &snippet_segments(&hit.snippet, query, SNIPPET_CHARS),
+                    None,
+                )),
         );
     }
-    pressable(
-        theme,
+    pressable_with_wash(
+        global_row_hover(theme),
         ("search-message", hit.message_id.0 as usize),
         a11y::list_item(label, false, position, size),
         SearchAction::OpenMessage { chat_id: hit.chat_id, message_id: hit.message_id },
@@ -2435,7 +2539,9 @@ fn message_row<T: 'static>(
         on_action,
     )
     .min_h(px(ROW_H))
-    .px(px(theme.spacing.s4))
+    .mx(px(theme.spacing.s2))
+    .px(px(theme.spacing.s2))
+    .rounded(px(theme.radius.small))
     .py(px(theme.spacing.s2_5))
     .flex()
     .items_center()
@@ -2444,6 +2550,7 @@ fn message_row<T: 'static>(
     .child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -2630,8 +2737,8 @@ fn recent_body<T: 'static>(
             .iter()
             .enumerate()
             .map(|(index, term)| {
-                let row = pressable(
-                    theme,
+                let row = pressable_with_wash(
+                    global_row_hover(theme),
                     ("search-recent", index),
                     a11y::list_item(term.clone(), false, index + 1, state.recent.len()),
                     SearchAction::RunRecent(term.clone()),
@@ -2639,7 +2746,9 @@ fn recent_body<T: 'static>(
                     on_action,
                 )
                 .min_h(px(48.0))
-                .px(px(theme.spacing.s4))
+                .mx(px(theme.spacing.s2))
+                .px(px(theme.spacing.s2))
+                .rounded(px(theme.radius.small))
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
@@ -2651,8 +2760,10 @@ fn recent_body<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.body))
                         .text_color(colors.text_primary.gpui())
                         .child(term.clone()),
@@ -2672,8 +2783,8 @@ fn recent_body<T: 'static>(
             })
             .collect();
         body = body.children(rows).child(
-            pressable(
-                theme,
+            pressable_with_wash(
+                global_row_hover(theme),
                 "search-clear-recent",
                 a11y::button(strings.clear_recent.to_owned()),
                 SearchAction::AskClearRecent,
@@ -2681,7 +2792,9 @@ fn recent_body<T: 'static>(
                 on_action,
             )
             .min_h(px(48.0))
-            .px(px(theme.spacing.s4))
+            .mx(px(theme.spacing.s2))
+            .px(px(theme.spacing.s2))
+            .rounded(px(theme.radius.small))
             .flex()
             .items_center()
             .text_size(px(theme.type_scale.body2))
@@ -2731,8 +2844,8 @@ fn session_only_caption(theme: Theme, text: &str) -> Div {
 }
 
 /// The global page body under the pill and chips: recent
-/// while the query is blank, else the two result sections,
-/// loading and failure standing in for both.
+/// while no query or date stands, else the two result
+/// sections, loading and failure standing in for both.
 fn global_body<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2759,6 +2872,18 @@ fn global_body<T: 'static>(
     global_results_body(theme, locale, strings, state, props, cx, on_action)
 }
 
+/// Whether the global panel paints the recent panel: no
+/// query and no date standing. A filter or kind chip on
+/// its own does not leave the recent panel, because the
+/// caller supplies no hits for a blank query, so treating
+/// a chip alone as a search would paint a no-match state
+/// for a search that never ran. The chips narrow the
+/// results once a query or a date stands, and only then
+/// can empty results earn the no-match state.
+fn global_shows_recent(state: &SearchState) -> bool {
+    state.global_query.trim().is_empty() && state.date_day.is_none() && state.date_filter.is_none()
+}
+
 /// Global results under the scope caption, or whole when an
 /// archive stands behind them.
 #[allow(clippy::too_many_arguments)]
@@ -2771,7 +2896,7 @@ fn global_results_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Div {
-    if state.global_query.trim().is_empty() && state.date_day.is_none() {
+    if global_shows_recent(state) {
         return recent_body(theme, locale, strings, state, props, cx, on_action);
     }
     let chats = state.visible_chat_hits(props);
@@ -4771,6 +4896,82 @@ mod tests {
         // Kind narrowing never hides a chat name match.
         state.kind_filter = KindFilter::Links;
         assert_eq!(state.visible_chat_hits(&props).len(), 3);
+    }
+
+    #[test]
+    fn global_row_hover_follows_the_chat_list_derivation() {
+        // Dark steps from the panel toward the ink, never
+        // the desktop search grey the destination wash
+        // mixes toward, so the wash follows the portrait
+        // ground; light keeps the measured panel-to-search
+        // mix the two derivations share.
+        let dark = Theme::dark();
+        assert_eq!(
+            global_row_hover(dark),
+            dark.colors.bg_panel.mix(dark.colors.text_primary, 0.06)
+        );
+        assert_ne!(global_row_hover(dark), row_hover(dark));
+        let light = Theme::light();
+        assert_eq!(global_row_hover(light), row_hover(light));
+    }
+
+    #[test]
+    fn clearing_global_search_returns_the_panel_to_rest() {
+        // The no-match link and the pill disc share the
+        // clear: query and every standing narrowing go
+        // together, so the recovery never loops into the
+        // same empty results.
+        let mut state = SearchState::new();
+        state.global_query = "slice".to_owned();
+        state.filter = SearchFilter::Unread;
+        state.kind_filter = KindFilter::Media;
+        state.date_filter = Some("10 Dec 2026".to_owned());
+        state.date_day = Some(20_000);
+        assert!(!global_shows_recent(&state));
+        assert!(state.apply(&SearchAction::ClearSearch));
+        assert!(global_shows_recent(&state));
+        assert_eq!(state.filter, SearchFilter::All);
+        assert_eq!(state.kind_filter, KindFilter::All);
+        assert!(state.date_filter.is_none());
+        assert!(state.date_day.is_none());
+        // A blank query under a standing filter or kind
+        // chip still paints the recent panel: the caller
+        // supplies no hits for a blank query, so a chip
+        // alone must never earn the no-match state. Only
+        // a standing query or date leaves the panel.
+        state.filter = SearchFilter::Groups;
+        assert!(global_shows_recent(&state));
+        state.kind_filter = KindFilter::Media;
+        assert!(global_shows_recent(&state));
+        state.date_day = Some(20_000);
+        assert!(!global_shows_recent(&state));
+        state.date_day = None;
+        state.global_query = "slice".to_owned();
+        assert!(!global_shows_recent(&state));
+        state.global_query.clear();
+        // Destination pages clear only their own query;
+        // the global narrowing stands untouched.
+        state.page = SearchPage::Archived;
+        state.archived_query = "old".to_owned();
+        assert!(state.apply(&SearchAction::ClearSearch));
+        assert!(state.archived_query.is_empty());
+        assert_eq!(state.filter, SearchFilter::Groups);
+    }
+
+    #[test]
+    fn sender_segments_mark_the_name_and_rest_the_colon() {
+        assert_eq!(
+            sender_segments("Emma Wilson", "emma"),
+            vec![
+                ("Emma".to_owned(), true),
+                (" Wilson".to_owned(), false),
+                (":".to_owned(), false),
+            ]
+        );
+        assert_eq!(
+            sender_segments("Emma", ""),
+            vec![("Emma".to_owned(), false), (":".to_owned(), false)]
+        );
     }
 
     #[test]
