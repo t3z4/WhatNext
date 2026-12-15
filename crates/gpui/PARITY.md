@@ -27328,3 +27328,9 @@ clippy, check or capture ran.
 Checkpoint 67 review: huge finite video clock secs stood beside the capped knob measure; they now rest capped.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 26 conversation extra furniture lane
+
+Huge finite conversation extra furniture measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

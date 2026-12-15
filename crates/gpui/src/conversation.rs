@@ -278,7 +278,7 @@ pub fn card_width_for_pane(fixed: f32, pane_width: f32, extra: f32) -> f32 {
     if !pane_width.is_finite() || pane_width <= 0.0 {
         return fixed;
     }
-    let extra = if extra.is_finite() { extra.max(0.0) } else { 0.0 };
+    let extra = if extra.is_finite() { extra.clamp(0.0, 16_384.0) } else { 0.0 };
     let room = pane_width - 2.0 * stream_margin_for_width(pane_width) - 2.0 * BUBBLE_PAD_X - extra;
     fixed.min(room.max(0.0))
 }
@@ -296,7 +296,7 @@ pub fn bubble_max_width(pane_width: f32, extra: f32, channel_post: bool) -> f32 
     if !pane_width.is_finite() || pane_width <= 0.0 {
         return if channel_post { CHANNEL_POST_MAX_W } else { MAX_BUBBLE_W };
     }
-    let extra = if extra.is_finite() { extra.max(0.0) } else { 0.0 };
+    let extra = if extra.is_finite() { extra.clamp(0.0, 16_384.0) } else { 0.0 };
     let stream = (pane_width - 2.0 * stream_margin_for_width(pane_width) - extra).max(0.0);
     if channel_post {
         stream.clamp(0.0, CHANNEL_POST_MAX_W)
