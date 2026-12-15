@@ -3133,7 +3133,7 @@ fn album_row<T: 'static>(
     let shown = items.len().min(ALBUM_MAX_TILES);
     let extra = if first.avatar_column { SENDER_AVATAR_SLOT } else { 0.0 };
     let avail = if room.pane_width.is_finite() && room.pane_width > 0.0 {
-        (room.pane_width - 2.0 * room.margin - extra).max(0.0)
+        (room.pane_width - 2.0 * room.margin - extra).clamp(0.0, 16_384.0)
     } else {
         ALBUM_TILE_W * 2.0 + ALBUM_GAP
     };
