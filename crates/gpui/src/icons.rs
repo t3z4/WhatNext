@@ -1595,6 +1595,12 @@ fn arc_points(
     x1: f32,
     y1: f32,
 ) -> Vec<(f32, f32)> {
+    // A stray arc measure rests at its finite
+    // endpoints instead of sampling NaN bounds.
+    if ![x0, y0, rx, ry, rotation, x1, y1].iter().all(|value| value.is_finite()) {
+        let rest = |value: f32| if value.is_finite() { value } else { 0.0 };
+        return vec![(rest(x0), rest(y0)), (rest(x1), rest(y1))];
+    }
     let (mut rx, mut ry) = (rx.abs(), ry.abs());
     if rx == 0.0 || ry == 0.0 || (x0 == x1 && y0 == y1) {
         return vec![(x0, y0), (x1, y1)];
