@@ -25353,3 +25353,11 @@ menu size or viewport now rests inside the margin
 instead of painting NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 composer point caret lane
+
+Composer gap: a stray non-finite pointer read or a
+degenerate text measure now rests at the field start,
+and the column caps instead of walking unbounded.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

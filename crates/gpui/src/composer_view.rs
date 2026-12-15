@@ -1899,14 +1899,40 @@ impl ComposerView {
         let char_width = theme.type_scale.body * 0.5;
         let rel_y = (point.y - bounds.origin.y).as_f32() - theme.spacing.s3;
         let rel_x = (point.x - bounds.origin.x).as_f32() - theme.spacing.s4;
-        let line = (rel_y / line_height).floor().max(0.0) as usize;
-        let column = (rel_x / char_width).round().max(0.0) as usize;
         let lines = self.state.lines();
-        let line = line.min(lines.len().saturating_sub(1));
+        let (line, column) = point_line_column(rel_x, rel_y, char_width, line_height, lines.len());
         let mut offset: usize = lines[..line].iter().map(|l| l.len() + 1).sum();
         offset += lines[line].char_indices().nth(column).map_or(lines[line].len(), |(i, _)| i);
         offset
     }
+}
+
+/// The line and column a pointer point names inside the
+/// composer field: a stray non-finite read or a degenerate
+/// measure rests at the field start, and the column caps
+/// far past any real line instead of casting infinity to
+/// an unbounded index walk.
+fn point_line_column(
+    rel_x: f32,
+    rel_y: f32,
+    char_width: f32,
+    line_height: f32,
+    line_count: usize,
+) -> (usize, usize) {
+    if line_count == 0 {
+        return (0, 0);
+    }
+    let line = if rel_y.is_finite() && line_height.is_finite() && line_height > 0.0 {
+        (rel_y / line_height).floor().max(0.0) as usize
+    } else {
+        0
+    };
+    let column = if rel_x.is_finite() && char_width.is_finite() && char_width > 0.0 {
+        ((rel_x / char_width).round().max(0.0) as usize).min(4096)
+    } else {
+        0
+    };
+    (line.min(line_count - 1), column)
 }
 
 impl EntityInputHandler for ComposerView {
@@ -3220,5 +3246,18 @@ mod tests {
             payload_from_item(&item),
             Some(ClipboardPayload::Image(vec![0x89, b'P', b'N', b'G']))
         );
+    }
+}
+
+#[cfg(test)]
+mod batch11_point_tests {
+    use super::*;
+
+    #[test]
+    fn stray_point_rests_at_the_field_start() {
+        assert_eq!(point_line_column(f32::NAN, f32::INFINITY, 7.0, 20.0, 3), (0, 0));
+        assert_eq!(point_line_column(70.0, 45.0, 7.0, 20.0, 3), (2, 10));
+        assert_eq!(point_line_column(1.0e9, 0.0, 7.0, 20.0, 1), (0, 4096));
+        assert_eq!(point_line_column(10.0, 10.0, 0.0, 0.0, 0), (0, 0));
     }
 }
