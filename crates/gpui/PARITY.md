@@ -25455,3 +25455,11 @@ The final review found one overlong test line in the
 clamp origin lane; it now wraps in the plain form.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 video seek lane
+
+Conversation gap: a stray non-finite track, position
+or duration now rests instead of seeking to NaN or
+clamping against a NaN bound.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
