@@ -25849,3 +25849,12 @@ divisor clamps instead of truncating
 a sample count past the u32 ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 reaction tally lane
+
+Conversation gap: a new reaction
+tally entry now clamps its delta to
+the u32 ceiling like the standing
+entry path instead of truncating.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
