@@ -1181,6 +1181,12 @@ fn composite_text(
     height_px: f32,
     color: [u8; 3],
 ) {
+    // A stray non-finite centre or height paints
+    // nothing instead of walking glyph bounds at
+    // NaN or an unbounded scale.
+    if !center[0].is_finite() || !center[1].is_finite() || !height_px.is_finite() {
+        return;
+    }
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
     let bytes: &[u8] = include_bytes!("../../ui-kit/assets/fonts/roboto-Bold.ttf");
     let Ok(font) = FontRef::try_from_slice(bytes) else { return };
