@@ -26097,3 +26097,12 @@ on an extreme box. Both now stay inside
 their surface.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 poll share lane
+
+Conversation gap: a poll with no votes
+yet divided zero by zero and handed
+the option bar a NaN width; the share
+now rests empty and clamps to the track.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

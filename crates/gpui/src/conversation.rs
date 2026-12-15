@@ -5454,7 +5454,10 @@ fn poll_option_row<T: 'static>(
     } else {
         None
     };
-    let share = votes as f32 / total as f32;
+    // A poll nobody voted in yet has no share to
+    // paint: zero over zero would hand the bar a
+    // NaN width instead of an empty track.
+    let share = if total == 0 { 0.0 } else { (votes as f32 / total as f32).clamp(0.0, 1.0) };
     let id = message.id;
     let weak_click = weak.clone();
     let node = if poll.multiple {
