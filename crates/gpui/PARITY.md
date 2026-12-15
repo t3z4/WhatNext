@@ -25057,3 +25057,13 @@ Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction, and no live lookup
 stands proven, so the parity map new chat item
 stays unchecked.
+
+## Batch 8 connect lane
+
+Connect progress and loading bars now rest empty
+on a stray negative or non-finite size instead of
+painting a broken track. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map
+connect item stays unchecked.

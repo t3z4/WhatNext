@@ -1848,6 +1848,10 @@ fn underlined_link<T: 'static>(
 /// painting past the ends.
 fn progress_bar(theme: Theme, width: f32, height: f32, fraction: f32) -> Div {
     let fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+    // A stray size rests empty instead of painting a
+    // negative or non-finite track.
+    let width = if width.is_finite() { width.max(0.0) } else { 0.0 };
+    let height = if height.is_finite() { height.max(0.0) } else { 0.0 };
     div()
         .w(px(width))
         .h(px(height))
@@ -1867,6 +1871,7 @@ fn progress_bar(theme: Theme, width: f32, height: f32, fraction: f32) -> Div {
 /// animation clock stays with the shell.
 fn loading_bar(theme: Theme, width: f32, phase: f32) -> Div {
     let phase = if phase.is_finite() { phase.rem_euclid(1.0) } else { 0.0 };
+    let width = if width.is_finite() { width.max(0.0) } else { 0.0 };
     let segment = width * 0.4;
     div()
         .w(px(width))
