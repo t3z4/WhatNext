@@ -3236,6 +3236,14 @@ fn album_tile<T: 'static>(
                 .h(px(tile_h))
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
+            // A video cell with no poster stands on the
+            // plain tile rung under its play disc, the
+            // native undownloaded tile: no videocam mark
+            // clashing under the disc and no fake frame.
+            // A photo cell keeps its image mark.
+            None if message.kind == MessageKind::Video => {
+                div().w(px(tile_w)).h(px(tile_h)).bg(colors.bg_tile.gpui()).into_any_element()
+            }
             None => div()
                 .w(px(tile_w))
                 .h(px(tile_h))
@@ -3243,11 +3251,7 @@ fn album_tile<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
-                    if message.kind == MessageKind::Video { Icon::Video } else { Icon::Image },
-                    icons::SIZE_LARGE,
-                    colors.text_faint,
-                ))
+                .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
                 .into_any_element(),
         },
     };
@@ -3277,11 +3281,33 @@ fn album_tile<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
+                .child(icons::element_selected(
                     Icon::Play,
                     icons::SIZE_ROW,
                     crate::theme::Color::opaque(0xFF_FFFF),
                 )),
+        );
+    }
+    // The stated length on its scrim at the cell's
+    // bottom left, the native album video cell; the
+    // +N overlay tile stands without it.
+    if message.kind == MessageKind::Video
+        && !animating
+        && message.video_secs > 0
+        && !(index == shown - 1 && total > shown)
+    {
+        tile = tile.child(
+            div()
+                .absolute()
+                .left(px(theme.spacing.s1))
+                .bottom(px(theme.spacing.s1))
+                .px(px(theme.spacing.s1))
+                .py(px(1.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.modal_backdrop.gpui())
+                .text_color(crate::theme::Color::opaque(0xFF_FFFF).gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(crate::model::voice_duration_label(message.video_secs)),
         );
     }
     if index == shown - 1 && total > shown {
@@ -3927,7 +3953,7 @@ fn quote_thumbnail(theme: Theme, media: &QuoteMedia, side: f32) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
+                .child(icons::element_selected(
                     Icon::Play,
                     icons::SIZE_BADGE,
                     crate::theme::ON_SCRIM,
@@ -4278,7 +4304,7 @@ fn view_once_sealed_row(theme: Theme, sentence: &str) -> Div {
 /// overlay on the tile corner when no caption does.
 /// The poster is the wire thumbnail or the fetched
 /// hosted frame; until either resolves the tile is
-/// the labelled placeholder under the same controls,
+/// the plain placeholder rung under the same controls,
 /// never a fake frame. A GIF whose tile player
 /// presents a frame paints that frame over the
 /// poster instead, and the disc and duration stand
@@ -4324,18 +4350,14 @@ fn video_body<T: 'static>(
                     .h(px(tile_h))
                     .object_fit(ObjectFit::Cover)
                     .with_loading(move || {
-                        div()
-                            .w(px(tile_w))
-                            .h(px(tile_h))
-                            .bg(loading.colors.bg_tile.gpui())
-                            .into_any_element()
+                        video_placeholder(loading, tile_w, tile_h).into_any_element()
                     })
                     .with_fallback(move || {
-                        video_placeholder(fallback, locale, tile_w).into_any_element()
+                        video_placeholder(fallback, tile_w, tile_h).into_any_element()
                     })
                     .into_any_element()
             }
-            None => video_placeholder(theme, locale, tile_w).into_any_element(),
+            None => video_placeholder(theme, tile_w, tile_h).into_any_element(),
         },
     };
     let animating = matches!(gif_frame, Some((id, _)) if *id == message.id) && message.gif_playback;
@@ -4352,7 +4374,10 @@ fn video_body<T: 'static>(
         .cursor_pointer()
         .child(content);
     // The centre disc: a dark translucent circle with
-    // the white play glyph, the egui tile. A GIF
+    // the solid white play glyph, the native tile. No
+    // WDS play file stands in packaging/wds, so the
+    // filled play outline is the solid triangle native
+    // paints; the resting outline would hollow it. A GIF
     // presenting its live frame offers no disc, the
     // frame covering it in the egui paint; the tap
     // still opens the viewer.
@@ -4368,18 +4393,18 @@ fn video_body<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
+                .child(icons::element_selected(
                     Icon::Play,
                     icons::SIZE_LARGE,
                     crate::theme::Color::opaque(0xFF_FFFF),
                 )),
         );
     }
-    // The duration chip on its dark scrim at the
-    // tile's bottom left, the egui placement; a clip
-    // whose wire stated no length wears none rather
-    // than an invented 0:00.
-    if message.video_secs > 0 && !animating {
+    // The facts chip on its dark scrim at the tile's
+    // bottom left, the native placement: the stated
+    // length and size, each only when the wire stated
+    // it, never an invented 0:00 or size.
+    if let Some(facts) = video_tile_facts(message).filter(|_| !animating) {
         tile = tile.child(
             div()
                 .absolute()
@@ -4391,7 +4416,7 @@ fn video_body<T: 'static>(
                 .bg(colors.modal_backdrop.gpui())
                 .text_color(crate::theme::Color::opaque(0xFF_FFFF).gpui())
                 .text_size(px(theme.type_scale.caption))
-                .child(crate::model::voice_duration_label(message.video_secs)),
+                .child(facts),
         );
     }
     if message.gif_playback {
@@ -4442,30 +4467,35 @@ fn video_body<T: 'static>(
     }
 }
 
-/// The labelled placeholder a video tile stands on
-/// until its poster resolves: the video mark over
-/// the plain label, centred on the photo tile's rung
-/// at the media tile radius.
-fn video_placeholder(theme: Theme, locale: Locale, tile_w: f32) -> Div {
-    let colors = theme.colors;
+/// The placeholder a video tile stands on until its
+/// poster resolves: the plain tile rung alone at the
+/// tile measure, the native undownloaded tile. The
+/// play disc and facts chip the tile paints over it
+/// are the whole presentation; no videocam mark, no
+/// kind label and no fake frame stand under them.
+fn video_placeholder(theme: Theme, tile_w: f32, tile_h: f32) -> Div {
     div()
         .w(px(tile_w))
-        .h(px(MEDIA_H))
+        .h(px(tile_h))
         .rounded(px(theme.radius.micro))
-        .bg(colors.bg_tile.gpui())
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(theme.spacing.s2))
-        .child(icons::element_resting(Icon::Video, icons::SIZE_LARGE, colors.text_faint))
-        .child(
-            div()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .line_height(px(theme.type_scale.leading_caption))
-                .child(i18n::t("message.video", locale).to_owned()),
-        )
+        .bg(theme.colors.bg_tile.gpui())
+}
+
+/// The facts a video tile's chip states: the length
+/// when the wire stated one and, on the wide tile,
+/// the announced size when it stated one, joined the
+/// native way. A round video note states its length
+/// alone, its centred chip. `None` when the wire
+/// stated neither, so no chip is invented.
+fn video_tile_facts(message: &Message) -> Option<String> {
+    let mut parts = Vec::new();
+    if message.video_secs > 0 {
+        parts.push(crate::model::voice_duration_label(message.video_secs));
+    }
+    if !message.video_note && message.video_size_bytes > 0 {
+        parts.push(human_size(message.video_size_bytes));
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{00b7} "))
 }
 
 fn voice_body<T: 'static>(
@@ -7465,6 +7495,37 @@ mod tests {
             })
             .unwrap();
         assert_eq!(shown_photo_ids(&rows), vec![photo_id]);
+    }
+
+    #[test]
+    fn video_tile_chip_states_length_and_size_only_when_stated() {
+        let (_model, rows) = demo_rows();
+        let mut video = rows
+            .iter()
+            .find_map(|row| match row {
+                ConversationRow::Message(row) if row.message.kind == MessageKind::Video => {
+                    Some(row.message.clone())
+                }
+                _ => None,
+            })
+            .unwrap();
+        // The demo clip states a length and no size:
+        // the chip is the length alone, nothing invented.
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("1:05"));
+        video.video_size_bytes = 2_400_000;
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("1:05 \u{00b7} 2.3 MB"));
+        // A stated size with no stated length stands
+        // alone; neither stated wears no chip at all.
+        video.video_secs = 0;
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("2.3 MB"));
+        video.video_size_bytes = 0;
+        assert_eq!(video_tile_facts(&video), None);
+        // The round video note states its length alone,
+        // its centred chip, size or not.
+        video.video_secs = 9;
+        video.video_size_bytes = 2_400_000;
+        video.video_note = true;
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("0:09"));
     }
 
     #[test]
