@@ -27049,3 +27049,12 @@ beside the guarded child width;
 it now saturates.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 final repair lane
+
+The final review found a huge
+finite arc radius still sampling
+unbounded bounds beside the
+finite guard; it now rests capped.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
