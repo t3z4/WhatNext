@@ -26106,3 +26106,13 @@ the option bar a NaN width; the share
 now rests empty and clamps to the track.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 photo point lane
+
+Media gap: a non-finite pointer point
+or preview rect carried NaN through
+the normalized photo point into crop
+and brush geometry; it now rests at
+the frame start.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

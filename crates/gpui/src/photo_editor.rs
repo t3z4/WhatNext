@@ -1761,10 +1761,17 @@ fn preview_rect(window: (f32, f32), editor: &PhotoEditor, locale: Locale, gap: f
 /// A window point as a normalized point over the preview
 /// rectangle, clamped to the frame.
 fn normalized_at(rect: [f32; 4], x: f32, y: f32) -> [f32; 2] {
-    [
-        if rect[2] > 0.0 { ((x - rect[0]) / rect[2]).clamp(0.0, 1.0) } else { 0.0 },
-        if rect[3] > 0.0 { ((y - rect[1]) / rect[3]).clamp(0.0, 1.0) } else { 0.0 },
-    ]
+    // A stray non-finite point or rect edge rests
+    // at the frame start instead of carrying a
+    // NaN into the crop and brush geometry.
+    let axis = |point: f32, origin: f32, span: f32| {
+        if point.is_finite() && origin.is_finite() && span.is_finite() && span > 0.0 {
+            ((point - origin) / span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    [axis(x, rect[0], rect[2]), axis(y, rect[1], rect[3])]
 }
 
 /// Whether the registry's standing stop names `id`:
