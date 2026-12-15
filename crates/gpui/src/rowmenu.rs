@@ -1171,6 +1171,7 @@ mod batch11_origin_tests {
         assert_eq!(origin, (596.0, 450.0));
         let flyout =
             mute_flyout_origin((f32::INFINITY, f32::NAN), f32::NAN, f32::NAN, (800.0, 600.0));
+        assert!(flyout.0.is_finite() && flyout.1.is_finite());
         let flyout = mute_flyout_origin((1.0e9, 10.0), 200.0, 100.0, (800.0, 600.0));
         assert!(flyout.0 <= 800.0 && flyout.1.is_finite());
     }
