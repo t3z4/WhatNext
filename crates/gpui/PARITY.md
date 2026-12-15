@@ -25392,3 +25392,11 @@ the percent math beside it instead of overflowing on
 a large channel poll.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 media grid and zoom lane
+
+Media gap: a stray non-finite gallery width rests at
+the cell floor, and a stray non-finite viewer zoom
+recovers to fit instead of wedging the viewer.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
