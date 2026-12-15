@@ -1138,6 +1138,15 @@ fn typing_for_change(user_edit: bool, text: &str) -> Option<bool> {
     user_edit.then(|| !text.trim().is_empty())
 }
 
+/// The composer text a change may park as the open
+/// chat's draft: while a message edit stands the
+/// composer holds that message's body, which is not a
+/// draft, so nothing parks and the draft parked before
+/// the edit stands whole until the edit settles.
+fn draft_to_park(editing: bool, text: &str) -> Option<&str> {
+    (!editing).then_some(text)
+}
+
 fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> bool {
     awaiting && session_ended && has_factory
 }
@@ -6670,7 +6679,9 @@ impl Shell {
     fn save_draft(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.open_chat {
             let text = self.composer.read(cx).text().to_owned();
-            self.set_draft(id, &text);
+            if let Some(draft) = draft_to_park(self.editing.is_some(), &text) {
+                self.set_draft(id, draft);
+            }
         }
     }
 
@@ -7720,9 +7731,13 @@ impl Shell {
         if self.recording.is_some() {
             self.cancel_recording(cx);
         }
-        self.editing = None;
         self.sync_typing(false);
+        // Save before the edit target drops: while it
+        // stands the composer holds the message body,
+        // and parking that body would overwrite the
+        // leaving chat's real draft.
         self.save_draft(cx);
+        self.editing = None;
         if self.view.chat(id).is_none() {
             return;
         }
@@ -7845,9 +7860,11 @@ impl Shell {
         if self.recording.is_some() {
             self.cancel_recording(cx);
         }
-        self.editing = None;
         self.sync_typing(false);
+        // The switch rule whole: an armed edit's body
+        // never parks over the closing chat's draft.
         self.save_draft(cx);
+        self.editing = None;
         // Closing unpaints the tray: the caption edit
         // ends with it, the album parks with its chat
         // for the reopen, and the ring lands on the
@@ -24382,11 +24399,14 @@ impl Shell {
         self.sync_typing(false);
         if self.editing.take().is_some() {
             self.mention_roster_dirty = true;
-            self.composer.update(cx, |composer, cx| composer.set_text("", cx));
+            // The draft parked before the edit returns
+            // to the composer whole; cancelling an edit
+            // discards the edit, never the draft under
+            // it.
+            let draft =
+                self.open_chat.map(|id| self.model().draft(id).to_owned()).unwrap_or_default();
+            self.composer.update(cx, |composer, cx| composer.set_text(&draft, cx));
             self.refresh_mention_candidates(cx);
-            if let Some(id) = self.open_chat {
-                self.set_draft(id, "");
-            }
         }
         cx.notify();
     }
@@ -24530,14 +24550,32 @@ impl Shell {
                     self.mention_roster_dirty = true;
                     match self.backend.edit_message(editing, &text) {
                         Ok(()) => {
-                            if let Some(id) = self.open_chat {
-                                self.set_draft(id, "");
-                            }
+                            // The edit landed; the draft
+                            // parked before it returns to
+                            // the composer instead of the
+                            // cleared field erasing it on
+                            // the trailing change.
+                            let draft = self
+                                .open_chat
+                                .map(|id| self.model().draft(id).to_owned())
+                                .unwrap_or_default();
+                            composer.update(cx, |composer, cx| {
+                                composer.set_text(&draft, cx);
+                            });
                             self.drain_backend_events();
                             self.refresh_rows(RowsRefresh::Remeasure);
                         }
                         Err(error) => {
+                            // The edit refused: target and
+                            // words both stand again, the
+                            // comment route's rule, so the
+                            // cleared field never eats the
+                            // edit or the parked draft.
                             self.editing = Some(editing);
+                            composer.update(cx, |composer, cx| {
+                                composer.set_text(&text, cx);
+                                composer.restore_mentions(&mentions);
+                            });
                             self.toast(ToastKind::Error, error.to_string(), None, cx);
                         }
                     }
@@ -24565,6 +24603,17 @@ impl Shell {
                             conversation::scroll_to_bottom(&self.list_state);
                         }
                         Err(error) if broadcast => {
+                            // A refused send restores its
+                            // words as the standing draft,
+                            // the comment route's rule: the
+                            // composer cleared before this
+                            // handler ran, and a broadcast
+                            // refusal is the live norm, not
+                            // a send that may eat the text.
+                            composer.update(cx, |composer, cx| {
+                                composer.set_text(&text, cx);
+                                composer.restore_mentions(&mentions);
+                            });
                             self.toast(
                                 ToastKind::Info,
                                 Self::broadcast_error(&error, self.locale),
@@ -24581,6 +24630,10 @@ impl Shell {
                             if let Some(reply_to) = reply_to {
                                 self.reply_targets.insert(id, reply_to);
                             }
+                            composer.update(cx, |composer, cx| {
+                                composer.set_text(&text, cx);
+                                composer.restore_mentions(&mentions);
+                            });
                             self.toast(ToastKind::Error, error.to_string(), None, cx);
                         }
                     }
@@ -24637,23 +24690,21 @@ impl Shell {
                 self.text_target = TextTarget::None;
                 if let Some(id) = self.open_chat {
                     let text = composer.read(cx).text().to_owned();
-                    if user_edit {
-                        self.set_draft(id, &text);
-                        if let Some(typing) = typing_for_change(user_edit, &text) {
-                            self.sync_typing(typing);
-                        }
-                    } else if self.editing.is_none() {
-                        // A programmatic refill (chat switch,
-                        // draft restore, theme change) parks
-                        // the standing draft and sends no
-                        // typing: opening a chat with a
-                        // parked draft is not composing, the
-                        // egui `input_changed` rule. While an
-                        // edit stands the composer holds the
-                        // message body, which is not a draft
-                        // and must not overwrite the parked
-                        // one.
-                        self.set_draft(id, &text);
+                    // A programmatic refill (chat switch,
+                    // draft restore, theme change) parks
+                    // the standing draft and sends no
+                    // typing: opening a chat with a
+                    // parked draft is not composing, the
+                    // egui `input_changed` rule. While an
+                    // edit stands the composer holds the
+                    // message body, which is not a draft
+                    // and must not overwrite the parked
+                    // one, typed or refilled alike.
+                    if let Some(draft) = draft_to_park(self.editing.is_some(), &text) {
+                        self.set_draft(id, draft);
+                    }
+                    if let Some(typing) = typing_for_change(user_edit, &text) {
+                        self.sync_typing(typing);
                     }
                 }
                 cx.notify();
@@ -36625,6 +36676,70 @@ mod tests {
         (chats[0].id, chats[1].id)
     }
 
+    /// Drafts park per chat across a switch, an armed
+    /// edit never overwrites or erases the draft under
+    /// it, and a refused send restores its words as the
+    /// standing draft instead of eating them.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn drafts_survive_switch_edit_and_refused_send() {
+        with_headless_shell(|shell, cx| {
+            let (first, second) = two_chat_ids(shell);
+            shell.activate_chat(first, cx);
+            let composer = shell.composer.clone();
+            composer.update(cx, |composer, cx| composer.set_text("half typed", cx));
+            shell.on_composer_event(&composer, ComposerEvent::Changed { user_edit: true }, cx);
+            assert_eq!(shell.model().draft(first), "half typed");
+            // Switch away and back: each chat keeps its
+            // own composer, nothing leaks across.
+            shell.activate_chat(second, cx);
+            assert_eq!(shell.composer.read(cx).text(), "");
+            assert_eq!(shell.model().draft(first), "half typed");
+            shell.activate_chat(first, cx);
+            assert_eq!(shell.composer.read(cx).text(), "half typed");
+            // An armed edit holds the message body, not
+            // the draft: typing in it and cancelling it
+            // both leave the parked draft whole, and
+            // cancel hands the draft back.
+            shell.editing = Some(MessageId(999_999));
+            composer.update(cx, |composer, cx| composer.set_text("edited body", cx));
+            shell.on_composer_event(&composer, ComposerEvent::Changed { user_edit: true }, cx);
+            assert_eq!(shell.model().draft(first), "half typed");
+            shell.cancel_edit(cx);
+            assert_eq!(shell.composer.read(cx).text(), "half typed");
+            assert_eq!(shell.model().draft(first), "half typed");
+            // A refused edit send restores its words and
+            // its target; the trailing cleared change
+            // parks nothing over the draft.
+            shell.editing = Some(MessageId(999_999));
+            composer.update(cx, |composer, cx| composer.set_text("", cx));
+            shell.on_composer_event(
+                &composer,
+                ComposerEvent::Send { text: "edited body".to_owned(), mentions: Vec::new() },
+                cx,
+            );
+            assert_eq!(shell.editing, Some(MessageId(999_999)));
+            assert_eq!(shell.composer.read(cx).text(), "edited body");
+            shell.on_composer_event(&composer, ComposerEvent::Changed { user_edit: true }, cx);
+            assert_eq!(shell.model().draft(first), "half typed");
+            shell.cancel_edit(cx);
+            // A refused plain send restores its words as
+            // the standing draft for that chat.
+            let gone = ChatId(999_999);
+            shell.open_chat = Some(gone);
+            composer.update(cx, |composer, cx| composer.set_text("", cx));
+            shell.on_composer_event(
+                &composer,
+                ComposerEvent::Send { text: "keep these words".to_owned(), mentions: Vec::new() },
+                cx,
+            );
+            assert_eq!(shell.composer.read(cx).text(), "keep these words");
+            shell.on_composer_event(&composer, ComposerEvent::Changed { user_edit: true }, cx);
+            assert_eq!(shell.model().draft(gone), "keep these words");
+            assert_eq!(shell.model().draft(first), "half typed");
+        });
+    }
+
     /// The mention popup reads the open group's roster,
     /// not the loaded senders: every member but the
     /// account stands with their address, and an armed
@@ -42564,6 +42679,14 @@ mod tests {
         assert_eq!(typing_for_change(true, "h"), Some(true));
         assert_eq!(typing_for_change(true, "  "), Some(false));
         assert_eq!(typing_for_change(true, ""), Some(false));
+        // A standing draft parks whole, empty included,
+        // so clearing the composer clears the parked
+        // copy; an armed edit parks nothing, so its
+        // body never overwrites the draft under it.
+        assert_eq!(draft_to_park(false, "half typed"), Some("half typed"));
+        assert_eq!(draft_to_park(false, ""), Some(""));
+        assert_eq!(draft_to_park(true, "edited body"), None);
+        assert_eq!(draft_to_park(true, ""), None);
     }
 
     #[test]
