@@ -26696,3 +26696,12 @@ beside the saturating emoji index;
 both rest finite and saturate now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 settings preview font lane
+
+Settings gap: a stray font size
+painted non-finite chat preview text
+beside the guarded preview geometry;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
