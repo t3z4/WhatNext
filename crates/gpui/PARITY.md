@@ -27712,3 +27712,9 @@ clippy, check or capture ran.
 Huge finite or stray demo event times measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 30 picker flat index lane
+
+Huge finite or stray picker flat index measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
