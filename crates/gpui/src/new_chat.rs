@@ -3086,8 +3086,8 @@ fn contact_list<T: 'static>(
     for (key, rows) in sections {
         list = list.child(section_header(theme, key.to_string()));
         for contact in rows {
-            let flat = highlight_offset + position;
-            list = list.child(row(contact, flat == highlight, position + 1, size, cx));
+            let flat = highlight_offset.saturating_add(position);
+            list = list.child(row(contact, flat == highlight, position.saturating_add(1), size, cx));
             position += 1;
         }
     }
@@ -3239,7 +3239,7 @@ fn picker_body<T: 'static>(
     {
         col = col.child(section_header(theme, key.to_string()));
         for contact in rows {
-            let flat = offset + position;
+            let flat = offset.saturating_add(position);
             col = col.child(contact_row(
                 theme,
                 contact,
