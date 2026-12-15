@@ -19766,7 +19766,7 @@ impl BackendPort for LiveBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::{channel, Receiver as MpscReceiver};
+    use std::sync::mpsc::{channel, Receiver as MpscReceiver, Sender as MpscSender};
 
     const DM: &str = "10000000001@s.whatsapp.net";
     const GROUP: &str = "120207000000000000@g.us";
@@ -19787,9 +19787,18 @@ mod tests {
     }
 
     fn manual() -> (LiveBackend, MpscReceiver<WireCommand>) {
+        let (live, cmd_rx, _evt_tx) = manual_with_events();
+        (live, cmd_rx)
+    }
+
+    /// The manual backend with its event sender kept,
+    /// so a test can queue a wire event on the real
+    /// channel and leave it unsettled until the leg
+    /// under test polls it in.
+    fn manual_with_events() -> (LiveBackend, MpscReceiver<WireCommand>, MpscSender<WireEvent>) {
         let (cmd_tx, cmd_rx) = channel();
-        let (_evt_tx, evt_rx) = channel();
-        (LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx }), cmd_rx)
+        let (evt_tx, evt_rx) = channel();
+        (LiveBackend::new(BackendChannels { commands: cmd_tx, events: evt_rx }), cmd_rx, evt_tx)
     }
 
     /// An archive that holds nothing and files nothing:
@@ -19845,7 +19854,13 @@ mod tests {
     }
 
     fn seeded() -> (LiveBackend, MpscReceiver<WireCommand>, ChatId) {
-        let (mut live, cmd_rx) = manual();
+        let (live, cmd_rx, _evt_tx, chat_id) = seeded_with_events();
+        (live, cmd_rx, chat_id)
+    }
+
+    fn seeded_with_events(
+    ) -> (LiveBackend, MpscReceiver<WireCommand>, MpscSender<WireEvent>, ChatId) {
+        let (mut live, cmd_rx, evt_tx) = manual_with_events();
         // The standing roster session: the link
         // stands, so explicit actions run.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
@@ -19863,7 +19878,7 @@ mod tests {
         )));
         let chat_id = live.chats(ChatFilter::All, "")[0].id;
         live.drain_events();
-        (live, cmd_rx, chat_id)
+        (live, cmd_rx, evt_tx, chat_id)
     }
 
     fn community_seeded() -> (LiveBackend, MpscReceiver<WireCommand>, CommunityId) {
@@ -36438,6 +36453,49 @@ mod tests {
         );
     }
 
+    /// The page leg polls before it judges the latch:
+    /// a `LoggedOut` still queued on the event channel
+    /// settles inside `page_chat_fully` itself, with no
+    /// manual poll ahead of the call, so the archive
+    /// read never runs behind it. Setting the latch
+    /// directly, as the standing test above does,
+    /// cannot lock this: deleting the poll would leave
+    /// that test green and page the ended account's
+    /// rows in here.
+    #[test]
+    fn page_read_polls_a_queued_logged_out_before_judging_the_latch() {
+        let (live, _cmd_rx, evt_tx, chat_id) = seeded_with_events();
+        let page_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let delivery_writes = Arc::new(Mutex::new(Vec::new()));
+        let page_sink = page_calls.clone();
+        let delivery_sink = delivery_writes.clone();
+        let access = ArchiveAccess {
+            page: Arc::new(move |_chat_jid, _before_ts, _before_id, _limit| {
+                page_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut echo =
+                    LiveMessage::text("echo1", DM, None, "never confirmed", 1_700_000_100, true);
+                echo.delivery = Some(DeliveryState::Sending);
+                Ok(vec![(echo, 0)])
+            }),
+            save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+                delivery_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    delivery,
+                ));
+            }),
+            ..archive_access()
+        };
+        let mut live = live.with_archive(access);
+        evt_tx.send(WireEvent::LoggedOut).unwrap();
+        assert!(!live.logged_out, "the log-out stands queued, not settled");
+        assert!(!live.page_chat_fully(chat_id), "no page files behind the queued log-out");
+        assert!(live.logged_out, "the page leg settled the queued log-out itself");
+        assert_eq!(page_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(!live.archive_paged_to_start.contains(DM));
+        assert!(delivery_writes.lock().unwrap().is_empty());
+    }
+
     #[test]
     fn a_jump_pages_the_whole_archive_in_without_notifying() {
         let (mut live, _cmd_rx, chat_id) = seeded();
@@ -38156,6 +38214,59 @@ mod tests {
         assert_eq!((videos.files, videos.bytes), (1, 7));
         assert_eq!(live.storage_report().unwrap().total(), 64);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each storage clear leg polls before it judges
+    /// the latch: a `LoggedOut` still queued on the
+    /// event channel settles inside the leg itself,
+    /// with no manual poll ahead of the call, so the
+    /// stray clear refuses and deletes nothing. Each
+    /// leg stands on a fresh backend, because the
+    /// first leg's poll would settle the latch for
+    /// the rest and leave their own polls unproven:
+    /// deleting any one leg's poll turns its leg
+    /// green-lit and deletes the files below.
+    #[test]
+    fn storage_clears_poll_a_queued_logged_out_before_judging_the_latch() {
+        let setup = |tag: &str| {
+            let (live, _cmd_rx, evt_tx) = manual_with_events();
+            let dir = std::env::temp_dir().join(format!(
+                "whatnext-gpui-storage-queued-logged-out-{tag}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            let slot = dir.join("accounts").join("gpui");
+            std::fs::create_dir_all(&slot).unwrap();
+            std::fs::create_dir_all(dir.join("downloads")).unwrap();
+            std::fs::create_dir_all(dir.join("video-cache")).unwrap();
+            std::fs::write(slot.join("archive.db"), vec![0u8; 64]).unwrap();
+            std::fs::write(dir.join("downloads/62812-AAA.jpg"), vec![0u8; 10]).unwrap();
+            std::fs::write(dir.join("video-cache/62812-BBB.mp4"), vec![0u8; 20]).unwrap();
+            let mut live =
+                live.with_storage_roots(StorageRoots { data_dir: dir.clone(), slot_dir: slot });
+            live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+            live.drain_events();
+            evt_tx.send(WireEvent::LoggedOut).unwrap();
+            assert!(!live.logged_out, "the log-out stands queued, not settled");
+            (live, dir)
+        };
+        let assert_untouched = |live: &LiveBackend, dir: &std::path::Path| {
+            assert!(live.logged_out, "the clear leg settled the queued log-out itself");
+            for name in ["downloads/62812-AAA.jpg", "video-cache/62812-BBB.mp4"] {
+                assert!(dir.join(name).exists(), "the stray clear deleted {name}");
+            }
+            assert_eq!(live.storage_report().unwrap().total(), 94);
+            let _ = std::fs::remove_dir_all(dir);
+        };
+        let (mut live, dir) = setup("downloads");
+        assert!(live.clear_storage(StorageClear::Downloads).is_err());
+        assert_untouched(&live, &dir);
+        let (mut live, dir) = setup("video-cache");
+        assert!(live.clear_storage(StorageClear::VideoCache).is_err());
+        assert_untouched(&live, &dir);
+        let (mut live, dir) = setup("chat-media");
+        assert!(live.clear_chat_media("62812").is_err());
+        assert_untouched(&live, &dir);
     }
 
     #[test]
