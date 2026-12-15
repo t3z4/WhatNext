@@ -27098,3 +27098,11 @@ margins stood non-finite beside the
 guarded rows; they now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 media stage placeholder lane
+
+Media gap: stray stage measures stood
+non-finite beside the guarded grid;
+they now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

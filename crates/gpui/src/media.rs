@@ -4069,6 +4069,10 @@ fn tile_placeholder(theme: Theme, icon: Icon, label: &str, size: f32) -> Div {
 /// vector mark, so a photo without pixels still centers at
 /// stage width instead of shrinking the stage to a square.
 fn stage_placeholder(theme: Theme, icon: Icon, label: &str, width: f32, height: f32) -> Div {
+    // Stray stage measures rest finite instead of
+    // painting the placeholder without bound.
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
+    let height = if height.is_finite() { height.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     div()
         .w(px(width))
