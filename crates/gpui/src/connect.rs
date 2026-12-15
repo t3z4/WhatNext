@@ -2010,7 +2010,7 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
                 line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
             }
             line = line.child(div().w(px(cell * length as f32)).h(px(cell)).bg(pal.qr_ink.gpui()));
-            cursor = start + length;
+            cursor = start.saturating_add(length);
         }
         if cursor < matrix.width {
             line = line.child(div().w(px(cell * (matrix.width - cursor) as f32)).h(px(cell)));
