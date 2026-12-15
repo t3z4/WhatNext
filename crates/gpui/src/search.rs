@@ -4204,13 +4204,13 @@ pub fn render_in_chat_bar<T: 'static>(
 /// algorithm, the core `rich` calendar's arithmetic).
 #[must_use]
 pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
+    let y = if month <= 2 { year.saturating_sub(1) } else { year };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
     let mp = if month > 2 { i64::from(month) - 3 } else { i64::from(month) + 9 };
     let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    era.saturating_mul(146_097).saturating_add(doe).saturating_sub(719_468)
 }
 
 /// The civil date of an epoch day, inverse of
@@ -4240,7 +4240,7 @@ fn shift_month((year, month): (i64, u32), delta: i64) -> Option<(i64, u32)> {
 #[must_use]
 pub fn month_shape(year: i64, month: u32) -> (u32, u32) {
     // Epoch day 0 was a Thursday, index 3 Monday-first.
-    let leading = (days_from_civil(year, month, 1) + 3).rem_euclid(7) as u32;
+    let leading = days_from_civil(year, month, 1).saturating_add(3).rem_euclid(7) as u32;
     let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
         [(month.clamp(1, 12) - 1) as usize];
