@@ -835,7 +835,7 @@ impl VariableList {
             self.heights[index] = self.estimated_height;
             self.measured[index] = false;
         }
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         self.mark_dirty(start);
     }
 
@@ -1157,6 +1157,9 @@ mod tests {
         let generation = list.generation();
         list.invalidate(10_000);
         assert_eq!(list.generation(), generation);
+        list.generation = u64::MAX;
+        list.invalidate(10);
+        assert_eq!(list.generation(), u64::MAX);
     }
 
     #[test]
