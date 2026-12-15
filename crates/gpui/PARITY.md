@@ -26530,3 +26530,12 @@ conversion beside the guarded finite
 checks; it now refuses to arm.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 search civil lane
+
+Search gap: an extreme epoch day
+overflowed the civil conversion beside
+the guarded calls conversion; it now
+saturates at the range edge.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
