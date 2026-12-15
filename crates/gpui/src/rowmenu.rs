@@ -480,8 +480,17 @@ pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
 /// the surface instead of running off the window foot.
 #[must_use]
 pub fn checklist_height(label_count: usize, viewport_height: f32) -> f32 {
-    let content = if label_count == 0 { 200.0 } else { label_count as f32 * 41.0 + 20.0 };
-    content.min((viewport_height - 16.0).max(0.0))
+    let content = if label_count == 0 {
+        200.0
+    } else {
+        (label_count.min(400) as f32 * 41.0 + 20.0).min(16_384.0)
+    };
+    let room = if viewport_height.is_finite() {
+        (viewport_height - 16.0).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
+    content.min(room)
 }
 
 /// Where the label checklist stands: clamped inside the
