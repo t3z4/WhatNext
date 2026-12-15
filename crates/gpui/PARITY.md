@@ -23864,3 +23864,32 @@ native capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The parity
 map items stand unchecked; this lane claims no 1:1
 surface.
+## Business tools and profile text ellipsizing
+
+Long tools and profile text now shrinks and ellipsizes
+inside the panel instead of pushing fixed seats out or
+clipping its neighbours away. The tools row title and
+subtitle carry the shrink chain before the icon disc
+and chevron, and the toggle and radio label and caption
+do the same before the switch and ring. The section
+label, the form label and value, and the quiet action
+label ellipsize in their seats. On another business
+profile the name, categories and open line, the business
+account line before its info seat, the hours status
+title and summary before the disc and chevron, the email
+and website link lines, and both sides of a week row
+ellipsize the same way, while the description and
+address keep wrapping as prose. In the own profile the
+field label and value ellipsize before the Edit pill,
+the Edit label inside it, the Add and Share labels
+inside their circles, and both category chip names
+inside the panel, with only the remove seat fixed. The
+static pin counts the exact shrink chain per segment
+over whitespace stripped surface slices and fails if a
+text segment regains a fixed seat. No build, test,
+clippy, check or capture ran for this lane; that gate
+is owed at integration. Still UNVERIFIED: the tools and
+profile surfaces against a same framing native capture,
+a live business account, a real GPU window, and Windows
+and macOS. The parity map business item stands
+unchecked; this lane claims no 1:1 surface.
