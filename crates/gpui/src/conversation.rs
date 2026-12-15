@@ -331,7 +331,10 @@ pub fn album_grid(avail_w: f32, cap: f32) -> (f32, f32, f32) {
         return (ALBUM_TILE_W, ALBUM_TILE_H, ALBUM_TILE_W * 2.0 + ALBUM_GAP);
     }
     let full_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
-    let grid_w = if cap > MAX_BUBBLE_W { cap.min(avail_w) } else { full_w.min(cap) }.max(0.0);
+    // A huge finite cap or stream rests at the paint
+    // ceiling instead of an unbounded album grid.
+    let grid_w = if cap > MAX_BUBBLE_W { cap.min(avail_w) } else { full_w.min(cap) }
+        .clamp(0.0, 16_384.0);
     let tile_w = ((grid_w - ALBUM_GAP) / 2.0).max(0.0);
     let tile_h = tile_w * ALBUM_TILE_H / ALBUM_TILE_W;
     (tile_w, tile_h, grid_w)
