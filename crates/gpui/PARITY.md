@@ -27508,3 +27508,9 @@ clippy, check or capture ran.
 Huge finite or stray virtual clamp viewport measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 28 rich marker gutter lane
+
+Huge finite or stray rich marker gutter measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
