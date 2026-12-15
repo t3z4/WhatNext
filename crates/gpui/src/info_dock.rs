@@ -4434,7 +4434,14 @@ fn group_invite_body<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let link = props.group.and_then(|group| group.invite_link);
+    // A blank link is no link: it paints the Show link
+    // fetch, never an empty QR page with copy and reset
+    // armed over nothing.
+    let link = props
+        .group
+        .and_then(|group| group.invite_link)
+        .map(str::trim)
+        .filter(|link| !link.is_empty());
     match link {
         Some(link) => {
             let mut body = div()
