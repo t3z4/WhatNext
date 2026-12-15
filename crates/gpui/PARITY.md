@@ -24482,3 +24482,50 @@ delete forms, and Windows and macOS all stand
 unproven. The parity map attach menu and delete
 items stand unchecked; this lane claims no 1:1
 surface.
+
+## Status privacy and mute lane
+
+Audit over base `c913338b` against the settled egui
+construction (feed row and portrait card context menus,
+the Status privacy page and composer sheet) and the
+backend contract (`SetStatusMute`, `SetStatusPrivacy`,
+`FetchStatusPrivacy`, whose absent audience keys are
+not an all-contacts answer). The mute menu state and
+row already stood in `status.rs`, but no door emitted
+`AuthorContext`: the feed row comment claimed the
+shell bound right-click, and nothing did, so mute was
+reachable only from the viewer kebab. The feed row
+and the portrait author card now bind right-click to
+that action, the portrait section paints the menu it
+opens, and the create, kebab and author menus exclude
+each other instead of stacking. `ToggleMuteAuthor`
+carries the exact value the row promised (the viewer
+row included, its unmute glyph now the bell the
+context row already used), so the shell writes that
+value instead of re-deriving it from the feed with an
+unmuted default for an author no longer standing.
+
+Status privacy painted the contacts default while no
+record had been observed: the shell folded the port's
+`None` into a default record, so the page, sheet and
+composer pill named My contacts with both cross-post
+switches off, and a pick or toggle would have written
+that default and an empty list over the account
+record. `StatusProps::audience` is now optional; an
+unobserved record paints one unavailable line in
+place of the radios, switches and picker seeds on
+both surfaces, the pill reads the same line, and the
+shell refuses the write with that wording instead of
+dispatching. A standing record paints and writes
+exactly as before, and the demo record stands from
+the start. No new surface or wording beyond the
+unavailable line, in both locales. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or
+capture by instruction, so the new tests, the
+right-click menus and unavailable line against a
+same framing native capture in light and dark, a
+real GPU window, the live wire behind mute and
+privacy writes, and Windows and macOS all stand
+unproven. The parity map status privacy and mute
+items stand unchecked; this lane claims no 1:1
+surface.

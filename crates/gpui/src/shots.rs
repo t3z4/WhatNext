@@ -3162,7 +3162,7 @@ mod driver {
                         mine: &[],
                         feed: &self.status_feed,
                         contacts: &self.status_contacts,
-                        audience: &self.audience,
+                        audience: Some(&self.audience),
                         my_name: &self.model.settings.profile_name,
                         my_photo: None,
                         load: &load,

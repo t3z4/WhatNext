@@ -2408,7 +2408,7 @@ struct StatusFrameData {
     feed: Vec<status::StatusItem>,
     mine: Vec<status::StatusItem>,
     contacts: Vec<status::StatusContact>,
-    audience: status::AudienceRecord,
+    audience: Option<status::AudienceRecord>,
     emoji: Vec<status::EmojiEntry>,
 }
 
@@ -15414,20 +15414,17 @@ impl Shell {
                 name: contact.name,
             })
             .collect();
-        let audience =
-            self.backend.status_audience().map_or_else(status::AudienceRecord::default, |record| {
-                status::AudienceRecord {
-                    mode: match record.mode {
-                        StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
-                        StatusAudienceMode::Except => status::AudienceMode::Except,
-                        StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
-                        StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
-                    },
-                    list: record.list,
-                    share_facebook: record.share_facebook,
-                    share_instagram: record.share_instagram,
-                }
-            });
+        let audience = self.backend.status_audience().map(|record| status::AudienceRecord {
+            mode: match record.mode {
+                StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
+                StatusAudienceMode::Except => status::AudienceMode::Except,
+                StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
+                StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
+            },
+            list: record.list,
+            share_facebook: record.share_facebook,
+            share_instagram: record.share_instagram,
+        });
         // Recents first, then the catalog, one cell per
         // glyph: the flat status grid has no sections to
         // repeat a recent under.
@@ -15461,7 +15458,7 @@ impl Shell {
             mine: &data.mine,
             feed: &data.feed,
             contacts: &data.contacts,
-            audience: &data.audience,
+            audience: data.audience.as_ref(),
             my_name: &self.model().settings.profile_name,
             my_photo: self.own_photo.as_ref().map(|(_, source)| source),
             load,
@@ -15871,6 +15868,19 @@ impl Shell {
         share_instagram: Option<bool>,
         cx: &mut Context<Self>,
     ) {
+        // No record observed yet: a write here would
+        // carry the contacts default and an empty list
+        // over the account record the phone holds, so
+        // the change stands down as unavailable instead.
+        if self.backend.status_audience().is_none() {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         let mode = match mode {
             status::AudienceMode::Contacts => StatusAudienceMode::Contacts,
             status::AudienceMode::Except => StatusAudienceMode::Except,
@@ -15985,14 +15995,8 @@ impl Shell {
             }
             StatusAction::VideoToggleFullscreen => self.toggle_window_fullscreen(cx),
             StatusAction::CreateMedia => self.prompt_status_media(cx),
-            StatusAction::ToggleMuteAuthor { author_id } => {
-                let muted = self
-                    .backend
-                    .statuses()
-                    .iter()
-                    .find(|update| update.author_address == author_id)
-                    .is_some_and(|update| update.author_muted);
-                match self.backend.set_status_author_muted(&author_id, !muted) {
+            StatusAction::ToggleMuteAuthor { author_id, muted } => {
+                match self.backend.set_status_author_muted(&author_id, muted) {
                     Ok(()) => {
                         self.drain_backend_events();
                         cx.notify();
