@@ -26714,3 +26714,12 @@ seat beside the guarded composite
 geometry; it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 connect bar cap lane
+
+Connect gap: a huge finite track width
+painted past any window beside the
+guarded bar fraction; the bars now
+rest capped finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
