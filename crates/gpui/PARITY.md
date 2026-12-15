@@ -27074,3 +27074,11 @@ non-finite beside the guarded rows;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 chat list empty lane
+
+Chat list gap: a stray panel width stood
+non-finite beside the guarded rows;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
