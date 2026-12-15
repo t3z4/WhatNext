@@ -917,6 +917,93 @@ fn sticker_webp(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
+/// The EXIF orientation a JPEG carries, 1..=8, read
+/// from its APP1 segment with every offset checked: the
+/// bytes are untrusted, and a torn or hostile segment
+/// answers `None` rather than reading past its end.
+/// Phone photos stand sideways in their pixels and
+/// upright only by this tag, so a picture pick that
+/// ignores it crops and uploads a rotated profile photo.
+fn jpeg_exif_orientation(bytes: &[u8]) -> Option<u16> {
+    if bytes.get(..2) != Some(&[0xff, 0xd8]) {
+        return None;
+    }
+    let mut at = 2usize;
+    loop {
+        // Segment marker, skipping fill bytes.
+        if bytes.get(at) != Some(&0xff) {
+            return None;
+        }
+        let mut marker = *bytes.get(at + 1)?;
+        while marker == 0xff {
+            at += 1;
+            marker = *bytes.get(at + 1)?;
+        }
+        at += 2;
+        // Start of scan or end of image: no more segments.
+        if marker == 0xda || marker == 0xd9 {
+            return None;
+        }
+        let len = usize::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]));
+        if len < 2 {
+            return None;
+        }
+        let segment = bytes.get(at + 2..at + len)?;
+        if marker == 0xe1 && segment.starts_with(b"Exif\0\0") {
+            return exif_orientation(&segment[6..]);
+        }
+        at += len;
+    }
+}
+
+/// Orientation tag 0x0112 in a TIFF header, either byte
+/// order, IFD0 only: the tag every phone writes.
+fn exif_orientation(tiff: &[u8]) -> Option<u16> {
+    let little = match tiff.get(..2)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| -> Option<u16> {
+        let raw = [*tiff.get(at)?, *tiff.get(at + 1)?];
+        Some(if little { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) })
+    };
+    let u32_at = |at: usize| -> Option<u32> {
+        let raw = [*tiff.get(at)?, *tiff.get(at + 1)?, *tiff.get(at + 2)?, *tiff.get(at + 3)?];
+        Some(if little { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) })
+    };
+    if u16_at(2)? != 42 {
+        return None;
+    }
+    let ifd = usize::try_from(u32_at(4)?).ok()?;
+    let entries = usize::from(u16_at(ifd)?);
+    for index in 0..entries {
+        let entry = ifd + 2 + index * 12;
+        if u16_at(entry)? == 0x0112 && u16_at(entry + 2)? == 3 {
+            // SHORT value stands in the first two bytes
+            // of the four-byte value field, in file order.
+            let value = u16_at(entry + 8)?;
+            return (1..=8).contains(&value).then_some(value);
+        }
+    }
+    None
+}
+
+/// Stand a decoded pick upright by its EXIF
+/// orientation, the transform each value names.
+fn upright(img: image::DynamicImage, orientation: Option<u16>) -> image::DynamicImage {
+    match orientation {
+        Some(2) => img.fliph(),
+        Some(3) => img.rotate180(),
+        Some(4) => img.flipv(),
+        Some(5) => img.rotate90().fliph(),
+        Some(6) => img.rotate90(),
+        Some(7) => img.rotate90().flipv(),
+        Some(8) => img.rotate270(),
+        _ => img,
+    }
+}
+
 /// Prepare a picked profile picture the way every egui
 /// picture picker does (`prepare_profile_jpeg`): limited
 /// decode of the untrusted bytes, centre square crop,
@@ -934,7 +1021,10 @@ fn prepare_picture_jpeg(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, String>
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let img = reader.decode().map_err(|_| unusable())?;
+    let img = upright(
+        reader.decode().map_err(|_| unusable())?,
+        jpeg_exif_orientation(bytes),
+    );
     let (width, height) = (img.width(), img.height());
     let side = width.min(height);
     if side == 0 {
@@ -974,7 +1064,10 @@ fn prepare_wallpaper_jpeg(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, Strin
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let img = reader.decode().map_err(|_| unusable())?;
+    let img = upright(
+        reader.decode().map_err(|_| unusable())?,
+        jpeg_exif_orientation(bytes),
+    );
     let (width, height) = (img.width(), img.height());
     if width == 0 || height == 0 {
         return Err(unusable());
@@ -46685,6 +46778,44 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (640, 640), "capped at 640");
         assert!(prepare_picture_jpeg(b"not an image", Locale::En).is_err());
         assert!(prepare_picture_jpeg(&[], Locale::En).is_err());
+    }
+
+    #[test]
+    fn jpeg_exif_orientation_reads_both_byte_orders_and_refuses_torn_bytes() {
+        // One APP1 Exif segment, IFD0 with the single
+        // orientation entry, built in each byte order.
+        let jpeg = |little: bool, value: u16| {
+            let u16b = |v: u16| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+            let u32b = |v: u32| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut tiff = Vec::new();
+            tiff.extend_from_slice(if little { b"II" } else { b"MM" });
+            tiff.extend_from_slice(&u16b(42));
+            tiff.extend_from_slice(&u32b(8));
+            tiff.extend_from_slice(&u16b(1));
+            tiff.extend_from_slice(&u16b(0x0112));
+            tiff.extend_from_slice(&u16b(3));
+            tiff.extend_from_slice(&u32b(1));
+            tiff.extend_from_slice(&u16b(value));
+            tiff.extend_from_slice(&[0, 0]);
+            tiff.extend_from_slice(&u32b(0));
+            let mut out = vec![0xff, 0xd8, 0xff, 0xe1];
+            let len = u16::try_from(tiff.len() + 8).unwrap();
+            out.extend_from_slice(&len.to_be_bytes());
+            out.extend_from_slice(b"Exif\0\0");
+            out.extend_from_slice(&tiff);
+            out.extend_from_slice(&[0xff, 0xd9]);
+            out
+        };
+        assert_eq!(jpeg_exif_orientation(&jpeg(true, 6)), Some(6));
+        assert_eq!(jpeg_exif_orientation(&jpeg(false, 8)), Some(8));
+        assert_eq!(jpeg_exif_orientation(&jpeg(true, 9)), None, "outside 1..=8");
+        assert_eq!(jpeg_exif_orientation(b"not a jpeg"), None);
+        assert_eq!(jpeg_exif_orientation(&jpeg(true, 6)[..10]), None, "torn segment");
+        // A sideways pick stands upright before the crop:
+        // orientation 6 swaps the axes.
+        let img = image::DynamicImage::new_rgb8(900, 300);
+        let stood = upright(img, Some(6));
+        assert_eq!((stood.width(), stood.height()), (300, 900));
     }
 
     #[test]

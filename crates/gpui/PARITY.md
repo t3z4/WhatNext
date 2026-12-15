@@ -24757,3 +24757,28 @@ capture in light and dark, a real GPU window, and
 Windows and macOS all stand unproven. The parity map
 media items stand unchecked; this lane claims no 1:1
 surface.
+
+## Profile photo edit lane
+
+Audit over base `685a4429`. A picked profile picture
+decoded, centre-cropped and uploaded in its stored
+pixel orientation: phone photos stand sideways in
+their pixels and upright only by their EXIF
+orientation tag, so the commonest profile pick there
+is landed rotated, cropped across the wrong axis.
+The picture preparation now reads the JPEG APP1 Exif
+orientation with every offset checked against the
+untrusted bytes, either byte order, and stands the
+decode upright by the transform the tag names before
+the square crop and cap; the wallpaper pick takes the
+same uprighting. A torn or hostile segment answers no
+orientation and the pick stands as stored, never a
+read past the segment end. No new wording, so the
+i18n pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction,
+so the new test, a real phone photo through the pick
+flow, the edit page against a same framing native
+capture in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+profile items stand unchecked; this lane claims no
+1:1 surface.
