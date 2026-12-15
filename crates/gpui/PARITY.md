@@ -26832,3 +26832,12 @@ unbounded beside the guarded chip
 and field height; both rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 shell menu height lane
+
+Shell gap: a huge menu item count
+stood a menu height past the paint
+ceiling beside the guarded menu
+width; it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

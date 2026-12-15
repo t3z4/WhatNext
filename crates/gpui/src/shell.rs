@@ -9905,15 +9905,17 @@ impl Shell {
                 | MenuKind::RowChat(_)
                 | MenuKind::RowLabels(_)
         );
+        let rows = items.len().min(400) as f32;
         let height = if matches!(kind, MenuKind::RowLabels(_)) {
             rowmenu::checklist_height(items.len(), viewport.1)
         } else if context {
-            items.len() as f32 * primitives::CONTEXT_ROW_H
+            rows * primitives::CONTEXT_ROW_H
                 + primitives::CONTEXT_PAD_Y * 2.0
                 + if strip { 44.0 } else { 0.0 }
         } else {
-            items.len() as f32 * primitives::MENU_ROW_H + 16.0
-        };
+            rows * primitives::MENU_ROW_H + 16.0
+        }
+        .min(16_384.0);
         // The row menu and the kebab hug their longest
         // label inside the measured native boxes, the
         // egui popup rule; the label checklist stands at
