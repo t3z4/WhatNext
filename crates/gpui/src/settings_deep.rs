@@ -8753,6 +8753,9 @@ fn segment_arrow_target(key: &str, index: usize, count: usize) -> Option<usize> 
     if count == 0 {
         return None;
     }
+    // A stale index wraps from inside the group
+    // instead of overflowing its step.
+    let index = index % count;
     match key {
         "right" | "down" => Some((index + 1) % count),
         "left" | "up" => Some((index + count - 1) % count),
