@@ -23524,3 +23524,47 @@ this seam against a live account, a real GPU
 window, and Windows and macOS. The parity map
 items stand unchecked; this integration claims
 no 1:1 surface.
+
+## Bootstrap stray list lane
+
+Audit of the bootstrap family behind a `LoggedOut`
+split it in two. The history-sync reports (chat and
+message upserts, received statuses and saved
+contacts) still stand behind the log-out latch by
+design: a relink's bootstrap lands ahead of its
+`Connected`, so no latch can tell the relink's own
+bootstrap from a stray of the ended account, and
+the received-status resurrect risk stays accepted
+until a session generation on the wire closes it
+for the whole family. The two list answers were a
+real hole: `ChannelsListed` and
+`ParticipatingCommunities` only ever answer a fetch
+the explicit-action gate refuses while logged out,
+or the backend's connected channel sweep, so either
+one landing behind the latch is the ended session's
+answer racing the boundary. Filing it resurrected
+channel and community rows over the reset, minted
+their ids into the clean roster, announced
+snapshots no surface holds, and the participating
+list's wholesale replace could retain away a
+community standing behind the latch. Both now drop
+whole behind the latch, the stray answer rule.
+Before the first `Connected` no latch stands and
+the whole family still files as seed, and the
+relink earns both lists afresh after its
+`Connected` under the next ids in sequence. One new
+test locks the whole family across the three
+boundaries. Lane gate once on the Upstash box
+`dominant-ladybug-85917` (folk-upstash-57) at
+`e9a47d49` over base `fddff15c`, the applied tree
+matching the lane head by patch hash: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0,
+and `cargo test -p gpui-app --lib` over the stray
+bootstrap, channel and community reset, stray
+presence and stray group channel community filters
+4 passed and 0 failed, the new test among them,
+with 1283 filtered out. Still UNVERIFIED: this
+seam against a live account, a real GPU window, and
+Windows and macOS. The parity map items stand
+unchecked; this lane claims no 1:1 surface.
