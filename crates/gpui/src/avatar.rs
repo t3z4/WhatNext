@@ -680,7 +680,11 @@ fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
 /// itself, never the default leading standing taller
 /// than the letter it centres.
 fn initial_font_size(size: f32) -> f32 {
-    size * 0.425
+    if size.is_finite() {
+        size.max(0.0) * 0.425
+    } else {
+        0.0
+    }
 }
 
 /// The photo-less form: the kind's mark on its disc (or the
@@ -934,5 +938,17 @@ mod tests {
         assert_ne!(pair_for(dark, AvatarKind::Person, 3), pair_for(light, AvatarKind::Person, 3));
         assert_eq!(AvatarKind::Person.radius(49.0), 24.5);
         assert_eq!(AvatarKind::Community.radius(49.0), 11.0);
+    }
+}
+
+#[cfg(test)]
+mod batch12_initial_size_tests {
+    use super::*;
+
+    #[test]
+    fn stray_disc_size_rests_empty() {
+        assert_eq!(initial_font_size(f32::NAN), 0.0);
+        assert_eq!(initial_font_size(f32::INFINITY), 0.0);
+        assert_eq!(initial_font_size(40.0), 17.0);
     }
 }
