@@ -26389,3 +26389,12 @@ guarded transport measures; the size
 now checks before presenting.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 qr matrix lane
+
+Connect gap: a huge QR width wrapped
+its module count beside the guarded
+brand measures; validity now checks
+the square before trusting it.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
