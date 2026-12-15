@@ -26191,3 +26191,12 @@ and the day difference raw; all now
 saturate on an extreme reading.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 video transport lane
+
+Media gap: a non-finite video duration
+or position handed the transport seek
+fill a NaN fraction; both now rest at
+zero beside the finite clock.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
