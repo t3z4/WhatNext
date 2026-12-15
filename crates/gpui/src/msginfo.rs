@@ -197,7 +197,13 @@ pub fn forget_receipt(
 /// own 16 pt padding on both sides back.
 #[must_use]
 pub fn message_info_card_width(window_width: f32) -> f32 {
-    272.0_f32.min((window_width - 80.0).max(0.0)) + 32.0
+    // A stray window width rests at the preference
+    // instead of collapsing the card to its padding.
+    if window_width.is_finite() {
+        272.0_f32.min((window_width.clamp(0.0, 16_384.0) - 80.0).max(0.0)) + 32.0
+    } else {
+        304.0
+    }
 }
 
 /// The Message info scroll cap for a window height:
