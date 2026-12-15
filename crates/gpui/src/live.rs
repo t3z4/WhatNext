@@ -13623,7 +13623,7 @@ impl LiveBackend {
             archived.comment_parent_id = archive.comment_parent_id;
             let ephemeral_secs = self.ephemeral_secs(jid);
             if ephemeral_secs > 0 {
-                archived.expires_at = now + i64::from(ephemeral_secs);
+                archived.expires_at = now.saturating_add(i64::from(ephemeral_secs));
             }
             self.archive_pending_messages.push(archived);
             if !self.archive_batching {
@@ -14698,7 +14698,7 @@ impl BackendPort for LiveBackend {
             archived.quoted_body = quote.as_ref().map(|(_, _, _, excerpt)| excerpt.clone());
             archived.quoted_id = quote.as_ref().map(|(_, _, quoted, _)| quoted.message_id.clone());
             if ephemeral_secs > 0 {
-                archived.expires_at = now + i64::from(ephemeral_secs);
+                archived.expires_at = now.saturating_add(i64::from(ephemeral_secs));
             }
             self.archive_pending_messages.push(archived);
             if !self.archive_batching {
