@@ -31554,6 +31554,178 @@ mod tests {
     }
 
     #[test]
+    fn group_reset_invite_settles_once_at_session_boundaries_and_link_stays_dropped() {
+        // The reset-invite leg of the boundary rule
+        // whole: dispatch drops the standing link at
+        // once, a crash and a log out each settle the
+        // pending reset exactly once as a silent
+        // failure ahead of the boundary event, the
+        // dropped link never comes back from the
+        // settlement or from a stray answer behind
+        // the log out, and only a fresh fetch on the
+        // next link files a link again.
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        live.drain_events();
+        let settled = |events: &[PortEvent]| {
+            events
+                .iter()
+                .filter_map(|event| match event {
+                    PortEvent::GroupActionSettled { chat_id, action, success, message } => {
+                        Some((*chat_id, *action, *success, message.clone()))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let arm_reset = |live: &mut LiveBackend, link: &str| {
+            // Control: a fetch answers and the link
+            // stands copyable before the reset.
+            live.fetch_group_invite(group_id, false).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::FetchGroupInviteLink { ref chat_jid, reset: false })
+                    if chat_jid == GROUP
+            ));
+            live.apply_wire_event(WireEvent::GroupInviteLink {
+                chat_jid: GROUP.to_owned(),
+                link: link.to_owned(),
+            });
+            assert_eq!(
+                settled(&live.drain_events()),
+                vec![(Some(group_id), GroupActionKind::FetchInvite, true, None)],
+                "control: the fetch settles on its answer"
+            );
+            assert_eq!(
+                live.group_invite_links.get(GROUP).map(String::as_str),
+                Some(link),
+                "control: the fetched link stands"
+            );
+            live.fetch_group_invite(group_id, true).unwrap();
+            assert!(matches!(
+                cmd_rx.try_recv(),
+                Ok(WireCommand::FetchGroupInviteLink { ref chat_jid, reset: true })
+                    if chat_jid == GROUP
+            ));
+            assert!(
+                !live.group_invite_links.contains_key(GROUP),
+                "the reset drops the revoked link at dispatch"
+            );
+            assert_eq!(live.pending_group_actions.len(), 1);
+            live.drain_events();
+        };
+
+        // A worker crash settles the pending reset
+        // once, silently, ahead of the crash event;
+        // the dropped link stays dropped, the
+        // wire-failure rule, until a fresh fetch.
+        arm_reset(&mut live, "https://chat.whatsapp.com/old-code");
+        live.apply_wire_event(WireEvent::Crashed { summary: "boom".to_owned(), restarted: true });
+        let events = live.drain_events();
+        let crashed =
+            events.iter().position(|event| matches!(event, PortEvent::WorkerCrashed { .. }));
+        assert_eq!(
+            settled(&events),
+            vec![(Some(group_id), GroupActionKind::ResetInvite, false, None)],
+            "crash settles the reset once: {events:?}"
+        );
+        assert!(
+            events[..crashed.unwrap()]
+                .iter()
+                .filter(|event| matches!(event, PortEvent::GroupActionSettled { .. }))
+                .count()
+                == 1,
+            "the settlement lands ahead of the crash: {events:?}"
+        );
+        assert!(live.pending_group_actions.is_empty());
+        assert!(
+            !live.group_invite_links.contains_key(GROUP),
+            "the crash settlement resurrects no link"
+        );
+
+        // The same reset at the log-out boundary:
+        // one silent failure ahead of the log out,
+        // no repeat behind it, and a stray invite
+        // answer behind the log out files no link
+        // and settles nothing a second time.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        arm_reset(&mut live, "https://chat.whatsapp.com/second-code");
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let logged_out = events.iter().position(|event| matches!(event, PortEvent::LoggedOut));
+        assert_eq!(
+            settled(&events),
+            vec![(Some(group_id), GroupActionKind::ResetInvite, false, None)],
+            "log-out settles the reset once: {events:?}"
+        );
+        assert!(
+            events[..logged_out.unwrap()]
+                .iter()
+                .filter(|event| matches!(event, PortEvent::GroupActionSettled { .. }))
+                .count()
+                == 1,
+            "the settlement lands ahead of the log-out: {events:?}"
+        );
+        assert!(live.pending_group_actions.is_empty());
+        assert!(!live.group_invite_links.contains_key(GROUP));
+        live.apply_wire_event(WireEvent::GroupInviteLink {
+            chat_jid: GROUP.to_owned(),
+            link: "https://chat.whatsapp.com/stray-code".to_owned(),
+        });
+        assert!(
+            settled(&live.drain_events()).is_empty(),
+            "the stray answer settles nothing behind the log out"
+        );
+        assert!(
+            !live.group_invite_links.contains_key(GROUP),
+            "the stray answer files no link behind the log out"
+        );
+        live.apply_wire_event(WireEvent::LoggedOut);
+        assert!(
+            settled(&live.drain_events()).is_empty(),
+            "no settlement repeats behind the boundary"
+        );
+
+        // The next link starts clean: a fresh fetch
+        // is the only way a link stands again, and
+        // its answer settles the fetch, not the
+        // reset the boundary already closed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_200,
+        )));
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        live.drain_events();
+        live.fetch_group_invite(group_id, false).unwrap();
+        let _ = cmd_rx.try_recv();
+        live.apply_wire_event(WireEvent::GroupInviteLink {
+            chat_jid: GROUP.to_owned(),
+            link: "https://chat.whatsapp.com/fresh-code".to_owned(),
+        });
+        assert_eq!(
+            settled(&live.drain_events()),
+            vec![(Some(group_id), GroupActionKind::FetchInvite, true, None)],
+            "the fresh fetch settles on the new link"
+        );
+        assert_eq!(
+            live.group_invite_links.get(GROUP).map(String::as_str),
+            Some("https://chat.whatsapp.com/fresh-code")
+        );
+        assert!(live.pending_group_actions.is_empty());
+    }
+
+    #[test]
     fn common_groups_read_fetched_members_over_the_alt_forms() {
         let (mut live, _cmd_rx) = manual();
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
