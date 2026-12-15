@@ -602,7 +602,7 @@ impl UniformList {
         }
         let row = f64::from(self.row_height);
         let scroll_top = self.clamp_scroll(scroll_top, viewport_height);
-        let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
+        let overscan = if overscan_px.is_finite() { overscan_px.clamp(0.0, 16_384.0) } else { 0.0 };
         let top = (scroll_top - overscan).max(0.0);
         let bottom = (scroll_top + viewport_height + overscan).min(total);
         let start = ((top / row) as usize).min(self.count);
@@ -744,7 +744,7 @@ impl VariableList {
         if self.heights.is_empty() || viewport_height.is_nan() || viewport_height <= 0.0 {
             return Window::empty(total);
         }
-        let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
+        let overscan = if overscan_px.is_finite() { overscan_px.clamp(0.0, 16_384.0) } else { 0.0 };
         // Clamp to the last viewportful, not merely to the
         // total: a scroll left past the end by a list that
         // shrank under it paints the standing tail whole,
