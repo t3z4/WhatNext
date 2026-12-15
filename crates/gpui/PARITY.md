@@ -25384,3 +25384,11 @@ Status gap: a stray non-finite stage width now rests
 the staged-file chip empty instead of unbounded.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 channel poll total lane
+
+Channels gap: the poll vote total now saturates like
+the percent math beside it instead of overflowing on
+a large channel poll.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
