@@ -3094,10 +3094,14 @@ fn member_row_weak<T: 'static>(
             // The name with the member's own label
             // beside it, the native row: the label in
             // the accent at the caption step, never a
-            // secondary line under the name. Both seats
-            // ellipsize on one line, so a long peer-set
-            // label truncates instead of painting over
-            // the admin pill and controls.
+            // secondary line under the name. The budget
+            // matches the communities member row: the
+            // name takes the free width and truncates,
+            // the label holds its own width capped at
+            // 140 so a long peer-set label truncates
+            // instead of driving the name out of the
+            // row or painting over the admin pill and
+            // controls.
             div()
                 .flex_1()
                 .min_w(px(0.0))
@@ -3106,6 +3110,7 @@ fn member_row_weak<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(
                     div()
+                        .flex_1()
                         .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
@@ -3116,12 +3121,13 @@ fn member_row_weak<T: 'static>(
                 .when(!member.subtitle.is_empty(), |block| {
                     block.child(
                         div()
-                            .min_w(px(0.0))
+                            .flex_none()
+                            .max_w(px(140.0))
                             .overflow_hidden()
                             .truncate()
                             .whitespace_nowrap()
-                            .text_color(theme.colors.accent.gpui())
                             .text_size(px(theme.type_scale.caption))
+                            .text_color(theme.colors.accent.gpui())
                             .child(member.subtitle.to_string()),
                     )
                 }),
@@ -5233,9 +5239,14 @@ mod tests {
         // The member's self-chosen label stands beside
         // the name in the accent at the caption step,
         // the egui row, never as a secondary line
-        // under the name; its seat ellipsizes on one
-        // line so a long label truncates before the
-        // admin pill.
+        // under the name. The seats carry the
+        // communities member row budget whole, not
+        // just the paint: the name flexes into the
+        // free width and truncates, the label holds
+        // its own width capped at 140 and truncates,
+        // the two split by the s2 gap, so a long
+        // label truncates before the admin pill
+        // instead of driving the name out.
         let source = include_str!(concat!("info_dock", ".rs"));
         let row = source
             .split("fn member_row_weak<")
@@ -5245,10 +5256,38 @@ mod tests {
         let compact: String = row.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(
             compact.contains(
-                ".text_color(theme.colors.accent.gpui())\
-                 .text_size(px(theme.type_scale.caption)).child(member.subtitle.to_string())"
+                ".flex_1().min_w(px(0.0)).flex().items_center()\
+                 .gap(px(theme.spacing.s2))"
             ),
-            "the label seat carries the accent caption paint whole"
+            "the name line stands in the s2 gap seat"
+        );
+        let name_at = compact
+            .find(
+                ".flex_1().min_w(px(0.0)).overflow_hidden().truncate()\
+                 .whitespace_nowrap().text_size(px(theme.type_scale.body))\
+                 .child(member.name.to_string())",
+            )
+            .expect("the name seat flexes, floors at zero, and truncates whole");
+        let label_at = compact
+            .find(
+                ".flex_none().max_w(px(140.0)).overflow_hidden().truncate()\
+                 .whitespace_nowrap().text_size(px(theme.type_scale.caption))\
+                 .text_color(theme.colors.accent.gpui())\
+                 .child(member.subtitle.to_string())",
+            )
+            .expect("the label seat holds its capped width and truncates whole");
+        assert!(name_at < label_at, "the label rides after the name, beside it");
+        assert_eq!(
+            compact.matches(".max_w(px(140.0))").count(),
+            1,
+            "the 140 cap stands on the label seat alone"
+        );
+        assert!(
+            !compact.contains(
+                ".min_w(px(0.0)).overflow_hidden().truncate()\
+                 .whitespace_nowrap().text_size(px(theme.type_scale.caption))"
+            ),
+            "the label never takes the shrinkable uncapped seat"
         );
         assert!(
             !compact.contains("text_secondary.gpui()).text_size(px(theme.type_scale.body2))"),
