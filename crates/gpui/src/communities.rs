@@ -534,7 +534,7 @@ pub struct Community {
 /// as the settings section paints them, the group
 /// settings record whole: `None` per field is
 /// unreported and paints no standing choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct CommunityPermissions {
     /// Approve new members.
     pub approval: Option<bool>,
