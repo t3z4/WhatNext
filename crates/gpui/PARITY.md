@@ -27634,3 +27634,9 @@ clippy, check or capture ran.
 Huge finite or stray about expiry minute measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 30 ephemeral expiry instant lane
+
+Huge finite or stray ephemeral expiry instant measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
