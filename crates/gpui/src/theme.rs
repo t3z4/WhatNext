@@ -320,6 +320,22 @@ impl Colors {
         (fill, fill.on_color())
     }
 
+    /// The card-soft fill: the canonical mid-step between
+    /// the panel shell and the alt card rung, the alt tone
+    /// mixed 52 percent over the panel tone (ui-kit
+    /// `card_soft`), for an inner grouping that must read
+    /// softer than a full card. The egui date and event
+    /// pill wears it on the chat ground. In the dark
+    /// scheme the step lands on the app rung (#1D1F1F),
+    /// one rung below the alt fill the GPUI system chip
+    /// still paints; in the light scheme panel and alt
+    /// are both the white surface, so the step rests
+    /// white and separates by its border alone.
+    #[must_use]
+    pub fn card_soft(self) -> Color {
+        self.bg_panel.mix(self.bg_panel_alt, 0.52)
+    }
+
     /// Menu row hover wash: the popup surface mixed toward the
     /// search rung, ui-kit's `menu_wash_fill` at full hover.
     #[must_use]
@@ -1091,6 +1107,32 @@ mod tests {
             Color::opaque(0x000000).mix(Color::opaque(0xffffff), f32::NAN),
             Color::opaque(0x000000)
         );
+    }
+
+    #[test]
+    fn card_soft_is_the_panel_alt_mid_step_in_both_schemes() {
+        // ui-kit `card_soft`: the alt rung mixed 52 percent
+        // over the panel. Dark lands on the app rung, a
+        // full step below the alt fill; light rests white
+        // because panel and alt share the white surface.
+        let dark = Theme::dark().colors;
+        assert_eq!(dark.card_soft().hex, 0x1d_1f1f);
+        assert_eq!(dark.card_soft(), dark.bg_app);
+        assert_ne!(dark.card_soft(), dark.bg_panel);
+        assert_ne!(dark.card_soft(), dark.bg_panel_alt);
+        let light = Theme::light().colors;
+        assert_eq!(light.card_soft().hex, 0xffffff);
+        assert_eq!(light.card_soft(), light.bg_panel);
+        assert_eq!(light.card_soft(), light.bg_panel_alt);
+        // On the portrait ground the step follows the
+        // re-derived rungs and stays between them.
+        let portrait = Theme::dark().portrait_ground().colors;
+        for shift in [16, 8, 0] {
+            let panel = (portrait.bg_panel.hex >> shift) & 0xff;
+            let soft = (portrait.card_soft().hex >> shift) & 0xff;
+            let alt = (portrait.bg_panel_alt.hex >> shift) & 0xff;
+            assert!(panel < soft && soft < alt, "soft step between rungs");
+        }
     }
 
     #[test]
