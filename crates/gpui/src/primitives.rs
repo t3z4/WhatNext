@@ -565,7 +565,13 @@ impl DialogState {
     /// so the card keeps a 16 pt margin from each edge.
     #[must_use]
     pub fn content_width(window_width: f32) -> f32 {
-        352.0_f32.min((window_width - 80.0).max(0.0))
+        // A stray window width rests at the preference
+        // instead of collapsing the dialog content.
+        if window_width.is_finite() {
+            352.0_f32.min((window_width.clamp(0.0, 16_384.0) - 80.0).max(0.0))
+        } else {
+            352.0
+        }
     }
 
     /// The card width that content sits in: the 400 pt class,
