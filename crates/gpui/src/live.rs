@@ -925,7 +925,16 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // fetched privacy state then adopts over it.
     settings.read_receipts = doc["read_receipts"].as_bool().unwrap_or(true);
     settings.default_ephemeral_secs = match doc["default_ephemeral_secs"].as_u64() {
-        Some(secs) if core::model::EPHEMERAL_OPTIONS.contains(&(secs as u32)) => secs as u32,
+        // Compare in u64: truncating first let a
+        // stored value past the u32 ceiling wrap
+        // onto an offered timer it never named.
+        Some(secs)
+            if core::model::EPHEMERAL_OPTIONS
+                .iter()
+                .any(|option| u64::from(*option) == secs) =>
+        {
+            secs as u32
+        }
         _ => 0,
     };
     settings.chat_doodle = doc["chat_doodle"].as_bool().unwrap_or(true);

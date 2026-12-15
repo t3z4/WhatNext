@@ -26162,3 +26162,13 @@ reading; it now saturates instead of
 underflowing on an extreme reading.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 ephemeral timer lane
+
+Settings gap: the stored disappearing
+timer truncated to u32 before checking
+the offered options, so a value past
+the ceiling could wrap onto a timer;
+it now compares in u64 whole.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
