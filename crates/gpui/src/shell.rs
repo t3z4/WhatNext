@@ -17178,6 +17178,20 @@ impl Shell {
             return;
         }
         if let CommunitiesAction::FocusField(field) = action {
+            // A field whose submit is in flight rests
+            // whole, the create rule: no painted focus
+            // and no typing target until it settles.
+            let pending = match field {
+                communities::Field::CreateName | communities::Field::CreateDescription => {
+                    self.communities_state.create_pending
+                }
+                communities::Field::JoinLink => self.communities_state.join_pending,
+                communities::Field::SubgroupName => self.communities_state.subgroup_pending,
+            };
+            if pending {
+                cx.notify();
+                return;
+            }
             self.communities_state.apply(CommunitiesAction::FocusField(field));
             self.text_target = TextTarget::Communities(field);
             self.pending_focus = PendingFocus::Shell;
@@ -27054,13 +27068,21 @@ impl Shell {
                     edit(&mut self.communities_state.create_description)
                 }
                 communities::Field::CreateName | communities::Field::CreateDescription => {}
-                communities::Field::JoinLink => {
+                // The join and subgroup drafts rest while
+                // their submits are in flight, the create
+                // rule above: a typing target left standing
+                // edits nothing until settlement.
+                communities::Field::JoinLink if !self.communities_state.join_pending => {
                     edit(&mut self.communities_state.join_link);
                     // A preview answers its exact link only.
                     self.communities_state.join_preview = None;
                     self.communities_state.join_error = None;
                 }
-                communities::Field::SubgroupName => edit(&mut self.communities_state.subgroup_name),
+                communities::Field::JoinLink => {}
+                communities::Field::SubgroupName if !self.communities_state.subgroup_pending => {
+                    edit(&mut self.communities_state.subgroup_name)
+                }
+                communities::Field::SubgroupName => {}
             },
             TextTarget::Calls(field) => match field {
                 calls::Field::PanelSearch => edit(&mut self.calls_state.search),
@@ -36168,6 +36190,61 @@ mod tests {
                 shell.on_business_action(BusinessAction::ToggleAutoMessage(kind), cx);
                 assert_eq!(shell.text_target, TextTarget::None);
             }
+        });
+    }
+
+    /// Community fields rest while their submit is in
+    /// flight, the create rule: focus installs no typing
+    /// target, and a target left standing from before the
+    /// submit edits neither the join link nor the
+    /// subgroup name until settlement.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn community_pending_fields_rest_while_submitting() {
+        with_headless_shell(|shell, cx| {
+            shell.go(Destination::Surface(Surface::Communities), cx);
+            shell.communities_state.join_link = "https://chat.whatsapp.com/abc".to_owned();
+            shell.communities_state.join_error = Some("kept".to_owned());
+            shell.communities_state.subgroup_name = "Weekend".to_owned();
+            shell.communities_state.join_pending = true;
+            shell.communities_state.subgroup_pending = true;
+            for field in [communities::Field::JoinLink, communities::Field::SubgroupName] {
+                shell.text_target = TextTarget::None;
+                shell.communities_state.focused = None;
+                shell.on_communities_action(CommunitiesAction::FocusField(field), cx);
+                assert_eq!(shell.text_target, TextTarget::None, "no target while pending");
+                assert_eq!(shell.communities_state.focused, None, "no focus while pending");
+                // A target left standing from before the
+                // submit still edits nothing.
+                shell.text_target = TextTarget::Communities(field);
+                shell.edit_text_target(|text| text.push_str(" typed"));
+            }
+            assert_eq!(shell.communities_state.join_link, "https://chat.whatsapp.com/abc");
+            assert_eq!(
+                shell.communities_state.join_error.as_deref(),
+                Some("kept"),
+                "pending typing clears no error"
+            );
+            assert_eq!(shell.communities_state.subgroup_name, "Weekend");
+            // Settlement reopens both fields.
+            shell.communities_state.join_pending = false;
+            shell.communities_state.subgroup_pending = false;
+            shell.on_communities_action(
+                CommunitiesAction::FocusField(communities::Field::JoinLink),
+                cx,
+            );
+            assert_eq!(
+                shell.text_target,
+                TextTarget::Communities(communities::Field::JoinLink)
+            );
+            shell.edit_text_target(|text| text.push_str("x"));
+            assert_eq!(shell.communities_state.join_link, "https://chat.whatsapp.com/abcx");
+            shell.on_communities_action(
+                CommunitiesAction::FocusField(communities::Field::SubgroupName),
+                cx,
+            );
+            shell.edit_text_target(|text| text.push_str(" crew"));
+            assert_eq!(shell.communities_state.subgroup_name, "Weekend crew");
         });
     }
 
