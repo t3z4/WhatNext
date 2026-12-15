@@ -206,7 +206,7 @@ gpui_wgpu = { package = "gpui_ce_wgpu", version = "0.1", optional = true }
 ksni = "0.2"
 # The session-bus client ksni rides on, used directly for
 # the tray-watcher host check.
-zbus = "4"
+zbus = "6"
 
 # Per-user directory lookup for the autostart entry paths
 # (the XDG config dir on Linux, the home dir on macOS),
