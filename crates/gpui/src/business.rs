@@ -3519,7 +3519,9 @@ fn error_line(theme: Theme, error: Option<String>) -> Div {
 fn struck(theme: Theme, text: String) -> Div {
     div()
         .relative()
-        .flex_none()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
         .text_size(px(theme.type_scale.caption))
         .text_color(theme.colors.text_secondary.gpui())
         .child(text)
@@ -3537,10 +3539,12 @@ fn struck(theme: Theme, text: String) -> Div {
 /// The price line as segments: sale price first (it is the
 /// price that applies), the regular price struck through
 /// after it, then the stock note. A product with no price
-/// and stock to state shows no line at all. The money
-/// segments ellipsize in their seat while the struck price
-/// and the notes hold theirs, so the line never widens
-/// its row past the panel.
+/// and stock to state shows no line at all. Every text
+/// segment shrinks and ellipsizes in its seat, the money,
+/// the struck regular price and the stock or hidden note
+/// alike, and only the separator holds a fixed seat, so a
+/// long segment never pushes the notes out of the line or
+/// widens its row past the panel.
 fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div {
     let colors = theme.colors;
     let currency = product.price_currency.as_deref().unwrap_or_default();
@@ -3598,7 +3602,9 @@ fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div
         started = true;
         line = line.child(
             div()
-                .flex_none()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(note),
@@ -4419,6 +4425,7 @@ fn catalog_body<T: 'static>(
                         .px(px(theme.spacing.s4))
                         .pt(px(theme.spacing.s5))
                         .pb(px(theme.spacing.s2))
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.body))
@@ -4547,6 +4554,9 @@ fn product_detail_body<T: 'static>(
         body = body.child(
             div()
                 .px(px(theme.spacing.s4))
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
@@ -4558,12 +4568,17 @@ fn product_detail_body<T: 'static>(
         let mut line = div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s1))
+            .min_w(px(0.0))
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(px(theme.spacing.s2));
         if let Some(sale) = product.sale_amount_1000 {
             line = line.child(
                 div()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.body))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format_money(sale, currency)),
@@ -4574,6 +4589,9 @@ fn product_detail_body<T: 'static>(
         } else if let Some(price) = product.price_amount_1000 {
             line = line.child(
                 div()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.body))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format_money(price, currency)),
@@ -5040,7 +5058,9 @@ fn cart_body<T: 'static>(
 }
 
 /// One money row: label left, amount right, the total in
-/// the stronger voice. The egui order dialog's row.
+/// the stronger voice. Both sides shrink and ellipsize in
+/// their seat, so a long amount never pushes the label
+/// out of the panel. The egui order dialog's row.
 fn money_row(theme: Theme, label: &'static str, amount: String, strong: bool) -> Div {
     let colors = theme.colors;
     div()
@@ -5060,7 +5080,9 @@ fn money_row(theme: Theme, label: &'static str, amount: String, strong: bool) ->
         )
         .child(
             div()
-                .flex_none()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(if strong { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                 .text_color(if strong { colors.text_primary } else { colors.text_secondary }.gpui())
@@ -8541,15 +8563,25 @@ mod tests {
 
     #[test]
     fn catalog_text_ellipsizes_inside_the_panel() {
-        // Long catalog text shrinks in its seat instead of
-        // pushing the fixed seats out of the panel: the
+        // Long catalog text shrinks and ellipsizes in its
+        // seat instead of pushing the fixed seats out of
+        // the panel or clipping its neighbours away: the
         // header title before the cart button, the search
         // query before its clear control, the product name
-        // and price line before the add control, the
-        // collection header on one line, the detail action
-        // labels inside their pills, and the cart name and
-        // money label before the stepper, remove control
-        // and amount. The add control names its product.
+        // and every price segment (money, struck regular
+        // price, stock and hidden notes) before the add
+        // control, the collection header on one line, the
+        // detail name and price, the detail action labels
+        // inside their pills, and the cart name and money
+        // label and amount before the stepper and remove
+        // control. Only icon, thumbnail, add, stepper and
+        // separator seats stay fixed; no text segment may
+        // hold a fixed seat. The add control names its
+        // product. The pin is structural, not a loose
+        // substring: each surface is sliced whole, all
+        // whitespace is stripped so formatting cannot break
+        // or fake it, the exact shrink chain is counted per
+        // segment, and a fixed seat on a text segment fails.
         let source = include_str!(concat!("business", ".rs"));
         let slice = |start: &str, end: &str| {
             source
@@ -8557,36 +8589,65 @@ mod tests {
                 .nth(1)
                 .and_then(|rest| rest.split(end).next())
                 .expect("the surface stands in this file")
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
         };
+        let chain = ".min_w(px(0.0)).overflow_hidden().truncate()";
+        let count = |body: &str, needle: &str| body.matches(needle).count();
         let header = slice("fn header<", "pub fn render<");
-        assert!(header.contains(".min_w(px(0.0))"), "the header title ellipsizes");
+        assert_eq!(count(&header, &format!(".flex_1(){chain}")), 1, "the header title ellipsizes");
+        assert_eq!(count(&header, ".flex_none()"), 1, "only the cart seat holds");
         let search = slice("fn search_field<", "fn form_field<");
-        assert!(search.contains(".min_w(px(0.0))"), "the search query ellipsizes");
-        assert!(search.contains(".flex_none()"), "the clear seat holds");
+        assert_eq!(count(&search, &format!(".flex_1(){chain}")), 1, "the search query ellipsizes");
+        assert_eq!(count(&search, ".flex_none()"), 1, "only the clear seat holds");
+        let struck_body = slice("fn struck(", "fn price_line(");
+        assert_eq!(count(&struck_body, chain), 1, "the struck price ellipsizes");
+        assert_eq!(count(&struck_body, ".flex_none()"), 0, "the struck price holds no fixed seat");
         let price = slice("fn price_line(", "fn product_image(");
-        assert!(price.matches(".truncate()").count() >= 2, "the money segments ellipsize");
-        assert!(price.contains(".flex_none()"), "the price notes hold their seat");
+        assert_eq!(count(&price, chain), 3, "sale, price and note segments ellipsize");
+        assert_eq!(count(&price, ".flex_none()"), 1, "only the separator holds its seat");
+        assert!(price.contains("struck(theme,format_money(price,currency))"));
+        assert!(price.contains("business.out_of_stock"), "the stock note stands");
+        assert!(price.contains("business.catalog_hidden"), "the hidden note stands");
         let image = slice("fn product_image(", "fn header<");
-        assert!(image.contains(".flex_none()"), "the product tile holds its seat");
+        assert_eq!(count(&image, ".flex_none()"), 2, "both product tiles hold their seat");
         let row = slice("fn product_row<", "fn catalog_identity(");
-        assert!(
-            row.contains(".flex_1()\n                .min_w(px(0.0))"),
+        assert_eq!(
+            count(&row, ".flex_1().min_w(px(0.0)).overflow_hidden()"),
+            1,
             "the product text column shrinks"
         );
-        assert!(row.contains("format!("), "the add control names its product");
+        assert_eq!(count(&row, chain), 1, "the product name ellipsizes");
+        assert!(row.contains("format!(\"{}:{name}\""), "the add control names its product");
         let catalog = slice("fn catalog_body<", "fn product_detail_body<");
-        assert!(catalog.contains(".truncate()"), "the collection header ellipsizes");
-        let pill = slice("fn pill_button<", "fn text_button<");
-        assert!(pill.contains(".min_w(px(0.0))"), "the pill shrinks in its seat");
-        assert!(pill.contains(".truncate()"), "the pill label ellipsizes");
-        let cart = slice("fn cart_row<", "fn cart_revision");
+        assert_eq!(count(&catalog, chain), 1, "the collection header ellipsizes");
+        let detail = slice("fn product_detail_body<", "fn catalog_item_editor_body<");
+        assert_eq!(count(&detail, chain), 3, "detail name, sale and price ellipsize");
+        assert_eq!(count(&detail, ".flex_none()"), 0, "no detail text holds a fixed seat");
         assert!(
-            cart.contains(".flex_1()\n        .min_w(px(0.0))"),
+            detail.find(chain).expect("the detail chain stands")
+                < detail.find(".child(name.to_owned())").expect("the detail name stands"),
+            "the shrink chain guards the detail name itself"
+        );
+        assert!(detail.contains("struck(theme,format_money(price,currency))"));
+        let pill = slice("fn pill_button<", "fn text_button<");
+        assert_eq!(count(&pill, chain), 1, "the pill label ellipsizes");
+        assert_eq!(
+            count(&pill, ".min_w(px(0.0)).overflow_hidden()"),
+            2,
+            "the pill and its label both shrink"
+        );
+        let cart = slice("fn cart_row<", "fn cart_revision");
+        assert_eq!(
+            count(&cart, ".flex_1().min_w(px(0.0)).overflow_hidden()"),
+            1,
             "the cart text column shrinks"
         );
+        assert_eq!(count(&cart, chain), 2, "the cart name and total ellipsize");
         let money = slice("fn money_row(", "fn status_chip_word(");
-        assert!(money.contains(".truncate()"), "the money label ellipsizes");
-        assert!(money.contains(".flex_none()"), "the amount holds its seat");
+        assert_eq!(count(&money, chain), 2, "the money label and amount ellipsize");
+        assert_eq!(count(&money, ".flex_none()"), 0, "the amount holds no fixed seat");
     }
 
     #[test]
