@@ -338,7 +338,11 @@ pub fn frame_stats(frames: &[f32]) -> (f32, f32) {
     // overflow the mean to infinity and read 0 fps.
     let count = sorted.len() as f32;
     let mean = sorted.iter().map(|frame| frame / count).sum::<f32>();
-    let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
+    let fps = if mean > 0.0 && (1000.0 / mean).is_finite() {
+        1000.0 / mean
+    } else {
+        0.0
+    };
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let idx = ((sorted.len() as f32 * 0.95).ceil() as usize).saturating_sub(1);
     (fps, sorted[idx.min(sorted.len() - 1)])
