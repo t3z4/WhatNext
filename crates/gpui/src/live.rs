@@ -5541,16 +5541,6 @@ impl LiveBackend {
                 let known = self.ids().known_chat(&chat_jid);
                 if let Some(chat_id) = known {
                     self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
-
-                // stray confirmation after log-out mints
-                // no chat id for a row no surface holds,
-                // and behind the latch with the id still
-                // standing it announces nothing either.
-                if !self.logged_out {
-                    let known = self.ids().known_chat(&chat_jid);
-                    if let Some(chat_id) = known {
-                        self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
-                    }
                 }
             }
             WireEvent::MessageSendFailed { chat_jid, message_id, failure } => {
@@ -25867,6 +25857,27 @@ mod tests {
         assert!(live.receipt_log.is_empty(), "strays behind the reset file no receipt");
         assert_eq!(deliveries.lock().unwrap().len(), 2, "no archive rung settles behind the reset");
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_800,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "back again",
+            1_700_000_800,
+            false,
+        )));
+        let relinked_chat = live.chat_id_for_jid(DM).unwrap();
+        assert_eq!(
+            live.messages(relinked_chat).unwrap()[0].id,
+            MessageId(message_id.0 + 1),
+            "the id sequence skips nothing for the strays"
+        );
+    }
 
     /// The announce-only reports name a chat this
     /// session already minted, but the known id alone
@@ -25914,23 +25925,6 @@ mod tests {
             DM,
             "Sarah Miller",
             LiveChatKind::Dm,
-            1_700_000_800,
-        )));
-        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
-            "m2",
-            DM,
-            Some("Sarah Miller".to_owned()),
-            "back again",
-            1_700_000_800,
-            false,
-        )));
-        let relinked_chat = live.chat_id_for_jid(DM).unwrap();
-        assert_eq!(
-            live.messages(relinked_chat).unwrap()[0].id,
-            MessageId(message_id.0 + 1),
-            "the id sequence skips nothing for the strays"
-        );
-
             1_700_000_400,
         )));
         live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
