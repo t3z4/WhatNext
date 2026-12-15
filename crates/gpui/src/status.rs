@@ -1201,7 +1201,7 @@ pub fn ring_segments(count: usize) -> Vec<(f32, f32)> {
         return Vec::new();
     }
     let gap = if count == 1 { 8.0 } else { 6.0 };
-    let sweep = 360.0 / count as f32 - gap;
+    let sweep = (360.0 / count as f32 - gap).max(0.0);
     (0..count).map(|i| (-90.0 + gap / 2.0 + i as f32 * 360.0 / count as f32, sweep)).collect()
 }
 
@@ -6664,6 +6664,7 @@ mod tests {
         assert_eq!(three.len(), 3);
         assert!((three[0].0 + 87.0).abs() < 0.01);
         assert!((three[1].0 - three[0].0 - 120.0).abs() < 0.01);
+        assert!(ring_segments(200).iter().all(|segment| segment.1 >= 0.0));
         assert_eq!(segment_fill(0, 1, 0.5), 1.0);
         assert_eq!(segment_fill(1, 1, 0.5), 0.5);
         assert_eq!(segment_fill(2, 1, 0.5), 0.0);
