@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds the drag-install DMG: whatNext.app plus a symlink to
+# Builds the drag-install DMG: WhatNext.app plus a symlink to
 # /Applications, so the mounted image shows the standard
 # "drag the app onto Applications" layout. No background image or
 # window geometry scripting; that polish needs a real Mac to
 # verify and is listed as an open question in the item record.
 #
 # Usage: make-dmg.sh <app-dir> <output-dmg>
-# Example: make-dmg.sh build/whatNext.app dist/whatNext-macos-arm64.dmg
+# Example: make-dmg.sh build/WhatNext.app dist/whatnext-macos-arm64.dmg
 #
 # Runs only on macOS (hdiutil). Called by the macos-arm64 job in
 # build.yml after assemble-app.sh and after the signing step, so
@@ -29,6 +29,6 @@ cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"
 
 rm -f "$out"
-hdiutil create -volname "whatNext" -srcfolder "$stage" \
+hdiutil create -volname "WhatNext" -srcfolder "$stage" \
   -ov -format UDZO "$out"
 ls -la "$out"

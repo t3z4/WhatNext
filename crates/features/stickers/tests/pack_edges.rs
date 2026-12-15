@@ -12,7 +12,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 fn temp_root(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir()
-        .join(format!("whatNext-sticker-edges-{}-{n}-{tag}", std::process::id()));
+        .join(format!("whatnext-sticker-edges-{}-{n}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir root");
     dir
@@ -94,7 +94,7 @@ fn an_interrupted_default_pack_is_completed_not_duplicated() {
     let root = temp_root("interrupted");
     // A first run that died after naming the pack and writing
     // two of the six faces.
-    let dir = pack_dir(&root, "whatnext-faces", Some("whatNext Faces"));
+    let dir = pack_dir(&root, "whatnext-faces", Some("WhatNext Faces"));
     std::fs::write(dir.join("face-0.png"), b"kept").expect("face 0");
     std::fs::write(dir.join("face-3.png"), b"kept").expect("face 3");
 
@@ -119,7 +119,7 @@ fn the_default_pack_seeds_into_a_root_that_does_not_exist_yet() {
     assert!(dir.starts_with(&nested));
     let packs = list_packs(&nested).expect("list");
     assert_eq!(packs.len(), 1);
-    assert_eq!(packs[0].name, "whatNext Faces");
+    assert_eq!(packs[0].name, "WhatNext Faces");
     assert_eq!(packs[0].stickers.len(), 6);
     std::fs::remove_dir_all(&root).ok();
 }

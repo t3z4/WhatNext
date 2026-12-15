@@ -1,11 +1,11 @@
-//! The Advanced page: whatNext's own settings, separate
+//! The Advanced page: WhatNext's own settings, separate
 //! from the WhatsApp settings (owner, 9 Dec 2026).
 //! Renderer, render scale, frame rate, animations,
 //! media quality, cache size and debug logging live
 //! here; nothing on this page touches the WhatsApp
 //! account or the native settings surfaces. Choice
 //! groups are segmented tracks with a spring seat and
-//! detent dots, the page's own whatNext craft: the
+//! detent dots, the page's own WhatNext craft: the
 //! current value reads at a glance and the seat glides
 //! between detents instead of a stack of radio rows.
 //! Every row
@@ -174,7 +174,7 @@ pub(super) fn page_advanced(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
     advanced_media_and_cache(app, ui, t);
 }
 
-/// Custom Theme lives inside Advanced: whatNext's
+/// Custom Theme lives inside Advanced: WhatNext's
 /// own appearance choice, separate from the native
 /// theme row in Chats. The row drills to its page.
 fn advanced_theme_row(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -192,7 +192,7 @@ fn advanced_theme_row(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) 
     });
 }
 
-/// App lock: whatNext's own gate, separate from
+/// App lock: WhatNext's own gate, separate from
 /// the WhatsApp settings. The switch enables the
 /// lock screen at launch (creating the local code
 /// first when none exists); turning it off asks

@@ -601,7 +601,7 @@ impl ConnectStrings {
     #[must_use]
     pub fn for_locale(locale: Locale) -> Self {
         Self {
-            wordmark: "whatNext",
+            wordmark: "WhatNext",
             back: i18n::t("common.back", locale),
             title: i18n::t("connect.title", locale),
             step_open_phone: i18n::t("connect.step_open_phone", locale),
@@ -680,7 +680,7 @@ impl ConnectStrings {
             offline_sub: pick(
                 locale,
                 "Check your internet connection.",
-                "Periksa koneksi Anda; whatNext akan menyambung lagi sendiri.",
+                "Periksa koneksi Anda; WhatNext akan menyambung lagi sendiri.",
             ),
             reconnecting: pick(locale, "Reconnecting\u{2026}", "Menyambung lagi\u{2026}"),
             connection_stopped: i18n::t("chats.connection_stopped", locale),
@@ -712,7 +712,7 @@ impl ConnectStrings {
             update_system_package_body: i18n::t("about_page.system_package_body", locale),
             update_release_page: i18n::t("about_page.release_page", locale),
             crash_title: i18n::t("bug_center.crash", locale),
-            crash_restart: pick(locale, "Restart whatNext", "Mulai ulang whatNext"),
+            crash_restart: pick(locale, "Restart WhatNext", "Mulai ulang WhatNext"),
             report: i18n::t("error.report", locale),
             copy_details: i18n::t("error.copy_details", locale),
             bug_center: i18n::t("nav.bug_center", locale),
@@ -1888,9 +1888,9 @@ fn avatar_disc(theme: Theme, diameter: f32, label: &str) -> gpui::AnyElement {
 /// brand rule both shells paint from.
 fn brand_bytes(dark: bool) -> &'static [u8] {
     if dark {
-        include_bytes!("../../../packaging/icons/whatNext-white-256.png")
+        include_bytes!("../../../packaging/icons/whatnext-white-256.png")
     } else {
-        include_bytes!("../../../packaging/icons/whatNext-256.png")
+        include_bytes!("../../../packaging/icons/whatnext-256.png")
     }
 }
 

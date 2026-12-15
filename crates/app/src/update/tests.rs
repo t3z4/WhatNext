@@ -7,7 +7,7 @@ use crate::state::NoticeKind;
 
 #[test]
 fn appimage_identity_needs_the_marker_or_the_running_file() {
-    let dir = std::env::temp_dir().join(format!("whatNext-p152-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-p152-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     // A plain ELF without the AppImage marker: not a target.
     let plain = dir.join("other-program");
@@ -16,7 +16,7 @@ fn appimage_identity_needs_the_marker_or_the_running_file() {
     std::fs::write(&plain, &bytes).unwrap();
     assert!(!is_own_appimage(&plain));
     // An ELF with the type-2 marker at offset 8: a target.
-    let image = dir.join("whatNext.AppImage");
+    let image = dir.join("whatnext.AppImage");
     let mut bytes = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
     bytes.extend_from_slice(&[0x41, 0x49, 0x02]);
     bytes.extend_from_slice(&[0u8; 5]);
@@ -128,9 +128,9 @@ fn download_toast_carries_the_percent() {
 
 #[test]
 fn staged_installer_target_is_recognized() {
-    let installer = PathBuf::from("updates").join("whatNext-Setup.exe");
+    let installer = PathBuf::from("updates").join("whatnext-Setup.exe");
     assert!(target_is_installer(Some(&installer)));
-    let binary = PathBuf::from("whatNext");
+    let binary = PathBuf::from("whatnext");
     assert!(!target_is_installer(Some(&binary)));
     assert!(!target_is_installer(None));
 }
@@ -156,10 +156,10 @@ fn staged_installer_is_returned_without_a_swap() {
     // installer is handed back staged for the finish action
     // to launch, and the swap never runs, so the running exe
     // can never be replaced by its own installer.
-    let staged = PathBuf::from("updates").join("whatNext-Setup.exe");
-    let target = PathBuf::from("whatNext.exe");
+    let staged = PathBuf::from("updates").join("whatnext-Setup.exe");
+    let target = PathBuf::from("whatnext.exe");
     let swapped = std::cell::Cell::new(false);
-    let result = stage_verified("whatNext-Setup.exe", staged.clone(), target, |_, _| {
+    let result = stage_verified("whatnext-Setup.exe", staged.clone(), target, |_, _| {
         swapped.set(true);
         panic!("the installer must never be swapped in");
     })
@@ -172,10 +172,10 @@ fn staged_installer_is_returned_without_a_swap() {
 fn staged_binary_swaps_into_place() {
     // The other arm: a raw binary goes through the swap and
     // the installed path is the launch target.
-    let staged = PathBuf::from("updates").join("whatNext-linux-x86_64");
-    let target = PathBuf::from("whatNext");
+    let staged = PathBuf::from("updates").join("whatnext-linux-x86_64");
+    let target = PathBuf::from("whatnext");
     let swapped = std::cell::Cell::new(false);
-    let result = stage_verified("whatNext-linux-x86_64", staged, target.clone(), |t, _| {
+    let result = stage_verified("whatnext-linux-x86_64", staged, target.clone(), |t, _| {
         swapped.set(true);
         Ok(t.to_path_buf())
     })
@@ -190,7 +190,7 @@ fn launch_failure_wording_matches_the_target() {
     // nothing and this copy is still running; the sentence
     // must say so and point at retrying Install now, never
     // claim the update is installed.
-    let installer = PathBuf::from("updates").join("whatNext-Setup.exe");
+    let installer = PathBuf::from("updates").join("whatnext-Setup.exe");
     let message = launch_failure_message(&installer);
     assert!(message.contains("nothing was installed"), "{message}");
     assert!(message.contains("still running"), "{message}");
@@ -198,7 +198,7 @@ fn launch_failure_wording_matches_the_target() {
     assert!(!message.contains("The update is installed"), "{message}");
     // A swapped-in binary is installed; only its restart
     // failed, and the sentence says exactly that.
-    let binary = PathBuf::from("whatNext");
+    let binary = PathBuf::from("whatnext");
     let message = launch_failure_message(&binary);
     assert!(message.contains("The update is installed"), "{message}");
 }

@@ -1190,7 +1190,7 @@ impl App {
         crate::widgets::soft_separator(ui, t);
         if self.settings.app_lock_enabled {
             ui.add_space(SP_1_5);
-            // Lock whatNext: the manual app-lock action,
+            // Lock WhatNext: the manual app-lock action,
             // beside the account actions it belongs with.
             let (icon_at, clicked) =
                 account_menu_row(ui, t, size, &crate::i18n::t("app_lock.lock_now"), false);

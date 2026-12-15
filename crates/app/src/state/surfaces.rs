@@ -151,7 +151,7 @@ mod surface_tests {
         let mut seen = std::collections::HashSet::new();
         for name in QA_SURFACES {
             assert!(seen.insert(*name), "duplicate surface {name}");
-            let mut args = parse(&["whatNext"]);
+            let mut args = parse(&["whatnext"]);
             assert!(args.apply_surface(name), "surface {name} is catalogued but not reachable");
         }
         for screen in Screen::ALL {
@@ -161,7 +161,7 @@ mod surface_tests {
 
     #[test]
     fn menu_calendar_hooks_imply_their_surfaces() {
-        let args = parse(&["whatNext", "--gallery-item-menu", "--event-calendar"]);
+        let args = parse(&["whatnext", "--gallery-item-menu", "--event-calendar"]);
         assert!(args.gallery_item_menu && args.profile);
         assert_eq!(args.gallery.as_deref(), Some("media"));
         assert!(args.event_calendar && args.event_builder);
@@ -170,7 +170,7 @@ mod surface_tests {
     #[test]
     fn dev_flags_parse() {
         let args = parse(&[
-            "whatNext",
+            "WhatNext",
             "--dev-protocol",
             "--state-dump",
             "/tmp/dump.json",
@@ -181,7 +181,7 @@ mod surface_tests {
         assert!(args.dev_protocol && args.debug && args.diagnostic_bundle);
         assert_eq!(args.state_dump.as_deref(), Some("/tmp/dump.json"));
         assert!(args.calls_picker && args.screen == Screen::Calls);
-        let plain = parse(&["whatNext"]);
+        let plain = parse(&["whatnext"]);
         assert!(!plain.dev_protocol && !plain.diagnostic_bundle && plain.state_dump.is_none());
     }
 }

@@ -1,6 +1,6 @@
 # Platform-backed features: the passkey pattern
 
-How a platform-backed ceremony feature is built in whatNext:
+How a platform-backed ceremony feature is built in WhatNext:
 a feature where the protocol library stops at a boundary and
 the app itself must run an OS or hardware ceremony (here, a
 WebAuthn passkey check during device linking), then hand the

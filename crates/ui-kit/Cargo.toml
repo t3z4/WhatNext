@@ -2,7 +2,7 @@
 name = "ui-kit"
 version.workspace = true
 publish = false
-description = "whatNext UI kit: pure-drawing widgets, icons, doodle, emoji font, motion and the egui theme helpers. Knows core tokens and egui only; never App, state, or the backend."
+description = "WhatNext UI kit: pure-drawing widgets, icons, doodle, emoji font, motion and the egui theme helpers. Knows core tokens and egui only; never App, state, or the backend."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

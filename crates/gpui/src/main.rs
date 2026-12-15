@@ -246,7 +246,7 @@ fn open_archive(data_dir: &std::path::Path, slot: &str) -> Result<OpenedArchive,
         }
         Err(error) => {
             eprintln!(
-                "whatNext-gpui: chat archive unavailable ({error}); archive search off, \
+                "whatnext-gpui: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
             Ok((key, None, None, None, None))
@@ -289,7 +289,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     // factory calls this same function, so a relink, slot
     // switch, or start fresh refuses the same way.
     if let Err(message) = gpui_app::backend::live_launch_decision(cfg!(feature = "whatsapp")) {
-        eprintln!("whatNext-gpui: live start refused: {message}");
+        eprintln!("whatnext-gpui: live start refused: {message}");
         return LiveBackend::failed_start(message)
             .with_settings_file(settings_path)
             .with_storage_roots(storage_roots);
@@ -300,9 +300,9 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         // slot and the failed-start panel says so, the
         // egui `start_fresh` rule.
         if let Err(error) = gpui_app::backend::move_stranded_gpui_slot(&data_dir, slot) {
-            eprintln!("whatNext-gpui: start fresh could not set the old data aside: {error}");
+            eprintln!("whatnext-gpui: start fresh could not set the old data aside: {error}");
             return LiveBackend::failed_start(format!(
-                "whatNext could not set the old data aside, so nothing was changed. {error}"
+                "WhatNext could not set the old data aside, so nothing was changed. {error}"
             ))
             .with_settings_file(settings_path)
             .with_storage_roots(storage_roots);
@@ -333,7 +333,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         match open_archive(&data_dir, slot) {
             Ok(opened) => opened,
             Err(message) => {
-                eprintln!("whatNext-gpui: live start aborted: {message}");
+                eprintln!("whatnext-gpui: live start aborted: {message}");
                 return LiveBackend::failed_start(message)
                     .with_settings_file(settings_path)
                     .with_storage_roots(storage_roots);
@@ -345,7 +345,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "whatsapp")]
     let channels = {
         eprintln!(
-            "whatNext-gpui: live shell with the real WhatsApp session on the {slot} \
+            "whatnext-gpui: live shell with the real WhatsApp session on the {slot} \
              account slot; a stored session restores, otherwise the connect screen \
              pairs by QR or code"
         );
@@ -371,7 +371,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "archive")]
     let live = match archive_search {
         Some(access) => {
-            eprintln!("whatNext-gpui: archive search attached to the slot archive");
+            eprintln!("whatnext-gpui: archive search attached to the slot archive");
             live.with_archive(access)
         }
         None => live,
@@ -509,7 +509,7 @@ fn init_logging() {
     let dir = backend::data_dir().join("debug");
     let _ = std::fs::create_dir_all(&dir);
     platform::prune_debug_logs(&dir);
-    let appender = tracing_appender::rolling::daily(&dir, "whatNext-debug.log");
+    let appender = tracing_appender::rolling::daily(&dir, "whatnext-debug.log");
     // The appender creates today's file eagerly, so
     // tighten the debug folder now that the fresh file
     // exists. A file created by a midnight rotation
@@ -585,18 +585,18 @@ fn install_panic_hook() {
                 match report.clone().write_to(&crash_dir, home.as_deref()) {
                     Ok(path) => {
                         eprintln!(
-                            "whatNext: panic captured, crash report written to {}",
+                            "WhatNext: panic captured, crash report written to {}",
                             path.display()
                         );
                     }
                     Err(e) => {
-                        eprintln!("whatNext: panic captured, could not write crash report: {e}");
+                        eprintln!("WhatNext: panic captured, could not write crash report: {e}");
                     }
                 }
-                eprintln!("whatNext: panic: {}", report.summary());
+                eprintln!("WhatNext: panic: {}", report.summary());
             }));
             if contained.is_err() {
-                eprintln!("whatNext: panic captured, crash report could not be written");
+                eprintln!("WhatNext: panic captured, crash report could not be written");
             }
         }));
     });
@@ -611,7 +611,7 @@ fn main() {
     }
     let demo = demo_requested();
     if demo {
-        eprintln!("whatNext-gpui: demo shell (--demo); a plain launch runs the live shell");
+        eprintln!("whatnext-gpui: demo shell (--demo); a plain launch runs the live shell");
     }
     // Arguments are read before the instance lock is
     // taken: reading argv has no side effects, and the
@@ -643,11 +643,11 @@ fn main() {
                 if let Some(link) = &deep_link {
                     desktop::forward_link(&desktop::gpui_slot_dir(), link);
                 }
-                eprintln!("whatNext is already running; not starting a second instance.");
+                eprintln!("WhatNext is already running; not starting a second instance.");
                 return;
             }
             desktop::LockOutcome::Failed(error) => {
-                eprintln!("whatNext could not take its instance lock: {error}");
+                eprintln!("WhatNext could not take its instance lock: {error}");
                 std::process::exit(1);
             }
         }

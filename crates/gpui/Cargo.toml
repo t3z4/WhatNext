@@ -2,7 +2,7 @@
 name = "gpui-app"
 version.workspace = true
 publish = false
-description = "whatNext GPUI application: the native WhatsApp interface rewritten on GPUI, surface by surface, behind the same backend and store contracts as the egui app."
+description = "WhatNext GPUI application: the native WhatsApp interface rewritten on GPUI, surface by surface, behind the same backend and store contracts as the egui app."
 edition.workspace = true
 # The GPUI crate floor is 1.89, above the workspace 1.85: the
 # surface code uses integer `is_multiple_of` (stable 1.87) and the
@@ -24,7 +24,7 @@ autotests = false
 autobenches = false
 
 [[bin]]
-name = "whatNext-gpui"
+name = "whatnext-gpui"
 path = "src/main.rs"
 
 # The workspace lint table denies oversize functions at the ratchet

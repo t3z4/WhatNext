@@ -2,7 +2,7 @@
 //! tray-icon, with the muda menu the crate re-exports.
 //!
 //! Behavior parity with the Linux ksni backend is the
-//! spec: the menu is Open whatNext, separator, Quit; a
+//! spec: the menu is Open WhatNext, separator, Quit; a
 //! left click on the icon opens; the tooltip carries the
 //! unread count through the shared tray_title formatter.
 //! All hide decisions live in the shared core (mod.rs);
@@ -134,7 +134,7 @@ fn forward(action: TrayAction) {
 /// crate the app already depends on, in the RGBA form
 /// tray-icon consumes.
 fn tray_icon_image() -> Option<tray_icon::Icon> {
-    const BYTES: &[u8] = include_bytes!("../../../../packaging/icons/whatNext-plate-256.png");
+    const BYTES: &[u8] = include_bytes!("../../../../packaging/icons/whatnext-plate-256.png");
     let image = image::load_from_memory(BYTES).ok()?.into_rgba8();
     let (width, height) = image.dimensions();
     tray_icon::Icon::from_rgba(image.into_raw(), width, height).ok()

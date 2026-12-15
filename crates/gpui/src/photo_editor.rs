@@ -588,7 +588,7 @@ impl PhotoEditor {
                 width: 0.012,
             },
             OverlayElement::Text {
-                text: "whatNext".to_owned(),
+                text: "WhatNext".to_owned(),
                 center: [0.5, 0.24],
                 color: PALETTE[4],
                 size: 0.09,

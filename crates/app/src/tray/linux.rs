@@ -153,7 +153,7 @@ impl TrayState {
 
 impl ksni::Tray for TrayState {
     fn id(&self) -> String {
-        "whatNext".to_owned()
+        "WhatNext".to_owned()
     }
 
     fn title(&self) -> String {
@@ -163,7 +163,7 @@ impl ksni::Tray for TrayState {
     fn icon_name(&self) -> String {
         // The themed icon the desktop integration installs
         // (desktop_install.rs), resolved by the tray host.
-        "whatNext".to_owned()
+        "WhatNext".to_owned()
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -409,7 +409,7 @@ mod tests {
         assert!(!genuinely_hosted(true, false), "a watcher with no host displays nothing");
         assert!(
             !genuinely_hosted(false, true),
-            "a host without the item's registration shows no whatNext icon"
+            "a host without the item's registration shows no WhatNext icon"
         );
         assert!(!genuinely_hosted(false, false), "neither half, no tray");
     }
@@ -433,6 +433,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(labels, ["Open whatNext", "Quit"]);
+        assert_eq!(labels, ["Open WhatNext", "Quit"]);
     }
 }

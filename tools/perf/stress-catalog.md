@@ -1,6 +1,6 @@
 # Stress scenario catalog
 
-Six rig-runnable stress scenarios for the whatNext performance
+Six rig-runnable stress scenarios for the WhatNext performance
 tooling. Each scenario names its
 scale tier, what it measures, and the pass threshold it is judged
 against. Every number reported from a scenario run is a measured

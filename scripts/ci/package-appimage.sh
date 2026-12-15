@@ -7,8 +7,8 @@
 # local or box rehearsal of just the AppImage leg.
 #
 # Usage: scripts/ci/package-appimage.sh [binary] [output]
-# Defaults: target/release/whatNext and
-# dist/whatNext-linux-x86_64.AppImage. The output name is the
+# Defaults: target/release/whatnext and
+# dist/whatnext-linux-x86_64.AppImage. The output name is the
 # release asset name; on a non-x86_64 host the packed runtime
 # and binary are that host's architecture, so a rehearsal
 # there proves the packaging shape, not the shipped bytes.
@@ -23,8 +23,8 @@
 set -eu
 cd "$(dirname "$0")/../.."
 
-binary="${1:-target/release/whatNext}"
-out="${2:-dist/whatNext-linux-x86_64.AppImage}"
+binary="${1:-target/release/whatnext}"
+out="${2:-dist/whatnext-linux-x86_64.AppImage}"
 [ -f "$binary" ] || { echo "package-appimage: binary not found: $binary" >&2; exit 1; }
 
 arch="$(uname -m)"
@@ -67,33 +67,33 @@ else
 fi
 
 # The AppDir layout mirrors the RPM and .deb install tree:
-# usr/bin/whatNext, the desktop entry, the hicolor icon, and
+# usr/bin/whatnext, the desktop entry, the hicolor icon, and
 # the dictionary license texts (they ship inside every
 # package, never as loose release files). AppRun, the
 # top-level desktop entry, and the top-level icon are the
 # three files appimagetool requires at the AppDir root.
-appdir="$workdir/whatNext.AppDir"
+appdir="$workdir/whatnext.AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
     "$appdir/usr/share/icons/hicolor/512x512/apps" \
-    "$appdir/usr/share/licenses/whatNext/dicts"
-install -m 0755 "$binary" "$appdir/usr/bin/whatNext"
-install -m 0644 packaging/whatNext.desktop \
+    "$appdir/usr/share/licenses/whatnext/dicts"
+install -m 0755 "$binary" "$appdir/usr/bin/whatnext"
+install -m 0644 packaging/whatnext.desktop \
     "$appdir/usr/share/applications/whatNext.desktop"
-install -m 0644 packaging/whatNext.desktop "$appdir/whatNext.desktop"
-install -m 0644 packaging/icons/whatNext-plate-512.png \
+install -m 0644 packaging/whatnext.desktop "$appdir/whatNext.desktop"
+install -m 0644 packaging/icons/whatnext-plate-512.png \
     "$appdir/usr/share/icons/hicolor/512x512/apps/whatNext.png"
-install -m 0644 packaging/icons/whatNext-plate-512.png "$appdir/whatNext.png"
+install -m 0644 packaging/icons/whatnext-plate-512.png "$appdir/whatNext.png"
 ln -s whatNext.png "$appdir/.DirIcon"
 for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
     install -m 0644 "crates/app/assets/dicts/$f" \
-        "$appdir/usr/share/licenses/whatNext/dicts/$f"
+        "$appdir/usr/share/licenses/whatnext/dicts/$f"
 done
 cat > "$appdir/AppRun" <<'EOF'
 #!/bin/sh
 # AppImage entry point: run the bundled binary with the
 # arguments the desktop entry or the shell passed through.
 here="$(dirname "$(readlink -f "$0")")"
-exec "$here/usr/bin/whatNext" "$@"
+exec "$here/usr/bin/whatnext" "$@"
 EOF
 chmod +x "$appdir/AppRun"
 

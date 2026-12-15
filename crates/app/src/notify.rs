@@ -176,7 +176,7 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
     if req.locked {
         // A locked chat notifies without identifying itself:
         // the app name and the plain body, nothing else.
-        return ("whatNext".to_owned(), crate::i18n::t("notice.new_message"));
+        return ("WhatNext".to_owned(), crate::i18n::t("notice.new_message"));
     }
     let title = req.title.trim();
     let summary = match (&req.sender, req.kind) {
@@ -186,7 +186,7 @@ pub(crate) fn compose(settings: NotifySettings, req: &NotifyRequest) -> (String,
         _ if !title.is_empty() => title.to_owned(),
         // A chat whose title has not resolved yet still gets
         // a named popup, never a blank summary.
-        _ => "whatNext".to_owned(),
+        _ => "WhatNext".to_owned(),
     };
     let body = if settings.preview {
         preview_text(&req.body).unwrap_or_else(|| crate::i18n::t("notice.new_message"))
@@ -258,7 +258,7 @@ pub(crate) fn plan_popups(
         head.iter().map(|(rep, count)| popup_for(settings, rep, *count)).collect();
     if !tail.is_empty() {
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
-        popups.push(("whatNext".to_owned(), overflow_summary(messages, tail.len())));
+        popups.push(("WhatNext".to_owned(), overflow_summary(messages, tail.len())));
     }
     popups
 }
@@ -299,7 +299,7 @@ fn popup_for(settings: NotifySettings, rep: &NotifyRequest, count: usize) -> (St
     if count == 1 {
         compose(settings, rep)
     } else if rep.locked || rep.title.trim().is_empty() {
-        ("whatNext".to_owned(), new_messages_summary(count))
+        ("WhatNext".to_owned(), new_messages_summary(count))
     } else {
         (rep.title.trim().to_owned(), new_messages_summary(count))
     }
@@ -342,11 +342,11 @@ pub(crate) fn fire_os_notification(summary: String, body: String, sound: bool) {
 fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> {
     let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool)>(16);
     std::thread::Builder::new()
-        .name("whatNext-notify".to_owned())
+        .name("whatnext-notify".to_owned())
         .spawn(move || {
             while let Ok((summary, body, sound)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();
-                n.appname("whatNext").summary(&summary).body(&body);
+                n.appname("WhatNext").summary(&summary).body(&body);
                 // The popup carries the app mark, not the
                 // daemon's generic placeholder: on Linux the
                 // themed icon name the desktop integration
@@ -373,7 +373,7 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> 
 /// device is a silent no-op, never an error.
 pub(crate) fn play_outgoing_sound() {
     std::thread::Builder::new()
-        .name("whatNext-outgoing-sound".to_owned())
+        .name("whatnext-outgoing-sound".to_owned())
         .spawn(|| {
             use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
             let host = cpal::default_host();
@@ -565,12 +565,12 @@ mod tests {
         // Preview on, a sender named, a body present: none of
         // it may reach the popup.
         let (summary, body) = compose(settings(), &r);
-        assert_eq!(summary, "whatNext");
+        assert_eq!(summary, "WhatNext");
         assert_eq!(body, "New message");
         let popups = plan_popups(settings(), &[r.clone(), r], None);
         assert_eq!(
             popups,
-            vec![("whatNext".to_owned(), "2 new messages".to_owned())],
+            vec![("WhatNext".to_owned(), "2 new messages".to_owned())],
             "even the coalesced count popup hides the chat's title"
         );
     }
@@ -686,7 +686,7 @@ mod tests {
         r.title = "  ".to_owned();
         r.sender = Some(" ".to_owned());
         let (summary, _) = compose(settings(), &r);
-        assert_eq!(summary, "whatNext");
+        assert_eq!(summary, "WhatNext");
         r.body = " \n ".to_owned();
         let (_, body) = compose(settings(), &r);
         assert_eq!(body, "New message", "a whitespace body falls back, preview on or not");

@@ -8,8 +8,8 @@ page; this page is the full one.
 ## Quick start
 
 ```bash
-git clone https://github.com/t3z4/whatNext
-cd whatNext
+git clone https://github.com/t3z4/WhatNext
+cd WhatNext
 scripts/setup.sh                  # Linux and macOS
 cargo run -p app -- --demo        # offline demo mode with sample data
 ```

@@ -3,7 +3,7 @@
 //! On Wayland the compositor cannot use the window icon the app
 //! sets at runtime: it resolves the icon from the app_id through
 //! an installed `.desktop` file and the icon theme. A packaged
-//! install ships both (see `packaging/whatNext.spec`), but the
+//! install ships both (see `packaging/whatnext.spec`), but the
 //! bare release binary installs nothing, and on KDE Plasma the
 //! window then wears the compositor's generic Wayland fallback
 //! mark instead of its own icon.
@@ -17,14 +17,14 @@
 //! app from starting.
 
 /// The desktop entry for the running executable, in the exact
-/// shape `packaging/whatNext.desktop` ships: the Icon name and
+/// shape `packaging/whatnext.desktop` ships: the Icon name and
 /// the window class must stay `whatNext` so the entry matches the
 /// app_id the window reports.
 pub(crate) fn desktop_entry(exec_path: &std::path::Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=whatNext\n\
+         Name=WhatNext\n\
          Comment=A fast, native WhatsApp client\n\
          Exec={} %u\n\
          Icon=whatNext\n\
@@ -53,14 +53,14 @@ const ICON_SET_VERSION: &str = "2";
 /// marks remain the in-app assets.
 fn icon_payloads() -> [(u32, &'static [u8]); 8] {
     [
-        (16, include_bytes!("../../../packaging/icons/whatNext-plate-16.png")),
-        (24, include_bytes!("../../../packaging/icons/whatNext-plate-24.png")),
-        (32, include_bytes!("../../../packaging/icons/whatNext-plate-32.png")),
-        (48, include_bytes!("../../../packaging/icons/whatNext-plate-48.png")),
-        (64, include_bytes!("../../../packaging/icons/whatNext-plate-64.png")),
-        (128, include_bytes!("../../../packaging/icons/whatNext-plate-128.png")),
-        (256, include_bytes!("../../../packaging/icons/whatNext-plate-256.png")),
-        (512, include_bytes!("../../../packaging/icons/whatNext-plate-512.png")),
+        (16, include_bytes!("../../../packaging/icons/whatnext-plate-16.png")),
+        (24, include_bytes!("../../../packaging/icons/whatnext-plate-24.png")),
+        (32, include_bytes!("../../../packaging/icons/whatnext-plate-32.png")),
+        (48, include_bytes!("../../../packaging/icons/whatnext-plate-48.png")),
+        (64, include_bytes!("../../../packaging/icons/whatnext-plate-64.png")),
+        (128, include_bytes!("../../../packaging/icons/whatnext-plate-128.png")),
+        (256, include_bytes!("../../../packaging/icons/whatnext-plate-256.png")),
+        (512, include_bytes!("../../../packaging/icons/whatnext-plate-512.png")),
     ]
 }
 
@@ -107,12 +107,12 @@ mod tests {
     /// matches the app_id, with Exec at the running binary.
     #[test]
     fn desktop_entry_carries_the_resolution_chain() {
-        let entry = desktop_entry(Path::new("/home/user/whatNext-linux-x86_64"));
+        let entry = desktop_entry(Path::new("/home/user/whatnext-linux-x86_64"));
         assert!(entry.contains("Icon=whatNext\n"));
         assert!(entry.contains("StartupWMClass=whatNext\n"));
-        assert!(entry.contains("Exec=/home/user/whatNext-linux-x86_64 %u\n"));
+        assert!(entry.contains("Exec=/home/user/whatnext-linux-x86_64 %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
-        assert!(entry.contains("Name=whatNext\n"));
+        assert!(entry.contains("Name=WhatNext\n"));
     }
 
     /// The embedded icon payloads are the shipped rasters: PNG

@@ -204,7 +204,7 @@ impl App {
         }
         if send_test {
             crate::notify::fire_os_notification(
-                "whatNext".to_owned(),
+                "WhatNext".to_owned(),
                 crate::i18n::t("notifications.test_body"),
                 self.settings.notify_sound,
             );
@@ -461,13 +461,13 @@ mod tests {
         // The autostart entry lives under the XDG config home:
         // point it at a throwaway dir, never the real home.
         let config_home = std::env::temp_dir()
-            .join(format!("whatNext-autostart-notifications-test-{}", std::process::id()));
+            .join(format!("whatnext-autostart-notifications-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config_home);
         let _guard = EnvGuard::set("XDG_CONFIG_HOME", &config_home.to_string_lossy());
         // The settings save goes to the same throwaway home the
         // shell fixture uses, so every test's data-dir override
         // agrees on one path.
-        let temp_home = std::env::temp_dir().join("whatNext-shell-test-home");
+        let temp_home = std::env::temp_dir().join("whatnext-shell-test-home");
         let _ = std::fs::create_dir_all(&temp_home);
         backend::set_data_dir_override(Some(temp_home.clone()));
         let settings_path = temp_home.join("settings.json");
@@ -536,10 +536,10 @@ mod tests {
         // no parallel fixture can retarget the pin mid-flip.
         let _data_dir_guard = backend::acquire_data_dir_lock();
         let config_home = std::env::temp_dir()
-            .join(format!("whatNext-autostart-rollback-test-{}", std::process::id()));
+            .join(format!("whatnext-autostart-rollback-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config_home);
         let _guard = EnvGuard::set("XDG_CONFIG_HOME", &config_home.to_string_lossy());
-        let temp_home = std::env::temp_dir().join("whatNext-rollback-test-home");
+        let temp_home = std::env::temp_dir().join("whatnext-rollback-test-home");
         let _ = std::fs::create_dir_all(&temp_home);
         let settings_path = temp_home.join("settings.json");
         let _ = std::fs::remove_file(&settings_path);
@@ -622,7 +622,7 @@ mod tests {
         // below; hold the data-dir lock for the whole test so
         // no parallel fixture can retarget the pin mid-save.
         let _data_dir_guard = backend::acquire_data_dir_lock();
-        let temp_home = std::env::temp_dir().join("whatNext-persist-test-home");
+        let temp_home = std::env::temp_dir().join("whatnext-persist-test-home");
         let _ = std::fs::create_dir_all(&temp_home);
         let settings_path = temp_home.join("settings.json");
         let _ = std::fs::remove_file(&settings_path);

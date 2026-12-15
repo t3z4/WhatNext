@@ -1,6 +1,6 @@
 # whatsapp-rust integration notes
 
-whatNext's live mode is built on
+WhatNext's live mode is built on
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust),
 pinned to a reviewed git revision in
 `crates/backend/Cargo.toml` (pre-1.0 library: the pin is
@@ -8,7 +8,7 @@ bumped deliberately, never floated). This page records how
 the integration follows the library's documented guidance
 ([docs](https://whatsapp-rust.jlucaso.com/introduction),
 [Client API](https://whatsapp-rust.jlucaso.com/api/client))
-and where whatNext deliberately differs. It is the public
+and where WhatNext deliberately differs. It is the public
 record for contributors; per-feature status lives in
 [FEATURE-MATRIX.md](FEATURE-MATRIX.md).
 
@@ -53,7 +53,7 @@ decision, not a bug fix.
 
 - **No inbound durability or history-capture hook.** The
   library offers opt-in hooks that defer transport and
-  history receipts until the host commits. whatNext does
+  history receipts until the host commits. WhatNext does
   not register them: inbound handling stays at-most-once at
   the protocol layer, and durability comes from the app's
   own archive, written through on every upsert and loaded
@@ -61,7 +61,7 @@ decision, not a bug fix.
   timing for every message and history chunk, so it needs
   its own evaluation against the archive's write path.
 - **No retry or history-sync admission policy.** Admission
-  hooks can reject work before it queues. whatNext accepts
+  hooks can reject work before it queues. WhatNext accepts
   the default path and bounds work in its own queues
   (ordered event mailbox, per-chat send queues, history
   page size and timeouts).
@@ -77,7 +77,7 @@ decision, not a bug fix.
   client.
 - **Observability is app-owned.** The library's opt-in
   tracing spans, metrics facade, and WAM telemetry are not
-  enabled. whatNext logs through its own redacted tracing
+  enabled. WhatNext logs through its own redacted tracing
   setup and reports errors through its bug center, so no
   telemetry leaves the machine by default.
 - **No native plugins.** Features are compiled-in crates

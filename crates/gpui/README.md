@@ -1,8 +1,8 @@
 # GPUI rewrite
 
-Full GPUI rewrite of the whatNext interface on branch `gpui`, built
+Full GPUI rewrite of the WhatNext interface on branch `gpui`, built
 in batches of 10 to 20 commits. This crate (`gpui-app`, binary
-`whatNext-gpui`) is a workspace member but not a default member:
+`whatnext-gpui`) is a workspace member but not a default member:
 plain `cargo build` still builds the shipping egui app, and the
 GPUI app builds explicitly with `-p gpui-app`. Not shipped yet.
 PR #624 stays draft until parity is proven.

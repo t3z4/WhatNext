@@ -194,7 +194,7 @@ impl App {
             ui.add_space(SP_2);
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("whatNext")
+                    RichText::new("WhatNext")
                         .font(crate::theme::semibold(tokens::settings::WORDMARK_SIZE)),
                 );
                 ui.label(

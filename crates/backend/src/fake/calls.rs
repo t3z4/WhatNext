@@ -230,7 +230,7 @@ pub(super) fn fake_call_ticker(
             let stream_alive = alive.clone();
             let stream_events = events.clone();
             std::thread::Builder::new()
-                .name("whatNext-fake-video".to_owned())
+                .name("whatnext-fake-video".to_owned())
                 .spawn(move || {
                     fake_video_stream(stream_state, stream_alive, stream_events, call_id);
                 })

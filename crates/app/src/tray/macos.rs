@@ -2,7 +2,7 @@
 //! the muda menu the crate re-exports.
 //!
 //! Behavior parity with the Linux ksni backend is the
-//! spec: the menu is Open whatNext, separator, Quit; a
+//! spec: the menu is Open WhatNext, separator, Quit; a
 //! click on the status item opens; the unread count rides
 //! in the status item's title (macOS has no badge on a
 //! status item, so the count is text beside the icon) and
@@ -153,7 +153,7 @@ fn forward(action: TrayAction) {
 /// crate the app already depends on, in the RGBA form
 /// tray-icon consumes.
 fn tray_icon_image() -> Option<tray_icon::Icon> {
-    const BYTES: &[u8] = include_bytes!("../../../../packaging/icons/whatNext-plate-256.png");
+    const BYTES: &[u8] = include_bytes!("../../../../packaging/icons/whatnext-plate-256.png");
     let image = image::load_from_memory(BYTES).ok()?.into_rgba8();
     let (width, height) = image.dimensions();
     tray_icon::Icon::from_rgba(image.into_raw(), width, height).ok()

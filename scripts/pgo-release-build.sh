@@ -99,4 +99,4 @@ echo "merged $profraw_count profraw files into $merged ($(stat -c %s "$merged") 
 export RUSTFLAGS="-Cprofile-use=$merged"
 cargo build --locked --release -p app --jobs 1
 
-echo "PGO release binary: target/release/whatNext ($(stat -c %s target/release/whatNext) bytes)"
+echo "PGO release binary: target/release/whatnext ($(stat -c %s target/release/whatnext) bytes)"

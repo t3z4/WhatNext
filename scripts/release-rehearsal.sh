@@ -47,7 +47,7 @@
 #                 packaging script and stage the RPM, .deb,
 #                 and AppImage.
 #   --binary P    stage this binary instead of building one.
-#   --skip-build  stage target/release/whatNext as it stands.
+#   --skip-build  stage target/release/whatnext as it stands.
 #   --out DIR     output directory (default rehearsal-out/,
 #                 which is gitignored).
 set -eu
@@ -72,9 +72,9 @@ done
 os="$(uname -s)"
 arch="$(uname -m)"
 case "$os/$arch" in
-    Linux/x86_64) host_asset="whatNext-linux-x86_64" ;;
-    Linux/aarch64|Linux/arm64) host_asset="whatNext-linux-arm64" ;;
-    Darwin/arm64) host_asset="whatNext-macos-arm64" ;;
+    Linux/x86_64) host_asset="whatnext-linux-x86_64" ;;
+    Linux/aarch64|Linux/arm64) host_asset="whatnext-linux-arm64" ;;
+    Darwin/arm64) host_asset="whatnext-macos-arm64" ;;
     *)
         echo "rehearsal: no release asset is defined for $os/$arch;" >&2
         echo "the stable set is Linux x86_64, Windows x86_64, and macOS arm64," >&2
@@ -115,12 +115,12 @@ if [ -n "$binary" ]; then
     echo "staging the named binary: $binary"
     [ -f "$binary" ] || { echo "binary not found: $binary" >&2; exit 2; }
 elif [ "$skip_build" -eq 1 ]; then
-    binary="target/release/whatNext"
+    binary="target/release/whatnext"
     [ -f "$binary" ] || { echo "no built binary at $binary; build first or drop --skip-build" >&2; exit 2; }
 else
     echo "building the release binary (this is the slow step)"
     cargo build --release -p app
-    binary="target/release/whatNext"
+    binary="target/release/whatnext"
 fi
 
 staged=""
@@ -129,7 +129,7 @@ if [ "$do_package" -eq 1 ]; then
         echo "--package is only defined for Linux x86_64 (the packaging script builds an x86_64 RPM)" >&2
         exit 2
     fi
-    [ "$binary" = "target/release/whatNext" ] || {
+    [ "$binary" = "target/release/whatnext" ] || {
         echo "--package needs the packaged tree layout: drop --binary" >&2; exit 2; }
     scripts/ci/package-linux.sh
 fi
@@ -145,9 +145,9 @@ cp install.sh "$out/release/install.sh"
 # RPM license directories, the Windows installer, and the
 # .app bundle Resources).
 if [ "$do_package" -eq 1 ]; then
-    cp dist/whatNext-linux-x86_64.rpm "$out/release/"
+    cp dist/whatnext-linux-x86_64.rpm "$out/release/"
     cp "dist/whatnext_${version}_amd64.deb" "$out/release/"
-    cp dist/whatNext-linux-x86_64.AppImage "$out/release/"
+    cp dist/whatnext-linux-x86_64.AppImage "$out/release/"
 fi
 
 # SHA256SUMS in the canonical order, restricted to staged files.
@@ -155,19 +155,19 @@ sums_order=""
 while IFS= read -r name; do
     name="$(printf '%s' "$name" | sed "s/@VERSION@/$version/")"
     case "$name" in
-        whatNext-linux-x86_64)
+        whatnext-linux-x86_64)
             # The Linux binary slot in the canonical order:
             # on an arm64 host the arm64 asset name
             # takes this slot (the stable set has no Linux
             # arm64 asset; see the report note).
-            if [ "$host_asset" = "whatNext-linux-arm64" ]; then
+            if [ "$host_asset" = "whatnext-linux-arm64" ]; then
                 sums_order="$sums_order $host_asset"
             elif [ -f "$out/release/$name" ]; then
                 sums_order="$sums_order $name"
             fi ;;
-        whatNext-linux-x86_64.rpm|whatnext_*_amd64.deb|whatNext-linux-x86_64.AppImage)
+        whatnext-linux-x86_64.rpm|whatnext_*_amd64.deb|whatnext-linux-x86_64.AppImage)
             [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
-        whatNext-Setup.exe|whatNext-macos-arm64*)
+        whatnext-Setup.exe|whatnext-macos-arm64*)
             : "not staged on this host" ;;
         *)
             sums_order="$sums_order $name" ;;
@@ -261,7 +261,7 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- Negative controls: tampered sums refused, wrong-key signature refused"
     echo "- The throwaway private key was deleted when the script exited."
     echo "- Nothing was tagged, published, or dispatched by this rehearsal."
-    if [ "$host_asset" = "whatNext-linux-arm64" ]; then
+    if [ "$host_asset" = "whatnext-linux-arm64" ]; then
         echo "- Note: the stable release set has no Linux arm64 asset;"
         echo "  this host leg rehearses the Linux arm64"
         echo "  asset name, and the canonical stable order is still"

@@ -1887,7 +1887,7 @@ pub fn live_key_decision(
         Ok(key) => Ok(key),
         Err(_) if fake => Ok([0; 32]),
         Err(error) => Err(format!(
-            "whatNext could not unlock your saved chats, so it did not connect. \
+            "WhatNext could not unlock your saved chats, so it did not connect. \
              The unlock key stored on this device could not be read ({error}). \
              Nothing was changed. Make the key available again (the key file \
              in the app data folder, or unlock your keyring) and try connecting again."
@@ -1910,7 +1910,7 @@ pub fn live_launch_decision(whatsapp_feature: bool) -> Result<(), String> {
     if whatsapp_feature {
         Ok(())
     } else {
-        Err("This build of whatNext does not include a real WhatsApp session, \
+        Err("This build of WhatNext does not include a real WhatsApp session, \
              so it did not connect and no demo data stands in for your account. \
              Build with the whatsapp feature for a live session, or run with \
              --demo for the demo shell."

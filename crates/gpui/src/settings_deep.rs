@@ -1,5 +1,5 @@
 //! Deep settings: every page under the settings panel, sliced
-//! in the WhatsApp native anatomy, with whatNext's own settings
+//! in the WhatsApp native anatomy, with WhatNext's own settings
 //! kept in their own section exactly as the settled egui shell
 //! rules them (owner, 9 Dec 2026).
 //!
@@ -22,7 +22,7 @@
 //! destination; no shortcuts page stands behind it, and
 //! the Chats theme row opens the theme chooser dialog the
 //! same way, its pick staged until OK. The
-//! whatNext family touches no WhatsApp account state and
+//! WhatNext family touches no WhatsApp account state and
 //! drills from Advanced, its one root door in the egui row
 //! order: Advanced (language, the renderer
 //! statement, render scale, frame rate cap, animations,
@@ -253,11 +253,11 @@ pub enum SettingsPage {
     /// One Help sub-page drilled inside Help, the egui
     /// About, project and WhatsApp help sub-pages.
     HelpSub(HelpKind),
-    /// whatNext Advanced page. Not a WhatsApp setting.
+    /// WhatNext Advanced page. Not a WhatsApp setting.
     Advanced,
-    /// whatNext Custom theme page. Not a WhatsApp setting.
+    /// WhatNext Custom theme page. Not a WhatsApp setting.
     CustomTheme,
-    /// whatNext App lock setup. Not a WhatsApp setting.
+    /// WhatNext App lock setup. Not a WhatsApp setting.
     AppLockSetup,
 }
 
@@ -339,8 +339,8 @@ impl SettingsPage {
         }
     }
 
-    /// Whether the page belongs to whatNext itself rather than
-    /// to the WhatsApp account. Advanced is the one whatNext
+    /// Whether the page belongs to WhatNext itself rather than
+    /// to the WhatsApp account. Advanced is the one WhatNext
     /// door on the root panel, in the egui row order, and
     /// Custom theme and App lock drill inside it; nothing on
     /// them may read as a WhatsApp setting.
@@ -358,7 +358,7 @@ impl SettingsPage {
 pub enum HelpKind {
     /// App facts and the Updates group.
     About,
-    /// The whatNext project doors.
+    /// The WhatNext project doors.
     Project,
     /// WhatsApp's own help doors.
     WhatsApp,
@@ -373,7 +373,7 @@ impl HelpKind {
     pub const fn title(self) -> &'static str {
         match self {
             Self::About => "About",
-            Self::Project => "The whatNext project",
+            Self::Project => "The WhatNext project",
             Self::WhatsApp => "WhatsApp help",
         }
     }
@@ -1104,7 +1104,7 @@ impl MediaKind {
 }
 
 // ----------------------------------------------------------------
-// whatNext vocabulary
+// WhatNext vocabulary
 // ----------------------------------------------------------------
 
 /// App language (Advanced). `System` follows the OS locale.
@@ -1134,7 +1134,7 @@ impl LanguageChoice {
     }
 }
 
-/// Renderer (Advanced). Applies when whatNext restarts, which
+/// Renderer (Advanced). Applies when WhatNext restarts, which
 /// the page caption says; the caller owns the restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RendererChoice {
@@ -1327,7 +1327,7 @@ pub enum SettingToggle {
     UpdateAutoCheck,
     /// Help: start at login (the egui About switch).
     Autostart,
-    /// Help: keep whatNext in the system tray.
+    /// Help: keep WhatNext in the system tray.
     TrayResidence,
 }
 
@@ -2465,9 +2465,9 @@ pub enum SettingsAction {
     OpenHelpCenter,
     /// Help: WhatsApp Privacy Policy (external).
     OpenPrivacyPolicy,
-    /// Help: the whatNext repository (external).
+    /// Help: the WhatNext repository (external).
     OpenRepository,
-    /// Help: whatNext releases (external).
+    /// Help: WhatNext releases (external).
     OpenReleases,
     /// Help: report a bug.
     ReportBug,
@@ -2530,7 +2530,7 @@ pub enum SettingsAction {
     PinContinue,
     /// App lock: switch between PIN and password prompts.
     TogglePinPassword,
-    /// App lock: lock whatNext now.
+    /// App lock: lock WhatNext now.
     LockNow,
     /// App lock: change the standing code.
     ChangeAppLockCode,
@@ -2905,7 +2905,7 @@ fn manage_storage_body<T: 'static>(
                     ),
                     label(
                         "settings.storage_unmeasured",
-                        "whatNext has not measured its storage yet.",
+                        "WhatNext has not measured its storage yet.",
                         props.locale,
                     ),
                 )
@@ -3252,7 +3252,7 @@ pub fn render_page<T: 'static>(
     render(&props, cx, on_action)
 }
 
-/// The whatNext custom theme page from the caller's standing
+/// The WhatNext custom theme page from the caller's standing
 /// values; [`render_page`] named for its door.
 pub fn render_custom_theme<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -3262,7 +3262,7 @@ pub fn render_custom_theme<T: 'static>(
     render_page(SettingsPage::CustomTheme, props, cx, on_action)
 }
 
-/// The whatNext app lock setup page from the caller's
+/// The WhatNext app lock setup page from the caller's
 /// standing values; [`render_page`] named for its door.
 /// Setup only: this page arms, changes and turns off the
 /// lock code. It is not the unlock screen a locked window
@@ -4000,7 +4000,7 @@ fn profile_body<T: 'static>(
                 theme,
                 label(
                     "profile.my_username_unavailable",
-                    "Username editing is not available in whatNext yet.",
+                    "Username editing is not available in WhatNext yet.",
                     props.locale,
                 ),
             )
@@ -5210,7 +5210,7 @@ fn privacy_body<T: 'static>(
         learn_more_link(props, cx, on_action),
         prose(
             theme,
-            label("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
+            label("app_lock.privacy_pointer_deep", "App lock is a WhatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
         )
         .into_any_element(),
         // No Account door closes the page: the egui panel
@@ -6586,7 +6586,7 @@ fn notifications_body<T: 'static>(
     children.push(
         prose(
             theme,
-            label("notifications.permission_note", "If notifications do not appear, check that whatNext is allowed to send notifications in your device settings.", props.locale),
+            label("notifications.permission_note", "If notifications do not appear, check that WhatNext is allowed to send notifications in your device settings.", props.locale),
         )
         .into_any_element(),
     );
@@ -6772,7 +6772,7 @@ fn storage_body<T: 'static>(
                     ),
                     label(
                         "settings.storage_unmeasured",
-                        "whatNext has not measured its storage yet.",
+                        "WhatNext has not measured its storage yet.",
                         props.locale,
                     ),
                 )
@@ -6866,7 +6866,7 @@ fn help_body<T: 'static>(
                         div()
                             .text_size(px(19.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("whatNext"),
+                            .child("WhatNext"),
                     )
                     .child(
                         div()
@@ -7033,7 +7033,7 @@ fn help_about_body<T: 'static>(
             label("about_page.unofficial", "Unofficial client", props.locale),
             label(
                 "about_page.unofficial_body",
-                "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner.",
+                "WhatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner.",
                 props.locale,
             ),
         ),
@@ -7089,7 +7089,7 @@ fn help_about_body<T: 'static>(
             label("about_page.autostart", "Start at login", props.locale),
             label(
                 "about_page.autostart_caption",
-                "Launch whatNext automatically when you log in to this computer",
+                "Launch WhatNext automatically when you log in to this computer",
                 props.locale,
             ),
             SettingToggle::Autostart,
@@ -7099,10 +7099,10 @@ fn help_about_body<T: 'static>(
         switch_row(
             props,
             "settings-help-tray",
-            label("about_page.tray", "Keep whatNext in the system tray", props.locale),
+            label("about_page.tray", "Keep WhatNext in the system tray", props.locale),
             label(
                 "about_page.tray_caption_deep",
-                "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build",
+                "Show the tray icon with Open and Quit while WhatNext runs. Closing the window still quits in this build",
                 props.locale,
             ),
             SettingToggle::TrayResidence,
@@ -7241,7 +7241,7 @@ fn help_whatsapp_body<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// Advanced (whatNext)
+// Advanced (WhatNext)
 // ----------------------------------------------------------------
 
 /// The Advanced page in the egui order whole: the intro,
@@ -7307,7 +7307,7 @@ fn advanced_body<T: 'static>(
             theme,
             label(
                 "advanced_page.intro",
-                "These settings belong to whatNext itself, not to your WhatsApp account.",
+                "These settings belong to WhatNext itself, not to your WhatsApp account.",
                 props.locale,
             ),
         )
@@ -7392,7 +7392,7 @@ fn advanced_body<T: 'static>(
             label("advanced_page.debug", "Debug logging", props.locale),
             label(
                 "advanced_page.debug_caption",
-                "Verbose local logs for bug reports. Applies when whatNext restarts.",
+                "Verbose local logs for bug reports. Applies when WhatNext restarts.",
                 props.locale,
             ),
             SettingToggle::DebugLogging,
@@ -7588,7 +7588,7 @@ fn language_dropdown<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// Custom theme (whatNext)
+// Custom theme (WhatNext)
 // ----------------------------------------------------------------
 
 /// The open gradient stop's inline editor, in the
@@ -8080,7 +8080,7 @@ fn custom_theme_body<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// App lock setup (whatNext)
+// App lock setup (WhatNext)
 // ----------------------------------------------------------------
 
 fn app_lock_body<T: 'static>(
@@ -8096,7 +8096,7 @@ fn app_lock_body<T: 'static>(
                 props,
                 "settings-app-lock-enable",
                 label("app_lock.title", "App lock", props.locale),
-                label("app_lock.caption", "Ask for the local lock code when whatNext starts. The code gates this window on this device only; it does not encrypt your chats.", props.locale),
+                label("app_lock.caption", "Ask for the local lock code when WhatNext starts. The code gates this window on this device only; it does not encrypt your chats.", props.locale),
                 SettingToggle::AppLockEnabled,
                 cx,
                 on_action,
@@ -8110,7 +8110,7 @@ fn app_lock_body<T: 'static>(
                 props,
                 "settings-app-lock-now",
                 Icon::Lock,
-                label("app_lock.lock_now", "Lock whatNext", props.locale),
+                label("app_lock.lock_now", "Lock WhatNext", props.locale),
                 label("app_lock.lock_now_sub", "Show the lock screen now", props.locale)
                     .to_string(),
                 SettingsAction::LockNow,
@@ -8851,7 +8851,7 @@ fn person_row<T: 'static>(
 /// primary tone over an accent detent dot, the rest
 /// regular in the secondary tone over a quiet dot, a hover
 /// wash on the unselected stops. The Advanced page's own
-/// whatNext craft, reused for auto-download rows.
+/// WhatNext craft, reused for auto-download rows.
 fn segmented<T: 'static>(
     props: &SettingsDeepProps<'_>,
     id_prefix: &'static str,
@@ -9155,8 +9155,8 @@ fn adaptive_mark(theme: Theme, light: &[u8], dark: &[u8], size: f32) -> AnyEleme
 fn brand_mark(theme: Theme) -> AnyElement {
     adaptive_mark(
         theme,
-        include_bytes!("../../../packaging/icons/whatNext-256.png"),
-        include_bytes!("../../../packaging/icons/whatNext-white-256.png"),
+        include_bytes!("../../../packaging/icons/whatnext-256.png"),
+        include_bytes!("../../../packaging/icons/whatnext-white-256.png"),
         44.0,
     )
 }
@@ -9296,7 +9296,7 @@ mod tests {
         assert_eq!(SettingsPage::AppLockSetup.parent(), Some(SettingsPage::Advanced));
         for page in [SettingsPage::Advanced, SettingsPage::CustomTheme, SettingsPage::AppLockSetup]
         {
-            assert!(page.is_whatnext(), "{page:?} is a whatNext page");
+            assert!(page.is_whatnext(), "{page:?} is a WhatNext page");
         }
         for page in [SettingsPage::Profile, SettingsPage::Privacy, SettingsPage::Chats] {
             assert!(!page.is_whatnext(), "{page:?} is a WhatsApp page");
@@ -9536,8 +9536,8 @@ mod tests {
     #[test]
     fn spell_personal_parses_like_egui() {
         assert_eq!(
-            parse_spell_personal("whatNext, folk  whatNext\nSpringfield,"),
-            vec!["Springfield", "folk", "whatNext"]
+            parse_spell_personal("WhatNext, folk  WhatNext\nSpringfield,"),
+            vec!["Springfield", "folk", "WhatNext"]
         );
         assert!(parse_spell_personal(" , ").is_empty());
     }
@@ -10029,7 +10029,7 @@ mod tests {
         // with a terms row and a contact row the egui
         // page does not carry.
         let titles: Vec<&str> = HelpKind::ALL.iter().map(|kind| kind.title()).collect();
-        assert_eq!(titles, ["About", "The whatNext project", "WhatsApp help"]);
+        assert_eq!(titles, ["About", "The WhatNext project", "WhatsApp help"]);
         for kind in HelpKind::ALL {
             let page = SettingsPage::HelpSub(kind);
             assert_eq!(page.parent(), Some(SettingsPage::Help));

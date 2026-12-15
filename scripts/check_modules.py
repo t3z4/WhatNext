@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Module boundary fences for the whatNext workspace.
+"""Module boundary fences for the WhatNext workspace.
 
 Enforces, mechanically, the rules in MODULES.md:
 

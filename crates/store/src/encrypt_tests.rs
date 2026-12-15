@@ -11,7 +11,7 @@ use super::*;
 #[test]
 fn plaintext_wal_archive_converts_with_its_wal_rows() {
     let dir = std::env::temp_dir()
-        .join(format!("whatNext-store-test-encrypt-wal-{}", std::process::id()));
+        .join(format!("whatnext-store-test-encrypt-wal-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("archive.db");

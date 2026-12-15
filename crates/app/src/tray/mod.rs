@@ -1,6 +1,6 @@
 //! System tray residence: while the setting is on and
 //! the tray is genuinely hosted, closing the window hides
-//! whatNext to the tray instead of quitting. The tray
+//! WhatNext to the tray instead of quitting. The tray
 //! menu is Open and Quit; the tray text carries the unread
 //! count.
 //!
@@ -71,9 +71,9 @@ pub(crate) enum TrayAction {
 /// does on the rail badge instead of a raw integer.
 pub(crate) fn tray_title(unread: u32) -> String {
     if unread > 0 {
-        format!("whatNext ({})", core::filter::format_count(u64::from(unread)))
+        format!("WhatNext ({})", core::filter::format_count(u64::from(unread)))
     } else {
-        "whatNext".to_owned()
+        "WhatNext".to_owned()
     }
 }
 
@@ -716,20 +716,20 @@ mod tests {
     fn tray_menu_labels_resolve_in_both_locales() {
         assert_eq!(
             tray_menu_labels(),
-            ("Open whatNext".to_owned(), "Quit".to_owned()),
+            ("Open WhatNext".to_owned(), "Quit".to_owned()),
             "tests resolve English before activation"
         );
         let id_open = crate::i18n::t_in(crate::i18n::Locale::Id, "shell.tray_open");
         let id_quit = crate::i18n::t_in(crate::i18n::Locale::Id, "shell.tray_quit");
-        assert_ne!(id_open, "Open whatNext", "the Indonesian label is translated");
+        assert_ne!(id_open, "Open WhatNext", "the Indonesian label is translated");
         assert_ne!(id_quit, "Quit", "the Indonesian label is translated");
     }
 
     #[test]
     fn tray_title_carries_the_unread_count() {
-        assert_eq!(tray_title(0), "whatNext");
-        assert_eq!(tray_title(1), "whatNext (1)");
-        assert_eq!(tray_title(23), "whatNext (23)");
-        assert_eq!(tray_title(12_345), "whatNext (12K+)", "the badge cap applies here too");
+        assert_eq!(tray_title(0), "WhatNext");
+        assert_eq!(tray_title(1), "WhatNext (1)");
+        assert_eq!(tray_title(23), "WhatNext (23)");
+        assert_eq!(tray_title(12_345), "WhatNext (12K+)", "the badge cap applies here too");
     }
 }

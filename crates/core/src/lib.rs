@@ -1,4 +1,4 @@
-//! whatNext core, pure logic for the whatNext desktop client.
+//! WhatNext core, pure logic for the WhatNext desktop client.
 //!
 //! This crate intentionally knows nothing about windows or drawing.
 //! It owns:

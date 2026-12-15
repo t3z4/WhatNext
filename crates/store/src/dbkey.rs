@@ -61,7 +61,7 @@ const KEYRING_STACK_BYTES: usize = 8 * 1024 * 1024;
 /// cannot answer, never as an affirmative empty entry.
 fn on_keyring_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     std::thread::Builder::new()
-        .name("whatNext-keyring".into())
+        .name("whatnext-keyring".into())
         .stack_size(KEYRING_STACK_BYTES)
         .spawn(work)
         .ok()?
@@ -416,13 +416,13 @@ mod tests {
     fn load_test_key(dir: &Path) -> Result<[u8; 32], StoreError> {
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let service = format!("whatNext-test-{}-{n}", std::process::id());
+        let service = format!("whatnext-test-{}-{n}", std::process::id());
         load_or_create_key_from(dir, &service, KEYRING_ACCOUNT)
     }
 
     fn scratch_dir(tag: &str) -> std::path::PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("whatNext-dbkey-test-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatnext-dbkey-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

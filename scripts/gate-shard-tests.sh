@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sharded whatNext gate, phase 1, test partition shard.
+# Sharded WhatNext gate, phase 1, test partition shard.
 # Usage: sh ~/gate-shard-tests.sh <TIP> <i>/<n>
 # Partition i of n runs on this box; the driver launches one per
 # test box and aggregates them into the single "test" step, failing

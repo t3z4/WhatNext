@@ -1035,7 +1035,7 @@ fn search_places_blocking(query: &str) -> Result<Vec<media::PlaceResult>, ()> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .max_redirects(0)
-        .user_agent("whatNext (https://github.com/t3z4/whatNext)")
+        .user_agent("WhatNext (https://github.com/t3z4/WhatNext)")
         .build()
         .into();
     let mut response = agent
@@ -3735,7 +3735,7 @@ impl Shell {
     ) -> Self {
         let connect_error = backend.connect().err();
         if let Some(error) = &connect_error {
-            eprintln!("whatNext-gpui: backend connect failed: {error}");
+            eprintln!("whatnext-gpui: backend connect failed: {error}");
         }
         let view = backend.snapshot();
         let scheme = resolved_scheme(&view.settings);
@@ -4118,7 +4118,7 @@ impl Shell {
             // here. Tests never write a real entry.
             if !cfg!(test) {
                 if let Err(error) = desktop::sync_autostart(shell.backend.settings().autostart) {
-                    eprintln!("whatNext-gpui: autostart reconcile failed: {error}");
+                    eprintln!("whatnext-gpui: autostart reconcile failed: {error}");
                 }
             }
             shell.tray_step(cx, false);
@@ -4344,7 +4344,7 @@ impl Shell {
         // theme overlay below composes over it.
         let mut theme =
             Theme::for_scheme(self.scheme).scaled(self.settings_state.render_scale as f32 / 100.0);
-        // The whatNext custom theme overlays the native
+        // The WhatNext custom theme overlays the native
         // tokens while it stands enabled, the egui
         // `CustomTheme::apply` rule narrowed to what this
         // shell paints from tokens: the accent (the
@@ -4594,7 +4594,7 @@ impl Shell {
                 self.connection = ConnectionState::Offline;
             }
             Err(error) => {
-                eprintln!("whatNext-gpui: respawn connect failed: {error}");
+                eprintln!("whatnext-gpui: respawn connect failed: {error}");
                 self.connection = ConnectionState::Lost(error.to_string());
                 self.start_error = Some(error.to_string());
                 self.platform.connect.phase = platform::ConnectPhase::Failed(error.to_string());
@@ -4949,7 +4949,7 @@ impl Shell {
                     self.return_account = None;
                     self.platform.connect.linked();
                     if let Err(error) = self.backend.request_lists() {
-                        eprintln!("whatNext-gpui: list fetch failed: {error}");
+                        eprintln!("whatnext-gpui: list fetch failed: {error}");
                     }
                     // The kebab's business rows key off the
                     // own profile; ask at link time (the
@@ -5574,7 +5574,7 @@ impl Shell {
                             let locked = chat.is_some_and(|chat| chat.locked);
                             let (summary, body) = if locked || !settings.preview {
                                 (
-                                    "whatNext".to_owned(),
+                                    "WhatNext".to_owned(),
                                     calls::s("call.incoming", self.locale).to_owned(),
                                 )
                             } else {
@@ -5598,7 +5598,7 @@ impl Shell {
                                 // A locked chat's popup stays
                                 // generic, click included.
                                 (!locked).then(|| u64::from(chat_id.0)),
-                                self.label("shell.tray_open", "Open whatNext").to_owned(),
+                                self.label("shell.tray_open", "Open WhatNext").to_owned(),
                             );
                         }
                     }
@@ -8097,7 +8097,7 @@ impl Shell {
     /// language, the egui catalog wording.
     fn tray_labels(&self) -> (String, String) {
         (
-            self.label("shell.tray_open", "Open whatNext").to_owned(),
+            self.label("shell.tray_open", "Open WhatNext").to_owned(),
             self.label("shell.tray_quit", "Quit").to_owned(),
         )
     }
@@ -8370,7 +8370,7 @@ impl Shell {
                 let text = self
                     .label(
                         "shell.link_not_openable",
-                        "That link is not a whatNext link this build can open.",
+                        "That link is not a WhatNext link this build can open.",
                     )
                     .to_owned();
                 self.toast(ToastKind::Info, text, None, cx);
@@ -8536,7 +8536,7 @@ impl Shell {
         let looking_at = on_screen.then(|| self.open_chat.map(|id| u64::from(id.0))).flatten();
         let settings = self.notify_settings();
         let strings = self.notification_strings();
-        let open_label = self.label("shell.tray_open", "Open whatNext").to_owned();
+        let open_label = self.label("shell.tray_open", "Open WhatNext").to_owned();
         for popup in self.platform.notifications.drain(settings, looking_at, strings) {
             platform::fire_os_notification_for_chat(
                 popup.title,
@@ -8577,7 +8577,7 @@ impl Shell {
             let generic_body =
                 self.label("notifications.status_body", "New status update").to_owned();
             let (title, body) = if locked {
-                ("whatNext".to_owned(), generic_body)
+                ("WhatNext".to_owned(), generic_body)
             } else {
                 let author = post.author.trim();
                 let title = if author.is_empty() || author.contains('@') {
@@ -8597,7 +8597,7 @@ impl Shell {
             // carries; a locked popup names nobody and
             // opens nothing, and the click drain holds the
             // app gate either way.
-            let open_label = self.label("shell.tray_open", "Open whatNext").to_owned();
+            let open_label = self.label("shell.tray_open", "Open WhatNext").to_owned();
             platform::fire_os_notification_for_chat(
                 title,
                 body,
@@ -13662,10 +13662,10 @@ impl Shell {
             SettingsAction::SendTestNotification => {
                 // The explicit test posts even with the
                 // category switches off, the egui rule: its
-                // job is proving the OS lets whatNext post at
+                // job is proving the OS lets WhatNext post at
                 // all. The sound switch still rides.
                 platform::fire_os_notification(
-                    "whatNext".to_owned(),
+                    "WhatNext".to_owned(),
                     self.label(
                         "notifications.test_body",
                         i18n::t("shell.test_notification", self.locale),
@@ -22552,7 +22552,7 @@ impl Shell {
     /// slot store stands.
     fn park_current_session(&mut self) {
         if let Err(error) = self.backend.park_session() {
-            eprintln!("whatNext-gpui: parking the session failed: {error}");
+            eprintln!("whatnext-gpui: parking the session failed: {error}");
         }
     }
 
@@ -43010,7 +43010,7 @@ mod tests {
             fresh.settings.read_receipts = false;
             fresh.settings.link_previews = false;
             fresh.settings.font_size_points = 18;
-            fresh.settings.spell_personal = vec!["whatNext".to_owned(), "Rifan".to_owned()];
+            fresh.settings.spell_personal = vec!["WhatNext".to_owned(), "Rifan".to_owned()];
             fresh.settings.advanced_render_scale = 125;
             fresh.settings.advanced_media_cap = 2048;
             fresh.settings.advanced_cache_scale = 200;
@@ -43061,7 +43061,7 @@ mod tests {
             assert_eq!(seeded.cache_scale, 200);
             assert_eq!(seeded.wallpaper, settings_deep::WallpaperChoice::SolidPanel);
             assert!(!seeded.app_lock_enabled, "no lock gates the fresh link");
-            assert_eq!(shell.spell_personal_text, "whatNext, Rifan");
+            assert_eq!(shell.spell_personal_text, "WhatNext, Rifan");
             assert_eq!(
                 crate::asset_cache::display_photo_cap(),
                 2048,
@@ -44070,7 +44070,7 @@ mod tests {
         update.phase = platform::UpdatePhase::Ready;
         assert_eq!(
             update_status_text(&update, false, Locale::En),
-            "The update is installed. Restart whatNext to finish."
+            "The update is installed. Restart WhatNext to finish."
         );
         assert_eq!(
             update_status_text(&update, true, Locale::En),
@@ -44085,11 +44085,11 @@ mod tests {
 
     #[test]
     fn spell_editor_keys_type_backspace_and_submit() {
-        let mut text = "whatNext, zap".to_owned();
+        let mut text = "WhatNext, zap".to_owned();
         assert_eq!(apply_spell_editor_key(&mut text, "r", Some("r")), SpellEditorKey::Edited);
-        assert_eq!(text, "whatNext, zapr", "typed text is never normalized");
+        assert_eq!(text, "WhatNext, zapr", "typed text is never normalized");
         assert_eq!(apply_spell_editor_key(&mut text, "backspace", None), SpellEditorKey::Edited);
-        assert_eq!(text, "whatNext, zap");
+        assert_eq!(text, "WhatNext, zap");
         assert_eq!(apply_spell_editor_key(&mut text, "enter", None), SpellEditorKey::Submit);
         assert_eq!(apply_spell_editor_key(&mut text, "escape", None), SpellEditorKey::Escape);
         assert_eq!(apply_spell_editor_key(&mut text, "tab", None), SpellEditorKey::Tab);

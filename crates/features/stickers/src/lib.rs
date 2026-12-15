@@ -1,4 +1,4 @@
-//! Stickers, a native whatNext feature.
+//! Stickers, a native WhatNext feature.
 //!
 //! Provides the **Stickers** tab of the composer's media picker:
 //! the synced Favorites and Recents sections (wired by the app)
@@ -175,10 +175,10 @@ pub(crate) fn render_bundled_sticker(index: usize) -> Vec<u8> {
 /// (first run). Returns the pack dir.
 pub fn ensure_default_pack(root: &Path) -> Result<PathBuf, String> {
     let packs = list_packs(root)?;
-    let dir = if let Some(existing) = packs.iter().find(|p| p.name == "whatNext Faces") {
+    let dir = if let Some(existing) = packs.iter().find(|p| p.name == "WhatNext Faces") {
         existing.dir.clone()
     } else {
-        create_pack(root, "whatNext Faces")?
+        create_pack(root, "WhatNext Faces")?
     };
     // Seed any missing faces: an interrupted first run can
     // leave the pack named but incomplete, and the tab should
@@ -198,7 +198,7 @@ mod tests {
 
     fn temp_root(tag: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("whatNext-stickers-{}-{}", std::process::id(), tag));
+            std::env::temp_dir().join(format!("whatnext-stickers-{}-{}", std::process::id(), tag));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         dir

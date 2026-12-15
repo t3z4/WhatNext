@@ -401,7 +401,7 @@ impl Recorder {
         let device =
             host.default_input_device().ok_or_else(|| "No microphone found.".to_owned())?;
         let supported = device.default_input_config().map_err(|e| {
-            eprintln!("whatNext-gpui: microphone config unavailable: {e}");
+            eprintln!("whatnext-gpui: microphone config unavailable: {e}");
             "Microphone unavailable. Check the microphone permission and try again.".to_owned()
         })?;
         let capture = Arc::new(Mutex::new(Capture::default()));
@@ -563,7 +563,7 @@ fn spawn_capture_thread(
     ready_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
 ) -> Result<std::thread::JoinHandle<()>, String> {
     std::thread::Builder::new()
-        .name("whatNext-recorder".into())
+        .name("whatnext-recorder".into())
         .spawn(move || match sample_format {
             cpal::SampleFormat::F32 => {
                 let mut conv = ToTarget::new(rate, channels);
@@ -625,7 +625,7 @@ fn spawn_capture_thread(
             }
         })
         .map_err(|e| {
-            eprintln!("whatNext-gpui: recorder thread did not start: {e}");
+            eprintln!("whatnext-gpui: recorder thread did not start: {e}");
             "Could not start the recorder.".to_owned()
         })
 }
@@ -678,7 +678,7 @@ fn run_stream<T, F>(
             let mut guard = capture.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             push(data, &mut guard);
         },
-        |err| eprintln!("whatNext-gpui: microphone stream error: {err}"),
+        |err| eprintln!("whatnext-gpui: microphone stream error: {err}"),
         None,
     );
     match stream {
@@ -690,7 +690,7 @@ fn run_stream<T, F>(
                 }
             }
             Err(e) => {
-                eprintln!("whatNext-gpui: microphone stream did not start: {e}");
+                eprintln!("whatnext-gpui: microphone stream did not start: {e}");
                 let _ = ready.send(Err(
                     "Microphone unavailable. Check the microphone permission and try again."
                         .to_owned(),
@@ -698,7 +698,7 @@ fn run_stream<T, F>(
             }
         },
         Err(e) => {
-            eprintln!("whatNext-gpui: microphone stream did not open: {e}");
+            eprintln!("whatnext-gpui: microphone stream did not open: {e}");
             let _ = ready.send(Err(
                 "Microphone unavailable. Check the microphone permission and try again.".to_owned(),
             ));
@@ -789,7 +789,7 @@ const CODEC_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 fn on_codec_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     std::thread::Builder::new()
-        .name("whatNext-opus".into())
+        .name("whatnext-opus".into())
         .stack_size(CODEC_STACK_BYTES)
         .spawn(work)
         .ok()?
@@ -863,7 +863,7 @@ fn opus_head(channels: u8, rate: u32) -> Vec<u8> {
 fn opus_tags() -> Vec<u8> {
     let mut tags = Vec::new();
     tags.extend_from_slice(b"OpusTags");
-    let vendor = b"whatNext";
+    let vendor = b"WhatNext";
     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
     tags.extend_from_slice(vendor);
     tags.extend_from_slice(&0u32.to_le_bytes()); // comment count
@@ -882,7 +882,7 @@ pub fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, String> {
 }
 
 fn not_playable() -> String {
-    "That voice note is not in a format whatNext can play.".to_owned()
+    "That voice note is not in a format WhatNext can play.".to_owned()
 }
 
 fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
@@ -1216,7 +1216,7 @@ impl VoicePlayer {
         let thread_state = Arc::clone(&state);
         let thread_stop = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
-            .name("whatNext-voice".into())
+            .name("whatnext-voice".into())
             .spawn(move || match sink {
                 VoiceSink::Null => {
                     let _ = ready_tx.send(Ok(()));
@@ -1225,7 +1225,7 @@ impl VoicePlayer {
                 VoiceSink::Device => run_device(thread_state, thread_stop, ready_tx),
             })
             .map_err(|e| {
-                eprintln!("whatNext-gpui: voice player thread did not start: {e}");
+                eprintln!("whatnext-gpui: voice player thread did not start: {e}");
                 "Could not start playback.".to_owned()
             })?;
         match ready_rx.recv() {
@@ -1352,7 +1352,7 @@ fn run_device(
     let supported = match device.default_output_config() {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("whatNext-gpui: audio output config unavailable: {e}");
+            eprintln!("whatnext-gpui: audio output config unavailable: {e}");
             let _ =
                 ready
                     .send(Err("Audio output unavailable. Check the output device and try again."
@@ -1371,7 +1371,7 @@ fn run_device(
             ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
         }),
         other => {
-            eprintln!("whatNext-gpui: audio output format {other:?} is not supported");
+            eprintln!("whatnext-gpui: audio output format {other:?} is not supported");
             Err("That audio output format is not supported.".to_owned())
         }
     };
@@ -1383,7 +1383,7 @@ fn run_device(
         }
     };
     if let Err(e) = stream.play() {
-        eprintln!("whatNext-gpui: audio output did not start: {e}");
+        eprintln!("whatnext-gpui: audio output did not start: {e}");
         let _ = ready.send(Err("Could not start playback.".to_owned()));
         return;
     }
@@ -1420,11 +1420,11 @@ where
                     }
                 }
             },
-            |err| eprintln!("whatNext-gpui: audio output stream error: {err}"),
+            |err| eprintln!("whatnext-gpui: audio output stream error: {err}"),
             None,
         )
         .map_err(|e| {
-            eprintln!("whatNext-gpui: audio output did not open: {e}");
+            eprintln!("whatnext-gpui: audio output did not open: {e}");
             "Audio output unavailable. Check the output device and try again.".to_owned()
         })
 }

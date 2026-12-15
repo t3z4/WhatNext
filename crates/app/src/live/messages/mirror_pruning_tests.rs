@@ -27,7 +27,7 @@ pub(super) fn live_app() -> (
     // so no other fixture can pin the override mid-test
     // and retarget this app's reads.
     let mut guard = backend::acquire_data_dir_lock();
-    let temp_home = std::env::temp_dir().join("whatNext-mirror-pruning-test-home");
+    let temp_home = std::env::temp_dir().join("whatnext-mirror-pruning-test-home");
     let _ = std::fs::create_dir_all(&temp_home);
     guard.set_home(temp_home.clone());
     backend::set_data_dir_override(Some(temp_home));

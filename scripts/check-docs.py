@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Documentation drift checker for the whatNext workspace.
+"""Documentation drift checker for the WhatNext workspace.
 
 Verifies, mechanically, that the dev-facing docs still match the
 tree they describe. Every check derives its expectations from the

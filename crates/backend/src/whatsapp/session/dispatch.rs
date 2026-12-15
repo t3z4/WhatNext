@@ -93,7 +93,7 @@ pub(super) async fn try_handle_core(
         // invariant breaks, say so instead of panicking the
         // worker into a restart the user asked to stop.
         BackendCommand::Shutdown => {
-            routing_error(ctx, "The connection could not be stopped cleanly. Restart whatNext.");
+            routing_error(ctx, "The connection could not be stopped cleanly. Restart WhatNext.");
         }
         _ => return Err(cmd),
     }

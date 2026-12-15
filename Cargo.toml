@@ -1,4 +1,4 @@
-# whatNext, workspace root
+# WhatNext, workspace root
 # An unofficial WhatsApp client for desktop. Every feature is native.
 # An original project by t3z4.
 
@@ -42,7 +42,7 @@ version = "0.2.0"
 rust-version = "1.85"
 license = "MIT"
 authors = ["t3z4"]
-repository = "https://github.com/t3z4/whatNext"
+repository = "https://github.com/t3z4/WhatNext"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

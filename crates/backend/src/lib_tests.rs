@@ -95,7 +95,7 @@ fn session_paths_live_under_the_account_dir() {
 
 #[test]
 fn stored_session_probe_needs_a_nonempty_store_file() {
-    let dir = std::env::temp_dir().join(format!("whatNext-probe-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-probe-test-{}", std::process::id()));
     let cfg =
         BackendConfig { data_dir: dir.clone(), account_id: "default".to_owned(), db_key: [0; 32] };
     assert!(!stored_session_exists(&cfg), "no store file, no stored session");
@@ -286,7 +286,7 @@ impl Backend for LeakyPanicBackend {
         let home = std::env::var("HOME").unwrap_or_default();
         panic!(
             "auth failed: Bearer <redacted> key sk-proj-0123456789abcdef \
-             for +62 812-3456-7890 at {home}/whatNext/session.db"
+             for +62 812-3456-7890 at {home}/WhatNext/session.db"
         );
     }
 }
@@ -309,7 +309,7 @@ fn assert_summary_is_scrubbed(summary: &str) {
         if !home.is_empty() && home != "/" {
             assert!(!summary.contains(&home), "home path leaked into the summary: {summary}");
             assert!(
-                summary.contains("~/whatNext/session.db"),
+                summary.contains("~/WhatNext/session.db"),
                 "the home prefix should be replaced with ~: {summary}"
             );
         }
@@ -717,7 +717,7 @@ impl TempTree {
     fn new(tag: &str) -> Self {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "whatNext-backend-test-{tag}-{}-{}",
+            "whatnext-backend-test-{tag}-{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::SeqCst)
         ));

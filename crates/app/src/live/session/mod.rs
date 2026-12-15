@@ -457,7 +457,7 @@ mod logout_tests {
     ) -> (App, std::path::PathBuf, std::sync::mpsc::Sender<ArchiveLoad>) {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         let dir = std::env::temp_dir().join(format!(
-            "whatNext-qc1642-{}-{}",
+            "whatnext-qc1642-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

@@ -24,7 +24,7 @@ fn main() {
 }
 
 /// Embed the brand icon into the Windows executable itself, so
-/// whatNext.exe carries it in Explorer, the taskbar and Alt-Tab.
+/// whatnext.exe carries it in Explorer, the taskbar and Alt-Tab.
 /// The Inno shortcuts already point at the same .ico, but a bare
 /// copy of the exe would otherwise wear the generic glyph. Inert
 /// on every non-Windows target: the gate reads the target the
@@ -35,7 +35,7 @@ fn embed_windows_icon() {
     }
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
         .expect("cargo sets CARGO_MANIFEST_DIR for build scripts");
-    let icon = std::path::Path::new(&manifest_dir).join("../../packaging/windows/whatNext.ico");
+    let icon = std::path::Path::new(&manifest_dir).join("../../packaging/windows/whatnext.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     let mut res = winresource::WindowsResource::new();
     res.set_icon(icon.to_str().expect("the packaged icon path is valid UTF-8"));

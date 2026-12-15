@@ -362,7 +362,7 @@ else:
         tok = tok.strip('"')
         if tok.startswith("dict-licenses/"):
             listed.append(tok)
-        elif tok == "install.sh" or tok.startswith("whatNext") or \
+        elif tok == "install.sh" or tok.startswith("whatnext") or \
                 tok.startswith("whatnext_"):
             listed.append(re.sub(r"\$\{TAG#v\}", "@VERSION@", tok))
     if listed != assets:

@@ -510,7 +510,7 @@ mod tests {
 
     fn roots(tag: &str) -> (PathBuf, StorageRoots) {
         let root = std::env::temp_dir()
-            .join(format!("whatNext-gpui-storage-test-{tag}-{}", std::process::id()));
+            .join(format!("whatnext-gpui-storage-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let slot = root.join("accounts").join("gpui");
         std::fs::create_dir_all(&slot).unwrap();
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn missing_folders_measure_zero() {
         let root = std::env::temp_dir()
-            .join(format!("whatNext-gpui-storage-test-empty-{}", std::process::id()));
+            .join(format!("whatnext-gpui-storage-test-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let roots = StorageRoots { data_dir: root.clone(), slot_dir: root.join("accounts/gpui") };
         assert_eq!(roots.measure(), StorageReport::default());

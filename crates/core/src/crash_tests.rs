@@ -3,7 +3,7 @@ use super::*;
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-crash-test-{tag}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-crash-test-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -67,7 +67,7 @@ fn crash_issue_url_is_prefilled_and_clean() {
         "bt".to_owned(),
     );
     let url = crash_issue_url(&report);
-    assert!(url.starts_with("https://github.com/t3z4/whatNext/issues/new?"));
+    assert!(url.starts_with("https://github.com/t3z4/WhatNext/issues/new?"));
     assert!(url.contains("template=crash-report.md"));
     assert!(url.contains("Crash%3A%20boom"), "title is encoded: {url}");
     assert!(!url.contains(' '), "no raw spaces in a URL");
@@ -107,7 +107,7 @@ fn capture_redacts_json_shaped_and_basic_auth_secrets() {
 fn capture_stamps_the_version_it_is_given() {
     let report = CrashReport::capture("9.9.9-pin", "boom".to_owned(), None, "bt".to_owned());
     assert_eq!(report.app_version, "9.9.9-pin");
-    assert!(report.full_text().starts_with("whatNext 9.9.9-pin crash report"));
+    assert!(report.full_text().starts_with("WhatNext 9.9.9-pin crash report"));
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn reports_are_pruned_to_the_newest_few() {
 
 #[test]
 fn subsystem_attribution_prefers_thread_then_location() {
-    assert_eq!(subsystem_for(Some("whatNext-backend"), None), "backend");
+    assert_eq!(subsystem_for(Some("whatnext-backend"), None), "backend");
     assert_eq!(subsystem_for(Some("main"), Some("crates/backend/src/lib.rs:1:1")), "ui");
     assert_eq!(subsystem_for(None, Some("crates/store/src/lib.rs:9:3")), "store");
     assert_eq!(subsystem_for(None, Some("crates\\app\\src\\main.rs:9:3")), "ui");
@@ -233,12 +233,12 @@ fn capture_on_thread_records_thread_and_subsystem() {
         "boom".to_owned(),
         Some("crates/backend/src/lib.rs:1:1".to_owned()),
         "bt".to_owned(),
-        Some("whatNext-backend".to_owned()),
+        Some("whatnext-backend".to_owned()),
     );
-    assert_eq!(report.thread.as_deref(), Some("whatNext-backend"));
+    assert_eq!(report.thread.as_deref(), Some("whatnext-backend"));
     assert_eq!(report.subsystem.as_deref(), Some("backend"));
     assert!(report.full_text().contains("Subsystem: backend"), "{}", report.full_text());
-    assert!(report.full_text().contains("Thread: whatNext-backend"));
+    assert!(report.full_text().contains("Thread: whatnext-backend"));
 }
 
 #[test]

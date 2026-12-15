@@ -44,9 +44,9 @@ fn apply_basic_settings(app: &mut App, v: &serde_json::Value) {
     app.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
 }
 
-/// The whatNext Advanced keys, clamped on load.
+/// The WhatNext Advanced keys, clamped on load.
 fn apply_advanced_settings(app: &mut App, v: &serde_json::Value) {
-    // whatNext advanced settings: every value is
+    // WhatNext advanced settings: every value is
     // clamped to the offered set on load, so a hand
     // edited or stale document can never put the app
     // in a state the Advanced page cannot show.

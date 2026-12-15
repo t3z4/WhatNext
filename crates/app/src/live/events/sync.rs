@@ -90,7 +90,7 @@ pub(super) fn try_apply(
                     app.session.pair_code_shown = false;
                     session.status = LinkStatus::Failed(
                         "The QR code expired before it was scanned. \
-                             Restart whatNext to link."
+                             Restart WhatNext to link."
                             .to_owned(),
                     );
                 }

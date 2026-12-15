@@ -2,7 +2,7 @@
 name = "video"
 version.workspace = true
 publish = false
-description = "Received-video playback for whatNext: an in-house MP4 demuxer, OpenH264 decode, AAC decode, and the worker-thread player both shells present."
+description = "Received-video playback for WhatNext: an in-house MP4 demuxer, OpenH264 decode, AAC decode, and the worker-thread player both shells present."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

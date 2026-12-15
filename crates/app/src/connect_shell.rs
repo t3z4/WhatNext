@@ -148,7 +148,7 @@ pub(crate) fn brand_row(ui: &mut egui::Ui, pal: Palette) {
     }
     ui.add_space(8.0);
     ui.label(
-        RichText::new("whatNext")
+        RichText::new("WhatNext")
             .font(crate::theme::semibold(tokens::connect::WORDMARK_SIZE))
             .color(rgb(pal.ink)),
     );
@@ -424,7 +424,7 @@ pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::
     let text_w = text_width(ui, label, tokens::connect::DEMO_ENTRY_SIZE);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 44.0, 34.0), Sense::click());
     // A quiet pill, not faded text alone: the demo is
-    // whatNext's own door, so it reads as an entry at a
+    // WhatNext's own door, so it reads as an entry at a
     // glance while staying below the pairing flow. The
     // hairline and the accent dot carry it at rest; hover
     // warms the fill toward the button green on the
@@ -478,7 +478,7 @@ fn text_width(ui: &egui::Ui, text: &str, size: f32) -> f32 {
 }
 
 /// The app's own mark at the QR's centre: the shared brand
-/// texture (the whatNext bubble from `packaging/icons/`),
+/// texture (the WhatNext bubble from `packaging/icons/`),
 /// in the seat the native page gives its own logo. The mark
 /// is the black variant: this shell is always the light one
 /// and the disc is white, so the dark mark reads exactly as
@@ -578,7 +578,7 @@ mod tests {
             ctx.tex_manager().read().allocated().map(|(_, meta)| meta.name.clone()).collect();
         assert!(
             names.iter().any(|name| name == "whatNext-brand"),
-            "the QR centre paints the shared whatNext brand texture, got: {names:?}"
+            "the QR centre paints the shared WhatNext brand texture, got: {names:?}"
         );
         assert!(
             !names.iter().any(|name| name == "connect-wa-logo"),

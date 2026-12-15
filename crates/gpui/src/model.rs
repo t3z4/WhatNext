@@ -1823,7 +1823,7 @@ pub struct Settings {
     /// Whether the silent once-a-day update check runs
     /// on launch (egui `update_auto_check`, default on).
     pub update_auto_check: bool,
-    /// Keep whatNext in the system tray: closing the
+    /// Keep WhatNext in the system tray: closing the
     /// window hides it to the tray instead of quitting,
     /// while a tray host is running (egui
     /// `tray_residence`, on by default). Local preference:
@@ -1919,7 +1919,7 @@ pub struct Settings {
     /// Image cache size percent, 50, 100, 200 or 400
     /// (egui `advanced_cache_scale`).
     pub advanced_cache_scale: u32,
-    /// The whatNext custom theme choice (accent, gradient
+    /// The WhatNext custom theme choice (accent, gradient
     /// stops, radius), the egui `custom_theme` document
     /// value. Local preference: no wire command carries
     /// it, the live adapter persists it beside the
@@ -1990,7 +1990,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             profile_name: "You".to_owned(),
-            about: "Hey there! I am using whatNext.".to_owned(),
+            about: "Hey there! I am using WhatNext.".to_owned(),
             about_emoji: String::new(),
             about_expiry_secs: None,
             own_photo: None,
@@ -2400,7 +2400,7 @@ impl DemoModel {
         let channels = vec![
             Channel {
                 id: ChannelId(1),
-                name: "whatNext Updates".to_owned(),
+                name: "WhatNext Updates".to_owned(),
                 description: String::new(),
                 following: true,
                 role: ChannelRole::Follower,

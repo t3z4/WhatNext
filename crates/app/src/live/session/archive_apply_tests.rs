@@ -328,7 +328,7 @@ fn finish_removes_stranded_expired_rows_media_files() {
     // strand the seeded files and fail the removal assert.
     let mut guard = backend::acquire_data_dir_lock();
     let home = std::env::temp_dir()
-        .join(format!("whatNext-archive-apply-test-home-{}", std::process::id()));
+        .join(format!("whatnext-archive-apply-test-home-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     let _ = std::fs::create_dir_all(&home);
     guard.set_home(home.clone());

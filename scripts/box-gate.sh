@@ -98,12 +98,12 @@ rm -rf "\$OUT"
 mkdir -p "\$OUT"
 echo running > "\$OUT/status"
 exec >> "\$OUT/gate.log" 2>&1
-DIR="\$HOME/whatNext-$slug"
+DIR="\$HOME/whatnext-$slug"
 if [ -d "\$DIR/.git" ]; then
     cd "\$DIR"
     git fetch origin
 else
-    git clone https://github.com/t3z4/whatNext.git "\$DIR"
+    git clone https://github.com/t3z4/WhatNext.git "\$DIR"
     cd "\$DIR"
 fi
 git checkout -B "$branch" "origin/$branch"

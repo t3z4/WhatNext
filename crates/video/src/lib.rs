@@ -144,7 +144,7 @@ impl std::fmt::Display for VideoError {
             Self::NotPlayable => f.write_str("That file is not a playable video."),
             Self::NoTrack => f.write_str("That video has no video track to play."),
             Self::CodecUnsupported { name } => {
-                write!(f, "This video uses the {name} codec, which whatNext cannot play yet.")
+                write!(f, "This video uses the {name} codec, which WhatNext cannot play yet.")
             }
             Self::DecoderStartFailed => {
                 f.write_str("The video decoder could not start on this device.")
@@ -157,7 +157,7 @@ impl std::fmt::Display for VideoError {
             Self::AudioReadFailed => f.write_str("This video's audio track could not be read."),
             Self::FileReadFailed => f.write_str("That video's downloaded file could not be read."),
             Self::AudioCodecUnsupported { codec } => {
-                write!(f, "This video uses {codec} audio, which whatNext cannot play yet.")
+                write!(f, "This video uses {codec} audio, which WhatNext cannot play yet.")
             }
             Self::PlaybackStartFailed { error } => {
                 write!(f, "Could not start playback: {error}")
@@ -1526,7 +1526,7 @@ impl VideoAudioPlayer {
         let thread_stop = Arc::clone(&stop);
         let rate = audio.sample_rate;
         let thread = std::thread::Builder::new()
-            .name("whatNext-video-audio".into())
+            .name("whatnext-video-audio".into())
             .spawn(move || match sink {
                 AudioSink::Null => {
                     let _ = ready_tx.send(Ok(()));

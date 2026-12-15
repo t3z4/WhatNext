@@ -1,4 +1,4 @@
-; whatNext Windows installer (Inno Setup 6).
+; WhatNext Windows installer (Inno Setup 6).
 ;
 ; Per-user install, no administrator rights needed. The
 ; AppId is fixed, so installing again over an existing copy
@@ -6,8 +6,8 @@
 ; replaces the program files, which acts as a repair.
 ; Silent installs work with /VERYSILENT.
 ;
-; Build: stage whatNext.exe and whatNext.ico next to this
-; script, then run: ISCC.exe whatNext.iss
+; Build: stage whatnext.exe and whatnext.ico next to this
+; script, then run: ISCC.exe whatnext.iss
 
 #ifndef AppVersion
   #define AppVersion "0.2.0"
@@ -15,21 +15,21 @@
 
 [Setup]
 AppId={{9A5D0F57-CF2C-4DBD-9864-CF350C36DE05}
-AppName=whatNext
+AppName=WhatNext
 AppVersion={#AppVersion}
-AppVerName=whatNext {#AppVersion}
+AppVerName=WhatNext {#AppVersion}
 AppPublisher=t3z4
-AppPublisherURL=https://github.com/t3z4/whatNext
-AppSupportURL=https://github.com/t3z4/whatNext/issues
-AppUpdatesURL=https://github.com/t3z4/whatNext/releases
-DefaultDirName={localappdata}\Programs\whatNext
-DefaultGroupName=whatNext
+AppPublisherURL=https://github.com/t3z4/WhatNext
+AppSupportURL=https://github.com/t3z4/WhatNext/issues
+AppUpdatesURL=https://github.com/t3z4/WhatNext/releases
+DefaultDirName={localappdata}\Programs\WhatNext
+DefaultGroupName=WhatNext
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-OutputBaseFilename=whatNext-Setup
-SetupIconFile=whatNext.ico
-UninstallDisplayName=whatNext
-UninstallDisplayIcon={app}\whatNext.exe
+OutputBaseFilename=whatnext-Setup
+SetupIconFile=whatnext.ico
+UninstallDisplayName=WhatNext
+UninstallDisplayIcon={app}\whatnext.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -43,8 +43,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "whatNext.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "whatNext.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "whatnext.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "whatnext.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; The bundled spell-check dictionaries carry license terms
 ; that must ship with the binary: install the notice and both
 ; license texts under {app}\licenses\dicts.
@@ -53,8 +53,8 @@ Source: "dict-licenses\README-en_US.txt"; DestDir: "{app}\licenses\dicts"; Flags
 Source: "dict-licenses\LICENSE-id_ID"; DestDir: "{app}\licenses\dicts"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\whatNext"; Filename: "{app}\whatNext.exe"; IconFilename: "{app}\whatNext.ico"
-Name: "{userdesktop}\whatNext"; Filename: "{app}\whatNext.exe"; IconFilename: "{app}\whatNext.ico"; Tasks: desktopicon
+Name: "{userprograms}\WhatNext"; Filename: "{app}\whatnext.exe"; IconFilename: "{app}\whatnext.ico"
+Name: "{userdesktop}\WhatNext"; Filename: "{app}\whatnext.exe"; IconFilename: "{app}\whatnext.ico"; Tasks: desktopicon
 
 [Registry]
 ; The app writes this Run value itself when the start at login
@@ -75,13 +75,13 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 ; for its own path, and an unconditional uninsdeletekey would
 ; delete the portable copy's registration along with the
 ; installed one.
-Root: HKCU; Subkey: "Software\Classes\whatNext"; ValueType: string; ValueData: "URL:whatNext Protocol"
+Root: HKCU; Subkey: "Software\Classes\whatNext"; ValueType: string; ValueData: "URL:WhatNext Protocol"
 Root: HKCU; Subkey: "Software\Classes\whatNext"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\whatNext\DefaultIcon"; ValueType: string; ValueData: """{app}\whatNext.exe,0"""
-Root: HKCU; Subkey: "Software\Classes\whatNext\shell\open\command"; ValueType: string; ValueData: """{app}\whatNext.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\whatNext\DefaultIcon"; ValueType: string; ValueData: """{app}\whatnext.exe,0"""
+Root: HKCU; Subkey: "Software\Classes\whatNext\shell\open\command"; ValueType: string; ValueData: """{app}\whatnext.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\whatNext.exe"; Description: "Launch whatNext"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\whatnext.exe"; Description: "Launch WhatNext"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // Uninstall removes a link-scheme key only while its open
@@ -96,7 +96,7 @@ var
   Command: String;
 begin
   Result := RegQueryStringValue(HKCU, 'Software\Classes\' + Scheme + '\shell\open\command', '', Command)
-    and (Command = '"' + ExpandConstant('{app}\whatNext.exe') + '" "%1"');
+    and (Command = '"' + ExpandConstant('{app}\whatnext.exe') + '" "%1"');
 end;
 
 procedure DeleteSchemeKeyIfInstalled(const Scheme: String);

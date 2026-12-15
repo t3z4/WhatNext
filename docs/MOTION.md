@@ -1,6 +1,6 @@
 # Motion
 
-How whatNext moves, and why. The implementation lives in
+How WhatNext moves, and why. The implementation lives in
 `crates/ui-kit/src/motion.rs` (the spring runs, presets and
 geometry morphs) and `crates/ui-kit/src/anim.rs` (the surface
 helpers built on them). This document is the design contract
@@ -78,7 +78,7 @@ editor stage) wear the grab family for the whole drag.
 ## What deliberately does not move
 
 WhatsApp itself cuts instantly in a few places, and so does
-whatNext: switching chats, a message arriving or being sent,
+WhatNext: switching chats, a message arriving or being sent,
 a badge count changing. Animating those would be invention,
 not parity. The call overlay also appears directly, as the
 native call surface does; its controls use the shared hover

@@ -2,7 +2,7 @@
 name = "macos-url"
 version.workspace = true
 publish = false
-description = "macOS URL delivery for whatNext: receives the deep links macOS sends as Apple Events and hands the raw text to the app. This crate is the one place the Apple Event registration lives; the rest of the workspace forbids unsafe code."
+description = "macOS URL delivery for WhatNext: receives the deep links macOS sends as Apple Events and hands the raw text to the app. This crate is the one place the Apple Event registration lives; the rest of the workspace forbids unsafe code."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

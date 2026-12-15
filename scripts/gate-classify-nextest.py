@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nextest test shard for the whatNext gate (scripts/gate_orchestrate.py).
+"""Nextest test shard for the WhatNext gate (scripts/gate_orchestrate.py).
 
 Partitioning: --partition i/n runs this box's slice of every scope.
 Nextest hash partitioning assigns each test to exactly one of the n
@@ -173,7 +173,7 @@ def report_failures(failures):
 
 
 def main():
-    print(f"whatNext test shard (cargo nextest, partition "
+    print(f"WhatNext test shard (cargo nextest, partition "
           f"{PARTITION[0]}/{PARTITION[1]})")
     print(f"  tree: {head_sha()}")
     # libtest-json is still experimental in nextest 0.9.x: without

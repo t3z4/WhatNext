@@ -2,7 +2,7 @@
 name = "camera"
 version.workspace = true
 publish = false
-description = "Camera capture for whatNext: a small safe API over Video4Linux2 on Linux and Media Foundation on Windows. This crate is the one place raw device access lives; the rest of the workspace forbids unsafe code."
+description = "Camera capture for WhatNext: a small safe API over Video4Linux2 on Linux and Media Foundation on Windows. This crate is the one place raw device access lives; the rest of the workspace forbids unsafe code."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

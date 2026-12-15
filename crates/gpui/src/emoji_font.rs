@@ -419,7 +419,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
     if let Some(family) = already_available(&before) {
         remember_device_family(family);
         eprintln!(
-            "whatNext-gpui: color emoji family {family} already resolvable from system \
+            "whatnext-gpui: color emoji family {family} already resolvable from system \
              fonts; nothing to register"
         );
         return EmojiFontStatus::AlreadyAvailable(family.to_owned());
@@ -436,7 +436,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
             FcMatchAction::AlreadyAvailable(family) => {
                 remember_device_family(&family);
                 eprintln!(
-                    "whatNext-gpui: color emoji family {family} already resolvable \
+                    "whatnext-gpui: color emoji family {family} already resolvable \
                      from system fonts; nothing to register"
                 );
                 return EmojiFontStatus::AlreadyAvailable(family);
@@ -464,20 +464,20 @@ pub fn register(cx: &App) -> EmojiFontStatus {
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) => {
-                eprintln!("whatNext-gpui: could not read {}: {error}", path.display());
+                eprintln!("whatnext-gpui: could not read {}: {error}", path.display());
                 continue;
             }
         };
         if !looks_like_font(&bytes) {
             eprintln!(
-                "whatNext-gpui: {} exists but is not a font file, ignoring it",
+                "whatnext-gpui: {} exists but is not a font file, ignoring it",
                 path.display()
             );
             continue;
         }
         if !has_color_glyph_tables(&bytes) {
             eprintln!(
-                "whatNext-gpui: {} has no color glyph table, not registering it as \
+                "whatnext-gpui: {} has no color glyph table, not registering it as \
                  the color emoji font",
                 path.display()
             );
@@ -493,7 +493,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
             if before.iter().any(|known| known.eq_ignore_ascii_case(family)) {
                 remember_device_family(family);
                 eprintln!(
-                    "whatNext-gpui: color emoji family {family} already resolvable \
+                    "whatnext-gpui: color emoji family {family} already resolvable \
                      from system fonts; nothing to register"
                 );
                 return EmojiFontStatus::AlreadyAvailable(family.clone());
@@ -510,12 +510,12 @@ pub fn register(cx: &App) -> EmojiFontStatus {
                     Some(family) => {
                         remember_device_family(family);
                         eprintln!(
-                            "whatNext-gpui: registered color emoji font {} as {family}",
+                            "whatnext-gpui: registered color emoji font {} as {family}",
                             path.display()
                         );
                     }
                     None => eprintln!(
-                        "whatNext-gpui: registered color emoji font {} under a family \
+                        "whatnext-gpui: registered color emoji font {} under a family \
                          the backend diff could not name; explicit fallback wiring \
                          will not name it",
                         path.display()
@@ -525,7 +525,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
             }
             Err(error) => {
                 eprintln!(
-                    "whatNext-gpui: {} did not parse as a usable font ({error}), \
+                    "whatnext-gpui: {} did not parse as a usable font ({error}), \
                      trying the next candidate",
                     path.display()
                 );
@@ -534,7 +534,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
     }
 
     eprintln!(
-        "whatNext-gpui: no color emoji font found on this device; emoji keep the \
+        "whatnext-gpui: no color emoji font found on this device; emoji keep the \
          platform text fallback"
     );
     EmojiFontStatus::NotFound

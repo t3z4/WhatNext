@@ -1,6 +1,6 @@
 //! In-app version check and one-click self-update.
 //!
-//! The app asks GitHub for the latest whatNext release, compares it
+//! The app asks GitHub for the latest WhatNext release, compares it
 //! with its own version, and, only when the user clicks, downloads
 //! the download for this platform, verifies it against the release's
 //! published checksums, and swaps it in place of the running binary.
@@ -76,7 +76,7 @@ pub(crate) fn install_location() -> (PathBuf, InstallKind) {
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty() && p.is_file() && is_own_appimage(p))
         .or_else(|| std::env::current_exe().ok())
-        .unwrap_or_else(|| PathBuf::from("whatNext"));
+        .unwrap_or_else(|| PathBuf::from("whatnext"));
     let kind = core::update::classify_install_path(&path);
     (path, kind)
 }
@@ -370,7 +370,7 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .https_only(true)
-        .user_agent(concat!("whatNext/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("WhatNext/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent()
 }
@@ -420,7 +420,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("whatNext-update-check".to_owned())
+            .name("whatnext-update-check".to_owned())
             .spawn(move || {
                 // A worker panic must report as a failed
                 // check, never take the app down with it.
@@ -496,7 +496,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
-            .name("whatNext-update-download".to_owned())
+            .name("whatnext-update-download".to_owned())
             .spawn(move || {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     download_verify_stage(&asset, &sums_asset, &sig_asset, &progress)
@@ -612,7 +612,7 @@ pub(crate) fn demo_release() -> ReleaseInfo {
     ReleaseInfo {
         tag: "v9.9.9-demo".to_owned(),
         version: Version::parse("9.9.9-demo").expect("the demo version parses"),
-        name: "whatNext 9.9.9 (demo)".to_owned(),
+        name: "WhatNext 9.9.9 (demo)".to_owned(),
         notes: "Demo release staged by the QA rig. Nothing here is real: this build \
                 carries no downloadable assets, so the update cannot proceed past \
                 verification."

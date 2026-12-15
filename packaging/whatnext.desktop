@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=whatNext
+Name=WhatNext
 Comment=A fast, native WhatsApp client
-Exec=whatNext %u
+Exec=whatnext %u
 MimeType=x-scheme-handler/whatNext;
 Icon=whatNext
 Terminal=false
