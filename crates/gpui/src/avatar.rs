@@ -498,7 +498,7 @@ fn bytes_paint_of(photo: &AvatarPhotoBytes) -> BytesPaint<'_> {
 pub fn composite_geometry(size: f32) -> (f32, f32, f32) {
     // A stray size rests empty instead of painting a
     // negative or non-finite composite.
-    let size = if size.is_finite() { size.max(0.0) } else { 0.0 };
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let side = size * 0.95;
     let circle = side * 0.68;
     let offset = (size - side) / 2.0 + side - circle;
@@ -515,7 +515,7 @@ pub fn composite_geometry(size: f32) -> (f32, f32, f32) {
 /// (the glyph stays in the middle, overlap or not).
 #[must_use]
 pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
-    let side = if side.is_finite() { side.max(0.0) } else { 0.0 };
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let glyph = side * 0.46;
     ((side - glyph) / 2.0, glyph)
 }
