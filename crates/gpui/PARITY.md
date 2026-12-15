@@ -26676,3 +26676,12 @@ beside the guarded sticker cell; it
 now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 media map lane
+
+Media gap: a stray pane width painted
+a negative or non-finite location map
+beside the guarded picker cells; it
+now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

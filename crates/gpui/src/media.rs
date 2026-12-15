@@ -7058,7 +7058,13 @@ pub fn render_location<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
-    let map_w = props.width - theme.spacing.s4 * 2.0;
+    // A stray pane width rests at an empty map
+    // instead of painting a negative or non-finite stage.
+    let map_w = if props.width.is_finite() {
+        (props.width - theme.spacing.s4 * 2.0).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
     let map_h = map_w * 0.62;
     let map_content: AnyElement = match (state.tiles, props.map) {
         (TileState::Ready, Some(source)) => sized_image(
