@@ -689,14 +689,14 @@ impl FrameStats {
         }
         let mut sorted = samples.to_vec();
         sorted.sort_unstable();
-        let total: Duration = sorted.iter().sum();
+        let total: Duration = sorted.iter().fold(Duration::ZERO, |acc, frame| acc.saturating_add(*frame));
         let percentile = |percent: usize| {
             let rank = (percent * sorted.len()).div_ceil(100).max(1);
             sorted[rank.min(sorted.len()) - 1]
         };
         Some(Self {
             samples: sorted.len(),
-            mean: total / sorted.len() as u32,
+            mean: total / u32::try_from(sorted.len()).unwrap_or(u32::MAX),
             p50: percentile(50),
             p95: percentile(95),
             p99: percentile(99),
