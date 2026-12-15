@@ -80,9 +80,16 @@ pub fn derive_info_sections(
 ) -> MessageInfoSections {
     let mut out = MessageInfoSections::default();
     for entry in entries {
+        // A blank actor or peer label names nobody: the
+        // receipt stands as an aggregate status row
+        // instead of painting an empty person row.
+        let named = |label: &str| {
+            let label = label.trim();
+            (!label.is_empty()).then(|| label.to_owned())
+        };
         let person: Option<String> = match &entry.actor {
-            Some(actor) => Some(actor.clone()),
-            None if kind == ChatKind::Direct => peer_label.map(str::to_owned),
+            Some(actor) => named(actor),
+            None if kind == ChatKind::Direct => peer_label.and_then(named),
             None => None,
         };
         match (entry.kind, person) {

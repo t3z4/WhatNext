@@ -24953,3 +24953,15 @@ UNVERIFIED: no build, test, clippy, check or
 capture ran by instruction, and no numeric diff
 against the frozen reference stands, so the parity
 map asset item stays unchecked.
+
+## Batch 8 message info lane
+
+A receipt whose actor label is blank, or a direct
+chat whose peer label is blank, now stands as an
+aggregate status row in message info instead of
+painting an empty person row. Labels are trimmed
+so one person never splits into two rows over
+padding. Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction, and no numeric
+diff against the frozen reference stands, so the
+parity map message info item stays unchecked.
