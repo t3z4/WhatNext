@@ -1709,7 +1709,7 @@ fn chrome_heights(
     locale: Locale,
     selected: bool,
 ) -> (f32, f32, f32) {
-    let avail = (window_w - PAD_X * 2.0).max(0.0);
+    let avail = (window_w - PAD_X * 2.0).max(0.0).min(16_384.0);
     let gap = 8.0;
     let toolbar = if toolbar_one_row(window_w, locale) {
         TOOLBAR_ROW_H
