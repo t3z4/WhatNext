@@ -25259,3 +25259,16 @@ standing a fake session in for the account. The demo
 decision is now a pure helper with a test. Still
 UNVERIFIED: no build, test, clippy, check or capture ran
 by instruction.
+
+## Batch 10 unavailable contract lane
+
+Honest unavailable inventory, none of it parity and none
+of it fake success: channel directory and channel report
+have no backend contract, business orders, payments,
+catalog edit and automatic messages have no contract
+command, broadcast lists state the linked-device limit,
+and a missing GIF or media byte states it is gone. Each
+surface paints its unavailable state up front instead of
+inventing rows, counts or a success toast. Still
+UNVERIFIED: no build, test, clippy, check or capture ran
+by instruction.
