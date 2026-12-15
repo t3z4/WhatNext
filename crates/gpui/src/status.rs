@@ -2670,6 +2670,9 @@ fn ringed_avatar_kind(
     segments: &[bool],
     muted: bool,
 ) -> Div {
+    // A stray size measure rests finite instead of
+    // painting an unbounded ringed avatar.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let unviewed = segments.iter().any(|viewed| !viewed);
     let ring = if muted || !unviewed { theme.colors.text_faint } else { theme.colors.accent };
     let outer = size + 6.0;
