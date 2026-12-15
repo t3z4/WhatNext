@@ -5537,7 +5537,9 @@ fn viewer_stage_size(width: f32) -> (f32, f32) {
     // A stray non-finite width rests at the
     // floor instead of staging infinite.
     let width = if width.is_finite() { width } else { 0.0 };
-    let stage_w = (width * 0.86).max(240.0);
+    // A huge finite width caps instead of
+    // staging an infinite measure.
+    let stage_w = (width * 0.86).clamp(240.0, 16_384.0);
     let stage_h = (stage_w * 0.72).max(200.0);
     (stage_w, stage_h)
 }
@@ -9090,6 +9092,8 @@ mod tests {
         assert!((h - 619.2).abs() < 0.01);
         // Narrow windows keep the floors.
         assert_eq!(viewer_stage_size(200.0), (240.0, 200.0));
+        assert!(viewer_stage_size(f32::MAX).0.is_finite());
+        assert!(viewer_stage_size(f32::MAX).1.is_finite());
     }
 
     #[test]
