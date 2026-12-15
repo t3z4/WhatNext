@@ -26868,3 +26868,12 @@ non-finite size beside the guarded
 formula plan; they now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 checkpoint 67 repair lane
+
+The checkpoint review found the menu
+cap bound to one branch only and
+the avatar disc still unbounded
+beside its initial; both rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
