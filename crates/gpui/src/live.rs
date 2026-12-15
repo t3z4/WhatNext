@@ -4974,8 +4974,13 @@ impl LiveBackend {
                 // the other in-flight waits first and
                 // ride the same settlement, so the
                 // release announces nothing of its own
-                // on this boundary.
+                // on this boundary. Standing quick
+                // replies settle through the same event
+                // in the mirror reset below, so when
+                // both stood the boundary still speaks
+                // it once, never twice.
                 let orders_standing = !self.orders.is_empty() || !self.order_loads.is_empty();
+                let quick_replies_standing = !self.quick_replies.is_empty();
                 self.release_rich_session_state(false);
                 self.connected = false;
                 self.reset_voice_loading(PhotoFetch::Failed);
@@ -4999,7 +5004,7 @@ impl LiveBackend {
                 self.qr = None;
                 self.passkey_stage = None;
                 self.fail_pending_own_profile("Saving your profile failed: you were logged out.");
-                if orders_standing {
+                if orders_standing && !quick_replies_standing {
                     self.pending.push(PortEvent::BusinessChanged);
                 }
                 self.pending.push(PortEvent::LoggedOut);
@@ -5312,10 +5317,17 @@ impl LiveBackend {
                 // stray deletion after log-out cleared
                 // the roster and the intern maps emits
                 // nothing and burns no id the relink
-                // roster sequence would then skip.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatDeleted(chat_id));
+                // roster sequence would then skip. The
+                // known id alone is not the guard either:
+                // behind the log-out latch, with the row
+                // and its id still standing, the stray
+                // announces nothing over the reset
+                // surface, the delete-for-me rule below.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatDeleted(chat_id));
+                    }
                 }
             }
             WireEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp } => {
@@ -5364,17 +5376,26 @@ impl LiveBackend {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.preview.clear();
                     entry.chat.preview_sender = None;
-                    let snapshot = entry.chat.clone();
-                    self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    // Behind the log-out latch the mirror
+                    // cleanup stands but neither the row
+                    // restamp nor the clear below
+                    // announces over the reset surface,
+                    // the deletion rule beside it.
+                    if !self.logged_out {
+                        let snapshot = entry.chat.clone();
+                        self.pending.push(PortEvent::ChatUpserted(snapshot));
+                    }
                 }
                 // The same no-mint rule as the deletion
                 // beside it: a clear for a chat this
                 // session never named cleans the mirror
                 // and archive above and announces
                 // nothing.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatCleared(chat_id));
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatCleared(chat_id));
+                    }
                 }
             }
             WireEvent::ClearChatFailed { chat_jid, message } => {
@@ -5390,19 +5411,26 @@ impl LiveBackend {
                 // nothing, since no busy notice or row
                 // in this session can hold it, and burns
                 // no id the relink sequence would skip.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatClearFailed { chat_id, message });
+                // Behind the latch with the id still
+                // standing it announces nothing either.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatClearFailed { chat_id, message });
+                    }
                 }
             }
             WireEvent::DeleteChatFailed { chat_jid, message } => {
                 self.last_error = Some(message.clone());
                 // The clear failure's no-mint rule: a
                 // stray failure for a chat this session
-                // never named announces nothing.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatDeleteFailed { chat_id, message });
+                // never named, or behind the log-out
+                // latch, announces nothing.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatDeleteFailed { chat_id, message });
+                    }
                 }
             }
             WireEvent::LeaveGroupFailed { chat_jid, message } => {
@@ -5495,10 +5523,14 @@ impl LiveBackend {
                 // whole, but the announcement names only
                 // a chat this session already named: a
                 // stray confirmation after log-out mints
-                // no chat id for a row no surface holds.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+                // no chat id for a row no surface holds,
+                // and behind the latch with the id still
+                // standing it announces nothing either.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::MessageSent { chat_id, message_id: id });
+                    }
                 }
             }
             WireEvent::MessageSendFailed { chat_jid, message_id, failure } => {
@@ -6729,10 +6761,13 @@ impl LiveBackend {
             WireEvent::SpamReported { chat_jid } => {
                 // Announce-only, so the no-mint rule
                 // holds: a stray report for a chat this
-                // session never named speaks nowhere.
-                let known = self.ids().known_chat(&chat_jid);
-                if let Some(chat_id) = known {
-                    self.pending.push(PortEvent::ChatReported { chat_id });
+                // session never named, or behind the
+                // log-out latch, speaks nowhere.
+                if !self.logged_out {
+                    let known = self.ids().known_chat(&chat_jid);
+                    if let Some(chat_id) = known {
+                        self.pending.push(PortEvent::ChatReported { chat_id });
+                    }
                 }
             }
             WireEvent::SpamReportFailed { message } => {
