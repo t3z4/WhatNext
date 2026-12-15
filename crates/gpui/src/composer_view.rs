@@ -1902,8 +1902,15 @@ impl ComposerView {
         let lines = self.state.lines();
         let (line, column) =
             point_line_column(rel_x, rel_y, char_width, line_height, lines.len());
-        let mut offset: usize = lines[..line].iter().map(|l| l.len() + 1).sum();
-        offset += lines[line].char_indices().nth(column).map_or(lines[line].len(), |(i, _)| i);
+        // Saturating: the line lengths plus their
+        // separators cannot overflow the offset
+        // a pointer point resolves to.
+        let mut offset: usize = lines[..line]
+            .iter()
+            .fold(0_usize, |total, l| total.saturating_add(l.len()).saturating_add(1));
+        offset = offset.saturating_add(
+            lines[line].char_indices().nth(column).map_or(lines[line].len(), |(i, _)| i),
+        );
         offset
     }
 }
