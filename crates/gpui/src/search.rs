@@ -11,7 +11,8 @@
 //! counted set `chat_list` paints), then results in two
 //! sections, chats first and messages under them, each message
 //! row carrying its chat name, its date, and the matched term
-//! highlighted in the snippet. With no query standing, the
+//! highlighted in the snippet. With no query or date
+//! standing, a filter or kind chip alone included, the
 //! panel shows recent searches (tap to run again, the disc to
 //! forget one, one row to clear them all) over the caller's
 //! recent chats, never a fabricated history. Archived chats
@@ -1557,12 +1558,14 @@ impl SearchState {
                 // On the global page the clear is the way
                 // back to rest, pill disc and no-match link
                 // alike: a standing filter, kind or date
-                // chip left behind would keep narrowing a
-                // blank query the recent panel does not
-                // show, and the no-match link would loop
-                // back into the same empty results it
-                // promised to clear. Destination pages
-                // clear only their own query.
+                // chip left behind would keep narrowing
+                // the next query from behind the recent
+                // panel, and a standing date would keep
+                // the panel in results, so the no-match
+                // link would loop back into the same
+                // empty results it promised to clear.
+                // Destination pages clear only their own
+                // query.
                 if self.page == SearchPage::Global {
                     self.filter = SearchFilter::All;
                     self.kind_filter = KindFilter::All;
@@ -2841,8 +2844,8 @@ fn session_only_caption(theme: Theme, text: &str) -> Div {
 }
 
 /// The global page body under the pill and chips: recent
-/// while the query is blank, else the two result sections,
-/// loading and failure standing in for both.
+/// while no query or date stands, else the two result
+/// sections, loading and failure standing in for both.
 fn global_body<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2869,17 +2872,16 @@ fn global_body<T: 'static>(
     global_results_body(theme, locale, strings, state, props, cx, on_action)
 }
 
-/// Whether the global panel stands at rest: no query and
-/// no narrowing chip or date standing. Only then does the
-/// recent panel paint; a blank query under a standing
-/// chip is a narrowed search with no hits to show, not a
-/// recent list that ignores the chip above it.
-fn global_at_rest(state: &SearchState) -> bool {
-    state.global_query.trim().is_empty()
-        && state.date_day.is_none()
-        && state.date_filter.is_none()
-        && state.filter == SearchFilter::All
-        && state.kind_filter == KindFilter::All
+/// Whether the global panel paints the recent panel: no
+/// query and no date standing. A filter or kind chip on
+/// its own does not leave the recent panel, because the
+/// caller supplies no hits for a blank query, so treating
+/// a chip alone as a search would paint a no-match state
+/// for a search that never ran. The chips narrow the
+/// results once a query or a date stands, and only then
+/// can empty results earn the no-match state.
+fn global_shows_recent(state: &SearchState) -> bool {
+    state.global_query.trim().is_empty() && state.date_day.is_none() && state.date_filter.is_none()
 }
 
 /// Global results under the scope caption, or whole when an
@@ -2894,7 +2896,7 @@ fn global_results_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Div {
-    if global_at_rest(state) {
+    if global_shows_recent(state) {
         return recent_body(theme, locale, strings, state, props, cx, on_action);
     }
     let chats = state.visible_chat_hits(props);
@@ -4925,14 +4927,28 @@ mod tests {
         state.kind_filter = KindFilter::Media;
         state.date_filter = Some("10 Dec 2026".to_owned());
         state.date_day = Some(20_000);
-        assert!(!global_at_rest(&state));
+        assert!(!global_shows_recent(&state));
         assert!(state.apply(&SearchAction::ClearSearch));
-        assert!(global_at_rest(&state));
+        assert!(global_shows_recent(&state));
+        assert_eq!(state.filter, SearchFilter::All);
+        assert_eq!(state.kind_filter, KindFilter::All);
         assert!(state.date_filter.is_none());
-        // A blank query under a standing chip is not at
-        // rest: the recent panel must not paint over it.
+        assert!(state.date_day.is_none());
+        // A blank query under a standing filter or kind
+        // chip still paints the recent panel: the caller
+        // supplies no hits for a blank query, so a chip
+        // alone must never earn the no-match state. Only
+        // a standing query or date leaves the panel.
         state.filter = SearchFilter::Groups;
-        assert!(!global_at_rest(&state));
+        assert!(global_shows_recent(&state));
+        state.kind_filter = KindFilter::Media;
+        assert!(global_shows_recent(&state));
+        state.date_day = Some(20_000);
+        assert!(!global_shows_recent(&state));
+        state.date_day = None;
+        state.global_query = "slice".to_owned();
+        assert!(!global_shows_recent(&state));
+        state.global_query.clear();
         // Destination pages clear only their own query;
         // the global narrowing stands untouched.
         state.page = SearchPage::Archived;
