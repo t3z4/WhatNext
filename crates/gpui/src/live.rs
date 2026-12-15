@@ -4200,7 +4200,7 @@ impl LiveBackend {
     /// generation, however often a row is deleted and
     /// recreated or the account changes under it.
     fn next_avatar_generation(&mut self) -> u64 {
-        self.avatar_generation_counter = self.avatar_generation_counter.wrapping_add(1);
+        self.avatar_generation_counter = self.avatar_generation_counter.saturating_add(1);
         self.avatar_generation_counter
     }
 

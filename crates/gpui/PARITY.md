@@ -25868,3 +25868,12 @@ summary counts raw beside the
 saturated frame total; all saturate.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 avatar generation lane
+
+Drawer gap: the avatar fetch
+generation now saturates instead of
+wrapping back onto a retired stamp
+a stale answer could still carry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
