@@ -6405,7 +6405,7 @@ impl BackendPort for DemoBackend {
                 .as_deref()
                 .and_then(|link| link.rsplit('-').next())
                 .and_then(|tail| tail.parse::<u32>().ok())
-                .map_or(1, |generation| generation + 1);
+                .map_or(1, |generation| generation.saturating_add(1));
             info.invite_link =
                 Some(format!("https://chat.whatsapp.com/demo-group-{}-{generation}", chat_id.0));
         }

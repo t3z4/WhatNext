@@ -4339,7 +4339,7 @@ impl DemoModel {
                 .as_deref()
                 .and_then(|link| link.rsplit('-').next())
                 .and_then(|tail| tail.parse::<u32>().ok())
-                .map_or(1, |generation| generation + 1);
+                .map_or(1, |generation| generation.saturating_add(1));
             community.invite_link =
                 Some(format!("https://chat.whatsapp.com/demo-community-{}-{generation}", id.0));
         }
@@ -5243,6 +5243,14 @@ mod tests {
         assert_eq!(model.fetch_community_invite(CommunityId(1), false).unwrap(), first);
         let reset = model.fetch_community_invite(CommunityId(1), true).unwrap();
         assert_ne!(reset, first);
+        model
+            .communities
+            .iter_mut()
+            .find(|community| community.id == CommunityId(1))
+            .unwrap()
+            .invite_link = Some(format!("https://chat.whatsapp.com/demo-community-1-{}", u32::MAX));
+        let ceiling = model.fetch_community_invite(CommunityId(1), true).unwrap();
+        assert!(ceiling.ends_with(&u32::MAX.to_string()));
 
         // Deactivate drops the community and its
         // announcement chat; subgroups survive.
