@@ -204,7 +204,7 @@ pub fn account_menu_height(
         + if demo_active { 50.0 } else { 0.0 }
         + if app_lock_enabled { 50.0 } else { 0.0 };
     if area_h.is_finite() {
-        natural.min((area_h - 16.0).max(0.0))
+        natural.min((area_h.clamp(0.0, 16_384.0) - 16.0).max(0.0))
     } else if natural.is_finite() {
         natural
     } else {

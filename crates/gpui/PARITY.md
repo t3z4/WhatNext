@@ -27346,3 +27346,9 @@ clippy, check or capture ran.
 Huge finite shell conversation zone width measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 26 connect account menu area lane
+
+Huge finite connect account menu area measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
