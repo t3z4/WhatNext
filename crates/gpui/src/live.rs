@@ -25629,6 +25629,94 @@ mod tests {
     }
 
     #[test]
+    fn stray_chat_renamed_after_log_out_touches_no_archive_and_relink_heals() {
+        let renamed = Arc::new(Mutex::new(Vec::new()));
+        let rename_sink = renamed.clone();
+        let access = ArchiveAccess {
+            rename_chat: Arc::new(move |chat_jid, title, authoritative| {
+                rename_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    title.to_owned(),
+                    authoritative,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        // A connected authoritative rename applies
+        // whole, exactly as before.
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: DM.to_owned(),
+            title: "Sarah M".to_owned(),
+            authoritative: true,
+        });
+        assert_eq!(live.chats[DM].chat.name, "Sarah M");
+        assert_eq!(live.names.get(DM).map(String::as_str), Some("Sarah M"));
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [(DM.to_owned(), "Sarah M".to_owned(), true)],
+            "the connected rename reaches the archive"
+        );
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // Both rename shapes for the ended account land
+        // late, after the reset dropped every chat: an
+        // authoritative rename and a heal, whose absent
+        // chat reads healable. Neither may learn the
+        // ended account's name into the directory or
+        // write it through the archive callback into
+        // the next session's seed, and nothing
+        // announces or interns.
+        for (chat_jid, title, authoritative) in [
+            (DM, "Ended Account Name", true),
+            (DM, "Ended Heal Name", false),
+            (GROUP, "Ended Group Name", false),
+        ] {
+            live.apply_wire_event(WireEvent::ChatRenamed {
+                chat_jid: chat_jid.to_owned(),
+                title: title.to_owned(),
+                authoritative,
+            });
+        }
+        assert!(live.drain_events().is_empty(), "stray renames announce nothing");
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [(DM.to_owned(), "Sarah M".to_owned(), true)],
+            "no stray rename reaches the archive"
+        );
+        assert_eq!(live.names.get(DM), None, "no stray rename enters the directory");
+        assert!(live.chats.is_empty(), "stray renames mint no roster row");
+        assert!(live.ids().chats.is_empty(), "stray renames intern no chat");
+        // The same heal after the relink lands whole
+        // on the placeholder title, exactly as if the
+        // strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "10000000001",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::ChatRenamed {
+            chat_jid: DM.to_owned(),
+            title: "Sarah Miller".to_owned(),
+            authoritative: false,
+        });
+        assert_eq!(live.chats[DM].chat.name, "Sarah Miller", "the relinked heal lands");
+        assert_eq!(live.names.get(DM).map(String::as_str), Some("Sarah Miller"));
+        assert_eq!(
+            renamed.lock().unwrap().as_slice(),
+            [
+                (DM.to_owned(), "Sarah M".to_owned(), true),
+                (DM.to_owned(), "Sarah Miller".to_owned(), false),
+            ],
+            "the relinked heal reaches the archive"
+        );
+    }
+
+    #[test]
     fn unknown_chat_deleted_emits_nothing_and_known_delete_still_announces() {
         let (mut live, _cmd_rx, chat_id) = seeded();
         // A deletion for a chat this session never
