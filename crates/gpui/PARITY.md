@@ -25196,3 +25196,11 @@ check or capture ran by instruction, and no
 numeric diff against the frozen reference
 stands, so the parity map settings item
 stays unchecked.
+
+## Batch 9 final repair lane
+
+The final review found saturated storage
+shares could sum past the usage bar; shares
+now divide by the unsaturated bucket sum.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
