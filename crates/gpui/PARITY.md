@@ -26778,3 +26778,12 @@ beside the guarded composer geometry;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 final repair lane
+
+The final review found the crop frame
+still painting unbounded beside the
+guarded text and sticker overlays;
+it rests finite now.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

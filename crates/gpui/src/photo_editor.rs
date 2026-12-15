@@ -2358,10 +2358,27 @@ fn outside_stroke(rect: [f32; 4], radius: f32, color: Color) -> AnyElement {
 /// are stage-local points.
 fn crop_overlay(theme: Theme, rect: [f32; 4], crop: [f32; 4]) -> Vec<AnyElement> {
     let colors = theme.colors;
-    let cx0 = rect[0] + crop[0] * rect[2];
-    let cy0 = rect[1] + crop[1] * rect[3];
-    let cx1 = rect[0] + crop[2] * rect[2];
-    let cy1 = rect[1] + crop[3] * rect[3];
+    // A stray rect or crop rests finite instead of
+    // painting an unbounded crop frame.
+    let rest = |value: f32, low: f32, high: f32| {
+        if value.is_finite() { value.clamp(low, high) } else { 0.0 }
+    };
+    let rect = [
+        rest(rect[0], -16_384.0, 16_384.0),
+        rest(rect[1], -16_384.0, 16_384.0),
+        rest(rect[2], 0.0, 16_384.0),
+        rest(rect[3], 0.0, 16_384.0),
+    ];
+    let crop = [
+        rest(crop[0], -16.0, 16.0),
+        rest(crop[1], -16.0, 16.0),
+        rest(crop[2], -16.0, 16.0),
+        rest(crop[3], -16.0, 16.0),
+    ];
+    let cx0 = rest(rect[0] + crop[0] * rect[2], -16_384.0, 16_384.0);
+    let cy0 = rest(rect[1] + crop[1] * rect[3], -16_384.0, 16_384.0);
+    let cx1 = rest(rect[0] + crop[2] * rect[2], -16_384.0, 16_384.0);
+    let cy1 = rest(rect[1] + crop[3] * rect[3], -16_384.0, 16_384.0);
     let mut parts: Vec<AnyElement> = Vec::new();
     for area in [
         [rect[0], rect[1], rect[2], cy0 - rect[1]],
