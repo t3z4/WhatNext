@@ -26237,3 +26237,12 @@ beside its non-finite rest; the slot
 contribution now caps and rows scroll.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 latex offset lane
+
+Latex gap: the plan walk summed raw
+line lengths and separators raw; the
+body offset now saturates instead of
+overflowing on a huge body.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
