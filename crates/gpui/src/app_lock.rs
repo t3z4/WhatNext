@@ -234,7 +234,7 @@ fn dial_angle(index: usize) -> f32 {
 fn dial_key_center(cx: f32, cy: f32, radius: f32, index: usize) -> (f32, f32) {
     // A stray centre or radius rests at the
     // origin instead of NaN key geometry.
-    let clean = |value: f32| if value.is_finite() { value } else { 0.0 };
+    let clean = |value: f32| if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { 0.0 };
     let (cx, cy) = (clean(cx), clean(cy));
     let radius = clean(radius).max(0.0);
     let angle = dial_angle(index);
