@@ -25345,3 +25345,11 @@ anchor now rests inside the window margin, and the
 mute flyout sanitizes its geometry the same way.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 message menu anchor lane
+
+Conversation gap: a stray non-finite bubble point,
+menu size or viewport now rests inside the margin
+instead of painting NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

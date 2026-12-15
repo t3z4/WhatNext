@@ -323,6 +323,15 @@ pub fn menu_anchor_origin(
     size: (f32, f32),
     viewport: (f32, f32),
 ) -> (f32, f32) {
+    // A stray non-finite read rests at the margin instead
+    // of painting the menu at NaN geometry.
+    let clean = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+    let size = (clean(size.0, 0.0).max(0.0), clean(size.1, 0.0).max(0.0));
+    let viewport = (
+        clean(viewport.0, size.0 + 16.0).max(16.0),
+        clean(viewport.1, size.1 + 16.0).max(16.0),
+    );
+    let point = (clean(point.0, 40.0), clean(point.1, 0.0));
     let x = if outgoing { point.0 - size.0 + 32.0 } else { point.0 - 32.0 };
     let mut y = point.1 + 8.0;
     if y + size.1 > viewport.1 - 8.0 {
@@ -833,5 +842,18 @@ mod tests {
         assert!(failed_menu_rows(&received).is_empty());
         failed.deleted = true;
         assert!(failed_menu_rows(&failed).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod batch11_anchor_tests {
+    use super::*;
+
+    #[test]
+    fn stray_anchor_rests_inside_the_viewport() {
+        let origin = menu_anchor_origin((f32::NAN, f32::INFINITY), false, (200.0, 100.0), (800.0, 600.0));
+        assert_eq!(origin, (8.0, 8.0));
+        let origin = menu_anchor_origin((400.0, 580.0), true, (200.0, 100.0), (800.0, 600.0));
+        assert_eq!(origin, (232.0, 472.0));
     }
 }
