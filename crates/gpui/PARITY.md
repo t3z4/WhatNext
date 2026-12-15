@@ -23149,3 +23149,28 @@ wire, recorded as debt. Still UNVERIFIED: this
 seam against a live account, a real GPU window,
 and Windows and macOS. The parity map items stand
 unchecked; this integration claims no 1:1 surface.
+
+## Single reaction failure guard after log-out
+
+The stray reaction failure was guarded twice
+behind the log-out latch, once with the failure
+reports that speak on their own and once with the
+reaction family, so one branch could never land.
+One guard now holds it, with the reaction family
+where its pending write and tally rollback stand:
+a stray reaction failure still drops whole, moves
+no chat or status tally, spends no pending write
+and announces nothing, and the same report after
+the relink settles whole. The failure reports
+test now also locks the two silent relink legs on
+their own, before the bulk reports can overwrite
+the error slot: the contact info failure releases
+the identity mark and announces nothing, and the
+own profile save failure settles the pending save
+it names. This is a cleanup with no behavior
+change, so the stray reaction and failure tests
+lock the same behavior on the base and here.
+Still UNVERIFIED: this seam against a live
+account, a real GPU window, and Windows and
+macOS. The parity map items stand unchecked;
+this lane claims no 1:1 surface.

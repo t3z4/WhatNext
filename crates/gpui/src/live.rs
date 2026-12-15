@@ -5143,10 +5143,12 @@ impl LiveBackend {
             // dispatch the boundary already released
             // need no entry here, and the pairing
             // answers below stand, the stray answer
-            // rule above.
+            // rule above. The reaction failure drops
+            // with the reaction family below, where
+            // its pending write and tally rollback
+            // stand, so one guard holds it.
             WireEvent::ClearChatFailed { .. }
             | WireEvent::DeleteChatFailed { .. }
-            | WireEvent::ReactionFailed { .. }
             | WireEvent::DeleteForMeFailed { .. }
             | WireEvent::MarkUnreadFailed { .. }
             | WireEvent::MarkReadFailed { .. }
@@ -26321,6 +26323,41 @@ mod tests {
         let relinked_chat = live.chats(ChatFilter::All, "")[0].id;
         assert_eq!(relinked_chat, ChatId(chat_id.0 + 1), "the id sequence skips nothing");
         live.drain_events();
+        // The two silent legs settle on their own
+        // first, before the bulk reports below can
+        // overwrite the error slot and hide them:
+        // the contact info failure releases the
+        // identity mark and announces nothing, and
+        // the own profile save failure settles the
+        // pending save it names.
+        live.chats.get_mut(DM).unwrap().info_asked = true;
+        live.apply_wire_event(WireEvent::ContactInfoFailed {
+            chat_jid: DM.to_owned(),
+            message: "contact info refused".to_owned(),
+        });
+        assert!(live.drain_events().is_empty(), "the relinked contact failure is silent");
+        assert!(!live.chats[DM].info_asked, "the relinked contact failure releases the mark");
+        assert_eq!(live.last_error(), Some("contact info refused"));
+        live.pending_own_profile = Some(PendingOwnProfile {
+            name: Some("Sarah Miller".to_owned()),
+            about: None,
+            about_emoji: None,
+            about_expiry_secs: None,
+            photo: None,
+        });
+        live.apply_wire_event(WireEvent::OwnProfileSaveFailed {
+            message: "profile save refused".to_owned(),
+        });
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::OwnProfileSaveSettled {
+                success: false,
+                message: Some("profile save refused".to_owned()),
+            }],
+            "the relinked profile failure settles the pending save"
+        );
+        assert!(live.pending_own_profile.is_none(), "the pending save settles once");
+        assert_eq!(live.last_error(), Some("profile save refused"));
         for report in reports() {
             live.apply_wire_event(report);
         }
