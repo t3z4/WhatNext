@@ -2438,7 +2438,11 @@ fn new_community_row<T: 'static>(
 /// child row's trailing time and badge always land inside
 /// the panel edge.
 fn overview_child_width(panel: f32, inset: f32) -> f32 {
-    (panel - CHILD_INDENT - inset).max(0.0)
+    if panel.is_finite() && inset.is_finite() {
+        (panel - CHILD_INDENT - inset).max(0.0)
+    } else {
+        0.0
+    }
 }
 
 /// See all row height in the overview (egui 36, the
@@ -5686,5 +5690,17 @@ mod tests {
         assert_eq!(nodes[1].expanded, Some(true));
         assert_eq!(nodes[2].position_in_set, Some(1));
         assert_eq!(nodes[2].size_of_set, Some(3));
+    }
+}
+
+#[cfg(test)]
+mod batch12_child_width_tests {
+    use super::*;
+
+    #[test]
+    fn stray_panel_rests_empty() {
+        assert_eq!(overview_child_width(f32::INFINITY, 16.0), 0.0);
+        assert_eq!(overview_child_width(440.0, f32::NAN), 0.0);
+        assert!(overview_child_width(440.0, 16.0) > 0.0);
     }
 }

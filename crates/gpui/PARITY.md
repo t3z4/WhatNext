@@ -25510,3 +25510,11 @@ width or gap now rest empty instead of painting
 infinite or NaN segments.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 communities child width lane
+
+Communities gap: a stray non-finite panel or inset
+now rests empty instead of painting an infinite
+child row width.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
