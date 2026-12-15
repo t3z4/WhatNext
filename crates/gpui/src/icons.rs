@@ -1703,6 +1703,16 @@ fn build_path(
     offset: (f32, f32),
     scale: f32,
 ) -> Option<gpui::Path<gpui::Pixels>> {
+    // A stray scale or offset rests unpainted instead
+    // of building a non-finite path.
+    if !scale.is_finite() || !offset.0.is_finite() || !offset.1.is_finite() {
+        return None;
+    }
+    let scale = scale.clamp(0.0, 16_384.0);
+    let offset = (
+        offset.0.clamp(-16_384.0, 16_384.0),
+        offset.1.clamp(-16_384.0, 16_384.0),
+    );
     let segs = parse_path(path.data)?;
     let mut builder = if stroke {
         // The one stroked WDS outline strokes at one grid
