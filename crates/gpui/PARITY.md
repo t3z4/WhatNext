@@ -26649,3 +26649,12 @@ painting infinite beside the repaired
 stroke radius; both rest finite now.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 media sticker cell lane
+
+Media gap: a stray pane width painted
+a negative or non-finite sticker cell
+beside the guarded emoji cell; it now
+rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
