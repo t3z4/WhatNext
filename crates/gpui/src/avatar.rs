@@ -581,6 +581,9 @@ pub fn community_composite_state(
     size: f32,
     surface: Color,
 ) -> gpui::Div {
+    // A stray seat size rests empty instead of painting
+    // a negative or non-finite composite seat.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let (side, circle, offset) = composite_geometry(size);
     let square = match bytes_paint_of(community_photo) {
         BytesPaint::Photo(bytes) => match photo_source(bytes) {
