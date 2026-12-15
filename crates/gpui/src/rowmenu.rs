@@ -321,7 +321,11 @@ pub fn mute_flyout_origin(
     flyout_height: f32,
     viewport: (f32, f32),
 ) -> (f32, f32) {
-    let clean = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+    // Huge finite reads cap beside the row menu rest
+    // instead of placing the flyout without bound.
+    let clean = |value: f32, fallback: f32| {
+        if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { fallback }
+    };
     let menu_origin = (clean(menu_origin.0, 4.0), clean(menu_origin.1, 4.0));
     let menu_width = clean(menu_width, 0.0).max(0.0);
     let flyout_height = clean(flyout_height, 0.0).max(0.0);
