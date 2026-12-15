@@ -2371,7 +2371,9 @@ impl StatusState {
             StatusAction::CycleBackground => {
                 if let Some(composer) = &mut self.composer {
                     if !composer.posting {
-                        composer.background = (composer.background + 1) % COMPOSER_BG_ARGB.len();
+                        composer.background =
+                            (composer.background % COMPOSER_BG_ARGB.len() + 1)
+                                % COMPOSER_BG_ARGB.len();
                     }
                 }
                 true
@@ -2379,7 +2381,8 @@ impl StatusState {
             StatusAction::CycleFont => {
                 if let Some(composer) = &mut self.composer {
                     if !composer.posting {
-                        composer.font = (composer.font + 1) % COMPOSER_FONTS.len();
+                        composer.font =
+                            (composer.font % COMPOSER_FONTS.len() + 1) % COMPOSER_FONTS.len();
                     }
                 }
                 true
