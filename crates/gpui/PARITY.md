@@ -25067,3 +25067,13 @@ build, test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map
 connect item stays unchecked.
+
+## Batch 8 theme lane
+
+The render scale now rests inside the offered
+range, so a stray factor cannot blow the token
+ladder past the window or shrink it to nothing.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction, and no numeric
+diff against the frozen reference stands, so the
+parity map theme item stays unchecked.

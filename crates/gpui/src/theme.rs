@@ -842,6 +842,10 @@ impl Theme {
         if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() < f32::EPSILON {
             return self;
         }
+        // The offered render scales bound the ladder: a
+        // stray factor rests at the nearest offered end
+        // instead of blowing the tokens past the window.
+        let factor = factor.clamp(0.75, 1.5);
         let radius = &mut self.radius;
         for value in [
             &mut radius.panel,
@@ -1288,5 +1292,7 @@ mod tests {
         assert_eq!(native.scaled(1.0), native);
         assert_eq!(native.scaled(f32::NAN), native);
         assert_eq!(native.scaled(0.0), native);
+        assert_eq!(native.scaled(10.0), native.scaled(1.5));
+        assert_eq!(native.scaled(0.1), native.scaled(0.75));
     }
 }
