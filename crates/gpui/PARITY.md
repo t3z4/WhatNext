@@ -27454,3 +27454,9 @@ clippy, check or capture ran.
 Huge finite or stray voice source frame rate measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 28 photo toolbar window width lane
+
+Huge finite or stray photo toolbar window width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
