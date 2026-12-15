@@ -27106,3 +27106,11 @@ non-finite beside the guarded grid;
 they now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 rich styled run lane
+
+Rich text gap: stray run measures stood
+non-finite beside the guarded cache;
+they now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
