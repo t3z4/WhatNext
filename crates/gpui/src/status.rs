@@ -1148,13 +1148,13 @@ pub fn status_run<'a>(
 /// in minutes east of UTC.
 #[must_use]
 pub fn fmt_time(unix: i64, tz_offset_minutes: i32) -> String {
-    let local = unix + i64::from(tz_offset_minutes) * 60;
+    let local = unix.saturating_add(i64::from(tz_offset_minutes).saturating_mul(60));
     let day_secs = local.rem_euclid(86_400);
     format!("{:02}:{:02}", day_secs / 3600, (day_secs % 3600) / 60)
 }
 
 fn local_day(unix: i64, tz_offset_minutes: i32) -> i64 {
-    (unix + i64::from(tz_offset_minutes) * 60).div_euclid(86_400)
+    unix.saturating_add(i64::from(tz_offset_minutes).saturating_mul(60)).div_euclid(86_400)
 }
 
 /// A status's age in the form the reference client uses:
@@ -1166,7 +1166,7 @@ fn local_day(unix: i64, tz_offset_minutes: i32) -> i64 {
 #[must_use]
 pub fn age_label(now_unix: i64, posted_at: i64, tz_offset_minutes: i32, locale: Locale) -> String {
     let time = fmt_time(posted_at, tz_offset_minutes);
-    match local_day(posted_at, tz_offset_minutes) - local_day(now_unix, tz_offset_minutes) {
+    match local_day(posted_at, tz_offset_minutes).saturating_sub(local_day(now_unix, tz_offset_minutes)) {
         0 => sf("updates.age_today", locale, "time", &time),
         -1 => sf("updates.age_yesterday", locale, "time", &time),
         _ => time,
