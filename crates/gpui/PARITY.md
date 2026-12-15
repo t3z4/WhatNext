@@ -22917,3 +22917,35 @@ seams against a live account, status posting from a
 Business linked device, which the server refuses, a real
 GPU window, and Windows and macOS. The parity map items
 stand unchecked; this round claims no 1:1 surface.
+
+## Archive persist lane: stray star edit revoke pin reports drop after log out
+
+The star, edit, revoke and message pin success
+reports settled their archive flag, body and
+reaction tally mirror or no mirror, so a stray
+report landing between log-out and the relink
+wrote the ended account's standing into the
+archive the next session seeds from, and the
+failure reports beside them announced a refusal
+no surface in the reset session could hold. The
+whole family now drops behind the logged-out
+latch, the stray label rule. The chat pin report
+needed no entry: the reset cleared the roster it
+adopts into, so it already filed and announced
+nothing, and the new test pins that leg beside
+the guarded ones. One test failed on the base at
+the archive flag assert and now locks the stray
+reports writing no archive flag, body, tally or
+chat row, announcing nothing, standing no error
+and minting no id, with the same reports settling
+whole after the relink. Lane gate once on the
+Upstash box `harmless-kitten-80329`
+(folk-upstash-50, https clone of the pushed
+branch at `b00f2a25`): fmt `-p gpui-app -- --check`
+exit 0, clippy `-p gpui-app --all-targets --
+-D warnings` exit 0, and `cargo test -p gpui-app
+--lib logged_out` 11 passed and 0 failed, the new
+test among them. Still UNVERIFIED: this seam
+against a live account, a real GPU window, and
+Windows and macOS. The parity map items stand
+unchecked; this lane claims no 1:1 surface.
