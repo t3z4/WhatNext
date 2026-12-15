@@ -25556,3 +25556,11 @@ now saturates inside the list instead of overflowing
 the index arithmetic.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 row menu page step lane
+
+Chat list gap: a page step over a huge list now
+saturates at the last row instead of overflowing the
+index arithmetic.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
