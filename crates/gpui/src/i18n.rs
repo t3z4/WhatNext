@@ -8,9 +8,9 @@
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
 //! this central catalog (1831 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (227
+//! `calls`, `channels`, `communities` and `status` (234
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 576 keys only
+//! keys resolves in both locales, plus 583 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -4047,7 +4047,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (576), with no key in two tables: a duplicate would
+        // (583), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4067,7 +4067,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2058, "1482 egui keys plus 576 GPUI-only");
+        assert_eq!(seen.len(), 2065, "1482 egui keys plus 583 GPUI-only");
     }
 
     #[test]
@@ -18368,7 +18368,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 576 GPUI-only keys have no file to lock
+        // keys; the 583 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18392,6 +18392,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x7fd2_439d_52ba_5f15, "a table value changed; see the test note");
+        assert_eq!(hash, 0xf9c7_9365_fe49_4a32, "a table value changed; see the test note");
     }
 }

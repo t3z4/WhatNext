@@ -6950,8 +6950,10 @@ mod tests {
         // Both doors bind the right button, and the
         // portrait section paints the menu it opens.
         let source = include_str!(concat!("status", ".rs"));
-        assert_eq!(source.matches("gpui::MouseButton::Right").count(), 2);
-        assert_eq!(source.matches("author_context_menu(props,").count(), 2);
+        // The patterns ride concat! so the literals in
+        // this test never count themselves.
+        assert_eq!(source.matches(concat!("gpui::MouseButton::", "Right")).count(), 2);
+        assert_eq!(source.matches(concat!("author_context_menu", "(props,")).count(), 2);
     }
 
     #[test]

@@ -12727,14 +12727,17 @@ impl Shell {
                 PrivacyCategory::Calls => self.settings_state.calls_audience = Some(audience),
             }
         }
-        if let Some(record) = self.backend.status_audience() {
-            self.settings_state.status_audience = match record.mode {
+        // The status audience folds as an option: no
+        // record observed leaves (or returns) the row
+        // unknown, never the my-contacts default, and a
+        // stale standing value never outlives its record.
+        self.settings_state.status_audience =
+            self.backend.status_audience().map(|record| match record.mode {
                 StatusAudienceMode::Contacts => settings_deep::Audience::MyContacts,
                 StatusAudienceMode::Except => settings_deep::Audience::MyContactsExcept,
                 StatusAudienceMode::ShareWith => settings_deep::Audience::OnlyShareWith,
                 StatusAudienceMode::CloseFriends => settings_deep::Audience::CloseFriends,
-            };
-        }
+            });
     }
 
     /// The privacy category one audience kind writes, or
@@ -12780,6 +12783,23 @@ impl Shell {
         audience: settings_deep::Audience,
         cx: &mut Context<Self>,
     ) {
+        // No status record observed yet: a pick here,
+        // list audiences included, would seed the picker
+        // from the contacts default and a toggle would
+        // write it over the account record, so the door
+        // stands down as unavailable, the Status panel
+        // write rule.
+        if kind == settings_deep::AudienceKind::Status
+            && self.backend.status_audience().is_none()
+        {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         if audience.needs_list() {
             // The picker caption reads the audience being
             // edited; the standing record still decides
@@ -12820,6 +12840,20 @@ impl Shell {
         index: usize,
         cx: &mut Context<Self>,
     ) {
+        // The same unobserved-record guard as the pick:
+        // toggling against an invented empty list would
+        // write that list over the account record.
+        if kind == settings_deep::AudienceKind::Status
+            && self.backend.status_audience().is_none()
+        {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         let contacts = self.backend.status_contacts();
         let Some(contact) = contacts.get(index) else {
             return;
@@ -12832,8 +12866,8 @@ impl Shell {
         }
         let result = if kind == settings_deep::AudienceKind::Status {
             let mode = match self.settings_state.status_audience {
-                settings_deep::Audience::OnlyShareWith => StatusAudienceMode::ShareWith,
-                settings_deep::Audience::CloseFriends => StatusAudienceMode::CloseFriends,
+                Some(settings_deep::Audience::OnlyShareWith) => StatusAudienceMode::ShareWith,
+                Some(settings_deep::Audience::CloseFriends) => StatusAudienceMode::CloseFriends,
                 _ => StatusAudienceMode::Except,
             };
             self.backend.set_status_privacy(mode, &list, None, None)

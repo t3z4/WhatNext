@@ -24518,8 +24518,24 @@ both surfaces, the pill reads the same line, and the
 shell refuses the write with that wording instead of
 dispatching. A standing record paints and writes
 exactly as before, and the demo record stands from
-the start. No new surface or wording beyond the
-unavailable line, in both locales. Still UNVERIFIED:
+the start. The Settings Privacy door follows the same
+rule: the deep settings status audience is optional,
+an unobserved record reads the unknown mark on the
+privacy row and stands the status page and its
+contact picker down behind the unavailable line (no
+checked my-contacts radio, empty-list count or
+cross-post switch painted from a default), and the
+shell refuses an audience pick or contact toggle
+while no record stands instead of seeding the picker
+from that default. The i18n tables recount from the
+tables themselves at 1831 central plus 234 module
+keys, 2065 in all (583 GPUI-only), value hash
+0xf9c79365fe494a32; combined with the linked devices
+lane (PR 875, eight central keys) the merged tables
+stand at 2073 keys, hash 0x4c0d9c943c04c682, which
+the second of the two lanes to merge pins. No new
+surface or wording beyond the unavailable line, in
+both locales. Still UNVERIFIED:
 this lane ran no build, test, clippy, check or
 capture by instruction, so the new tests, the
 right-click menus and unavailable line against a
