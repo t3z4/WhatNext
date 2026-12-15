@@ -29282,7 +29282,7 @@ impl Shell {
                     self.platform.drawer_open && self.open_chat.is_some(),
                 );
                 match placement {
-                    DrawerPlacement::Push { width } => (zone - width).max(0.0),
+                    DrawerPlacement::Push { width } => (zone - width).max(0.0).min(16_384.0),
                     _ => zone,
                 }
             }

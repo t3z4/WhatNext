@@ -27526,3 +27526,9 @@ clippy, check or capture ran.
 Huge finite or stray status segment paint width measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 28 shell drawer pane width lane
+
+Huge finite or stray shell drawer pane width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
