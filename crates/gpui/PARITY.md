@@ -25787,3 +25787,12 @@ instead of overflowing at their
 ceilings.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 i18n version lane
+
+Primitives gap: the i18n environment
+and per-name versions now saturate
+instead of overflowing at their
+ceilings.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
