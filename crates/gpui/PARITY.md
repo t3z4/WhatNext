@@ -25822,3 +25822,12 @@ ceilings beside the saturated id mints;
 all three now saturate.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 demo id mint lane
+
+Business gap: the demo label and
+quick reply id mints now saturate
+instead of wrapping back onto ids
+already standing.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
