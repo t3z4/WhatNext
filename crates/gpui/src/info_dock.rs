@@ -5653,7 +5653,7 @@ mod tests {
         // address and a phone number linkify in the
         // bubble as mailto and tel hrefs, which the
         // http(s) filter keeps off this tab.
-        for body in ["the http spec", "mail alex@example.co.id", "call +62 851-9651-9731"] {
+        for body in ["the http spec", "mail alex@example.co.id", "call +44 20 7946 0958"] {
             assert!(!MediaTab::Links.includes(&case(MessageKind::Text, body)), "{body}");
         }
         // Deleted content stands on no tab and view-once
