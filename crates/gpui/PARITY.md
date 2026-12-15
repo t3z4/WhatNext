@@ -25176,3 +25176,13 @@ swept nothing where a shrinking gap keeps
 each segment paintable. Still UNVERIFIED: no
 build, test, clippy, check or capture ran by
 instruction.
+
+## Batch 9 primitives lane
+
+The spinner arc now rests empty on a stray
+size or start angle instead of painting NaN
+points. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction,
+and no numeric diff against the frozen
+reference stands, so the parity map
+primitives item stays unchecked.
