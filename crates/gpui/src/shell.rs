@@ -33648,7 +33648,7 @@ fn panel_paint_width(width: Option<f32>, mode: LayoutMode, window_width: f32) ->
         },
     };
     if width.is_finite() {
-        width.max(0.0)
+        width.clamp(0.0, 16_384.0)
     } else {
         0.0
     }
