@@ -26255,3 +26255,12 @@ raw beside the saturated pointer
 offset; both now saturate.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 fit stage lane
+
+Calls gap: an infinite available box
+scaled the stage to infinite geometry
+beside the finite frame guard; the
+available box now rests finite too.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
