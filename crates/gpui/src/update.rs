@@ -26,7 +26,10 @@
 //! platform" stay distinguishable in the UI state instead of
 //! collapsing into one another. Nothing here ever reports an
 //! update installed before the swap (or the installer staging)
-//! has actually happened.
+//! has actually happened, a refused staging leaves no
+//! unverified download behind in the updates folder, and a
+//! previously verified staged file keeps its name until its
+//! replacement has passed verification.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -389,6 +392,32 @@ fn fetch_small_text(
     String::from_utf8(bytes).map_err(|_| read_failure)
 }
 
+/// Creates the `.part` file a download streams into, fresh:
+/// any entry already standing at the path (a crashed
+/// download's remainder, or a planted symlink) is removed
+/// first and the file is then created exclusively, so the
+/// download can never be written through a symlink onto
+/// some other file, and the owner-only mode below never
+/// lands on a symlink's target. The staged binary stays
+/// owner-only on Unix while it waits for its checksum
+/// verdict (the swap sets the executable bit on the
+/// installed copy itself).
+fn create_part_file(part_path: &Path) -> std::io::Result<std::fs::File> {
+    match std::fs::symlink_metadata(part_path) {
+        Ok(_) => std::fs::remove_file(part_path)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(part_path)
+}
+
 /// Streams the binary asset to `part_path`, enforcing the
 /// size the release declared for it: the copy aborts the
 /// moment more bytes arrive than declared, and afterwards
@@ -404,20 +433,12 @@ fn download_asset(
         return Err(size_unknown_failure());
     }
     let mut resp = agent.get(&asset.url).call().map_err(|e| network_failure(&e))?;
-    let mut file = std::fs::File::create(part_path).map_err(|_| {
+    let mut file = create_part_file(part_path).map_err(|_| {
         UpdateFailure::new(
             UpdateErrorKind::Io,
             "The download could not be saved, so nothing was changed.",
         )
     })?;
-    // The staged binary is owner-only on Unix while it waits
-    // for its checksum verdict (the swap sets the executable
-    // bit on the installed copy itself).
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
-    }
     let mut reader = resp.body_mut().as_reader();
     let mut buf = [0u8; 64 * 1024];
     let mut received: u64 = 0;
@@ -455,26 +476,156 @@ fn download_asset(
     Ok(())
 }
 
-/// Verifies a staged download against its expected hash and
-/// stages it. A mismatch deletes the staged file and keeps
-/// its own typed kind (possible tampering), distinct from a
-/// read failure (broken local file). Only a verified file
-/// reaches [`stage_verified`], so nothing unverified ever
-/// touches the running binary.
+/// The sibling a previously verified staged file is moved
+/// aside to while its verified replacement takes the staged
+/// name (`whatnext-Setup.exe` becomes
+/// `whatnext-Setup.exe.prev`).
+fn prev_path_for(staged_path: &Path) -> PathBuf {
+    let mut name = staged_path
+        .file_name()
+        .map_or_else(|| "whatnext".to_owned(), |n| n.to_string_lossy().into_owned());
+    name.push_str(".prev");
+    staged_path.with_file_name(name)
+}
+
+/// Removes a staging entry: a file, a symlink, or an empty
+/// directory. A directory with anything in it is refused
+/// by `remove_dir` itself: the updates folder staging
+/// names hold files, and a populated directory standing at
+/// one is a corrupt or planted state, never a tree to
+/// delete.
+fn remove_staging_entry(path: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path)?.file_type().is_dir() {
+        std::fs::remove_dir(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
+/// True when a real directory with anything in it stands
+/// at `path`, the state [`promote_verified`] refuses
+/// before moving anything.
+fn is_populated_dir(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    if !meta.file_type().is_dir() {
+        return false;
+    }
+    match std::fs::read_dir(path) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(_) => true,
+    }
+}
+
+/// The refusal for a verified download that could not take
+/// the staged name.
+fn promote_failure() -> UpdateFailure {
+    UpdateFailure::new(
+        UpdateErrorKind::Io,
+        "The download could not be saved, so nothing was changed.",
+    )
+}
+
+/// Moves a verified `.part` file onto the staged name,
+/// replacing a previously verified file already standing
+/// there. No rename here ever lands on an existing entry,
+/// which Windows refuses: the old staged file is first
+/// renamed aside to its `.prev` sibling (a stale `.prev`
+/// from an interrupted promote is removed before that), the
+/// part file is renamed onto the now-free staged name, and
+/// the set-aside copy is removed. When the part rename
+/// fails, the set-aside copy is renamed back, so the old
+/// verified file stands again and the part remainder is
+/// deleted with the refusal. A staged name with nothing
+/// standing at it (the first download, or a crash between
+/// the two renames of an earlier promote) takes the part
+/// file directly, and a `.prev` left by that crash is
+/// cleaned up after, or restored if the part rename fails.
+fn promote_verified(part_path: &Path, staged_path: &Path) -> Result<(), UpdateFailure> {
+    if part_path == staged_path {
+        return Ok(());
+    }
+    let prev_path = prev_path_for(staged_path);
+    if is_populated_dir(staged_path) || is_populated_dir(&prev_path) {
+        let _ = std::fs::remove_file(part_path);
+        return Err(promote_failure());
+    }
+    let had_staged = match std::fs::symlink_metadata(staged_path) {
+        Ok(_) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => {
+            let _ = std::fs::remove_file(part_path);
+            return Err(promote_failure());
+        }
+    };
+    if had_staged {
+        // Free the .prev name, then move the old verified
+        // file aside. Either failure leaves it standing at
+        // the staged name, untouched.
+        let cleared = match std::fs::symlink_metadata(&prev_path) {
+            Ok(_) => remove_staging_entry(&prev_path).is_ok(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(_) => false,
+        };
+        if !cleared || std::fs::rename(staged_path, &prev_path).is_err() {
+            let _ = std::fs::remove_file(part_path);
+            return Err(promote_failure());
+        }
+    }
+    if std::fs::rename(part_path, staged_path).is_err() {
+        // Put the old verified file back where it stood,
+        // only onto a still-free staged name (a no-op when
+        // there was no old file), and delete the part
+        // remainder with the refusal.
+        if matches!(
+            std::fs::symlink_metadata(staged_path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        ) {
+            let _ = std::fs::rename(&prev_path, staged_path);
+        }
+        let _ = std::fs::remove_file(part_path);
+        return Err(promote_failure());
+    }
+    let _ = remove_staging_entry(&prev_path);
+    Ok(())
+}
+
+/// Verifies a downloaded `.part` file against its expected
+/// hash, promotes it onto the staged name, and stages it.
+/// The verdict comes before the promote, so a previously
+/// verified file at the staged name is never replaced by
+/// an unverified download: a mismatch deletes the part
+/// file and keeps its own typed kind (possible tampering),
+/// distinct from a read failure (broken local file), and
+/// the part file is deleted on either refusal while the
+/// old staged file stands. Only a verified file reaches
+/// [`stage_verified`], so nothing unverified ever touches
+/// the running binary.
 fn verify_and_stage(
     asset_name: &str,
+    part_path: PathBuf,
     staged_path: PathBuf,
     expected: &str,
     target: PathBuf,
 ) -> Result<PathBuf, UpdateFailure> {
-    let actual = core::update::sha256_file(&staged_path).map_err(failure_from)?;
+    let actual = match core::update::sha256_file(&part_path) {
+        Ok(actual) => actual,
+        Err(e) => {
+            // Unverified either way: a part file that
+            // cannot even be read for its verdict is
+            // deleted like a mismatched one, never left
+            // standing in the updates folder.
+            let _ = std::fs::remove_file(&part_path);
+            return Err(failure_from(e));
+        }
+    };
     if actual != expected {
-        let _ = std::fs::remove_file(&staged_path);
+        let _ = std::fs::remove_file(&part_path);
         return Err(failure_from(UpdateError::ChecksumMismatch {
             expected: expected.to_owned(),
             actual,
         }));
     }
+    promote_verified(&part_path, &staged_path)?;
     stage_verified(asset_name, staged_path, target, |target, staged| {
         core::update::swap_binary(target, staged).map_err(|e| match e {
             UpdateError::Io(_) => UpdateFailure::new(
@@ -569,15 +720,11 @@ pub fn download_verify_stage(
         let _ = std::fs::remove_file(&part_path);
         return Err(e);
     }
-    std::fs::rename(&part_path, &staged_path).map_err(|_| {
-        UpdateFailure::new(
-            UpdateErrorKind::Io,
-            "The download could not be saved, so nothing was changed.",
-        )
-    })?;
-    // 3. Verify before anything near the running binary
-    // happens, then stage (see verify_and_stage).
-    verify_and_stage(&plan.asset.name, staged_path, &expected, target)
+    // 3. Verify the part file before it takes the staged
+    // name, so a previously verified staged file stands
+    // until its replacement has verified, then promote and
+    // stage (see verify_and_stage).
+    verify_and_stage(&plan.asset.name, part_path, staged_path, &expected, target)
 }
 
 /// The download worker, panic-guarded like the check; the
@@ -685,11 +832,13 @@ mod tests {
         let dir = temp_dir("swap");
         let target = dir.join("whatnext");
         std::fs::write(&target, b"old binary").expect("target");
+        let part = dir.join("whatnext-linux-x86_64.part");
+        std::fs::write(&part, b"new binary").expect("part");
         let staged = dir.join("whatnext-linux-x86_64");
-        std::fs::write(&staged, b"new binary").expect("staged");
         let expected = core::update::sha256_hex(b"new binary");
-        let launched = verify_and_stage("whatnext-linux-x86_64", staged, &expected, target.clone())
-            .expect("verified swap");
+        let launched =
+            verify_and_stage("whatnext-linux-x86_64", part, staged, &expected, target.clone())
+                .expect("verified swap");
         assert_eq!(launched, target);
         assert_eq!(std::fs::read(&target).expect("read"), b"new binary");
         assert_eq!(
@@ -700,37 +849,150 @@ mod tests {
     }
 
     #[test]
-    fn checksum_mismatch_deletes_the_staged_file_and_touches_nothing() {
+    fn checksum_mismatch_deletes_the_part_and_keeps_the_old_staged_file() {
         let dir = temp_dir("mismatch");
         let target = dir.join("whatnext");
         std::fs::write(&target, b"old binary").expect("target");
+        // A previously verified download still standing at
+        // the staged name: the unverified replacement must
+        // not take its place before the verdict.
         let staged = dir.join("whatnext-linux-x86_64");
-        std::fs::write(&staged, b"tampered").expect("staged");
+        std::fs::write(&staged, b"old verified download").expect("staged");
+        let part = dir.join("whatnext-linux-x86_64.part");
+        std::fs::write(&part, b"tampered").expect("part");
         let err = verify_and_stage(
             "whatnext-linux-x86_64",
+            part.clone(),
             staged.clone(),
             &core::update::sha256_hex(b"the real release"),
             target.clone(),
         )
         .expect_err("mismatch refused");
         assert_eq!(err.kind, UpdateErrorKind::Checksum);
-        assert!(!staged.exists(), "mismatched download is deleted");
+        assert!(!part.exists(), "mismatched download is deleted");
+        assert_eq!(
+            std::fs::read(&staged).expect("staged read"),
+            b"old verified download",
+            "the old verified staged file stands"
+        );
+        assert_eq!(std::fs::read(&target).expect("read"), b"old binary");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn part_file_creation_never_writes_through_a_planted_symlink() {
+        let dir = temp_dir("part-symlink");
+        let victim = dir.join("victim");
+        std::fs::write(&victim, b"keep me").expect("victim");
+        let part = dir.join("download-part");
+        std::os::unix::fs::symlink(&victim, &part).expect("planted symlink");
+        let mut file = create_part_file(&part).expect("part file");
+        file.write_all(b"new binary").expect("write part");
+        drop(file);
+        assert_eq!(std::fs::read(&victim).expect("victim read"), b"keep me");
+        assert!(!part.is_symlink(), "the part path is a fresh file, not the symlink");
+        assert_eq!(std::fs::read(&part).expect("part read"), b"new binary");
+        // A crashed download's remainder is replaced, not
+        // appended to or refused.
+        let mut file = create_part_file(&part).expect("part file again");
+        file.write_all(b"retry").expect("write retry");
+        drop(file);
+        assert_eq!(std::fs::read(&part).expect("part reread"), b"retry");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_part_symlink_is_deleted_and_the_old_staged_file_stands() {
+        // The evidence here is a part path that cannot be
+        // opened at all (a symlink to a missing file), not
+        // a permission refusal.
+        let dir = temp_dir("dangling-part");
+        let target = dir.join("whatnext");
+        std::fs::write(&target, b"old binary").expect("target");
+        let staged = dir.join("whatnext-linux-x86_64");
+        std::fs::write(&staged, b"old verified download").expect("staged");
+        let part = dir.join("whatnext-linux-x86_64.part");
+        std::os::unix::fs::symlink(dir.join("missing"), &part).expect("dangling part");
+        let err = verify_and_stage(
+            "whatnext-linux-x86_64",
+            part.clone(),
+            staged.clone(),
+            &core::update::sha256_hex(b"the real release"),
+            target.clone(),
+        )
+        .expect_err("dangling part refused");
+        assert_eq!(err.kind, UpdateErrorKind::Io);
+        assert!(
+            std::fs::symlink_metadata(&part).is_err(),
+            "the unverified part entry is deleted"
+        );
+        assert_eq!(
+            std::fs::read(&staged).expect("staged read"),
+            b"old verified download",
+            "the old verified staged file stands"
+        );
         assert_eq!(std::fs::read(&target).expect("read"), b"old binary");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn installer_is_staged_never_swapped() {
+    fn a_failed_promote_restores_the_old_staged_file() {
+        // A missing part file stands in for the part rename
+        // failing after the old staged file was moved aside.
+        let dir = temp_dir("promote-restore");
+        let staged = dir.join("whatnext-Setup.exe");
+        std::fs::write(&staged, b"old verified installer").expect("staged");
+        let part = dir.join("whatnext-Setup.exe.part");
+        let err = promote_verified(&part, &staged).expect_err("promote refused");
+        assert_eq!(err.kind, UpdateErrorKind::Io);
+        assert_eq!(
+            std::fs::read(&staged).expect("staged read"),
+            b"old verified installer",
+            "the old verified staged file is back at its name"
+        );
+        assert!(
+            std::fs::symlink_metadata(prev_path_for(&staged)).is_err(),
+            "no set-aside copy is left behind"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn installer_replaces_a_staged_installer_and_is_never_swapped() {
         let dir = temp_dir("installer");
         let target = dir.join("whatnext.exe");
         std::fs::write(&target, b"running app").expect("target");
+        // The retry state: a previously verified installer
+        // already standing at the staged name, plus a stale
+        // set-aside copy from an interrupted promote. The
+        // verified replacement takes the name without any
+        // rename landing on an existing entry.
         let staged = dir.join("whatnext-Setup.exe");
-        std::fs::write(&staged, b"installer bytes").expect("staged");
+        std::fs::write(&staged, b"old verified installer").expect("staged");
+        std::fs::write(prev_path_for(&staged), b"stale set-aside copy").expect("prev");
+        let part = dir.join("whatnext-Setup.exe.part");
+        std::fs::write(&part, b"installer bytes").expect("part");
         let expected = core::update::sha256_hex(b"installer bytes");
-        let launched =
-            verify_and_stage("whatnext-Setup.exe", staged.clone(), &expected, target.clone())
-                .expect("installer staged");
+        let launched = verify_and_stage(
+            "whatnext-Setup.exe",
+            part,
+            staged.clone(),
+            &expected,
+            target.clone(),
+        )
+        .expect("installer staged");
         assert_eq!(launched, staged);
+        assert_eq!(
+            std::fs::read(&staged).expect("staged read"),
+            b"installer bytes",
+            "the verified replacement stands at the staged name"
+        );
+        assert!(
+            std::fs::symlink_metadata(prev_path_for(&staged)).is_err(),
+            "the set-aside copy is cleaned up"
+        );
         assert_eq!(std::fs::read(&target).expect("read"), b"running app");
         assert!(target_is_installer(Some(&launched)));
         assert!(!target_is_installer(Some(&target)));

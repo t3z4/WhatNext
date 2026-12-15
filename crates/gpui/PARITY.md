@@ -23748,3 +23748,73 @@ UNVERIFIED: the catalog against a same framing native
 capture, a live catalog account, a real GPU window, and
 Windows and macOS. The parity map business item stands
 unchecked; this lane claims no 1:1 surface.
+## Update staging refusal lane
+
+Audit over base `f97b6196`: the update worker already
+refused unverifiable releases typed and deleted a
+checksum-mismatched download, but two staging refusals
+left an unverified file standing in the updates folder
+while their wording said nothing was changed, and the
+`.part` file was created with a truncating open that
+follows a planted symlink, so a download could be
+written through it onto another file and the owner-only
+mode landed on that file too. The part file now stands
+fresh: any entry already at the path is removed and the
+file is created exclusively with its owner-only mode on
+Unix, a staged file that cannot be read for its
+checksum verdict is deleted like a mismatched one, and
+a failed rename into the staged name deletes the part
+remainder with the refusal. A verified staged installer
+and a verified binary whose swap failed still stand for
+their retry and manual recovery. Two new Unix tests lock
+the planted-symlink part creation beside the crashed
+remainder replacement, and the unreadable staged
+deletion beside the untouched running binary. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED: this
+lane ran no build, test, clippy, check or capture by
+instruction, so the new tests and the staging paths
+against a real release download, a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+items stand unchecked; this lane claims no 1:1 surface.
+
+## Update staging rename lane
+
+Audit over base `761b597d`, correcting the lane above:
+its rename wording overstated the staging. The part file
+was renamed onto the staged name before the checksum
+verdict, so with a previously verified file already
+standing there, Windows refused that rename on every
+retry and Unix replaced the old verified file with the
+unverified download, which a checksum mismatch then
+deleted. The verdict now comes first, on the `.part`
+file: a mismatch, or a part path that cannot be opened
+for its verdict, deletes only the part file and the old
+staged file stands. Only a verified part file is
+promoted, and no rename in the promote lands on an
+existing entry: a stale `.prev` sibling is removed, the
+old staged file is renamed aside to `.prev`, the part
+file takes the freed staged name, and the set-aside copy
+is removed; a failed part rename puts the set-aside copy
+back onto the still-free staged name and deletes the
+part remainder. A populated directory at the staged or
+`.prev` name is refused before anything moves, never
+deleted as a tree. The earlier test claim also stands
+corrected: the deletion evidence is a dangling part
+symlink that cannot be opened, not a permission
+refusal, and the test is named for that. Tests lock the
+installer replacement over a standing verified
+`whatnext-Setup.exe` with a stale `.prev` beside it, the
+mismatch and dangling-part refusals keeping the old
+staged file, and the promote restore with a missing
+part file standing in for the failed rename. The app
+display name stays WhatNext and the asset name stays
+lowercase `whatnext-Setup.exe`. No new UI wording, the
+promote refusal reuses the existing download-save
+sentence, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or capture
+by instruction, so the tests, the promote sequence
+against a real release download, a real GPU window, and
+Windows and macOS all stand unproven; the Windows
+safety rests on the rename sequence never targeting an
+existing entry, not on a Windows run. The parity map
+items stand unchecked; this lane claims no 1:1 surface.
