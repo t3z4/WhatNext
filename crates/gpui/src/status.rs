@@ -1302,6 +1302,7 @@ pub fn segment_geometry(stage_w: f32, run_len: usize) -> (f32, f32) {
     if run_len == 0 || !stage_w.is_finite() || stage_w <= 0.0 {
         return (0.0, 0.0);
     }
+    let stage_w = stage_w.min(16_384.0);
     if run_len == 1 {
         return (stage_w, SEGMENT_GAP);
     }
