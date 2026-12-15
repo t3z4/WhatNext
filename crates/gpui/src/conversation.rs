@@ -2447,9 +2447,15 @@ fn header<T: 'static>(
                                 }),
                         )
                         .child(
+                            // The presence line never wraps:
+                            // a long participant list
+                            // ellipsizes on this one line,
+                            // the native header.
                             div()
+                                .min_w(px(0.0))
                                 .overflow_hidden()
                                 .truncate()
+                                .whitespace_nowrap()
                                 .text_color(presence_color.gpui())
                                 .text_size(px(PRESENCE_SIZE))
                                 .line_height(px(theme.type_scale.leading_caption))
@@ -6697,6 +6703,30 @@ mod tests {
         assert!(
             compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
             "the title seat carries the one-line ellipsis pattern whole"
+        );
+    }
+
+    #[test]
+    fn header_presence_ellipsizes_on_one_line() {
+        // A long presence line never wraps to a second
+        // line in the header: the presence seat carries
+        // the one-line ellipsis pattern whole.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let header = source
+            .split("fn header<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn avatar(").next())
+            .expect("the conversation header stands in this file");
+        let nowrap_at =
+            header.rfind(".whitespace_nowrap()").expect("the presence line never wraps");
+        let presence_at = header.find(".child(presence),").expect("the presence text stands");
+        assert!(nowrap_at < presence_at, "nowrap stands on the presence seat");
+        let compact: String = header.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(
+                ".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap().text_color(presence_color.gpui())"
+            ),
+            "the presence seat carries the one-line ellipsis pattern whole"
         );
     }
 
