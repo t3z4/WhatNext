@@ -6850,6 +6850,9 @@ pub fn disc_gap(available: f32, count: usize) -> f32 {
     if count < 2 {
         return 0.0;
     }
+    if !available.is_finite() {
+        return 12.0;
+    }
     let n = count as f32;
     ((available - n * DISC) / (n - 1.0)).clamp(12.0, 32.0)
 }
@@ -7718,6 +7721,8 @@ mod tests {
         // the cap; in 260 points the spread is exact.
         assert_eq!(disc_gap(260.0, 4), 12.0);
         assert!((disc_gap(290.0, 4) - 22.0).abs() < f32::EPSILON);
+        assert_eq!(disc_gap(f32::NAN, 4), 12.0);
+        assert_eq!(disc_gap(f32::INFINITY, 4), 12.0);
         assert!(REACTION_DISC < REACTION_SEAT, "the seat keeps the hit floor");
     }
 

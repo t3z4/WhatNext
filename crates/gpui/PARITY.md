@@ -25096,3 +25096,13 @@ still trusting a stray size where the connect
 bars now rest empty. It rests empty the same way.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction.
+
+## Batch 9 calls lane
+
+The call control disc gap now rests at its
+floor on a stray non-finite stage width instead
+of painting NaN spacing. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map
+calls item stays unchecked.
