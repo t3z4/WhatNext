@@ -25796,3 +25796,11 @@ instead of overflowing at their
 ceilings.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 desktop sequence lane
+
+Platform gap: the desktop host probe
+sequence now saturates instead of
+overflowing at its ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

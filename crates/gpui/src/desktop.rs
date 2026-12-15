@@ -624,7 +624,7 @@ fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
         });
         let mut seq = 0_u64;
         while !stop.load(Ordering::Relaxed) {
-            seq += 1;
+            seq = seq.saturating_add(1);
             if ask_tx.send(seq).is_err() {
                 return;
             }
