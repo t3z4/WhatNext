@@ -26264,3 +26264,12 @@ beside the finite frame guard; the
 available box now rests finite too.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 viewer stage lane
+
+Media gap: an infinite viewer width
+staged an infinite photo measure
+above its floor; a non-finite width
+now rests at the floor.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

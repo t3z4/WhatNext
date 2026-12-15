@@ -5534,6 +5534,9 @@ fn viewer_overflow_menu<T: 'static>(
 /// placeholder and the contain image share this measure, so
 /// centering holds with or without pixels.
 fn viewer_stage_size(width: f32) -> (f32, f32) {
+    // A stray non-finite width rests at the
+    // floor instead of staging infinite.
+    let width = if width.is_finite() { width } else { 0.0 };
     let stage_w = (width * 0.86).max(240.0);
     let stage_h = (stage_w * 0.72).max(200.0);
     (stage_w, stage_h)
