@@ -26153,3 +26153,12 @@ instead of overflowing into the past
 and unmuting at once.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 status lifetime lane
+
+Status gap: the 24 hour lifetime
+horizon subtracted raw from the clock
+reading; it now saturates instead of
+underflowing on an extreme reading.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

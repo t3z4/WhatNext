@@ -726,7 +726,7 @@ impl StatusItem {
     /// has left, the egui prune's rule.
     #[must_use]
     pub const fn is_live(&self, now_unix: i64) -> bool {
-        self.posted_at > now_unix - LIFETIME_SECS
+        self.posted_at > now_unix.saturating_sub(LIFETIME_SECS)
     }
 
     /// One-line preview: the text, the caption, or the
