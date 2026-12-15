@@ -1155,12 +1155,16 @@ impl CommunitiesState {
     }
 
     /// Whether the join dialog's primary button answers:
-    /// it paints only against a live session, and rests
-    /// while the typed link's preview check or the join
-    /// send is in flight, the egui dialog's rule.
+    /// it paints only against a live session, rests with
+    /// no link typed (the subgroup form's empty-name
+    /// rule), and rests while the typed link's preview
+    /// check or the join send is in flight.
     #[must_use]
     pub fn join_primary_enabled(&self, live_mode: bool) -> bool {
-        live_mode && !self.join_pending && !self.join_preview_pending()
+        live_mode
+            && !self.join_link.trim().is_empty()
+            && !self.join_pending
+            && !self.join_preview_pending()
     }
 
     /// The caller fetched an invite preview. Only the
@@ -1199,6 +1203,9 @@ impl CommunitiesState {
     /// draft clears, the egui order. The joined group
     /// arrives as a chat upsert from the caller.
     pub fn note_join_settled(&mut self) {
+        if !self.join_pending {
+            return;
+        }
         self.join_pending = false;
         self.join_link.clear();
         self.join_preview = None;
@@ -1210,6 +1217,9 @@ impl CommunitiesState {
     /// The join send failed; the preview stands so the
     /// user can retry the same step.
     pub fn note_join_failed(&mut self, message: String) {
+        if !self.join_pending {
+            return;
+        }
         self.join_pending = false;
         self.join_error = Some(message);
     }
@@ -1217,6 +1227,9 @@ impl CommunitiesState {
     /// The create settled: back to the overview with a
     /// clean draft.
     pub fn note_create_settled(&mut self) {
+        if !self.create_pending {
+            return;
+        }
         self.create_pending = false;
         self.create_name.clear();
         self.create_description.clear();
@@ -1227,6 +1240,9 @@ impl CommunitiesState {
 
     /// The create failed; the draft stands for a retry.
     pub fn note_create_failed(&mut self, message: String) {
+        if !self.create_pending {
+            return;
+        }
         self.create_pending = false;
         self.create_error = Some(message);
     }
@@ -1305,6 +1321,13 @@ impl CommunitiesState {
                 true
             }
             A::CloseSheet => {
+                if self.sheet == Sheet::JoinLink && self.join_pending {
+                    // A join in flight holds its dialog,
+                    // the create page's pending rule: the
+                    // settlement closes it or fails in
+                    // place, never under a reopened draft.
+                    return true;
+                }
                 if self.sheet == Sheet::JoinLink {
                     // Closing the join dialog drops its
                     // error, preview and outstanding check,
@@ -1325,10 +1348,16 @@ impl CommunitiesState {
                 {
                     return true;
                 }
+                if self.join_pending && field == Field::JoinLink {
+                    return true;
+                }
                 self.focused = Some(field);
                 true
             }
             A::ClearJoinLink => {
+                if self.join_pending {
+                    return true;
+                }
                 self.join_link.clear();
                 self.join_preview = None;
                 self.join_error = None;
@@ -1396,12 +1425,12 @@ impl CommunitiesState {
                 false
             }
             A::SubmitJoinLink => {
+                if self.join_pending {
+                    return true;
+                }
                 let link = self.join_link.trim().to_owned();
                 if link.is_empty() {
                     self.join_error = Some("groups.join_empty".to_owned());
-                    return true;
-                }
-                if self.join_pending {
                     return true;
                 }
                 if !self.join_preview_showing() {
@@ -1589,7 +1618,14 @@ fn pill_button<T: 'static>(
         .gap(px(theme.spacing.s2))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(label);
+        .child(
+            div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .child(label),
+        );
     let button = if !enabled {
         button.bg(colors.bg_search.gpui()).text_color(colors.text_faint.gpui())
     } else if primary && danger {
@@ -1659,7 +1695,7 @@ fn section_label(theme: Theme, label: String) -> Div {
 /// at caption size. A stored locale key resolves here
 /// so a locale switch rewords it; a backend message
 /// paints verbatim.
-fn error_line(theme: Theme, locale: Locale, error: &str) -> Div {
+fn error_line(theme: Theme, locale: Locale, id: &'static str, error: &str) -> Stateful<Div> {
     let text = if error.starts_with("community.")
         || error.starts_with("groups.")
         || error.starts_with("communities.")
@@ -1668,12 +1704,17 @@ fn error_line(theme: Theme, locale: Locale, error: &str) -> Div {
     } else {
         error.to_owned()
     };
-    div()
-        .pt(px(theme.spacing.s2))
-        .text_size(px(theme.type_scale.caption))
-        .line_height(px(theme.type_scale.leading_caption))
-        .text_color(theme.colors.danger.gpui())
-        .child(text)
+    let node = a11y::alert(text.clone());
+    node.apply(
+        div()
+            .id(id)
+            .pt(px(theme.spacing.s2))
+            .min_w(px(0.0))
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_color(theme.colors.danger.gpui())
+            .child(text),
+    )
 }
 
 /// Loading rows: neutral bars at row rhythm, never the
@@ -1714,8 +1755,12 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
 /// A labeled text field row: caption label over the
 /// field, the caller's value or the field's own
 /// placeholder in the search rung, never the label
-/// repeated inside. Editing is the caller's text field;
-/// the row asks for focus.
+/// repeated inside. A single-line value ellipsizes
+/// inside the field instead of widening or wrapping
+/// the form; a multiline value wraps. A disabled field
+/// (its submit is in flight) rests: no focus ask, no
+/// clear control, and the a11y node says so. Editing
+/// is the caller's text field; the row asks for focus.
 #[allow(clippy::too_many_arguments)]
 fn text_field<T: 'static>(
     theme: Theme,
@@ -1725,6 +1770,7 @@ fn text_field<T: 'static>(
     placeholder: &str,
     value: &str,
     multiline: bool,
+    enabled: bool,
     field: Field,
     focused: Option<Field>,
     weak: &gpui::WeakEntity<T>,
@@ -1736,7 +1782,8 @@ fn text_field<T: 'static>(
         a11y::multiline_input(label.clone(), value.to_owned(), placeholder.to_owned())
     } else {
         a11y::text_input(label.clone(), value.to_owned(), placeholder.to_owned())
-    };
+    }
+    .with_disabled(!enabled);
     let mut row = div()
         .id(id)
         .min_h(px(if multiline { 76.0 } else { theme.layout.search_pill }))
@@ -1748,24 +1795,36 @@ fn text_field<T: 'static>(
         .rounded(px(theme.radius.small))
         .bg(colors.bg_search.gpui())
         .border_1()
-        .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
-        .cursor_pointer()
-        .child(
-            div()
+        .border_color(
+            if enabled && focused == Some(field) { colors.accent } else { colors.bg_search }
+                .gpui(),
+        )
+        .child({
+            let mut painted = div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
-                .child(if empty { placeholder.to_owned() } else { value.to_owned() }),
-        )
-        .on_click(crate::r#virtual::dispatch(
+                .text_color(
+                    if empty || !enabled { colors.text_secondary } else { colors.text_primary }
+                        .gpui(),
+                )
+                .child(if empty { placeholder.to_owned() } else { value.to_owned() });
+            if !multiline {
+                painted = painted.truncate().whitespace_nowrap();
+            }
+            painted
+        });
+    if enabled {
+        row = row.cursor_pointer().on_click(crate::r#virtual::dispatch(
             weak,
             on_action,
             CommunitiesAction::FocusField(field),
             false,
         ));
-    if field == Field::JoinLink && !empty {
+    }
+    if field == Field::JoinLink && !empty && enabled {
         let clear_node = a11y::button(s("search.clear", locale).to_owned());
         let clear = div()
             .id((id, 1usize))
@@ -1792,6 +1851,10 @@ fn text_field<T: 'static>(
         .gap(px(theme.spacing.s1_5))
         .child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(label),
@@ -3223,6 +3286,7 @@ fn home_item<T: 'static>(
                 "",
                 name,
                 false,
+                !pending,
                 Field::SubgroupName,
                 *focused,
                 weak,
@@ -3328,11 +3392,45 @@ fn home_body<T: 'static>(
 // Create page
 // ----------------------------------------------------------------
 
+/// An in-flight form's status line: the operation in
+/// its own catalog words, ellipsized, announced as a
+/// status. The honest in-place signal while a submit
+/// runs, never a toast claiming an outcome early.
+fn pending_line(theme: Theme, id: &'static str, text: String) -> Stateful<Div> {
+    let node = a11y::status(text.clone());
+    node.apply(
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .child(icons::element(
+                Icon::Update,
+                icons::SIZE_ROW,
+                theme.colors.text_secondary,
+                false,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .child(text),
+            ),
+    )
+}
+
 /// The New community page: photo step, name,
 /// description, the two native notes, Cancel and Create
 /// community. The photo step paints only with a backend
 /// behind it, the egui rule; in the demo the form stands
-/// without it.
+/// without it. Create rests until a name stands and
+/// while a create is in flight, whose status line
+/// stands in place of any outcome claim.
 fn create_body<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
@@ -3378,6 +3476,10 @@ fn create_body<T: 'static>(
             .child(disc)
             .child(
                 div()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.accent.gpui())
                     .child(label),
@@ -3398,6 +3500,7 @@ fn create_body<T: 'static>(
             "",
             &state.create_name,
             false,
+            !state.create_pending,
             Field::CreateName,
             state.focused,
             &cx.entity().downgrade(),
@@ -3411,6 +3514,7 @@ fn create_body<T: 'static>(
             "",
             &state.create_description,
             true,
+            !state.create_pending,
             Field::CreateDescription,
             state.focused,
             &cx.entity().downgrade(),
@@ -3429,6 +3533,7 @@ fn create_body<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .text_size(px(theme.type_scale.caption))
                         .line_height(px(theme.type_scale.leading_caption))
                         .text_color(colors.text_secondary.gpui())
@@ -3437,7 +3542,14 @@ fn create_body<T: 'static>(
         );
     }
     if let Some(error) = &state.create_error {
-        body = body.child(error_line(theme, locale, error));
+        body = body.child(error_line(theme, locale, "communities-create-error", error));
+    }
+    if state.create_pending {
+        body = body.child(pending_line(
+            theme,
+            "communities-create-pending",
+            sf("community.creating", locale, "name", state.create_name.trim()),
+        ));
     }
     body.child(
         div()
@@ -3460,7 +3572,7 @@ fn create_body<T: 'static>(
                 theme,
                 "communities-create-submit",
                 s("community.create", locale).to_owned(),
-                !state.create_pending,
+                !state.create_pending && state.create_draft().is_some(),
                 true,
                 false,
                 CommunitiesAction::SubmitCreate,
@@ -3510,8 +3622,10 @@ fn sheet<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.dialog_title))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.text_primary.gpui())
@@ -3588,7 +3702,12 @@ fn menu_row<T: 'static>(
 
 /// The invite preview card: photo or tile, name, member
 /// count, description and creator, in that order. It
-/// paints only for the exact link typed.
+/// paints only for the exact link typed. The name and
+/// creator ellipsize on one line and the description
+/// collapses with an ellipsis at the home description's
+/// cap, so a long invite never widens or floods the
+/// dialog; a blank title or creator paints no line at
+/// all rather than an invented name.
 fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
@@ -3604,7 +3723,11 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
             44.0,
         )
     };
+    let title = preview.title.trim();
     let mut card = div()
+        .w_full()
+        .min_w(px(0.0))
+        .overflow_hidden()
         .p(px(theme.spacing.s3))
         .rounded(px(theme.radius.panel))
         .bg(colors.bg_panel_alt.gpui())
@@ -3615,21 +3738,28 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
             div().flex().items_center().gap(px(theme.spacing.s3)).child(leading).child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .overflow_hidden()
                     .flex()
                     .flex_col()
                     .gap(px(theme.spacing.half))
-                    .child(
+                    .children((!title.is_empty()).then(|| {
                         div()
+                            .min_w(px(0.0))
                             .overflow_hidden()
                             .truncate()
+                            .whitespace_nowrap()
                             .text_size(px(theme.type_scale.body2))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.text_primary.gpui())
-                            .child(preview.title.clone()),
-                    )
+                            .child(title.to_owned())
+                    }))
                     .child(
                         div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
                             .text_size(px(theme.type_scale.caption))
                             .text_color(colors.text_secondary.gpui())
                             .child(sf(
@@ -3646,15 +3776,23 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
     {
         card = card.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .text_size(px(theme.type_scale.caption))
                 .line_height(px(theme.type_scale.leading_caption))
                 .text_color(colors.text_secondary.gpui())
-                .child(description.to_owned()),
+                .child(collapsed_description(description)),
         );
     }
-    if let Some(creator) = &preview.creator_label {
+    if let Some(creator) =
+        preview.creator_label.as_deref().map(str::trim).filter(|text| !text.is_empty())
+    {
         card = card.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_faint.gpui())
                 .child(sf("groups.join_preview_creator", locale, "name", creator)),
@@ -3664,10 +3802,13 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
 }
 
 /// The Join group dialog: one invite link field, the
-/// live-only note under it without a session, the
-/// checking line, the preview card and the inline error
-/// in that order, then Cancel and, live only, the
-/// two-step primary resting while its check runs.
+/// live-only note under it without a session (the
+/// unavailable state stated in place, with no primary
+/// button at all), the checking or joining line, the
+/// preview card and the inline error in that order,
+/// then Cancel and, live only, the two-step primary
+/// resting with no link typed or while its check or
+/// the join itself runs.
 fn join_sheet<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
@@ -3686,6 +3827,7 @@ fn join_sheet<T: 'static>(
         "https://chat.whatsapp.com/...",
         &state.join_link,
         false,
+        !state.join_pending,
         Field::JoinLink,
         state.focused,
         &cx.entity().downgrade(),
@@ -3705,28 +3847,26 @@ fn join_sheet<T: 'static>(
         );
     }
     if state.join_preview_pending() {
-        let node = a11y::status(s("groups.join_preview_checking", locale).to_owned());
-        body = body.child(
-            node.apply(
-                div()
-                    .id("communities-join-checking")
-                    .flex()
-                    .items_center()
-                    .gap(px(theme.spacing.s2))
-                    .child(icons::element(
-                        Icon::Update,
-                        icons::SIZE_ROW,
-                        colors.text_secondary,
-                        false,
-                    ))
-                    .child(
-                        div()
-                            .text_size(px(theme.type_scale.body2))
-                            .text_color(colors.text_secondary.gpui())
-                            .child(s("groups.join_preview_checking", locale).to_owned()),
-                    ),
-            ),
-        );
+        body = body.child(pending_line(
+            theme,
+            "communities-join-checking",
+            s("groups.join_preview_checking", locale).to_owned(),
+        ));
+    }
+    if state.join_pending {
+        let name = state
+            .join_preview
+            .as_ref()
+            .map(|preview| preview.title.trim())
+            .filter(|title| !title.is_empty());
+        body = body.child(pending_line(
+            theme,
+            "communities-join-pending",
+            match name {
+                Some(name) => sf("community.joining", locale, "name", name),
+                None => s("groups.join", locale).to_owned(),
+            },
+        ));
     }
     if state.join_preview_showing() {
         if let Some(preview) = &state.join_preview {
@@ -3734,7 +3874,7 @@ fn join_sheet<T: 'static>(
         }
     }
     if let Some(error) = &state.join_error {
-        body = body.child(error_line(theme, locale, error));
+        body = body.child(error_line(theme, locale, "communities-join-error", error));
     }
     let mut footer =
         div().pt(px(theme.spacing.s2)).flex().items_center().justify_between().child(pill_button(
@@ -4542,6 +4682,13 @@ mod tests {
         state.note_create_settled();
         assert_eq!(state.page, Page::Overview);
         assert!(state.create_name.is_empty());
+        // A stale second settlement never clears a later
+        // draft or fails it in place.
+        state.create_name = "Later".to_owned();
+        state.note_create_settled();
+        state.note_create_failed("stale".to_owned());
+        assert_eq!(state.create_name, "Later");
+        assert!(state.create_error.is_none());
     }
 
     #[test]
@@ -4572,10 +4719,26 @@ mod tests {
         assert!(!state.apply(CommunitiesAction::SubmitJoinLink));
         assert!(state.join_pending);
         assert!(state.apply(CommunitiesAction::SubmitJoinLink));
+        // The join in flight holds its dialog, field and
+        // clear control until it settles in place.
+        assert!(state.apply(CommunitiesAction::CloseSheet));
+        assert_eq!(state.sheet, Sheet::JoinLink, "close waits for the settlement");
+        assert!(state.apply(CommunitiesAction::FocusField(Field::JoinLink)));
+        assert_eq!(state.focused, None, "the link field rests while joining");
+        assert!(state.apply(CommunitiesAction::ClearJoinLink));
+        assert_eq!(state.join_link, "https://chat.whatsapp.com/abc");
+        assert!(state.join_preview_showing());
         state.note_join_settled();
         assert_eq!(state.sheet, Sheet::None);
         assert!(state.join_link.is_empty());
         assert!(state.join_preview.is_none());
+        // A stale second settlement never clears a later
+        // link or fails it in place.
+        state.join_link = "https://chat.whatsapp.com/later".to_owned();
+        state.note_join_settled();
+        state.note_join_failed("stale".to_owned());
+        assert_eq!(state.join_link, "https://chat.whatsapp.com/later");
+        assert!(state.join_error.is_none());
     }
 
     #[test]
@@ -4618,6 +4781,9 @@ mod tests {
     fn join_dialog_close_drops_claim_and_primary_rests_while_checking() {
         let mut state = CommunitiesState::default();
         assert!(state.apply(CommunitiesAction::OpenJoinLink));
+        assert!(!state.join_primary_enabled(true), "no link, no primary press");
+        state.join_link = "   ".to_owned();
+        assert!(!state.join_primary_enabled(true), "a blank link rests too");
         state.join_link = "https://chat.whatsapp.com/abc".to_owned();
         assert!(state.join_primary_enabled(true));
         assert!(!state.join_primary_enabled(false), "no primary without a session");
@@ -4665,6 +4831,50 @@ mod tests {
         // An unclaimed failure moves nothing.
         state.note_join_preview_failed("https://chat.whatsapp.com/other", "stale".to_owned());
         assert_eq!(state.join_error.as_deref(), Some("link refused"));
+    }
+
+    #[test]
+    fn create_and_join_forms_ellipsize_and_speak_in_place() {
+        // Long names, descriptions and creators ellipsize
+        // inside their form or preview card; an in-flight
+        // submit speaks through its inline status line;
+        // the offline join states its unavailable note in
+        // place and paints no primary at all.
+        let source = include_str!(concat!("communities", ".rs"));
+        let field = source
+            .split("fn text_field<")
+            .nth(1)
+            .and_then(|rest| rest.split("enum GroupTrailing").next())
+            .expect("the form field stands in this file");
+        assert!(field.contains("painted.truncate().whitespace_nowrap()"), "single line ellipsizes");
+        assert!(field.contains(".with_disabled(!enabled)"), "a resting field says so");
+        let create = source
+            .split("fn create_body<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn sheet<").next())
+            .expect("the create page stands in this file");
+        assert!(
+            create.contains("!state.create_pending && state.create_draft().is_some()"),
+            "create rests with no name"
+        );
+        assert!(create.contains("community.creating"), "the creating line stands in place");
+        let preview = source
+            .split("fn join_preview_card(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn join_sheet<").next())
+            .expect("the preview card stands in this file");
+        assert!(preview.contains("collapsed_description(description)"), "description ellipsizes");
+        assert!(preview.matches(".truncate()").count() >= 3, "name, members and creator ellipsize");
+        let join = source
+            .split("fn join_sheet<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn confirm_sheet<").next())
+            .expect("the join dialog stands in this file");
+        assert!(join.contains("groups.join_live_only"), "offline unavailable stated in place");
+        assert!(join.contains("if props.live_mode {"), "no primary without a session");
+        assert!(join.contains("community.joining"), "the joining line stands in place");
+        assert!(!join.contains("toast"), "no outcome claimed by toast");
+        assert!(!create.contains("toast"), "no outcome claimed by toast");
     }
 
     #[test]
