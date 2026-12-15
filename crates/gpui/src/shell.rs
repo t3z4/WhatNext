@@ -19421,12 +19421,18 @@ impl Shell {
             | MediaAction::ViewerOverflow { .. } => {
                 self.gallery_painted() && self.gallery_state.viewer.is_some()
             }
+            // A send in flight stands as dispatched: the
+            // tray no longer removes, edits or re-arms
+            // the files it is sending, the move rule
+            // already standing in its own arm.
             MediaAction::RemoveStaged(_)
             | MediaAction::EditStaged(_)
             | MediaAction::ToggleStagedHd(_)
             | MediaAction::MoveStaged(_, _)
-            | MediaAction::ToggleStagedViewOnce
-            | MediaAction::SendStaged => self.conversation_painted(),
+            | MediaAction::ToggleStagedViewOnce => {
+                self.conversation_painted() && !self.staged_sending
+            }
+            MediaAction::SendStaged => self.conversation_painted(),
             MediaAction::Attach(_) => self.attach_state.open && self.conversation_painted(),
             MediaAction::SelectPickerTab(_)
             | MediaAction::SelectEmojiCategory(_)

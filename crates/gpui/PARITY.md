@@ -24898,3 +24898,14 @@ pending. It now rests until settlement, the same
 rule the create draft already follows. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran by instruction.
+
+## Batch 7 staged tray lane
+
+A staged send in flight now stands as dispatched:
+the tray no longer removes, edits, re-arms HD or
+toggles view once over the files it is sending,
+matching the move rule already standing in its
+own arm. Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction, and no live
+media send stands proven end to end, so the parity
+map staged item stays unchecked.
