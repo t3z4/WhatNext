@@ -25424,3 +25424,11 @@ size now caps at a bound no real display reaches
 instead of opening an unusable window.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 clamp origin lane
+
+Primitives gap: a stray non-finite surface origin,
+size, viewport or margin now rests at the margin
+instead of painting NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

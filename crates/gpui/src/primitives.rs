@@ -831,9 +831,15 @@ pub fn clamp_origin(
     viewport: (f32, f32),
     margin: f32,
 ) -> (f32, f32) {
+    // A stray non-finite read rests at the margin instead
+    // of painting the surface at NaN geometry, and a
+    // stray margin rests at zero.
+    let margin = if margin.is_finite() { margin.max(0.0) } else { 0.0 };
     let clamp_axis = |origin: f32, size: f32, extent: f32| {
+        let size = if size.is_finite() { size.max(0.0) } else { 0.0 };
+        let extent = if extent.is_finite() { extent.max(0.0) } else { 0.0 };
         let max = (extent - size - margin).max(margin);
-        origin.clamp(margin, max)
+        if origin.is_finite() { origin.clamp(margin, max) } else { margin }
     };
     (clamp_axis(x, width, viewport.0), clamp_axis(y, height, viewport.1))
 }
@@ -2534,5 +2540,17 @@ mod tests {
         toasts.clear_busy();
         assert!(toasts.current().is_some(), "results survive clear_busy");
         assert!(toasts.tick(10_000), "error dismisses at 10 s");
+    }
+}
+
+#[cfg(test)]
+mod batch11_clamp_origin_tests {
+    use super::*;
+
+    #[test]
+    fn stray_origin_rests_at_the_margin() {
+        assert_eq!(clamp_origin(f32::NAN, f32::INFINITY, 200.0, 100.0, (800.0, 600.0), 8.0), (8.0, 8.0));
+        assert_eq!(clamp_origin(700.0, 550.0, 200.0, 100.0, (800.0, 600.0), 8.0), (592.0, 492.0));
+        assert_eq!(clamp_origin(10.0, 10.0, 200.0, 100.0, (800.0, 600.0), f32::NAN), (10.0, 10.0));
     }
 }
