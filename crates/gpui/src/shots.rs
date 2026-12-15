@@ -139,6 +139,38 @@ use image::RgbaImage;
 // Scene statistics
 // ---------------------------------------------------------------------------
 
+/// Frozen-reference diff pair surfaces, batch 10 registry.
+/// A surface listed here still needs a fresh capture and a
+/// numeric diff below threshold before any parity item
+/// rises; surfaces without a frozen native frame hard-fail
+/// in the harness instead of pairing against own-app shots.
+pub const DIFF_PAIR_SURFACES: [&str; 24] = [
+    "home-mobile-9x16-dark",
+    "archived-mobile-dark",
+    "chat-settings-mobile-dark",
+    "settings-mobile-dark",
+    "profile-settings-mobile-dark",
+    "business-home-mobile-dark",
+    "communities-mobile-dark",
+    "home-desktop-dark",
+    "home-desktop-light",
+    "conversation-desktop-dark",
+    "conversation-desktop-light",
+    "composer-desktop-dark",
+    "drawer-desktop-dark",
+    "settings-desktop-dark",
+    "status-desktop-dark",
+    "channels-desktop-dark",
+    "calls-desktop-dark",
+    "search-desktop-dark",
+    "conversation-mobile-dark",
+    "composer-mobile-dark",
+    "status-mobile-dark",
+    "channels-mobile-dark",
+    "calls-mobile-dark",
+    "search-mobile-dark",
+];
+
 /// Primitive counts from the last rasterized scene, plus the
 /// honest skip counters. A parity report prints these next to
 /// every PNG so a blank or degraded capture cannot pass as a

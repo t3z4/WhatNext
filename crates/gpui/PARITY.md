@@ -25218,3 +25218,13 @@ unmasked and 25.89 percent chrome-only, far above the
 2 percent threshold. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction, and no parity
 item rises without a fresh numeric diff.
+
+## Batch 10 harness lane
+
+The capture module now names the 24 frozen-reference diff
+pair surfaces in one registry, seven prepared against
+mobile dark frames and seventeen hard-failing without a
+native frame. Masked content regions and a 2 percent
+threshold stand declared per pair in the internal harness.
+Still UNVERIFIED: no build, test, clippy, check or capture
+ran by instruction.
