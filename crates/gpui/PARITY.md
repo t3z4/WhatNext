@@ -24389,3 +24389,54 @@ speaker and microphone, a real GPU window, the live
 wire, and Windows and macOS all stand unproven.
 The parity map voice item stands unchecked; this
 lane claims no 1:1 surface.
+## Composer attach menu lane
+
+Audit over base `00970aba` against the settled egui
+construction (composer attach button and Alt+A door,
+`close_composer_surfaces`): every native attach door
+now names its backing. The eight menu rows already
+land in the shell (photo and video, document and
+audio through the platform file prompt, camera
+through capture, location, contact, poll and event
+through their pickers, the channel disabling
+location, contact and event), paste of files and
+images stages through the composer events, and
+Escape peels the menu in the shell layer stack. The
+composer side stood thinner: the attach button
+painted resting forever as a plain button with no
+expanded state, an opening press left the emoji
+picker standing under the menu where egui keeps the
+two popovers mutually exclusive by state, and
+neither composer door announced its keyboard door.
+`composer_view.rs` now carries the standing menu as
+owner-fed state (`set_attach_open`, synced beside
+`set_covered`, never flipped locally, since Escape,
+a pick and navigation close the menu through doors
+the composer never sees), paints the button active
+while the menu stands, reports it as a disclosure
+with the expanded state, and names Alt+A on the
+attach button and Ctrl+Alt+E on the emoji button,
+the shortcut table's own words. One pure
+`attach_press` settles each press: covered holds
+whole, an opening press over a standing emoji
+picker closes the picker first (local flag and
+owner panel together), and a dismissing press
+touches nothing else; tests pin the whole matrix.
+`AttachRequested` now states the native toggle
+contract in its own words. Shell adoption still
+owed outside this lane's files: `attach_requested`
+toggling instead of reopening and resetting the
+highlight on the second press and on Alt+A, the
+emoji opening closing the standing menu, and the
+per-render `set_attach_open` sync; until then the
+button rests shut and every press reads as an
+opening press, the standing behaviour, with the
+emoji exclusion already live. No new UI wording,
+so the i18n pins stand. Still UNVERIFIED: this lane
+ran no build, test, clippy, check or capture by
+instruction, so the new test, the button and menu
+against a same framing native capture in light and
+dark, a real GPU window, the live wire behind each
+row pick, and Windows and macOS all stand unproven.
+The parity map attach menu item stands unchecked;
+this lane claims no 1:1 surface.
