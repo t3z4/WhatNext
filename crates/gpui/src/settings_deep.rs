@@ -3112,6 +3112,9 @@ fn shortcut_dialog_columns(
     section: ShortcutSection,
     body_w: f32,
 ) -> Div {
+    // A stray body width rests finite instead of
+    // painting unbounded shortcut columns.
+    let body_w = if body_w.is_finite() { body_w.clamp(0.0, 16_384.0) } else { 0.0 };
     let rows: Vec<&platform::Shortcut> =
         platform::SHORTCUTS.iter().filter(|shortcut| shortcut.section == section).collect();
     let columns = shortcut_column_count(body_w);

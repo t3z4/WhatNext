@@ -26986,3 +26986,12 @@ beside the guarded frame sizes;
 it now rests checked.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 shortcut columns lane
+
+Settings gap: a stray body width
+stood non-finite shortcut columns
+beside the guarded chip width;
+they now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
