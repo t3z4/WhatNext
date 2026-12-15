@@ -26501,3 +26501,14 @@ step beside the guarded row keys;
 it now wraps from inside the group.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 final repair lane
+
+The final review found the dialog
+focus step still overflowing on a
+stale index and the virtual bottom
+spacer reading infinite beside
+their guarded siblings; both rest
+finite now.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

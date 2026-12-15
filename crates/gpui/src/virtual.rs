@@ -493,7 +493,8 @@ impl Window {
     /// Height of the bottom spacer: content below the rendered range.
     #[must_use]
     pub fn offset_bottom(&self, rendered_height: f64) -> f64 {
-        (self.total_height - self.offset_top - rendered_height).max(0.0)
+        let rest = self.total_height - self.offset_top - rendered_height;
+        if rest.is_finite() { rest.max(0.0) } else { 0.0 }
     }
 }
 
