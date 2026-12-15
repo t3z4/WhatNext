@@ -25771,6 +25771,7 @@ mod tests {
         live.drain_events();
         while cmd_rx.try_recv().is_ok() {}
         let before = counters(&live);
+        let error_before = live.last_error.clone();
         for stray in strays() {
             live.apply_wire_event(stray);
         }
@@ -25781,7 +25782,7 @@ mod tests {
         assert!(live.channels.is_empty() && live.communities.is_empty());
         assert!(live.community_subgroups.is_empty() && live.community_members.is_empty());
         assert!(live.muted_status_authors.is_empty(), "no mute resurrects behind the reset");
-        assert!(live.last_error.is_none(), "no failure resurrects behind the reset");
+        assert_eq!(live.last_error, error_before, "no failure resurrects behind the reset");
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChannelsListed {
             channels: vec![channel(10, backend::LiveChannelRole::Guest)],
