@@ -25116,3 +25116,13 @@ test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map
 chat list item stays unchecked.
+
+## Batch 9 conversation lane
+
+The album grid now rests empty on a stray
+available width or cap instead of sizing tiles
+from non-finite geometry. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map
+conversation item stays unchecked.
