@@ -15,7 +15,13 @@
 //! The shell paints these rows and runs the picks through
 //! the backend port; this module only decides, so the menu
 //! order per chat state and the bulk plan per selection are
-//! testable without a window.
+//! testable without a window. Every row either menu emits
+//! names its backing through [`Backing`]: a port dispatch,
+//! a flyout or checklist, a confirm that dispatches, a
+//! navigation, or the selection mode. No emitted row
+//! answers with a bare toast, and the retired shell rows
+//! the kebab once carried are never emitted again, so the
+//! kebab stands as the native menu alone.
 
 use std::collections::HashSet;
 
@@ -143,13 +149,67 @@ impl RowMenuRow {
     pub fn submenu(self) -> bool {
         matches!(self, Self::Mute | Self::List)
     }
+
+    /// What stands behind the row when picked, the
+    /// no-empty-toast contract: flips dispatch through
+    /// the backend port at once, Mute and List open their
+    /// backed flyout and checklist, and Clear and Delete
+    /// open the confirm whose accept dispatches.
+    #[must_use]
+    pub fn backing(self) -> Backing {
+        match self {
+            Self::Mute => Backing::Flyout,
+            Self::List => Backing::Checklist,
+            Self::ClearChat | Self::DeleteChat => Backing::Confirm,
+            Self::SetArchived(_)
+            | Self::Unmute
+            | Self::SetPinned(_)
+            | Self::MarkUnread
+            | Self::MarkRead
+            | Self::SetFavorite(_)
+            | Self::SetBlocked(_) => Backing::Port,
+        }
+    }
+}
+
+/// What a menu pick really does, named per row so a row
+/// with nothing behind it cannot stand in either menu:
+/// the shell runs every emitted row through one of these
+/// paths, and a refusal from the port speaks its own
+/// words instead of a placeholder toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backing {
+    /// Dispatches through the backend port at once.
+    Port,
+    /// Opens the mute duration flyout; its pick
+    /// dispatches through the port.
+    Flyout,
+    /// Opens the label checklist; each toggle
+    /// dispatches through the port.
+    Checklist,
+    /// Opens a confirm whose accept dispatches.
+    Confirm,
+    /// Lands on a real surface or page.
+    Navigate,
+    /// Enters the Select chats mode.
+    Mode,
+    /// The menu's one separator; never pickable.
+    Separator,
+    /// A retired shell row the kebab no longer emits;
+    /// its seat stays only so the shell's pick match
+    /// keeps compiling until that match drops it.
+    Retired,
 }
 
 /// The rows one chat's menu carries, in native order. A
 /// group or broadcast chat carries no Block row, exactly
-/// the egui gating (direct chats only). A channel carries
-/// no row menu at all: channels live in the Channels
-/// list, never the chat list, the egui filter rule.
+/// the egui gating (direct chats only), and neither does
+/// the account's own self chat: blocking yourself has no
+/// wire backing, so the native menu never offers it and
+/// no pick can dispatch a block at the own address. A
+/// channel carries no row menu at all: channels live in
+/// the Channels list, never the chat list, the egui
+/// filter rule.
 #[must_use]
 pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
     if chat.is_channel() {
@@ -163,7 +223,7 @@ pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
         RowMenuRow::SetFavorite(!chat.favorite),
         RowMenuRow::List,
     ];
-    if chat.kind == ChatKind::Direct {
+    if chat.kind == ChatKind::Direct && !chat.own {
         rows.push(RowMenuRow::SetBlocked(!chat.blocked));
     }
     rows.push(RowMenuRow::ClearChat);
@@ -278,18 +338,22 @@ pub fn kebab_menu_width(longest_label_chars: usize) -> f32 {
     (38.0 + longest_label_chars as f32 * 6.2 + 16.0).clamp(KEBAB_MENU_MIN_W, KEBAB_MENU_MAX_W)
 }
 
-/// One row of the chat-list kebab. The native personal
-/// rows keep their native relative order (New group,
-/// Starred, Labels for a known business account, Select
-/// chats, then Log out closing the menu under its
-/// separator), the egui `list_kebab_menu` set; the
-/// shell rows this rewrite already carried stand
-/// between Select chats and that separator as the named
-/// deviation, so Log out still closes the menu exactly
-/// as it closes the egui one instead of standing
-/// mid-menu between two separators. Business tools is
-/// gated on the same known-business fact as Labels so a
-/// business row never shows on a guess.
+/// One row of the chat-list kebab: the native set alone,
+/// in native order (New group, Starred, Labels for a
+/// known business account, Select chats, Business tools
+/// for that same known business account, then Log out
+/// closing the menu under its one separator), the egui
+/// `list_kebab_menu` set plus the business tools row the
+/// native business menu carries and this shell can
+/// really open. The shell rows this rewrite once added
+/// (Media, Shortcuts, Settings, Linked devices, About)
+/// stand retired below and are never emitted: their
+/// destinations keep their native doors elsewhere
+/// (Settings on the rail, About and Shortcuts inside
+/// Settings, media inside each chat's info), exactly as
+/// the egui kebab leaves them. Business rows are gated
+/// on the known-business fact so one never shows on a
+/// guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KebabRow {
     NewGroup,
@@ -299,6 +363,9 @@ pub enum KebabRow {
     Separator,
     LogOut,
     BusinessTools,
+    /// Retired shell rows: never emitted by
+    /// [`kebab_rows`], kept only as seats for the
+    /// shell's pick match until it drops them.
     Media,
     Shortcuts,
     Settings,
@@ -328,8 +395,8 @@ impl KebabRow {
     }
 
     /// The row's icon-gutter glyph: the egui kebab set
-    /// for the native rows, the facade glyph for the
-    /// shell rows beside them.
+    /// for the native rows; the retired shell rows keep
+    /// their facade glyphs beside their seats.
     #[must_use]
     pub fn icon(self) -> Icon {
         match self {
@@ -345,6 +412,26 @@ impl KebabRow {
             Self::Settings => Icon::Settings,
             Self::LinkedDevices => Icon::Link,
             Self::About => Icon::Info,
+        }
+    }
+
+    /// What stands behind the row when picked: every
+    /// emitted row lands on a real surface, enters the
+    /// selection mode, or opens the log out confirm; the
+    /// retired shell rows name themselves retired so the
+    /// emitted set can be pinned free of them.
+    #[must_use]
+    pub fn backing(self) -> Backing {
+        match self {
+            Self::NewGroup | Self::Starred | Self::Labels | Self::BusinessTools => {
+                Backing::Navigate
+            }
+            Self::SelectChats => Backing::Mode,
+            Self::Separator => Backing::Separator,
+            Self::LogOut => Backing::Confirm,
+            Self::Media | Self::Shortcuts | Self::Settings | Self::LinkedDevices | Self::About => {
+                Backing::Retired
+            }
         }
     }
 }
@@ -363,14 +450,11 @@ pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
         rows.push(KebabRow::BusinessTools);
     }
     rows.extend([
-        KebabRow::Media,
-        KebabRow::Shortcuts,
-        KebabRow::Settings,
-        KebabRow::LinkedDevices,
-        KebabRow::About,
         // The one separator stands directly above Log
         // out, where the native menu breaks before the
-        // account row, and Log out closes the menu.
+        // account row, and Log out closes the menu. No
+        // shell row stands between Select chats and
+        // that separator any more.
         KebabRow::Separator,
         KebabRow::LogOut,
     ]);
@@ -717,6 +801,45 @@ mod tests {
     }
 
     #[test]
+    fn self_chat_carries_no_block_row_and_every_row_is_backed() {
+        // The account's own chat keeps the native rows
+        // minus Block: blocking yourself has no wire
+        // backing, so the row never stands to answer
+        // with a refusal toast.
+        let mut own = demo_chat(1);
+        own.own = true;
+        let rows = row_menu_rows(&own);
+        assert_eq!(rows.len(), 8);
+        assert!(!rows.iter().any(|row| matches!(row, RowMenuRow::SetBlocked(_))));
+        assert_eq!(rows.last(), Some(&RowMenuRow::DeleteChat));
+        // Every row either menu emits names a real
+        // backing: a port dispatch, the flyout, the
+        // checklist, a dispatching confirm, a navigation
+        // or the selection mode. Nothing emitted answers
+        // with a bare toast, and only the kebab's one
+        // separator is unpickable.
+        for chat in [demo_chat(1), demo_chat(2), own] {
+            for row in row_menu_rows(&chat) {
+                assert_ne!(row.backing(), Backing::Retired, "{row:?} stands retired");
+                assert_ne!(row.backing(), Backing::Separator, "{row:?} stands unpickable");
+            }
+        }
+        assert_eq!(RowMenuRow::Mute.backing(), Backing::Flyout);
+        assert_eq!(RowMenuRow::List.backing(), Backing::Checklist);
+        assert_eq!(RowMenuRow::ClearChat.backing(), Backing::Confirm);
+        assert_eq!(RowMenuRow::DeleteChat.backing(), Backing::Confirm);
+        assert_eq!(RowMenuRow::SetBlocked(true).backing(), Backing::Port);
+        for is_business in [false, true] {
+            for row in kebab_rows(is_business) {
+                assert_ne!(row.backing(), Backing::Retired, "{row:?} stands retired");
+            }
+        }
+        assert_eq!(KebabRow::SelectChats.backing(), Backing::Mode);
+        assert_eq!(KebabRow::LogOut.backing(), Backing::Confirm);
+        assert_eq!(KebabRow::Separator.backing(), Backing::Separator);
+    }
+
+    #[test]
     fn row_labels_flip_with_the_standing_state() {
         let mut chat = demo_chat(1);
         chat.archived = true;
@@ -897,11 +1020,11 @@ mod tests {
     #[test]
     fn kebab_rows_carry_the_native_set_and_business_gating() {
         // The whole order stands pinned: the native rows
-        // in their relative order, the shell rows between
-        // Select chats and the separator, and Log out
-        // closing the menu under that one separator, the
-        // egui menu's closing shape. Log out never stands
-        // mid-menu between two separators again.
+        // alone, in their native order, and Log out
+        // closing the menu under its one separator, the
+        // egui menu's closing shape. The retired shell
+        // rows never stand in either set again; their
+        // destinations keep their native doors elsewhere.
         let personal = kebab_rows(false);
         assert_eq!(
             personal,
@@ -909,11 +1032,6 @@ mod tests {
                 KebabRow::NewGroup,
                 KebabRow::Starred,
                 KebabRow::SelectChats,
-                KebabRow::Media,
-                KebabRow::Shortcuts,
-                KebabRow::Settings,
-                KebabRow::LinkedDevices,
-                KebabRow::About,
                 KebabRow::Separator,
                 KebabRow::LogOut,
             ]
@@ -929,16 +1047,23 @@ mod tests {
                 KebabRow::Labels,
                 KebabRow::SelectChats,
                 KebabRow::BusinessTools,
-                KebabRow::Media,
-                KebabRow::Shortcuts,
-                KebabRow::Settings,
-                KebabRow::LinkedDevices,
-                KebabRow::About,
                 KebabRow::Separator,
                 KebabRow::LogOut,
             ],
             "Labels after Starred, the native slot, Log out still closing"
         );
+        for rows in [&personal, &business] {
+            assert!(
+                rows.iter().all(|row| row.backing() != Backing::Retired),
+                "no retired shell row stands in the kebab"
+            );
+            assert_eq!(
+                rows.iter().filter(|row| **row == KebabRow::Separator).count(),
+                1,
+                "one separator, directly above Log out"
+            );
+            assert_eq!(rows.last(), Some(&KebabRow::LogOut));
+        }
         // The kebab hugs its longest label inside the
         // egui popup range, never the fixed 220 slab:
         // short labels rest on the floor, a long locale
