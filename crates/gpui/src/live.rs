@@ -5128,6 +5128,58 @@ impl LiveBackend {
             | WireEvent::ReportedMessages { .. }
             | WireEvent::ReportedMessagesFailed { .. }
                 if self.logged_out => {}
+            // Every failure report that speaks on its
+            // own, with no pending dispatch standing,
+            // dropped whole behind the `LoggedOut`:
+            // the boundary already settled each
+            // pending write and cleared the mirrors
+            // it rolled back into, so a stray failure
+            // names the ended account and must not
+            // announce a refusal no surface in this
+            // session can hold, stand its words in
+            // the error slot, or roll a snapshot back
+            // over the reset. The failure reports
+            // that settle only against a pending
+            // dispatch the boundary already released
+            // need no entry here, and the pairing
+            // answers below stand, the stray answer
+            // rule above.
+            WireEvent::ClearChatFailed { .. }
+            | WireEvent::DeleteChatFailed { .. }
+            | WireEvent::ReactionFailed { .. }
+            | WireEvent::DeleteForMeFailed { .. }
+            | WireEvent::MarkUnreadFailed { .. }
+            | WireEvent::MarkReadFailed { .. }
+            | WireEvent::BlockFailed { .. }
+            | WireEvent::DisappearingTimerFailed { .. }
+            | WireEvent::ChatActionFailed { .. }
+            | WireEvent::ChannelReactionFailed { .. }
+            | WireEvent::ChannelFollowerMuteFailed { .. }
+            | WireEvent::ChannelMuteFailed { .. }
+            | WireEvent::StatusPostFailed { .. }
+            | WireEvent::ChannelFollowFailed { .. }
+            | WireEvent::ChannelUnfollowFailed { .. }
+            | WireEvent::SpamReportFailed { .. }
+            | WireEvent::GroupPictureFailed { .. }
+            | WireEvent::ChannelPollVoteFailed { .. }
+            | WireEvent::ChannelAdminDemoteFailed { .. }
+            | WireEvent::ChannelOwnershipTransferFailed { .. }
+            | WireEvent::ChannelUpdateRevokeFailed { .. }
+            | WireEvent::CommunityQueryFailed { .. }
+            | WireEvent::ParticipantsRefused { .. }
+            | WireEvent::CallAudioFailed { .. }
+            | WireEvent::CallLinkFailed { .. }
+            | WireEvent::CallControlFailed { .. }
+            | WireEvent::ContactInfoFailed { .. }
+            | WireEvent::OwnProfileSaveFailed { .. }
+            | WireEvent::LabelDeleteFailed { .. }
+            | WireEvent::LabelActionFailed { .. }
+            | WireEvent::LabelsRebuildFailed { .. }
+            | WireEvent::QuickReplyFailed { .. }
+            | WireEvent::PollVoteFailed { .. }
+            | WireEvent::EventRespondFailed { .. }
+            | WireEvent::EventEditFailed { .. }
+                if self.logged_out => {}
             WireEvent::PairCode { code } => {
                 self.pending.push(PortEvent::PairCodeReady(code));
             }
