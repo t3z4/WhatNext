@@ -25548,3 +25548,11 @@ Connect gap: a stray non-finite brand mark size now
 rests empty instead of painting NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 message menu highlight lane
+
+Conversation gap: a highlight step over a huge list
+now saturates inside the list instead of overflowing
+the index arithmetic.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
