@@ -4391,7 +4391,7 @@ fn poll_block<T: 'static>(
                     div().h(px(4.0)).rounded_full().bg(colors.bg_search.gpui()).child(
                         div()
                             .h(px(4.0))
-                            .w(px(percent as f32 * 2.4))
+                            .w(px(percent.min(100) as f32 * 2.4))
                             .rounded_full()
                             .bg(colors.accent.gpui()),
                     ),
