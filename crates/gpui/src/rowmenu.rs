@@ -488,6 +488,13 @@ pub fn checklist_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f3
 /// chip rows and bottom bar never inflate the step.
 #[must_use]
 pub fn page_rows(list_top: f32, list_bottom: f32, row_height: f32) -> usize {
+    if !list_top.is_finite()
+        || !list_bottom.is_finite()
+        || !row_height.is_finite()
+        || row_height <= 0.0
+    {
+        return 1;
+    }
     (((list_bottom - list_top).max(0.0)) / row_height).floor().max(1.0) as usize
 }
 
@@ -1125,5 +1132,8 @@ mod tests {
         // than the window height would give.
         assert_eq!(page_rows(168.0, 900.0 - 65.0, 72.0), 9);
         assert_eq!(page_rows(880.0, 900.0, 72.0), 1, "never below one row");
+        assert_eq!(page_rows(168.0, 900.0, 0.0), 1);
+        assert_eq!(page_rows(168.0, 900.0, f32::NAN), 1);
+        assert_eq!(page_rows(f32::NAN, 900.0, 72.0), 1);
     }
 }
