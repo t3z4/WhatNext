@@ -1776,6 +1776,11 @@ fn stage_rect(
     selected: bool,
     gap: f32,
 ) -> [f32; 4] {
+    // A stray window or gap rests finite instead of
+    // stretching the stage without bound.
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 };
+    let window = (clean(window.0), clean(window.1));
+    let gap = clean(gap);
     let (toolbar, tool_row, controls) = chrome_heights(window.0, tool, locale, selected);
     // The egui stage puts SP_2_5 before the preview as
     // well as between the chrome rows: toolbar, gap,
