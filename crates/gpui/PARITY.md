@@ -26859,3 +26859,12 @@ beside the guarded composite seat;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 latex element lane
+
+Conversation gap: a stray theme or
+room measure painted latex rows at
+non-finite size beside the guarded
+formula plan; they now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

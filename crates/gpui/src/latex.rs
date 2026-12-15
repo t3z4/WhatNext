@@ -727,8 +727,14 @@ pub(crate) fn element(
     max_width: f32,
 ) -> Option<Div> {
     let rows = plan_cached(body, spans)?;
-    let size = theme.type_scale.body;
-    let leading = theme.type_scale.leading_body;
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 1_024.0) } else { 0.0 };
+    let size = clean(theme.type_scale.body);
+    let leading = clean(theme.type_scale.leading_body);
+    let max_width = if max_width.is_finite() {
+        max_width.clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
     // The flow gap between atoms: one prose space at the
     // body size, near enough the egui measured space.
     let gap = size * 0.28;
