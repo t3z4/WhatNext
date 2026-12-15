@@ -2669,12 +2669,19 @@ impl StorageUsage {
     /// three zeroes, never a divide by zero.
     #[must_use]
     pub fn shares(self) -> (f32, f32, f32) {
-        let total = self.total();
-        if total == 0 {
+        let total = self.chats_bytes as f64
+            + self.downloads_bytes as f64
+            + self.video_cache_bytes as f64
+            + self.other_bytes as f64;
+        if total == 0.0 {
             return (0.0, 0.0, 0.0);
         }
-        let share = |bytes: u64| bytes as f32 / total as f32;
-        (share(self.chats_bytes), share(self.media_bytes()), share(self.other_bytes))
+        let share = |bytes: f64| (bytes / total) as f32;
+        (
+            share(self.chats_bytes as f64),
+            share(self.downloads_bytes as f64 + self.video_cache_bytes as f64),
+            share(self.other_bytes as f64),
+        )
     }
 }
 
@@ -10406,6 +10413,8 @@ mod tests {
         };
         assert_eq!(full.total(), u64::MAX);
         assert_eq!(full.media_bytes(), u64::MAX);
+        let (chats, media, other) = full.shares();
+        assert!((chats + media + other - 1.0).abs() < 0.001);
         assert_eq!(format_bytes(0), "0 B");
         assert_eq!(format_bytes(1023), "1023 B");
         assert_eq!(format_bytes(1536), "1.5 KB");
