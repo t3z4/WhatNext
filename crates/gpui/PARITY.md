@@ -27916,3 +27916,9 @@ clippy, check or capture ran.
 Huge finite or stray composer mapped offset measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 33 rich text token offset lane
+
+Huge finite or stray rich text token offset measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

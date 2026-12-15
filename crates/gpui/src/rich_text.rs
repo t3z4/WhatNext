@@ -429,7 +429,7 @@ fn tokenize_lines(body: &str) -> Vec<Vec<Atom>> {
             Some((start, content, end)) => {
                 push_text_atoms(&mut lines, &mut line, &rest[..start], offset);
                 line.push(Atom::Mono(content.replace("\r\n", "\n")));
-                offset += end;
+                offset = offset.saturating_add(end);
                 rest = &rest[end..];
             }
             None => {
