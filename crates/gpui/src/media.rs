@@ -1242,16 +1242,16 @@ impl GalleryState {
         let mut counts = TabCounts::default();
         for item in items.iter().filter(|item| self.scope.contains(item)) {
             match item.kind {
-                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } => counts.photos += 1,
-                MediaKind::Video { .. } => counts.videos += 1,
-                MediaKind::Document { .. } => counts.documents += 1,
-                MediaKind::Link { .. } => counts.links += 1,
+                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } => counts.photos = counts.photos.saturating_add(1),
+                MediaKind::Video { .. } => counts.videos = counts.videos.saturating_add(1),
+                MediaKind::Document { .. } => counts.documents = counts.documents.saturating_add(1),
+                MediaKind::Link { .. } => counts.links = counts.links.saturating_add(1),
             }
             // A carried link counts beside the kind, so
             // the tab strip promises the row the Links
             // tab paints for a captioned photo.
             if !matches!(item.kind, MediaKind::Link { .. }) && item.link_payload().is_some() {
-                counts.links += 1;
+                counts.links = counts.links.saturating_add(1);
             }
         }
         counts
