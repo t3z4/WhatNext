@@ -2511,7 +2511,17 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                 // Roboto Bold: same centre and cap height,
                 // but the line width is the preview face's,
                 // not the composite's (named in PARITY).
-                let font = size * rect[3] / 0.71;
+                // A stray size or rect rests at an empty
+                // font instead of painting non-finite text.
+                let font = if size.is_finite() && rect[3].is_finite() {
+                    (size * rect[3] / 0.71).clamp(0.0, 16_384.0)
+                } else {
+                    0.0
+                };
+                let rect_w = if rect[2].is_finite() { rect[2].clamp(0.0, 16_384.0) } else { 0.0 };
+                let rect_h = if rect[3].is_finite() { rect[3].clamp(0.0, 16_384.0) } else { 0.0 };
+                let center_x = if center[0].is_finite() { center[0].clamp(-16_384.0, 16_384.0) } else { 0.0 };
+                let center_y = if center[1].is_finite() { center[1].clamp(-16_384.0, 16_384.0) } else { 0.0 };
                 // The composite stamps the whole line
                 // centred on the point, however long: the
                 // preview paints the same single line at
@@ -2523,9 +2533,9 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                 parts.push(
                     div()
                         .absolute()
-                        .left(px(center[0] * rect[2] - rect[2] / 2.0))
-                        .top(px(center[1] * rect[3] - font / 2.0))
-                        .w(px(rect[2]))
+                        .left(px((center_x * rect_w - rect_w / 2.0).clamp(-16_384.0, 16_384.0)))
+                        .top(px((center_y * rect_h - font / 2.0).clamp(-16_384.0, 16_384.0)))
+                        .w(px(rect_w))
                         .h(px(font))
                         .flex()
                         .items_center()
