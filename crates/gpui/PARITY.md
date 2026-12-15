@@ -26008,3 +26008,11 @@ poll percent total still summed raw
 beside the saturated conversation one.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 shell dump lane
+
+Diagnostics gap: the state dump unread
+and loaded-message totals now saturate
+instead of summing raw counts.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
