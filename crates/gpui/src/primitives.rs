@@ -2108,6 +2108,9 @@ pub fn spinner_angle(now_ms: u64, animated: bool) -> f32 {
 /// three-quarter sweep in 24 steps from `start`.
 #[must_use]
 pub fn spinner_arc(size: f32, start: f32) -> Vec<(f32, f32)> {
+    if !size.is_finite() || size <= 0.0 || !start.is_finite() {
+        return Vec::new();
+    }
     let center = size / 2.0;
     let radius = (size / 2.0 - 1.5).max(1.0);
     (0..=24)
@@ -2460,6 +2463,9 @@ mod tests {
         // of closing, at the top of the 16 pt box.
         let end = arc[24];
         assert!((end.0 - 8.0).abs() < 0.001 && (end.1 - 1.5).abs() < 0.001);
+        assert!(spinner_arc(f32::NAN, 0.0).is_empty());
+        assert!(spinner_arc(16.0, f32::INFINITY).is_empty());
+        assert!(spinner_arc(0.0, 0.0).is_empty());
     }
 
     #[test]
