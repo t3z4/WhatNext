@@ -5067,6 +5067,62 @@ impl LiveBackend {
                     self.pending.push(PortEvent::Disconnected);
                 }
             }
+            // Every wire answer that settles a group,
+            // channel or community write, dropped whole
+            // behind the `LoggedOut`: the boundary
+            // already settled each pending write as
+            // failed exactly once, so a stray answer
+            // names the ended account and must not
+            // settle a second time, file its state over
+            // the reset, mint a fresh id into the clean
+            // roster, or dispatch a follow-up fetch to
+            // the dead worker. The guard is the
+            // logged-out latch, not the absence of a
+            // pending dispatch: a connected answer with
+            // no dispatch standing still settles in its
+            // arm below, the shell guarding on its own
+            // in-flight marks. The `ChatUpsert`,
+            // `Error` and invite preview settlement
+            // legs need no entry here, each settles
+            // only against a pending dispatch the
+            // boundary already released, and their row
+            // and pairing answers stand.
+            WireEvent::LeaveGroupFailed { .. }
+            | WireEvent::ChannelCreated { .. }
+            | WireEvent::ChannelCreateFailed { .. }
+            | WireEvent::ChannelInfoUpdated { .. }
+            | WireEvent::ChannelInfoUpdateFailed { .. }
+            | WireEvent::ChannelPictureChanged { .. }
+            | WireEvent::ChannelPictureFailed { .. }
+            | WireEvent::ChannelPollCreated { .. }
+            | WireEvent::ChannelPollFailed { .. }
+            | WireEvent::ChannelUpdateEdited { .. }
+            | WireEvent::ChannelUpdateEditFailed { .. }
+            | WireEvent::CommunityCreated { .. }
+            | WireEvent::CommunityGroupsLinked { .. }
+            | WireEvent::CommunityGroupsUnlinked { .. }
+            | WireEvent::CommunitySubgroupCreated { .. }
+            | WireEvent::CommunitySubgroupJoined { .. }
+            | WireEvent::CommunitySubgroupJoinApprovalRequired { .. }
+            | WireEvent::CommunityParticipantsRemoved { .. }
+            | WireEvent::CommunityDeactivated { .. }
+            | WireEvent::JoinRequestPending
+            | WireEvent::GroupMembers { .. }
+            | WireEvent::GroupInviteLink { .. }
+            | WireEvent::GroupInfoSaved { .. }
+            | WireEvent::GroupInfoFailed { .. }
+            | WireEvent::GroupApprovalState { .. }
+            | WireEvent::GroupModesState { .. }
+            | WireEvent::GroupPermissionsState { .. }
+            | WireEvent::JoinRequests { .. }
+            | WireEvent::GroupHistoryReported { .. }
+            | WireEvent::MemberLabelSet { .. }
+            | WireEvent::MemberLabelFailed { .. }
+            | WireEvent::MessageReportedToAdmins { .. }
+            | WireEvent::ReportToAdminsFailed { .. }
+            | WireEvent::ReportedMessages { .. }
+            | WireEvent::ReportedMessagesFailed { .. }
+                if self.logged_out => {}
             WireEvent::PairCode { code } => {
                 self.pending.push(PortEvent::PairCodeReady(code));
             }
@@ -11686,9 +11742,13 @@ impl LiveBackend {
     /// alone, its channel unknown until the answer) and
     /// queues the port settlement. Returns the removed
     /// dispatch so an edit failure can restore its
-    /// snapshot. A stray answer with no dispatch still
-    /// settles, the community rule: the shell guards on
-    /// its own in-flight marks.
+    /// snapshot. A connected answer with no dispatch
+    /// still settles, the community rule: the shell
+    /// guards on its own in-flight marks. Behind the
+    /// `LoggedOut` the boundary already settled the
+    /// write as failed, so the stray announces nothing
+    /// and hands back no snapshot to restore; the
+    /// settlement names a known channel id only.
     fn settle_channel(
         &mut self,
         kind: ChannelActionKind,
@@ -11705,6 +11765,9 @@ impl LiveBackend {
                         || pending.channel_jid.as_deref() == channel_jid)
             })
             .map(|at| self.pending_channel_actions.remove(at));
+        if self.logged_out {
+            return None;
+        }
         let channel_id = channel_jid.and_then(|jid| self.ids().channels.get(jid).copied());
         self.pending.push(PortEvent::ChannelActionSettled {
             channel_id,
@@ -11842,7 +11905,13 @@ impl LiveBackend {
     /// Queues a group settlement and drops the matching
     /// pending dispatch, when one stands. A create
     /// matches on kind alone, its group unknown until
-    /// the answer.
+    /// the answer. A connected answer with no dispatch
+    /// still settles, the channel rule. Behind the
+    /// `LoggedOut` the boundary already settled the
+    /// write as failed, so the stray announces
+    /// nothing; the settlement names a known chat id
+    /// only, never minting one into the clean roster
+    /// for a group this session never named.
     fn settle_group(
         &mut self,
         kind: GroupActionKind,
@@ -11856,7 +11925,10 @@ impl LiveBackend {
         }) {
             self.pending_group_actions.remove(at);
         }
-        let chat_id = chat_jid.map(|jid| self.ids().chat(jid));
+        if self.logged_out {
+            return;
+        }
+        let chat_id = chat_jid.and_then(|jid| self.ids().known_chat(jid));
         self.pending.push(PortEvent::GroupActionSettled {
             chat_id,
             action: kind,
@@ -11876,6 +11948,13 @@ impl LiveBackend {
         true
     }
 
+    /// Queues a community settlement and drops the
+    /// matching pending dispatch, when one stands. A
+    /// connected answer with no dispatch still settles,
+    /// the channel rule. Behind the `LoggedOut` the
+    /// boundary already settled the write as failed,
+    /// so the stray announces nothing; the settlement
+    /// names a known community id only.
     fn settle_community(
         &mut self,
         kind: CommunityActionKind,
@@ -11887,6 +11966,9 @@ impl LiveBackend {
             pending.kind == kind && pending.community_jid.as_deref() == community_jid
         }) {
             self.pending_community_actions.remove(at);
+        }
+        if self.logged_out {
+            return;
         }
         let community_id = community_jid.and_then(|jid| self.community_id(jid));
         self.pending.push(PortEvent::CommunityActionSettled {
@@ -24693,6 +24775,184 @@ mod tests {
         });
         assert_eq!(live.message_receipts(relinked_message).len(), 1);
         live.drain_events();
+    }
+
+    #[test]
+    fn stray_group_channel_community_answers_after_log_out_settle_nothing_and_relink_settles() {
+        let (mut live, cmd_rx) = manual();
+        let channel = |name: &str| LiveChannel {
+            jid: CHANNEL.to_owned(),
+            name: name.to_owned(),
+            description: String::new(),
+            followers: 10,
+            verified: false,
+            role: backend::LiveChannelRole::Follower,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        };
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed { channels: vec![channel("City News")] });
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Computer Science 26".to_owned()),
+                description: None,
+                participant_count: Some(3),
+            }],
+        });
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        live.drain_events();
+        while cmd_rx.try_recv().is_ok() {}
+        // One write of each family in flight at the
+        // boundary.
+        live.update_group_info(group_id, Some("Renamed"), Some("New description")).unwrap();
+        live.create_channel("New Channel", "").unwrap();
+        live.create_community("Design Community", None).unwrap();
+        assert_eq!(live.pending_group_actions.len(), 1);
+        assert_eq!(live.pending_channel_actions.len(), 1);
+        assert_eq!(live.pending_community_actions.len(), 1);
+        live.drain_events();
+        while cmd_rx.try_recv().is_ok() {}
+        // Log-out settles each pending write as failed
+        // exactly once, ahead of its own event.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        let failed = events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    PortEvent::GroupActionSettled { success: false, message: None, .. }
+                        | PortEvent::ChannelActionSettled { success: false, message: None, .. }
+                        | PortEvent::CommunityActionSettled { success: false, message: None, .. }
+                )
+            })
+            .count();
+        assert_eq!(failed, 3, "each write settles once at the boundary: {events:?}");
+        assert!(live.pending_group_actions.is_empty());
+        assert!(live.pending_channel_actions.is_empty());
+        assert!(live.pending_community_actions.is_empty());
+        // Stray answers behind the log-out, success and
+        // failure shapes across the three families,
+        // settle no second time, file no state, mint no
+        // id and dispatch no follow-up fetch.
+        live.apply_wire_event(WireEvent::GroupInfoSaved { chat_jid: GROUP.to_owned() });
+        live.apply_wire_event(WireEvent::GroupInfoFailed {
+            chat_jid: GROUP.to_owned(),
+            message: "late failure".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::MemberLabelSet {
+            chat_jid: GROUP.to_owned(),
+            label: "Captain".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::GroupMembers {
+            chat_jid: GROUP.to_owned(),
+            members: vec![(DM.to_owned(), "Sarah Miller".to_owned(), false, None)],
+            own_admin: true,
+            own_label: None,
+        });
+        live.apply_wire_event(WireEvent::ChannelCreated { channel: channel("New Channel") });
+        live.apply_wire_event(WireEvent::ChannelCreateFailed {
+            message: "late failure".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChannelPollCreated { jid: CHANNEL.to_owned() });
+        live.apply_wire_event(WireEvent::CommunityCreated {
+            jid: COMMUNITY.to_owned(),
+            name: "Design Community".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::CommunityDeactivated {
+            community_jid: COMMUNITY.to_owned(),
+        });
+        live.apply_wire_event(WireEvent::JoinRequestPending);
+        assert!(live.drain_events().is_empty(), "stray answers announce nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray answers dispatch nothing");
+        assert!(live.chats.is_empty() && live.channels.is_empty() && live.communities.is_empty());
+        assert!(live.ids().chats.is_empty(), "stray answers mint no chat id");
+        assert!(live.ids().channels.is_empty(), "stray answers mint no channel id");
+        assert!(live.ids().communities.is_empty(), "stray answers mint no community id");
+        assert!(live.group_members.is_empty() && live.group_own_admin.is_empty());
+        assert!(live.last_error.is_none(), "stray failures file no error");
+        // The relinked session settles connected answers
+        // with no dispatch standing, the ordinary path
+        // the latch must not break, naming a known id
+        // only: an unnamed group settles with no id and
+        // mints nothing.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::GroupInfoSaved {
+            chat_jid: "120207999999999999@g.us".to_owned(),
+        });
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::GroupActionSettled {
+                chat_id: None,
+                action: GroupActionKind::UpdateInfo,
+                success: true,
+                ..
+            }
+        )));
+        assert!(live.ids().chats.is_empty(), "the unnamed group mints nothing");
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_200,
+        )));
+        let relinked_group = live.chat_id_for_jid(GROUP).unwrap();
+        live.drain_events();
+        live.apply_wire_event(WireEvent::GroupInfoSaved { chat_jid: GROUP.to_owned() });
+        live.apply_wire_event(WireEvent::ChannelCreated { channel: channel("City News") });
+        live.apply_wire_event(WireEvent::CommunityCreated {
+            jid: COMMUNITY.to_owned(),
+            name: "Computer Science 26".to_owned(),
+        });
+        let events = live.drain_events();
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::GroupActionSettled {
+                    chat_id: Some(id),
+                    action: GroupActionKind::UpdateInfo,
+                    success: true,
+                    ..
+                } if *id == relinked_group
+            )),
+            "connected group answer settles: {events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::ChannelActionSettled {
+                    channel_id: Some(_),
+                    action: ChannelActionKind::Create,
+                    success: true,
+                    ..
+                }
+            )),
+            "connected channel answer settles: {events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::CommunityActionSettled {
+                    community_id: Some(_),
+                    action: CommunityActionKind::Create,
+                    success: true,
+                    ..
+                }
+            )),
+            "connected community answer settles: {events:?}"
+        );
+        assert_eq!(live.channels().len(), 1, "connected channel answer files its row");
+        assert_eq!(live.communities().len(), 1, "connected community answer files its row");
     }
 
     #[test]
