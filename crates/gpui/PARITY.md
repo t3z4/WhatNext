@@ -26033,3 +26033,12 @@ so an overflowing queue still reads as
 over budget instead of wrapping under it.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 voice downmix lane
+
+Composer gap: capture downmix now sums
+a frame in i64, so a device reporting
+an extreme channel count cannot overflow
+the mono average.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
