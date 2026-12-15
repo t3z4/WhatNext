@@ -23666,3 +23666,20 @@ gate reran whole. Still UNVERIFIED: this seam against
 a live account, a real GPU window, and Windows and
 macOS. The parity map composer item stands
 unchecked; this lane claims no 1:1 surface.
+## Connect pairing lane: phone Next rests disabled until a digit stands
+
+The phone pairing form painted its Next pill enabled over
+an empty number field, and a disabled primary pill still
+dispatched its action on click in a faded fill, so the
+empty form requested a code and answered with a toast
+where the native page simply rests. Next now follows the
+native rule: disabled, inert and out of the Tab order
+until a digit stands in the number field, enabled from
+the first digit with full-number validity left to the
+request path. The disabled pill rule is shared, so the
+passkey confirm pill is inert while it cannot confirm
+too. One focus test locks the empty and typed states.
+No gate ran in this lane by instruction, so the change
+stands UNVERIFIED: no build, test, clippy or capture
+evidence, and no live pairing proof. The connect item
+stands unchecked; this lane claims no 1:1 surface.
