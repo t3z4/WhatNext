@@ -1339,7 +1339,7 @@ impl FocusRegistry {
             return None;
         }
         match current.and_then(|id| stops.iter().position(|e| e.id == id)) {
-            Some(index) => Some(stops[(index + stops.len() - 1) % stops.len()]),
+            Some(index) => Some(stops[index.saturating_add(stops.len()).saturating_sub(1) % stops.len()]),
             None => Some(stops[stops.len() - 1]),
         }
     }
