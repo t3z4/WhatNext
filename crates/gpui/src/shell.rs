@@ -27352,7 +27352,12 @@ impl Shell {
                 channels::Field::EditDescription => edit(&mut self.channels_state.edit.description),
                 channels::Field::AdminTarget => edit(&mut self.channels_state.admin_target),
                 channels::Field::FollowersSearch => edit(&mut self.channels_state.followers_query),
-                channels::Field::ReportDetails => edit(&mut self.channels_state.report.details),
+                // The report draft rests while its submit
+                // is in flight, the create rule above.
+                channels::Field::ReportDetails if !self.channels_state.report.pending => {
+                    edit(&mut self.channels_state.report.details)
+                }
+                channels::Field::ReportDetails => {}
                 // The channel composer is the caller's own
                 // surface, not a painted field to type into.
                 channels::Field::Composer => {}

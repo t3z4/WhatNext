@@ -24888,3 +24888,13 @@ name. Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction, and live
 label assignment stands unproven, so the parity
 map labels item stays unchecked.
+
+## Batch 7 checkpoint repair lane
+
+The checkpoint review of the theme, app lock,
+report and labels lanes found the report details
+field still editable while its submit stood
+pending. It now rests until settlement, the same
+rule the create draft already follows. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran by instruction.
