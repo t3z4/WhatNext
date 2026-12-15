@@ -25377,3 +25377,10 @@ stand past the window on a huge finite menu origin;
 it now clamps inside, and overlong test lines wrap.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 status chip lane
+
+Status gap: a stray non-finite stage width now rests
+the staged-file chip empty instead of unbounded.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

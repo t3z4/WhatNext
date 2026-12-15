@@ -211,7 +211,9 @@ pub const STAGED_CHIP_H: f32 = 32.0;
 /// remove action off the stage.
 #[must_use]
 pub fn staged_chip_max_w(width: f32) -> f32 {
-    (width - 40.0).max(0.0)
+    // A stray non-finite stage rests empty instead of
+    // letting the chip grow without bound.
+    if width.is_finite() { (width - 40.0).max(0.0) } else { 0.0 }
 }
 
 /// Share placeholder creation circle diameter.
@@ -7441,5 +7443,18 @@ mod tests {
         let row = a11y::list_item("Emma, Today at 14:31, 1 unviewed", true, 2, 5);
         assert_eq!(row.selected, Some(true));
         assert_eq!(row.position_in_set, Some(2));
+    }
+}
+
+#[cfg(test)]
+mod batch11_chip_tests {
+    use super::*;
+
+    #[test]
+    fn stray_stage_rests_empty() {
+        assert_eq!(staged_chip_max_w(f32::INFINITY), 0.0);
+        assert_eq!(staged_chip_max_w(f32::NAN), 0.0);
+        assert_eq!(staged_chip_max_w(400.0), 360.0);
+        assert_eq!(staged_chip_max_w(20.0), 0.0);
     }
 }
