@@ -23628,8 +23628,15 @@ mod tests {
     /// photo fetch or a dispatch filed there would
     /// suppress or duplicate the fresh session's
     /// ask when the backend relinks as it stands.
-    /// The relinked session asks each funnel
-    /// exactly once, fetch-once from there.
+    /// The participating list landing behind the
+    /// latch is the ended session's stray answer
+    /// and drops whole, so the community funnel
+    /// asks over that session's stale id; the
+    /// relink earns the list afresh after
+    /// `Connected`, the shell's `request_lists`
+    /// ask, under the next id. The relinked
+    /// session asks each funnel exactly once,
+    /// fetch-once from there.
     #[test]
     fn group_funnels_between_log_out_and_relink_ask_nothing_and_relink_reasks_once() {
         fn land(live: &mut LiveBackend) {
@@ -23642,14 +23649,6 @@ mod tests {
             let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_200);
             subgroup.parent_jid = Some(COMMUNITY.to_owned());
             live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
-            live.apply_wire_event(WireEvent::ParticipatingCommunities {
-                communities: vec![CommunityOverview {
-                    jid: COMMUNITY.to_owned(),
-                    name: Some("Computer Science 26".to_owned()),
-                    description: Some("Komunitas angkatan".to_owned()),
-                    participant_count: Some(114),
-                }],
-            });
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
                 DM,
                 "Sarah Miller",
@@ -23670,11 +23669,23 @@ mod tests {
                 1_700_000_520,
             )));
         }
+        fn land_list(live: &mut LiveBackend) {
+            live.apply_wire_event(WireEvent::ParticipatingCommunities {
+                communities: vec![CommunityOverview {
+                    jid: COMMUNITY.to_owned(),
+                    name: Some("Computer Science 26".to_owned()),
+                    description: Some("Komunitas angkatan".to_owned()),
+                    participant_count: Some(114),
+                }],
+            });
+        }
         let (mut live, cmd_rx) = manual();
         land(&mut live);
+        land_list(&mut live);
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
         assert_eq!(cmd_rx.try_iter().count(), 0);
+        let stale_community_id = live.communities()[0].id;
         live.apply_wire_event(WireEvent::LoggedOut);
         live.drain_events();
         assert!(live.chats.is_empty(), "the roster empties at log out");
@@ -23682,13 +23693,22 @@ mod tests {
         // Rows and messages landing behind the
         // `LoggedOut` remeasure against the latch:
         // every funnel, the forced photo retry
-        // included, is a no-op while it stands.
+        // included, is a no-op while it stands. The
+        // participating list landing there is the
+        // ended session's stray answer and drops
+        // whole, so the community funnel asks
+        // over the stale id that session minted.
         land(&mut live);
+        land_list(&mut live);
         live.drain_events();
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-landing dispatches nothing");
+        assert!(
+            live.communities().is_empty(),
+            "the stray participating list drops behind the latch"
+        );
         let group_id = live.chat_id_for_jid(GROUP).unwrap();
         let dm_id = live.chat_id_for_jid(DM).unwrap();
-        let community_id = live.communities()[0].id;
+        let community_id = stale_community_id;
         let shown = live.messages(dm_id).unwrap();
         assert_eq!(shown.len(), 3);
         let (photo_id, failed_id, video_id) = (shown[0].id, shown[1].id, shown[2].id);
@@ -23713,9 +23733,26 @@ mod tests {
         );
         assert_eq!(meta(&live, "v1").poster_fetch, PhotoFetch::Idle, "no poster loading mark");
         // The same backend relinks over the standing
-        // rows: each funnel dispatches exactly once.
+        // rows: the shell asks for the lists on
+        // `Connected`, the participating answer earns
+        // the community afresh under the next id, and
+        // each funnel dispatches exactly once.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
+        live.request_lists().unwrap();
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(asked.len(), 3, "the relink asks for both lists and the profile: {asked:?}");
+        assert!(matches!(&asked[0], WireCommand::FetchChannels));
+        assert!(matches!(&asked[1], WireCommand::FetchParticipatingCommunities));
+        assert!(matches!(&asked[2], WireCommand::FetchOwnProfile));
+        land_list(&mut live);
+        live.drain_events();
+        let community_id = live.communities()[0].id;
+        assert_eq!(
+            community_id,
+            CommunityId(stale_community_id.0 + 1),
+            "the stray list burned no id"
+        );
         live.request_group_info(group_id).unwrap();
         live.request_community_details(community_id).unwrap();
         live.request_photo_bytes(&[photo_id]).unwrap();
@@ -23784,7 +23821,14 @@ mod tests {
     /// actions unreachable; the refusal keeps the
     /// shell settling them as failed instead of
     /// toasting a success that never left. The
-    /// relinked session runs each action once.
+    /// participating list landing behind the latch
+    /// is the ended session's stray answer and
+    /// drops whole, so the community actions
+    /// refuse over that session's stale id; the
+    /// relink earns the list afresh after
+    /// `Connected`, the shell's `request_lists`
+    /// ask, under the next id, and the relinked
+    /// session runs each action once.
     #[test]
     fn group_actions_between_log_out_and_relink_refuse_and_relink_runs_them_once() {
         fn land(live: &mut LiveBackend) {
@@ -23798,14 +23842,6 @@ mod tests {
             subgroup.parent_jid = Some(COMMUNITY.to_owned());
             subgroup.unread = 3;
             live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
-            live.apply_wire_event(WireEvent::ParticipatingCommunities {
-                communities: vec![CommunityOverview {
-                    jid: COMMUNITY.to_owned(),
-                    name: Some("Computer Science 26".to_owned()),
-                    description: Some("Class of 2026 community".to_owned()),
-                    participant_count: Some(114),
-                }],
-            });
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
                 DM,
                 "Sarah Miller",
@@ -23820,6 +23856,16 @@ mod tests {
                 1_700_000_500,
                 false,
             )));
+        }
+        fn land_list(live: &mut LiveBackend) {
+            live.apply_wire_event(WireEvent::ParticipatingCommunities {
+                communities: vec![CommunityOverview {
+                    jid: COMMUNITY.to_owned(),
+                    name: Some("Computer Science 26".to_owned()),
+                    description: Some("Class of 2026 community".to_owned()),
+                    participant_count: Some(114),
+                }],
+            });
         }
         fn act(
             live: &mut LiveBackend,
@@ -23866,26 +23912,35 @@ mod tests {
         }
         let (mut live, cmd_rx) = manual();
         land(&mut live);
+        land_list(&mut live);
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
         assert_eq!(cmd_rx.try_iter().count(), 0);
+        let stale_community_id = live.communities()[0].id;
         live.apply_wire_event(WireEvent::LoggedOut);
         live.drain_events();
         assert!(live.chats.is_empty(), "the roster empties at log out");
         // Rows landing behind the `LoggedOut` stand
-        // against the latch, invite links and a
-        // reported-messages failure included.
+        // against the latch, a group invite link and
+        // a reported-messages failure included. The
+        // participating list landing there is the
+        // ended session's stray answer and drops
+        // whole, so the community actions refuse
+        // over the stale id that session minted.
         land(&mut live);
+        land_list(&mut live);
         live.group_invite_links
             .insert(GROUP.to_owned(), "https://chat.whatsapp.com/group".to_owned());
-        live.communities.get_mut(COMMUNITY).unwrap().invite_link =
-            Some("https://chat.whatsapp.com/community".to_owned());
         live.group_reported_error.insert(GROUP.to_owned(), "Earlier failure".to_owned());
         live.drain_events();
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-landing dispatches nothing");
+        assert!(
+            live.communities().is_empty(),
+            "the stray participating list drops behind the latch"
+        );
         let group_id = live.chat_id_for_jid(GROUP).unwrap();
         let dm_id = live.chat_id_for_jid(DM).unwrap();
-        let community_id = live.communities()[0].id;
+        let community_id = stale_community_id;
         let message_id = live.messages(group_id).unwrap()[0].id;
         let refused = act(&mut live, group_id, dm_id, community_id, message_id);
         assert_eq!(refused.len(), 33);
@@ -23905,18 +23960,41 @@ mod tests {
         assert!(live.pending_invite_preview.is_none(), "no pending invite preview");
         assert!(!live.chats[GROUP].chat.archived, "the leave archives nothing");
         assert_eq!(live.chats[GROUP].chat.unread_count, 3, "the unread stands");
-        assert!(live.communities.contains_key(COMMUNITY), "the community stands");
+        assert!(
+            !live.communities.contains_key(COMMUNITY),
+            "no community resurrects behind the latch"
+        );
         assert!(live.group_invite_links.contains_key(GROUP), "the group link stands");
+        assert!(live.group_reported_error.contains_key(GROUP), "the failure record stands");
+        // The same backend relinks over the standing
+        // rows: the shell asks for the lists on
+        // `Connected`, the participating answer earns
+        // the community afresh under the next id with
+        // its invite link standing, and each action
+        // runs exactly once.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.request_lists().unwrap();
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(asked.len(), 3, "the relink asks for both lists and the profile: {asked:?}");
+        assert!(matches!(&asked[0], WireCommand::FetchChannels));
+        assert!(matches!(&asked[1], WireCommand::FetchParticipatingCommunities));
+        assert!(matches!(&asked[2], WireCommand::FetchOwnProfile));
+        land_list(&mut live);
+        live.drain_events();
+        let community_id = live.communities()[0].id;
+        assert_eq!(
+            community_id,
+            CommunityId(stale_community_id.0 + 1),
+            "the stray list burned no id"
+        );
+        live.communities.get_mut(COMMUNITY).unwrap().invite_link =
+            Some("https://chat.whatsapp.com/community".to_owned());
         assert_eq!(
             live.communities[COMMUNITY].invite_link.as_deref(),
             Some("https://chat.whatsapp.com/community"),
-            "the community link stands"
+            "the community link stands on the earned row"
         );
-        assert!(live.group_reported_error.contains_key(GROUP), "the failure record stands");
-        // The same backend relinks over the standing
-        // rows: each action runs exactly once.
-        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
-        live.drain_events();
         let ran = act(&mut live, group_id, dm_id, community_id, message_id);
         for (at, result) in ran.iter().enumerate() {
             assert_eq!(result, &Ok(()), "action {at} runs after the relink");
@@ -23952,8 +24030,14 @@ mod tests {
     /// its connect gate makes these actions
     /// unreachable; the refusal keeps the shell
     /// settling them as failed instead of toasting a
-    /// success that never left. The relinked session
-    /// runs each action once.
+    /// success that never left. The channel list
+    /// landing behind the latch is the ended
+    /// session's stray answer and drops whole, so
+    /// the channel actions refuse over that
+    /// session's stale id; the relink earns the
+    /// list afresh after `Connected`, the shell's
+    /// `request_lists` ask, under the next id, and
+    /// the relinked session runs each action once.
     #[test]
     fn explicit_actions_between_log_out_and_relink_refuse_and_relink_runs_them_once() {
         fn status(id: &str, author_jid: &str, from_me: bool, photo: bool) -> LiveStatus {
@@ -24030,20 +24114,6 @@ mod tests {
                 live_chat(CHANNEL, "City News", LiveChatKind::Channel, 1_700_000_500);
             channel_row.unread = 4;
             live.apply_wire_event(WireEvent::ChatUpsert(channel_row));
-            live.apply_wire_event(WireEvent::ChannelsListed {
-                channels: vec![LiveChannel {
-                    jid: CHANNEL.to_owned(),
-                    name: "City News".to_owned(),
-                    description: String::new(),
-                    followers: 10,
-                    verified: false,
-                    role: backend::LiveChannelRole::Owner,
-                    muted: false,
-                    follower_muted: false,
-                    invite_code: None,
-                    created_at: 0,
-                }],
-            });
             live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
                 "p1",
                 CHANNEL,
@@ -24058,7 +24128,6 @@ mod tests {
             live.apply_wire_event(WireEvent::StatusReceived {
                 status: Box::new(status("st-own", "10000000009@s.whatsapp.net", true, false)),
             });
-            live.channels.get_mut(CHANNEL).unwrap().channel.unread_count = 4;
             live.saved_contacts.insert(DM.to_owned(), "Sarah Miller".to_owned());
             // The failed echo and the channel post's
             // server facts stand as the wire left them.
@@ -24148,8 +24217,32 @@ mod tests {
             }
             live.own_jid = "10000000009@s.whatsapp.net".to_owned();
         }
+        fn land_list(live: &mut LiveBackend) {
+            live.apply_wire_event(WireEvent::ChannelsListed {
+                channels: vec![LiveChannel {
+                    jid: CHANNEL.to_owned(),
+                    name: "City News".to_owned(),
+                    description: String::new(),
+                    followers: 10,
+                    verified: false,
+                    role: backend::LiveChannelRole::Owner,
+                    muted: false,
+                    follower_muted: false,
+                    invite_code: None,
+                    created_at: 0,
+                }],
+            });
+            // Behind the log-out latch the list drops
+            // whole and no channel record stands to
+            // carry the unread; the earned list after
+            // `Connected` files it afresh.
+            if let Some(entry) = live.channels.get_mut(CHANNEL) {
+                entry.channel.unread_count = 4;
+            }
+        }
         let (mut live, cmd_rx) = manual();
         land(&mut live);
+        land_list(&mut live);
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
         // The poll and event rows register their
@@ -24161,19 +24254,26 @@ mod tests {
             command,
             WireCommand::RegisterPollSecret { .. } | WireCommand::RegisterEventSecret { .. }
         )));
+        let stale_channel_id = live.channels()[0].id;
         live.apply_wire_event(WireEvent::LoggedOut);
         live.drain_events();
         assert!(live.chats.is_empty(), "the roster empties at log out");
         // Rows landing behind the `LoggedOut` stand
-        // against the latch.
+        // against the latch. The channel list
+        // landing there is the ended session's stray
+        // answer and drops whole, so the channel
+        // actions refuse over the stale id that
+        // session minted.
         land(&mut live);
+        land_list(&mut live);
         live.drain_events();
         assert_eq!(cmd_rx.try_iter().count(), 0, "the re-landing dispatches nothing");
+        assert!(live.channels().is_empty(), "the stray channel list drops behind the latch");
         let dm_id = live.chat_id_for_jid(DM).unwrap();
         let group_id = live.chat_id_for_jid(GROUP).unwrap();
         let community_id = live.chat_id_for_jid(COMMUNITY).unwrap();
         let channel_chat_id = live.chat_id_for_jid(CHANNEL).unwrap();
-        let channel_id = live.channels()[0].id;
+        let channel_id = stale_channel_id;
         let message_id = live.messages(dm_id).unwrap()[0].id;
         let failed_id = live.messages(dm_id).unwrap()[1].id;
         let comment_parent_id = live.messages(community_id).unwrap()[0].id;
@@ -24196,7 +24296,7 @@ mod tests {
         let delete_id = group_message(&live, "del1");
         let status_id = live.statuses["st1"].status.id;
         let own_status_id = live.own_statuses["st-own"].status.id;
-        let act = |live: &mut LiveBackend| -> Vec<BackendResult<()>> {
+        let act = |live: &mut LiveBackend, channel_id: ChannelId| -> Vec<BackendResult<()>> {
             let mut results = vec![
                 live.report_chat(dm_id),
                 live.report_message(message_id),
@@ -24372,7 +24472,7 @@ mod tests {
             results.push(live.join_call_link("https://call.whatsapp.com/example", false));
             results
         };
-        let refused = act(&mut live);
+        let refused = act(&mut live, channel_id);
         assert_eq!(refused.len(), 103);
         for (at, result) in refused.iter().enumerate() {
             assert_eq!(
@@ -24390,9 +24490,7 @@ mod tests {
         assert!(live.pending_status_reactions.is_empty(), "no pending status reaction");
         assert!(live.pending_status_media.is_none(), "no pending status media");
         assert!(live.muted_status_authors.is_empty(), "no muted status author files");
-        assert_eq!(live.channels[CHANNEL].channel.unread_count, 4, "the channel unread stands");
-        assert!(!live.channels[CHANNEL].channel.muted, "the channel mute stands");
-        assert!(live.channels[CHANNEL].channel.following, "the channel follow stands");
+        assert!(!live.channels.contains_key(CHANNEL), "no channel resurrects behind the latch");
         assert!(!live.blocked_jids.contains(CHANNEL), "no channel block files");
         assert_eq!(
             live.messages[&(CHANNEL.to_owned(), "p1".to_owned())].body,
@@ -24455,10 +24553,27 @@ mod tests {
         assert_eq!(live.quick_replies[0].message, "Thanks", "the quick reply stands");
         assert!(!live.chats.contains_key("10000000009@s.whatsapp.net"), "no self chat row files");
         // The same backend relinks over the standing
-        // rows: each action runs exactly once.
+        // rows: the shell asks for the lists on
+        // `Connected`, the channel answer earns the
+        // channel afresh under the next id with its
+        // unread, mute and follow standing, and each
+        // action runs exactly once.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.drain_events();
-        let ran = act(&mut live);
+        live.request_lists().unwrap();
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(asked.len(), 3, "the relink asks for both lists and the profile: {asked:?}");
+        assert!(matches!(&asked[0], WireCommand::FetchChannels));
+        assert!(matches!(&asked[1], WireCommand::FetchParticipatingCommunities));
+        assert!(matches!(&asked[2], WireCommand::FetchOwnProfile));
+        land_list(&mut live);
+        live.drain_events();
+        let channel_id = live.channels()[0].id;
+        assert_eq!(channel_id, ChannelId(stale_channel_id.0 + 1), "the stray list burned no id");
+        assert_eq!(live.channels[CHANNEL].channel.unread_count, 4, "the channel unread stands");
+        assert!(!live.channels[CHANNEL].channel.muted, "the channel mute stands");
+        assert!(live.channels[CHANNEL].channel.following, "the channel follow stands");
+        let ran = act(&mut live, channel_id);
         for (at, result) in ran.iter().enumerate() {
             assert_eq!(result, &Ok(()), "action {at} runs after the relink");
         }

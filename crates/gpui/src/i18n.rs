@@ -5192,8 +5192,12 @@ mod tests {
         // 3101 at the language focus registration lane:
         // the field registers its title alone, so the
         // shell registry lookup retires (-1), no catalog
-        // row added or removed.
-        assert_eq!(checked, 3101, "statically named lookup keys scanned");
+        // row added or removed. 3102 at the stale
+        // contact pick lane: the attach send names the
+        // contact unavailable key the catalog already
+        // carried at its other lookup site (+1), no
+        // catalog row added.
+        assert_eq!(checked, 3102, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17685,8 +17689,12 @@ mod tests {
         // integration: the storage, poll-first and
         // pre-connected storage tests name the slot
         // archive file three more times (+3), no
-        // catalog row added.
-        assert_eq!(checked, 7397, "key-shaped literal sites scanned");
+        // catalog row added. 7398 at the stale contact
+        // pick lane: the attach send names the contact
+        // unavailable key literal (+1) over the key
+        // the catalog already carried, no catalog row
+        // added.
+        assert_eq!(checked, 7398, "key-shaped literal sites scanned");
     }
 
     #[test]
