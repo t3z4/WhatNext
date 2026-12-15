@@ -59,8 +59,8 @@ impl MuteChoice {
     #[must_use]
     pub fn until_secs(self, now_secs: i64) -> Option<i64> {
         match self {
-            Self::Hours8 => Some(now_secs + 8 * 3_600),
-            Self::Week => Some(now_secs + 7 * 86_400),
+            Self::Hours8 => Some(now_secs.saturating_add(8 * 3_600)),
+            Self::Week => Some(now_secs.saturating_add(7 * 86_400)),
             Self::Always => None,
         }
     }
