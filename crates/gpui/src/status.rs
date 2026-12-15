@@ -216,7 +216,7 @@ pub const STAGED_CHIP_H: f32 = 32.0;
 pub fn staged_chip_max_w(width: f32) -> f32 {
     // A stray non-finite stage rests empty instead of
     // letting the chip grow without bound.
-    if width.is_finite() { (width - 40.0).max(0.0) } else { 0.0 }
+    if width.is_finite() { (width.clamp(0.0, 16_384.0) - 40.0).max(0.0) } else { 0.0 }
 }
 
 /// Share placeholder creation circle diameter.
