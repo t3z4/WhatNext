@@ -27031,3 +27031,12 @@ beside the guarded path scale;
 they now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 photo blend lane
+
+Photo editor gap: a stray alpha
+blackened blended pixels beside
+the guarded brush scan; it now
+rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

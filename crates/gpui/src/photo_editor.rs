@@ -1105,6 +1105,9 @@ fn blend_pixel(image: &mut image::RgbaImage, x: i64, y: i64, color: [u8; 3], alp
     if x < 0 || y < 0 || x >= i64::from(image.width()) || y >= i64::from(image.height()) {
         return;
     }
+    // A stray alpha rests at no coverage instead
+    // of blackening the blended pixel.
+    let alpha = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 0.0 };
     let pixel = image.get_pixel_mut(x as u32, y as u32);
     for channel in 0..3 {
         let base = f32::from(pixel[channel]);
