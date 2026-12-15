@@ -1437,7 +1437,9 @@ pub fn plan_popups(
         })
         .collect();
     if !tail.is_empty() {
-        let messages: usize = tail.iter().map(|(_, count)| count).sum();
+        let messages: usize = tail
+            .iter()
+            .fold(0_usize, |total, (_, count)| total.saturating_add(*count));
         popups.push(NotificationPopup {
             tag: "whatnext-overflow".to_owned(),
             title: "WhatNext".to_owned(),

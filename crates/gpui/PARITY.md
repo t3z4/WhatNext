@@ -26016,3 +26016,11 @@ and loaded-message totals now saturate
 instead of summing raw counts.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 platform overflow lane
+
+Platform gap: the notification overflow
+message total now saturates instead of
+summing raw per-chat counts.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
