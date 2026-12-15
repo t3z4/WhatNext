@@ -26622,3 +26622,12 @@ delivered and read stamps beside the
 guarded counters; both now saturate.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 conversation poll share lane
+
+Conversation gap: a stray card width
+painted an infinite poll share bar
+beside the guarded share fraction; it
+now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
