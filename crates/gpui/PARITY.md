@@ -25136,3 +25136,13 @@ available width, and a negative snippet height
 rests on the chevron seat. Still UNVERIFIED:
 no build, test, clippy, check or capture ran
 by instruction.
+
+## Batch 9 row menu lane
+
+The page step now rests at one row on stray
+list bounds or row height instead of stepping
+an unbounded count. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map
+row menu item stays unchecked.
