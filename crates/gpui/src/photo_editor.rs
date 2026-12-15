@@ -2447,7 +2447,11 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                     for (points, color, width) in &strokes {
                         let paint = rgb_color(*color).gpui();
                         if let [only] = points.as_slice() {
-                            let radius = (width * rect[2] / 2.0).max(1.0);
+                            let radius = if width.is_finite() && rect[2].is_finite() {
+                                (width * rect[2] / 2.0).clamp(1.0, 16_384.0)
+                            } else {
+                                1.0
+                            };
                             let mut builder = PathBuilder::fill();
                             let center = at(*only);
                             let steps = 16;
@@ -2468,7 +2472,12 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                             }
                             continue;
                         }
-                        let mut builder = PathBuilder::stroke(px((width * rect[2]).max(1.0)));
+                        let stroke_w = if width.is_finite() && rect[2].is_finite() {
+                            (width * rect[2]).clamp(1.0, 16_384.0)
+                        } else {
+                            1.0
+                        };
+                        let mut builder = PathBuilder::stroke(px(stroke_w));
                         for (index, p) in points.iter().enumerate() {
                             if index == 0 {
                                 builder.move_to(at(*p));
