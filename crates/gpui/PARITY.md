@@ -25016,3 +25016,14 @@ set does not hold. Still UNVERIFIED: no build,
 test, clippy, check or capture ran by instruction,
 and no screen reader stands proven, so the parity
 map accessibility item stays unchecked.
+
+## Batch 8 storage lane
+
+Storage measurement sums now saturate instead of
+wrapping or panicking on a hostile or corrupt
+size report: the slot split, the media folder
+total and each chat row all hold at the ceiling.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction, and no numeric
+diff against the frozen reference stands, so the
+parity map storage item stays unchecked.
