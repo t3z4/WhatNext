@@ -2290,7 +2290,7 @@ impl DemoModel {
                 at(1, 13, 48),
             ),
         ];
-        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
+        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0).saturating_add(1);
 
         let statuses = vec![
             StatusUpdate {
@@ -2598,7 +2598,7 @@ impl DemoModel {
         drafts: BTreeMap<ChatId, String>,
         now_minutes: i64,
     ) -> Self {
-        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
+        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0).saturating_add(1);
         Self {
             chats,
             messages,
@@ -2631,12 +2631,12 @@ impl DemoModel {
     /// ordering can never go backwards.
     pub fn advance_minutes(&mut self, minutes: i64) {
         if minutes > 0 {
-            self.now_minutes += minutes;
+            self.now_minutes = self.now_minutes.saturating_add(minutes);
         }
     }
 
     fn tick(&mut self) -> i64 {
-        self.now_minutes += 1;
+        self.now_minutes = self.now_minutes.saturating_add(1);
         self.now_minutes
     }
 
@@ -3233,7 +3233,7 @@ impl DemoModel {
         self.chat(chat_id)?;
         let sent_at = self.tick();
         let id = MessageId(self.next_message_id);
-        self.next_message_id += 1;
+        self.next_message_id = self.next_message_id.saturating_add(1);
         let mut message = Message::outgoing(id.0, chat_id.0, body, sent_at);
         message.kind = kind;
         message.status = MessageStatus::Sent;
@@ -3370,7 +3370,7 @@ impl DemoModel {
         }
         let sent_at = self.tick();
         let id = MessageId(self.next_message_id);
-        self.next_message_id += 1;
+        self.next_message_id = self.next_message_id.saturating_add(1);
         let mut message = Message::incoming(id.0, chat_id.0, sender, body, sent_at);
         let is_open = self.selected_chat == Some(chat_id);
         if is_open {
@@ -4947,6 +4947,12 @@ mod tests {
         assert_eq!(model.now_minutes(), now);
         model.advance_minutes(15);
         assert_eq!(model.now_minutes(), now + 15);
+        model.now_minutes = i64::MAX;
+        model.advance_minutes(15);
+        assert_eq!(model.now_minutes(), i64::MAX);
+        model.next_message_id = u64::MAX;
+        assert_eq!(model.send_message("ceiling"), Some(MessageId(u64::MAX)));
+        assert_eq!(model.next_message_id, u64::MAX);
     }
 
     #[test]
