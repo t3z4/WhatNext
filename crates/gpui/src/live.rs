@@ -4884,9 +4884,14 @@ impl LiveBackend {
             return;
         }
         let queued_units = self.pending.iter().filter(|event| queued_au(event).is_some()).count();
-        let queued_bytes: usize =
-            self.pending.iter().filter_map(|event| queued_au(event).map(|(_, len)| len)).sum();
-        if queued_units >= MAX_QUEUED_AUS || queued_bytes + data.len() > MAX_QUEUED_AU_BYTES {
+        let queued_bytes: usize = self
+            .pending
+            .iter()
+            .filter_map(|event| queued_au(event).map(|(_, len)| len))
+            .fold(0_usize, |total, len| total.saturating_add(len));
+        if queued_units >= MAX_QUEUED_AUS
+            || queued_bytes.saturating_add(data.len()) > MAX_QUEUED_AU_BYTES
+        {
             // Overflow: this sender's chain drops whole and
             // resyncs at its next keyframe. A keyframe that
             // still cannot fit evicts the oldest other

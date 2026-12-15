@@ -26024,3 +26024,12 @@ message total now saturates instead of
 summing raw per-chat counts.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 live queue lane
+
+Calls gap: queued access-unit bytes now
+saturate through the budget comparison,
+so an overflowing queue still reads as
+over budget instead of wrapping under it.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
