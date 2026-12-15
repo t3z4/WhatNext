@@ -25281,3 +25281,11 @@ demo model; every other hit is a test, a capture seed or
 a grammar example in a comment. No fixture row reaches
 the live shell. Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 10 live defaults lane
+
+Live mapping audit: unknown counts rest at zero or the
+previous standing value, never an invented number. The
+community member count fallback now saturates instead of
+truncating a stray roster length. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by instruction.
