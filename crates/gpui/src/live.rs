@@ -6673,6 +6673,31 @@ impl LiveBackend {
                 }
                 self.pending.push(PortEvent::StatusAudienceChanged);
             }
+            // A stray channel list behind the
+            // `LoggedOut` names the ended account:
+            // the list only ever answers a fetch the
+            // explicit-action gate refuses while
+            // logged out, or the connect sweep the
+            // backend spawns from its connected
+            // callback, so a list landing behind the
+            // latch is the ended session's answer
+            // racing the boundary, never the relink
+            // bootstrap. Filing it would resurrect
+            // its channel rows over the reset, mint
+            // their ids into the clean roster and
+            // announce snapshots no surface holds,
+            // so it drops whole, the stray answer
+            // rule. The history-sync bootstrap above
+            // (chat, message, status and saved
+            // contact reports) still stands behind
+            // the latch by design: it lands ahead of
+            // `Connected` on a relink, so no latch
+            // can tell the relink's own bootstrap
+            // from a stray, and only a session
+            // generation on the wire closes that.
+            // Before the first `Connected` no latch
+            // stands and the seed list files whole.
+            WireEvent::ChannelsListed { .. } if self.logged_out => {}
             WireEvent::ChannelsListed { channels } => {
                 for channel in channels {
                     self.upsert_channel(channel);
@@ -6686,8 +6711,8 @@ impl LiveBackend {
             // pending mark the boundary already
             // released, so both drop whole and the
             // relinked session reads its channels from
-            // its own list above, the bootstrap answer
-            // that stands.
+            // its own list above, the answer its own
+            // connected fetch earns.
             WireEvent::ChannelFollowed { .. } if self.logged_out => {}
             WireEvent::ChannelInfoFetched { .. } if self.logged_out => {}
             WireEvent::ChannelFollowed { channel } => {
@@ -6994,6 +7019,22 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            // A stray participating list behind the
+            // `LoggedOut` names the ended account,
+            // the channel list's rule above: it only
+            // answers a fetch the explicit-action
+            // gate refuses while logged out, so
+            // behind the latch it is the ended
+            // session's answer racing the boundary.
+            // Filing it would resurrect its
+            // communities over the reset and mint
+            // their ids, and its wholesale replace
+            // would retain away any community the
+            // relink bootstrap already re-filed
+            // behind the latch, so it drops whole.
+            // Before the first `Connected` no latch
+            // stands and the seed list files whole.
+            WireEvent::ParticipatingCommunities { .. } if self.logged_out => {}
             WireEvent::ParticipatingCommunities { communities } => {
                 // The server's set replaces the locally
                 // derived one wholesale, the egui rule: a
@@ -7184,7 +7225,8 @@ impl LiveBackend {
             // a snapshot no surface holds, so both drop
             // whole and the relinked session reads its
             // communities from its own participating
-            // list, the bootstrap answer that stands.
+            // list, the answer its own connected
+            // fetch earns.
             WireEvent::CommunitySubgroups { .. } if self.logged_out => {}
             WireEvent::CommunityLinkedParticipants { .. } if self.logged_out => {}
             WireEvent::CommunitySubgroups { community_jid, mut subgroups } => {
@@ -39489,6 +39531,169 @@ mod tests {
                 if chat_jid == DM
         ));
         assert!(cmd_rx.try_recv().is_err());
+    }
+
+    /// The bootstrap family splits at the log-out
+    /// latch. Before the first `Connected` the whole
+    /// family files: the history-sync reports (chat,
+    /// message, status, saved contacts) and the two
+    /// list answers (channels, participating
+    /// communities) all stand as seed. Behind a
+    /// `LoggedOut` the history-sync four still stand
+    /// by design, since a relink's bootstrap lands
+    /// ahead of its `Connected` and no latch can
+    /// tell it from a stray; only a session
+    /// generation on the wire closes that. The two
+    /// list answers differ: each only answers a
+    /// fetch the explicit-action gate refuses while
+    /// logged out, or the backend's connected
+    /// sweep, so behind the latch either one is the
+    /// ended session's answer racing the boundary
+    /// and drops whole, resurrecting no row,
+    /// minting no id, announcing nothing and
+    /// retaining away nothing standing. The relink
+    /// earns both lists afresh after its
+    /// `Connected`, under the next ids in sequence.
+    #[test]
+    fn stray_bootstrap_lists_after_log_out_drop_and_history_bootstrap_stands() {
+        let (mut live, _cmd_rx) = manual();
+        let listed = |name: &str| WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: name.to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Follower,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        };
+        let participating = |name: &str| WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some(name.to_owned()),
+                description: None,
+                participant_count: Some(3),
+            }],
+        };
+        let status = |id: &str| WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: id.to_owned(),
+                author_jid: DM.to_owned(),
+                author_name: None,
+                body: "Morning".to_owned(),
+                timestamp: 1_700_000_500,
+                from_me: false,
+                kind: LiveMessageKind::Text,
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        };
+        let saved = || WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: DM.to_owned(),
+                name: "Sarah Miller".to_owned(),
+                alt_jids: Vec::new(),
+            }],
+        };
+        // Before the first Connected the whole
+        // bootstrap family stands whole.
+        assert!(!live.logged_out, "no log-out latch stands");
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_300,
+            false,
+        )));
+        live.apply_wire_event(status("st-seed"));
+        live.apply_wire_event(saved());
+        live.apply_wire_event(listed("City News"));
+        live.apply_wire_event(participating("Computer Science 26"));
+        let seed_chat = live.chat_id_for_jid(DM).unwrap();
+        assert_eq!(live.messages(seed_chat).unwrap().len(), 1, "the seed message files");
+        assert_eq!(live.statuses().len(), 1, "the seed status files");
+        assert!(live.saved_contacts.contains_key(DM), "the seed contacts file");
+        let seed_channel = live.channels()[0].id;
+        let seed_community = live.communities()[0].id;
+        live.drain_events();
+
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.channels().is_empty() && live.communities().is_empty());
+        // The history-sync bootstrap re-files behind
+        // the latch ahead of the relink Connected,
+        // the accepted bootstrap rule.
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "back again",
+            1_700_000_400,
+            false,
+        )));
+        live.apply_wire_event(status("st-bootstrap"));
+        live.apply_wire_event(saved());
+        let bootstrap_chat = live.chat_id_for_jid(DM).unwrap();
+        assert_eq!(live.messages(bootstrap_chat).unwrap().len(), 1, "the bootstrap message files");
+        assert_eq!(live.statuses().len(), 1, "the bootstrap status files");
+        assert!(live.saved_contacts.contains_key(DM), "the bootstrap contacts file");
+        live.drain_events();
+        // A community standing behind the latch,
+        // however it filed, is not the stray list's
+        // to retain away.
+        live.communities
+            .insert(COMMUNITY.to_owned(), Community::bare(CommunityId(90), "Standing".to_owned()));
+        // The stray list answers drop whole: no row
+        // resurrects, nothing announces, and an
+        // empty participating list wipes nothing.
+        live.apply_wire_event(listed("City News"));
+        live.apply_wire_event(participating("Computer Science 26"));
+        live.apply_wire_event(WireEvent::ParticipatingCommunities { communities: Vec::new() });
+        live.apply_wire_event(WireEvent::ChannelsListed { channels: Vec::new() });
+        assert!(live.channels().is_empty(), "no stray channel list resurrects");
+        assert_eq!(live.communities().len(), 1, "no stray list retains the standing row away");
+        assert_eq!(live.communities()[0].name, "Standing");
+        assert!(live.drain_events().is_empty(), "stray lists announce nothing");
+        live.communities.clear();
+        // The relink earns both lists afresh after
+        // its Connected, under fresh ids the strays
+        // never burned: the counter never reissues
+        // the seed ids and skips nothing for them.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(listed("City News"));
+        live.apply_wire_event(participating("Computer Science 26"));
+        assert_eq!(live.channels().len(), 1, "the relinked channel list files");
+        assert_eq!(live.communities().len(), 1, "the relinked community list files");
+        assert_eq!(live.channels()[0].id, ChannelId(seed_channel.0 + 1));
+        assert_eq!(live.communities()[0].id, CommunityId(seed_community.0 + 1));
+        live.drain_events();
     }
 
     #[test]
