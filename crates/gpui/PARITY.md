@@ -27406,3 +27406,9 @@ clippy, check or capture ran.
 Huge finite photo stamp radius measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 rowmenu page rows lane
+
+Huge finite rowmenu page rows measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
