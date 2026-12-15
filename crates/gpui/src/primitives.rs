@@ -327,7 +327,7 @@ impl MenuState {
         // into the list instead of overflowing the
         // start and offset adds.
         let start = self.highlighted.map_or(0, |index| index.saturating_add(1) % items.len());
-        let found = (0..items.len()).map(|offset| (start + offset) % items.len()).find(|&index| {
+        let found = (0..items.len()).map(|offset| start.saturating_add(offset) % items.len()).find(|&index| {
             items[index].pickable()
                 && items[index]
                     .label
