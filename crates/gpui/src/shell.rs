@@ -812,7 +812,7 @@ fn settle_staged_send(
         };
         match send(&media) {
             Ok(()) => {
-                outcome.sent += 1;
+                outcome.sent = outcome.sent.saturating_add(1);
                 if takes_caption {
                     outcome.caption_pending = false;
                 }
