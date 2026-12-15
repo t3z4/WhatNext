@@ -25943,3 +25943,12 @@ the mean and percentiles of the
 summary a finished run prints.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 conversation element id lane
+
+Conversation gap: contact, poll and
+event element ids now saturate their
+multiplication instead of overflowing
+on a message id near the ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

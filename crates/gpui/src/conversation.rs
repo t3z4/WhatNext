@@ -5253,7 +5253,7 @@ fn contact_body<T: 'static>(
             a11y::button(i18n::t(label, locale))
                 .apply(
                     div()
-                        .id(("contact-action", (id.0 as usize) * 4 + index))
+                        .id(("contact-action", (id.0 as usize).saturating_mul(4).saturating_add(index)))
                         .mt(px(theme.spacing.s1))
                         .h(px(CONTACT_ACTION_H))
                         .border_t_1()
@@ -5464,7 +5464,7 @@ fn poll_option_row<T: 'static>(
     };
     node.apply(
         div()
-            .id(("poll-option", (id.0 as usize) * 16 + index))
+            .id(("poll-option", (id.0 as usize).saturating_mul(16).saturating_add(index)))
             .min_h(px(36.0))
             .flex()
             .cursor_pointer()
@@ -5876,7 +5876,7 @@ fn event_rsvp_row<T: 'static>(
             a11y::radio(i18n::t(key, locale), selected, index + 1, 3)
                 .apply(
                     div()
-                        .id(("event-rsvp", (id.0 as usize) * 4 + index))
+                        .id(("event-rsvp", (id.0 as usize).saturating_mul(4).saturating_add(index)))
                         .flex_1()
                         .flex()
                         .items_center()
@@ -5921,7 +5921,7 @@ fn event_guest_stepper<T: 'static>(
         a11y::button(label)
             .apply(
                 div()
-                    .id(("event-guests", (id.0 as usize) * 2 + usize::from(delta > 0)))
+                    .id(("event-guests", (id.0 as usize).saturating_mul(2).saturating_add(usize::from(delta > 0))))
                     .size(px(26.0))
                     .flex_none()
                     .rounded_full()
