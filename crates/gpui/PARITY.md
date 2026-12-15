@@ -26769,3 +26769,12 @@ the guarded icon geometry; it now
 rests unpainted finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 composer caret point lane
+
+Composer gap: a huge line or column
+reported a non-finite caret point
+beside the guarded composer geometry;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
