@@ -26613,3 +26613,12 @@ the guarded non-finite floor; the cell
 now caps at a finite measure.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 backend receipt lane
+
+Backend gap: a demo receipt seed at
+the minute range edge overflowed its
+delivered and read stamps beside the
+guarded counters; both now saturate.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
