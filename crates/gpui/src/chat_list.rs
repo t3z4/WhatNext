@@ -1019,6 +1019,10 @@ fn filter_chips<T: 'static>(
             on_action(this, ChatListAction::OpenLabelFilter, cx);
         }));
     div()
+        // The chip row keeps its whole height when the
+        // panel foot is the portrait bottom bar: the row
+        // list below absorbs the shrink, never the chips.
+        .flex_none()
         .pt(px(theme.spacing.s1_5))
         .flex()
         .items_center()
@@ -1555,8 +1559,14 @@ fn row_list<T: 'static>(
         .relative()
         .flex_1()
         .min_w(px(0.0))
+        // The list viewport shrinks to the panel seat
+        // instead of running past its foot, and the
+        // bottom inset keeps the last row whole above
+        // the portrait bottom bar at the scroll end.
+        .min_h(px(0.0))
         .w_full()
         .pt(px(theme.spacing.s1))
+        .pb(px(theme.spacing.s2))
         .child(
             canvas(
                 move |bounds, _window, _cx| {
@@ -2500,6 +2510,7 @@ fn empty_state<T: 'static>(
     };
     let mut column = div()
         .flex_1()
+        .min_h(px(0.0))
         .flex()
         .flex_col()
         .items_center()
@@ -3518,6 +3529,32 @@ mod tests {
         let scroll_at = strip.find(".overflow_x_scroll()").expect("scroll stands");
         let chevron_at = strip.rfind(".child(chevron)").expect("chevron stands");
         assert!(scroll_at < chevron_at, "the chevron rides outside the strip");
+    }
+
+    #[test]
+    fn list_foot_inset_keeps_the_last_row_above_the_bottom_bar() {
+        // The portrait bottom bar stands in flow under
+        // the panel, so the chip row keeps its height
+        // and the row list shrinks into its seat with a
+        // bottom inset: the last chat row scrolls whole
+        // above the bar instead of under it.
+        let source = include_str!(concat!("chat_list", ".rs"));
+        let chips = source
+            .split("fn filter_chips<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_archived_entry").next())
+            .expect("the filter chip row stands in this file");
+        assert!(chips.contains(".flex_none()"), "the chip row never compresses");
+        let rows = source
+            .split("fn row_list<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn row_description").next())
+            .expect("the row list stands in this file");
+        assert!(rows.contains(".min_h(px(0.0))"), "the list viewport shrinks to its seat");
+        assert!(
+            rows.contains(".pb(px(theme.spacing.s2))"),
+            "the list foot carries its bottom inset"
+        );
     }
 
     #[test]
