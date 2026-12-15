@@ -8584,7 +8584,12 @@ impl From<&'static str> for RowMark {
 /// One settings row: optional icon, title and subtitle
 /// stacked, trailing control, whole row the click target with
 /// the native hover wash. Flat on the page, no card fill, the
-/// reference presentation the egui shell settled.
+/// reference presentation the egui shell settled. The title
+/// stands on one line and ellipsizes, as the root rows' text
+/// block does; a chevron row's value line does the same, so a
+/// long audience value never wraps the row taller in a narrow
+/// panel. A switch row's caption keeps wrapping whole: it is
+/// prose, not a value.
 #[allow(clippy::too_many_arguments)]
 fn row<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -8608,6 +8613,7 @@ fn row<T: 'static>(
     });
     let focused = props.focused_stop == Some(id.key().as_str());
     let ink = if danger { theme.colors.danger } else { theme.colors.text_primary };
+    let value_one_line = matches!(trailing, Trailing::Chevron);
     let mut el = div()
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
@@ -8634,6 +8640,8 @@ fn row<T: 'static>(
             .gap(px(theme.spacing.half))
             .child(
                 div()
+                    .overflow_hidden()
+                    .truncate()
                     .text_color(ink.gpui())
                     .text_size(px(theme.type_scale.body))
                     .line_height(px(theme.type_scale.leading_body))
@@ -8642,6 +8650,7 @@ fn row<T: 'static>(
             .when(!subtitle.is_empty(), |block| {
                 block.child(
                     div()
+                        .when(value_one_line, |line| line.overflow_hidden().truncate())
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
@@ -9936,6 +9945,34 @@ mod tests {
         assert!(link.contains(concat!("privacy", ".learn_more")), "the spoken label");
         assert!(link.contains("SettingsAction::OpenHelpCenter"), "the standing action");
         assert!(!link.contains("Trailing::"), "never a nav row again");
+    }
+
+    #[test]
+    fn privacy_nav_rows_ellipsize_on_one_line() {
+        // The native row anatomy the root rows already
+        // paint through their text block: title and
+        // value each stand on one line. The shared row
+        // wrapped both, so a long audience value (last
+        // seen with its online line) grew the Privacy
+        // row taller in a narrow panel instead of
+        // ellipsizing. Switch captions are prose and
+        // keep wrapping whole, so only the chevron
+        // value line takes the one-line rule.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let row_start = src.find("fn row<T").expect("shared row");
+        let row_end = row_start + src[row_start..].find("fn nav_row").expect("nav row");
+        let row = &src[row_start..row_end];
+        assert_eq!(row.matches(concat!(".trun", "cate()")).count(), 2, "title and value lines");
+        assert!(
+            row.contains(concat!("matches!(trailing, Trailing::", "Chevron)")),
+            "only the chevron value line ellipsizes"
+        );
+        let privacy_start = src.find("fn privacy_body").expect("privacy body");
+        let privacy_end =
+            privacy_start + src[privacy_start..].find("fn learn_more_link").expect("link");
+        let privacy = &src[privacy_start..privacy_end];
+        assert!(privacy.contains("settings-privacy-last-seen"), "the audience rows stand");
+        assert!(privacy.contains("switch_row("), "the caption rows keep the switch grammar");
     }
 
     #[test]
