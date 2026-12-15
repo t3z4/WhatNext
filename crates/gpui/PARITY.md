@@ -27202,3 +27202,9 @@ clippy, check or capture ran.
 Huge finite platform placement origin measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 25 icons sane size lane
+
+Checkpoint 33 review: huge finite icon render sizes stood beside the capped avatar and menu measures; they now rest capped.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
