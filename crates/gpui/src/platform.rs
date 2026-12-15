@@ -2716,7 +2716,7 @@ impl BugLog {
                 && e.origin.as_ref().map(core::error_report::ErrorOrigin::dedupe_key) == key
         }) {
             let mut entry = self.entries.remove(pos);
-            entry.count += 1;
+            entry.count = entry.count.saturating_add(1);
             entry.last_unix = now_unix;
             if entry.detail.is_none() {
                 entry.detail = detail;
@@ -4873,6 +4873,10 @@ mod tests {
         log.log_error("send failed", Severity::Medium, 20);
         assert_eq!(log.entries().len(), 1);
         assert_eq!(log.entries()[0].count, 2);
+        log.entries[0].count = u32::MAX;
+        log.log_error("send failed", Severity::Medium, 25);
+        assert_eq!(log.entries()[0].count, u32::MAX);
+        log.entries[0].count = 2;
         assert_eq!(log.entries()[0].last_unix, 20);
         assert_eq!(log.unseen_count(), 1);
         log.mark_opened();
