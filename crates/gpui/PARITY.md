@@ -25440,3 +25440,11 @@ now rests on the whole frame, and a stray preview or
 element move rests instead of NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 app lock dial lane
+
+Settings gap: a stray non-finite dial diameter now
+rests at the measured floor instead of painting the
+app lock dial at NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
