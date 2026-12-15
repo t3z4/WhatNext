@@ -466,7 +466,7 @@ impl ComposerState {
         }
         if let Some(max) = self.config.max_graphemes {
             let kept = self.grapheme_count() - grapheme_count(self.selected_text());
-            if kept + grapheme_count(emoji) > max {
+            if kept.saturating_add(grapheme_count(emoji)) > max {
                 return false;
             }
         }

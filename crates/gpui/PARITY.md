@@ -27748,3 +27748,9 @@ clippy, check or capture ran.
 Huge finite or stray picker position step beside the flat index measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 31 composer emoji kept grapheme count lane
+
+Huge finite or stray composer emoji kept grapheme count measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
