@@ -3112,18 +3112,7 @@ fn album_row<T: 'static>(
             strip.left(px(theme.spacing.s2))
         };
         for row in reacted {
-            strip = strip.child(
-                div()
-                    .px(px(6.0))
-                    .py(px(2.0))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(colors.hairline.gpui())
-                    .bg(colors.popup.gpui())
-                    .shadow_sm()
-                    .text_size(px(theme.type_scale.caption))
-                    .child(reaction_tally_label(&row.message.reactions)),
-            );
+            strip = strip.child(reaction_pill_surface(theme, &row.message.reactions));
         }
         card = card.child(strip);
     }
@@ -5894,23 +5883,54 @@ fn tick_icon(status: MessageStatus, theme: Theme) -> (Option<Icon>, crate::theme
 
 /// The tally label inside the reaction pill: each emoji
 /// with its count when more than one actor stands on it,
-/// the native pill (`\u{2764}\u{fe0f} 2 \u{1f44d}`).
+/// the native pill (`\u{2764}\u{fe0f} 2 \u{1f44d}`). The
+/// fold ignores the variation selector, the status
+/// viewers sheet rule: the bare heart some clients send
+/// (U+2764) and the emoji-presentation heart the quick
+/// strip sends (U+2764 U+FE0F) are one tally, painted in
+/// the variation-selector form, because the bare form
+/// asks the text face for a glyph it may not carry and
+/// paints tofu in the pill. An empty glyph is a removal
+/// on the wire and a zero count stands for nobody:
+/// neither paints.
 #[must_use]
 pub fn reaction_tally_label(reactions: &[(String, u32)]) -> String {
-    reactions
+    let bare = |glyph: &str| glyph.chars().filter(|c| *c != '\u{fe0f}').collect::<String>();
+    let mut merged: Vec<(String, u32)> = Vec::new();
+    for (emoji, count) in reactions {
+        if emoji.is_empty() || *count == 0 {
+            continue;
+        }
+        let glyph = if emoji == "\u{2764}" { "\u{2764}\u{fe0f}" } else { emoji.as_str() };
+        let key = bare(glyph);
+        match merged.iter_mut().find(|(seen, _)| bare(seen) == key) {
+            Some((seen, total)) => {
+                *total = total.saturating_add(*count);
+                if !seen.contains('\u{fe0f}') && glyph.contains('\u{fe0f}') {
+                    *seen = glyph.to_owned();
+                }
+            }
+            None => merged.push((glyph.to_owned(), *count)),
+        }
+    }
+    merged
         .iter()
         .map(|(emoji, count)| if *count > 1 { format!("{emoji} {count}") } else { emoji.clone() })
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// Reaction pill hanging below the bubble's sender-side
-/// edge, carrying the whole tally.
-fn reaction_pill(theme: Theme, reactions: &[(String, u32)], outgoing: bool) -> Div {
+/// The reaction pill surface, shared by the bubble pill
+/// and the album strip so the two never drift. The tally
+/// paints as a styled text run, the bubble body pattern,
+/// and the pill carries the emoji font fallbacks on its
+/// own text style, the shell root pattern: a plain string
+/// child under a surface that never inherited the root
+/// fallbacks shapes the emoji against the text face
+/// alone and paints tofu.
+fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
     let colors = theme.colors;
-    let pill = div()
-        .absolute()
-        .bottom(px(-10.0))
+    let mut pill = div()
         .px(px(6.0))
         .py(px(2.0))
         .rounded_full()
@@ -5919,7 +5939,15 @@ fn reaction_pill(theme: Theme, reactions: &[(String, u32)], outgoing: bool) -> D
         .bg(colors.popup.gpui())
         .shadow_sm()
         .text_size(px(theme.type_scale.caption))
-        .child(reaction_tally_label(reactions));
+        .child(StyledText::new(reaction_tally_label(reactions)));
+    pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
+    pill
+}
+
+/// Reaction pill hanging below the bubble's sender-side
+/// edge, carrying the whole tally.
+fn reaction_pill(theme: Theme, reactions: &[(String, u32)], outgoing: bool) -> Div {
+    let pill = reaction_pill_surface(theme, reactions).absolute().bottom(px(-10.0));
     if outgoing {
         pill.right(px(theme.spacing.s2))
     } else {
@@ -6910,6 +6938,21 @@ mod tests {
         let quote = bubbles[4].quote.as_ref().unwrap();
         assert_eq!(quote.sender, "You");
         assert_eq!(quote.preview, "Rail 64, list 440, bubble radius 8.");
+        // The bare heart paints in emoji presentation,
+        // folds with its variation-selector form into one
+        // tally, and a removal glyph or zero count paints
+        // nothing, so the pill never shapes a bare text
+        // glyph against the text face.
+        assert_eq!(reaction_tally_label(&[("\u{2764}".to_owned(), 1)]), "\u{2764}\u{fe0f}");
+        assert_eq!(
+            reaction_tally_label(&[
+                ("\u{2764}".to_owned(), 1),
+                ("\u{2764}\u{fe0f}".to_owned(), 2),
+                (String::new(), 5),
+                ("\u{1f44d}".to_owned(), 0),
+            ]),
+            "\u{2764}\u{fe0f} 3"
+        );
         // Direct chat: no sender name lines.
         assert!(bubbles.iter().all(|row| row.sender_name.is_none()));
     }
