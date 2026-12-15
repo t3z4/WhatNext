@@ -1847,6 +1847,10 @@ fn highlight(theme: Theme, style: Style, selected: bool) -> HighlightStyle {
 /// module's parse. Links in such a run paint their ink
 /// but carry no action, the math path's own rule.
 pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f32) -> Div {
+    // Stray text measures rest finite instead of
+    // painting the run without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 1_024.0) } else { 0.0 };
+    let leading = if leading.is_finite() { leading.clamp(0.0, 1_024.0) } else { 0.0 };
     let range = 0..segment.text.len();
     let highlights = if segment.style != Style::default() && !range.is_empty() {
         vec![(range.clone(), highlight(theme, segment.style, false))]
