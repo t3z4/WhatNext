@@ -10743,9 +10743,9 @@ impl LiveBackend {
                     // answer; a stated tally without me
                     // is my retraction stated, and the
                     // two never mix into a hybrid.
-                    let bare = standing.going + standing.maybe + standing.not_going == 0
+                    let bare = standing.going.saturating_add(standing.maybe).saturating_add(standing.not_going) == 0
                         && live.event_ballots.is_empty();
-                    if bare && previous.going + previous.maybe + previous.not_going > 0 {
+                    if bare && previous.going.saturating_add(previous.maybe).saturating_add(previous.not_going) > 0 {
                         standing.going = previous.going;
                         standing.maybe = previous.maybe;
                         standing.not_going = previous.not_going;
