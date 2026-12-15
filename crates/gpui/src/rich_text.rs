@@ -334,19 +334,19 @@ pub(crate) fn parse_cached(body: &str, spans: &[MentionSpan]) -> Rc<Parsed> {
         let bytes = entry_bytes(body, spans, &parsed);
         if bytes <= CACHE_MAX_ENTRY_BYTES {
             if let Some(old) = cache.map.remove(&key) {
-                cache.bytes -= old.bytes;
+                cache.bytes = cache.bytes.saturating_sub(old.bytes);
             }
-            while cache.map.len() >= CACHE_CAP_ENTRIES || cache.bytes + bytes > CACHE_CAP_BYTES {
+            while cache.map.len() >= CACHE_CAP_ENTRIES || cache.bytes.saturating_add(bytes) > CACHE_CAP_BYTES {
                 let Some(coldest) =
                     cache.map.iter().min_by_key(|(_, entry)| entry.tick).map(|(key, _)| *key)
                 else {
                     break;
                 };
                 if let Some(evicted) = cache.map.remove(&coldest) {
-                    cache.bytes -= evicted.bytes;
+                    cache.bytes = cache.bytes.saturating_sub(evicted.bytes);
                 }
             }
-            cache.bytes += bytes;
+            cache.bytes = cache.bytes.saturating_add(bytes);
             cache.map.insert(
                 key,
                 CacheEntry {
