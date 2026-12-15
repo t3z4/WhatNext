@@ -1205,6 +1205,9 @@ pub fn ring_segments(count: usize) -> Vec<(f32, f32)> {
     if count == 0 {
         return Vec::new();
     }
+    // A stray run length rests capped instead of
+    // allocating an unbounded segment list.
+    let count = count.min(512);
     let share = 360.0 / count as f32;
     let gap = if count == 1 { 8.0 } else { 6.0_f32.min(share / 2.0) };
     let sweep = (share - gap).max(0.0);
