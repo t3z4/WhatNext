@@ -25156,3 +25156,13 @@ build, test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map
 status item stays unchecked.
+
+## Batch 9 video lane
+
+The seek knob now rests empty on a stray
+filled width or duration instead of standing
+at NaN geometry. Still UNVERIFIED: no build,
+test, clippy, check or capture ran by
+instruction, and no numeric diff against the
+frozen reference stands, so the parity map
+video item stays unchecked.

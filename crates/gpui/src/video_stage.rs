@@ -500,7 +500,7 @@ pub fn knob_left(filled_w: f32) -> f32 {
 /// height both, the egui thumb's hover growth.
 #[must_use]
 pub fn seek_knob(filled_w: f32, duration: f64, hovered: bool) -> Option<(f32, f32, f32)> {
-    if duration <= 0.0 {
+    if !filled_w.is_finite() || filled_w < 0.0 || !duration.is_finite() || duration <= 0.0 {
         return None;
     }
     let diameter = if hovered { KNOB_HOVER } else { KNOB };
@@ -987,6 +987,8 @@ mod tests {
         assert_eq!(seek_knob(0.0, 0.0, false), None);
         assert_eq!(seek_knob(0.0, 0.0, true), None);
         assert_eq!(seek_knob(50.0, -1.0, true), None);
+        assert_eq!(seek_knob(f32::NAN, 60.0, false), None);
+        assert_eq!(seek_knob(50.0, f64::NAN, false), None);
     }
 
     #[test]
