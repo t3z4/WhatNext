@@ -27022,3 +27022,12 @@ floor beside the guarded cell;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 icons arc lane
+
+Icons gap: a stray arc measure
+sampled non-finite bounds points
+beside the guarded path scale;
+they now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
