@@ -325,7 +325,9 @@ pub fn menu_anchor_origin(
 ) -> (f32, f32) {
     // A stray non-finite read rests at the margin instead
     // of painting the menu at NaN geometry.
-    let clean = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+    let clean = |value: f32, fallback: f32| {
+        if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { fallback }
+    };
     let size = (clean(size.0, 0.0).max(0.0), clean(size.1, 0.0).max(0.0));
     let viewport = (
         clean(viewport.0, size.0 + 16.0).max(16.0),

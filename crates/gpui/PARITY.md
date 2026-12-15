@@ -27184,3 +27184,9 @@ clippy, check or capture ran.
 Huge finite app lock dial center measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 25 message menu anchor lane
+
+Huge finite message menu anchor measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
