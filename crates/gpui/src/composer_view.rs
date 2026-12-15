@@ -1884,9 +1884,14 @@ impl ComposerView {
         let line = before.matches('\n').count();
         let column = before.rsplit('\n').next().map_or(0, |tail| tail.chars().count());
         let char_width = theme.type_scale.body * 0.5;
+        // A huge line or column rests at the paint ceiling
+        // instead of reporting a non-finite caret point.
+        let x = (theme.spacing.s4 + column as f32 * char_width).clamp(0.0, 16_384.0);
+        let y = (theme.spacing.s3 + line as f32 * theme.type_scale.leading_body)
+            .clamp(0.0, 16_384.0);
         Point {
-            x: bounds.origin.x + px(theme.spacing.s4 + column as f32 * char_width),
-            y: bounds.origin.y + px(theme.spacing.s3 + line as f32 * theme.type_scale.leading_body),
+            x: bounds.origin.x + px(if x.is_finite() { x } else { 0.0 }),
+            y: bounds.origin.y + px(if y.is_finite() { y } else { 0.0 }),
         }
     }
 
