@@ -24827,3 +24827,14 @@ nothing. Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction, and no live
 group invite stands proven, so the parity map
 invite item stays unchecked.
+
+## Batch 7 storage lane
+
+The storage page total now saturates instead of
+wrapping or panicking on an extreme measure, so
+the settings page can never paint a small total
+over huge buckets. Still UNVERIFIED: no build,
+test, clippy, check or capture ran by instruction,
+and no numeric diff against the frozen reference
+stands, so the parity map storage item stays
+unchecked.
