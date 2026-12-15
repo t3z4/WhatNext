@@ -3380,11 +3380,18 @@ fn media_body<T: 'static>(
             }
             body
         }
-        MediaTab::Links | MediaTab::Docs => {
+        MediaTab::Links => {
+            for (index, item) in props.gallery_items.iter().enumerate() {
+                body = body.child(gallery_link_row(props, item, index, cx, on_action));
+                body = body.child(div().h(px(theme.spacing.half)));
+            }
+            body
+        }
+        MediaTab::Docs => {
             for (index, item) in props.gallery_items.iter().enumerate() {
                 let mut spec = RowSpec::action(
                     "info-gallery-row",
-                    if tab == MediaTab::Links { Icon::Link } else { Icon::Document },
+                    Icon::Document,
                     item.title.to_string(),
                     InfoAction::OpenGalleryItem(index),
                 );
@@ -3397,6 +3404,78 @@ fn media_body<T: 'static>(
             body
         }
     }
+}
+
+/// Accessible node for a gallery link row: the title and
+/// the URL it opens, announced as a link, the egui
+/// links section whole.
+fn gallery_link_a11y(title: &str, url: &str) -> A11y {
+    if url.is_empty() {
+        a11y::link(title.to_owned())
+    } else {
+        a11y::link(format!("{title}, {url}"))
+    }
+}
+
+/// One shared-link row on the media sub-page, the egui
+/// links section whole: no leading icon seat, the
+/// preview title or host in medium primary ink over
+/// the URL in caption accent ink, both ellipsized to
+/// the row, at the section's 52 pt measure. The
+/// generic dock row painted a link glyph and a
+/// secondary subtitle that wrapped, so a long URL
+/// grew the row and read as plain text instead of
+/// the link it opens.
+fn gallery_link_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    item: &GalleryItem<'_>,
+    index: usize,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    gallery_link_a11y(item.title, item.subtitle)
+        .apply(
+            div()
+                .id(("info-gallery-link-row", index))
+                .h(px(52.0))
+                .px(px(theme.layout.drawer_inset_x))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(theme.spacing.half))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(
+                    div()
+                        .max_w_full()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .whitespace_nowrap()
+                        .text_color(theme.colors.text_primary.gpui())
+                        .text_size(px(theme.type_scale.dialog_body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(item.title.to_string()),
+                )
+                .when(!item.subtitle.is_empty(), |block| {
+                    block.child(
+                        div()
+                            .max_w_full()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
+                            .text_color(theme.colors.accent.gpui())
+                            .text_size(px(theme.type_scale.caption))
+                            .child(item.subtitle.to_string()),
+                    )
+                })
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::OpenGalleryItem(index), cx);
+                })),
+        )
+        .into_any_element()
 }
 
 /// Starred entries of this chat only, newest first.
@@ -5820,6 +5899,7 @@ mod tests {
             radio_node,
             named_a11y(i18n::t("profile.approve", Locale::Id), "Sara"),
             named_a11y(i18n::t("profile.add_participant", Locale::Id), "Liam"),
+            gallery_link_a11y("Example", "https://example.com/a/long/path"),
         ];
         for node in &nodes {
             assert!(node.validate().is_empty(), "{node:?} fails its own audit");
@@ -5833,5 +5913,10 @@ mod tests {
         assert_eq!(nodes[15].label.as_deref(), Some("Tambah peserta: Liam"));
         assert_eq!(nodes[10].value.as_deref(), Some("sar"));
         assert_eq!(nodes[11].value.as_deref(), Some("ketua"));
+        assert_eq!(nodes[16].role, Some(gpui::Role::Link));
+        assert_eq!(
+            nodes[16].label.as_deref(),
+            Some("Example, https://example.com/a/long/path")
+        );
     }
 }
