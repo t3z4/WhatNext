@@ -1630,11 +1630,17 @@ impl CallDecoderPool {
 /// flows the drain stands at video rate, so access units
 /// present as they land instead of bunching behind a
 /// 200 ms timer at an effective five frames a second, the
-/// egui stage's per-event wake; otherwise the idle
-/// cadence stands.
-fn poll_delay_ms(call_video_live: bool) -> u64 {
+/// egui stage's per-event wake; while the chat list's
+/// loading spinner stands it wakes on the shared spinner
+/// cadence; otherwise the idle cadence stands.
+fn poll_delay_ms(call_video_live: bool, spinner_live: bool) -> u64 {
     if call_video_live {
         33
+    } else if spinner_live {
+        // The chat list's loading spinner wakes on the
+        // shared repaint cadence while it stands, the
+        // egui timed wake, never a frame-rate repaint.
+        primitives::SPINNER_REPAINT.as_millis() as u64
     } else {
         200
     }
@@ -4118,15 +4124,18 @@ impl Shell {
         self.poll_timer = Some(cx.spawn(async move |this, cx| loop {
             let delay = this
                 .update(cx, |shell, _| {
-                    poll_delay_ms(shell.calls_state.active.as_ref().is_some_and(|call| {
-                        call.remote_video_on
-                            && matches!(
-                                call.phase,
-                                calls::CallPhase::Ringing
-                                    | calls::CallPhase::Connecting
-                                    | calls::CallPhase::Active
-                            )
-                    }))
+                    poll_delay_ms(
+                        shell.calls_state.active.as_ref().is_some_and(|call| {
+                            call.remote_video_on
+                                && matches!(
+                                    call.phase,
+                                    calls::CallPhase::Ringing
+                                        | calls::CallPhase::Connecting
+                                        | calls::CallPhase::Active
+                                )
+                        }),
+                        shell.chat_list_loading().is_some_and(|loading| loading.animated),
+                    )
                 })
                 .unwrap_or(200);
             cx.background_executor().timer(Duration::from_millis(delay)).await;
@@ -4148,7 +4157,13 @@ impl Shell {
                     let drained = shell.drain_backend_events();
                     shell.sync_presence();
                     shell.apply_pending_fullscreen_exit(cx);
-                    if drained {
+                    // The loading spinner's arc turns on
+                    // this wake while it stands and
+                    // animation is on, even when the
+                    // drain moved nothing.
+                    if drained
+                        || shell.chat_list_loading().is_some_and(|loading| loading.animated)
+                    {
                         cx.notify();
                     }
                     // A video source that landed in the
@@ -6326,6 +6341,23 @@ impl Shell {
 
     fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
+    }
+
+    /// The chat list's loading paint while the live
+    /// roster is still syncing and no chat has landed,
+    /// the egui syncing gate: the panel paints the
+    /// spinner instead of the empty state, and the focus
+    /// registry and the keyboard name no empty link
+    /// behind it, all from this one reading. Demo never
+    /// loads; its roster stands settled from the seed.
+    fn chat_list_loading(&self) -> Option<chat_list::ChatListLoading> {
+        (self.mode == ShellMode::Live
+            && self.model().chats().is_empty()
+            && self.bug_sync.is_syncing(Instant::now()))
+        .then(|| chat_list::ChatListLoading {
+            now_ms: self.now_ms(),
+            animated: self.settings_state.animations,
+        })
     }
 
     // -- conversation snapshot -------------------------------------------
@@ -25999,7 +26031,14 @@ impl Shell {
             // its cause fires nothing.
             let empty_link_action = (self.focus_stop.as_deref()
                 == Some(chat_list::FOCUS_EMPTY_LINK))
-            .then(|| chat_list::empty_link(self.model(), self.locale).map(|(_, action)| action))
+            .then(|| {
+                chat_list::empty_link(
+                    self.model(),
+                    self.locale,
+                    self.chat_list_loading().is_some(),
+                )
+                .map(|(_, action)| action)
+            })
             .flatten();
             if let Some(action) =
                 self.focus_stop.as_deref().and_then(chat_list::control_action).or(empty_link_action)
@@ -27975,6 +28014,7 @@ impl Shell {
                         && self.focus_stop.as_deref() == Some(chat_list::FOCUS_SEARCH)))
                 .then_some(self.focus_stop.as_deref())
                 .flatten(),
+                self.chat_list_loading(),
                 cx,
                 Self::on_chat_list_action,
             )
@@ -31010,8 +31050,12 @@ impl Shell {
                     self.locale,
                 ),
                 search_clear: !self.model().search_query().is_empty(),
-                empty_link: chat_list::empty_link(self.model(), self.locale)
-                    .map(|(label, _action)| label),
+                empty_link: chat_list::empty_link(
+                    self.model(),
+                    self.locale,
+                    self.chat_list_loading().is_some(),
+                )
+                .map(|(label, _action)| label),
             }),
         );
         // Settings rows are the stops, not one panel
@@ -44088,8 +44132,9 @@ mod tests {
         assert_eq!(admitted.len(), 1, "a pruned pool admits the next sender");
         // The poll cadence stands at video rate only while
         // remote video flows.
-        assert_eq!(poll_delay_ms(true), 33);
-        assert_eq!(poll_delay_ms(false), 200);
+        assert_eq!(poll_delay_ms(true, false), 33);
+        assert_eq!(poll_delay_ms(false, true), 50);
+        assert_eq!(poll_delay_ms(false, false), 200);
     }
 
     #[test]
