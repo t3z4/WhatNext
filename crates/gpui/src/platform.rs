@@ -1661,14 +1661,24 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
                 // plain popup the egui shell posts.
                 #[cfg(target_os = "linux")]
                 {
-                    let clickable = chat_id.filter(|_| {
-                        waiters.load(std::sync::atomic::Ordering::Relaxed)
-                            < MAX_NOTIFICATION_CLICK_WAITERS
-                    });
-                    if let Some(chat_id) = clickable {
+                    // Reserve the waiter slot atomically:
+                    // a load-then-add pair lets parallel
+                    // notifications all pass the cap check
+                    // before any of them counts itself.
+                    let reserved = chat_id.is_some()
+                        && waiters
+                            .fetch_update(
+                                std::sync::atomic::Ordering::Relaxed,
+                                std::sync::atomic::Ordering::Relaxed,
+                                |count| {
+                                    (count < MAX_NOTIFICATION_CLICK_WAITERS)
+                                        .then_some(count + 1)
+                                },
+                            )
+                            .is_ok();
+                    if let Some(chat_id) = chat_id.filter(|_| reserved) {
                         n.action("default", &open_label);
                         if let Ok(handle) = n.show() {
-                            waiters.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let thread_waiters = waiters.clone();
                             let spawned = std::thread::Builder::new()
                                 .name("whatnext-notify-click".to_owned())
@@ -1695,6 +1705,8 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
                                 // life of the process.
                                 waiters.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                             }
+                        } else {
+                            waiters.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
                         }
                         continue;
                     }

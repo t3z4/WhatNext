@@ -25904,3 +25904,13 @@ reserved slot instead of leaking it
 until clickable notifications stop.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 checkpoint 67 repair lane
+
+The checkpoint review found the
+waiter cap check and count were two
+steps parallel notifications could
+both pass, and a failed show leaked
+the reservation; both now settle.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
