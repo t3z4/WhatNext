@@ -1207,9 +1207,9 @@ fn unix_from_wall_minutes(wall_minutes: i64) -> i64 {
 }
 
 fn unix_from_wall_minutes_in(wall_minutes: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
-    let guess = wall_minutes * 60;
-    let corrected = guess - utc_offset_in_zone(guess, zone);
-    guess - utc_offset_in_zone(corrected, zone)
+    let guess = wall_minutes.saturating_mul(60);
+    let corrected = guess.saturating_sub(utc_offset_in_zone(guess, zone));
+    guess.saturating_sub(utc_offset_in_zone(corrected, zone))
 }
 
 /// Wall minutes for a business profile's own timezone,
