@@ -7357,6 +7357,16 @@ impl LiveBackend {
                 let _ = chat_jid;
             }
             WireEvent::CallHistoryRecord { record } => self.upsert_call(record),
+            // A stray offer behind the `LoggedOut`
+            // names the ended account: standing it
+            // would ring and notify for that account,
+            // mint a chat id the relink sequence
+            // would skip, and hold the stage against
+            // the next session's own calls while its
+            // accept and reject refuse under the
+            // latch, so it drops whole, the own
+            // profile read-back rule below.
+            WireEvent::IncomingCall { .. } if self.logged_out => {}
             WireEvent::IncomingCall { call_id, chat_jid, video, group_jid } => {
                 let facts = LiveCall {
                     call_id: Some(call_id.clone()),
@@ -8025,6 +8035,20 @@ impl LiveBackend {
             WireEvent::SenderNamed { sender_jid, name } => {
                 self.learn_name(&sender_jid, &name);
             }
+            // Stray sync reports behind the
+            // `LoggedOut` name the ended account:
+            // announcing them would paint its sync
+            // state over the reset surface, and a
+            // stray completion is no bootstrap
+            // evidence for the next session, so all
+            // three drop whole, the own profile
+            // read-back rule above. A completion
+            // landing before `Connected` on a fresh
+            // link still stands: only the latch
+            // holds it.
+            WireEvent::SyncProgress { .. } if self.logged_out => {}
+            WireEvent::SyncInterrupted if self.logged_out => {}
+            WireEvent::SyncCompleted if self.logged_out => {}
             WireEvent::SyncProgress { .. } => {
                 self.pending.push(PortEvent::SyncProgress);
             }
@@ -24521,6 +24545,147 @@ mod tests {
             Some(ChatId(chat_id.0 + 1)),
             "the id sequence skips nothing for the strays"
         );
+    }
+
+    #[test]
+    fn stray_incoming_call_after_log_out_rings_nothing_and_relink_calls() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // Offers for the ended account land late,
+        // after the reset cleared the stage and the
+        // intern maps: neither stands, waits,
+        // announces or burns an id, so nothing rings
+        // for the ended account and no stage holds
+        // against the next session.
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-stray".to_owned(),
+            chat_jid: DM.to_owned(),
+            video: false,
+            group_jid: None,
+        });
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-stray-2".to_owned(),
+            chat_jid: GROUP.to_owned(),
+            video: true,
+            group_jid: Some(GROUP.to_owned()),
+        });
+        assert!(live.drain_events().is_empty(), "stray offers announce nothing");
+        assert!(live.live_call.is_none(), "stray offers stand no call");
+        assert!(live.waiting_call.is_none(), "stray offers wait no call");
+        assert!(live.calls().is_empty(), "stray offers file no history");
+        assert!(live.ids().chats.is_empty(), "stray offers intern nothing");
+        // The relink roster takes the very next id
+        // in sequence, exactly as if the strays
+        // never landed, and the same offer then
+        // stands and announces whole.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let relinked_id = live.chat_id_for_jid(DM).unwrap();
+        assert_eq!(
+            relinked_id,
+            ChatId(chat_id.0 + 1),
+            "the id sequence skips nothing for the strays"
+        );
+        live.drain_events();
+        live.apply_wire_event(WireEvent::IncomingCall {
+            call_id: "call-stray".to_owned(),
+            chat_jid: DM.to_owned(),
+            video: false,
+            group_jid: None,
+        });
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::IncomingCall {
+                call_id: "call-stray".to_owned(),
+                chat_id: relinked_id,
+                video: false,
+                group: false,
+            }],
+            "the relinked offer announces under the standing id"
+        );
+        assert_eq!(
+            live.live_call.as_ref().and_then(|call| call.call_id.as_deref()),
+            Some("call-stray"),
+            "the relinked offer stands"
+        );
+        // Its wire end frees the stage, and an
+        // outgoing start runs: the stray never held
+        // the stage against this session.
+        live.apply_wire_event(WireEvent::CallChanged {
+            call_id: "call-stray".to_owned(),
+            chat_jid: DM.to_owned(),
+            phase: WireCallPhase::Ended,
+            seconds: 0,
+            reason: None,
+        });
+        live.drain_events();
+        live.start_call(relinked_id, false).unwrap();
+        assert!(
+            live.live_call.as_ref().is_some_and(|call| call.outgoing),
+            "the relinked start stands"
+        );
+    }
+
+    #[test]
+    fn stray_sync_reports_after_log_out_announce_nothing_and_relink_syncs() {
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        // The connected reports announce whole, in
+        // order, and the completion latches.
+        live.apply_wire_event(WireEvent::SyncProgress { percent: Some(40) });
+        live.apply_wire_event(WireEvent::SyncInterrupted);
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert_eq!(
+            live.drain_events(),
+            vec![
+                PortEvent::SyncProgress,
+                PortEvent::SyncInterrupted,
+                PortEvent::SyncCompleted,
+            ],
+            "the connected reports announce whole"
+        );
+        assert!(live.link_previews_synced_once, "the connected completion latches");
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // The same reports landing late name the
+        // ended account: none announces over the
+        // reset surface, and the stray completion
+        // latches nothing for the next session.
+        live.apply_wire_event(WireEvent::SyncProgress { percent: Some(40) });
+        live.apply_wire_event(WireEvent::SyncInterrupted);
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert!(live.drain_events().is_empty(), "stray sync reports announce nothing");
+        assert!(
+            !live.link_previews_synced_once,
+            "the stray completion latches nothing"
+        );
+        assert!(live.ids().chats.is_empty(), "stray sync reports intern nothing");
+        // The relink reports announce whole again,
+        // exactly as if the strays never landed,
+        // and the completion latches for this
+        // session.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::SyncProgress { percent: Some(40) });
+        live.apply_wire_event(WireEvent::SyncInterrupted);
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert_eq!(
+            live.drain_events(),
+            vec![
+                PortEvent::SyncProgress,
+                PortEvent::SyncInterrupted,
+                PortEvent::SyncCompleted,
+            ],
+            "the relinked reports announce whole"
+        );
+        assert!(live.link_previews_synced_once, "the relinked completion latches");
     }
 
     #[test]
