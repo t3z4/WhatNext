@@ -768,8 +768,15 @@ pub fn focus_target(
         None if delta > 0 => 0,
         None => return None,
         Some(index) => {
-            let step = if delta.abs() > 1 { delta.signum() * page.max(1) as isize } else { delta };
-            (index as isize + step).clamp(0, last as isize) as usize
+            let page = isize::try_from(page.max(1)).unwrap_or(isize::MAX);
+            let step = if delta.unsigned_abs() > 1 {
+                delta.signum().saturating_mul(page)
+            } else {
+                delta
+            };
+            let index = isize::try_from(index).unwrap_or(isize::MAX);
+            let last = isize::try_from(last).unwrap_or(isize::MAX);
+            usize::try_from(index.saturating_add(step).clamp(0, last)).unwrap_or(0)
         }
     })
 }
@@ -1174,5 +1181,15 @@ mod batch11_origin_tests {
         assert!(flyout.0.is_finite() && flyout.1.is_finite());
         let flyout = mute_flyout_origin((1.0e9, 10.0), 200.0, 100.0, (800.0, 600.0));
         assert!(flyout.0 <= 800.0 && flyout.1.is_finite());
+    }
+}
+
+#[cfg(test)]
+mod batch12_page_step_tests {
+    use super::*;
+
+    #[test]
+    fn huge_page_step_rests_at_last_row() {
+        assert_eq!(focus_target(Some(0), 4, 2, usize::MAX), Some(3));
     }
 }
