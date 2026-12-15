@@ -29286,8 +29286,8 @@ impl Shell {
                     _ => zone,
                 }
             }
-            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH).max(0.0),
-            LayoutMode::Portrait => window.max(0.0),
+            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH).clamp(0.0, 16_384.0),
+            LayoutMode::Portrait => window.clamp(0.0, 16_384.0),
         }
     }
 
