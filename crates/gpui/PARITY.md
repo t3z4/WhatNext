@@ -27376,3 +27376,9 @@ clippy, check or capture ran.
 Huge finite status sheet height measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 a11y sane size lane
+
+Huge finite a11y sane size measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

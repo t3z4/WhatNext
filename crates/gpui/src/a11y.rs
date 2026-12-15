@@ -1650,7 +1650,7 @@ impl TouchTarget {
 
 fn sane(value: f32) -> f32 {
     if value.is_finite() && value > 0.0 {
-        value
+        value.min(16_384.0)
     } else {
         0.0
     }
