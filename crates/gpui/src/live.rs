@@ -5631,6 +5631,27 @@ impl LiveBackend {
                     }
                 }
             }
+            // Stray star, edit, revoke and pin reports
+            // behind the `LoggedOut` name the ended
+            // account: the success reports settle their
+            // flag, body and tally through to the
+            // archive mirror or no mirror, and the
+            // failure reports announce a refusal no
+            // surface in this session can hold, so the
+            // whole family drops, the stray label rule
+            // below. The chat pin report beside them
+            // needs no entry: the reset cleared the
+            // roster it adopts into, so it files and
+            // announces nothing on its own.
+            WireEvent::StarChanged { .. }
+            | WireEvent::StarFailed { .. }
+            | WireEvent::MessageEdited { .. }
+            | WireEvent::EditMessageFailed { .. }
+            | WireEvent::MessageRevoked { .. }
+            | WireEvent::RevokeMessageFailed { .. }
+            | WireEvent::MessagePinChanged { .. }
+            | WireEvent::PinFailed { .. }
+                if self.logged_out => {}
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
                 let key = (chat_jid.clone(), message_id.clone());
                 pop_pending(&mut self.pending_stars, &key);
