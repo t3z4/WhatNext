@@ -6359,6 +6359,13 @@ fn chat_preview(
 ) -> Div {
     let theme = preview_theme(theme);
     let colors = theme.colors;
+    // A stray font size rests at the body rung instead
+    // of painting non-finite preview text.
+    let font_points = if font_points.is_finite() {
+        font_points.clamp(1.0, 512.0)
+    } else {
+        theme.type_scale.body
+    };
     let bubble = |text: &'static str, outgoing: bool| {
         div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
             div()
