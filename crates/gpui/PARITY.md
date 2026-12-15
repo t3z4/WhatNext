@@ -26087,3 +26087,13 @@ em size before it reaches the layout
 dimension, falling back to raw source.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 final repair lane
+
+The final review found the brush disc
+scan unbounded beside its capped steps,
+and the gradient icon bands unbounded
+on an extreme box. Both now stay inside
+their surface.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
