@@ -114,6 +114,9 @@ impl AvatarKind {
     /// except the community rounded square (egui corner is
     /// 22 percent of the tile width).
     fn radius(self, size: f32) -> f32 {
+        // A stray size rests empty instead of a
+        // negative or non-finite corner radius.
+        let size = if size.is_finite() { size.max(0.0) } else { 0.0 };
         match self {
             Self::Community => (size * 0.22).round(),
             _ => size / 2.0,
