@@ -22123,6 +22123,13 @@ impl Shell {
         for id in picked {
             let Some(contact) = contacts.iter().find(|contact| u64::from(contact.chat_id.0) == id)
             else {
+                // A pick the roster no longer offers
+                // stays picked with its refusal named,
+                // the same rule a refused card follows:
+                // sending settles nothing in silence.
+                if failure.is_none() {
+                    failure = Some(i18n::t("shell.contact_unavailable", self.locale).to_owned());
+                }
                 continue;
             };
             match self.backend.send_contact(chat_id, &contact.name, &contact.phone) {
@@ -35853,6 +35860,67 @@ mod tests {
             assert!(shell.event_draft.start_time.ends_with(":00"));
             assert_eq!(shell.event_draft.end_date, shell.event_draft.start_date);
             assert!(shell.event_draft.end_time.is_empty());
+        });
+    }
+
+    /// The attach location door sends end to end: the
+    /// menu pick opens the picker, a picked place
+    /// arms the pin and names it, and Send files the
+    /// location message in the open chat and closes
+    /// the picker whole. The contact door beside it
+    /// names a pick the roster no longer offers
+    /// instead of settling in silence, and the stale
+    /// pick stays picked under the open picker.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn attach_location_sends_and_stale_contact_pick_is_named() {
+        with_headless_shell(|shell, cx| {
+            let chat = shell
+                .model()
+                .chats()
+                .iter()
+                .find(|chat| chat.kind != ChatKind::Channel)
+                .expect("a non-channel demo chat")
+                .id;
+            shell.open_chat = Some(chat);
+            let before = shell.model().messages_for(chat).len();
+            shell.on_attach_kind(AttachKind::Location, cx);
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::Location));
+            shell.place_results.push(media::PlaceResult {
+                name: "Campus".to_owned(),
+                address: "Campus road".to_owned(),
+                latitude: -1.2,
+                longitude: 116.8,
+                distance_label: String::new(),
+            });
+            shell.on_media_action(MediaAction::PickPlace(0), cx);
+            assert!(shell.location_state.can_send(), "the picked place arms the pin");
+            shell.on_media_action(MediaAction::SendLocation, cx);
+            assert!(shell.media_overlay.is_none(), "sending closes the picker");
+            assert_eq!(shell.location_state, media::LocationState::default());
+            let messages = shell.model().messages_for(chat);
+            assert_eq!(messages.len(), before + 1, "one location message lands");
+            let sent = messages.last().expect("the sent location");
+            assert_eq!(sent.kind, MessageKind::Location);
+            assert_eq!(sent.body, "Campus");
+            assert_eq!(sent.sender, Sender::Me);
+
+            shell.on_attach_kind(AttachKind::Contact, cx);
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::Contacts));
+            assert!(shell.contact_state.multi, "the attach pick opens the multi picker");
+            // The demo roster offers no contact cards,
+            // so any standing pick is one the roster
+            // no longer offers.
+            shell.contact_state.selected.insert(424242);
+            shell.on_media_action(MediaAction::SendContacts, cx);
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some("That contact is no longer available."),
+                "the stale pick is named, never silent"
+            );
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::Contacts));
+            assert!(shell.contact_state.selected.contains(&424242), "the pick stays picked");
+            assert_eq!(shell.model().messages_for(chat).len(), before + 1, "nothing sends");
         });
     }
 
