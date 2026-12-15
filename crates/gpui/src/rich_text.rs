@@ -1,16 +1,16 @@
 //! WhatsApp rich text for message bodies and captions.
 //!
 //! The grammar is WhatsApp's own eight formats, read off the
-//! WA Web format mutators (`WAWebBoldFormatRegex` and kin in
-//! the local WA Web bundle): `*bold*`, `_italic_`,
+//! WA Web format mutators (`WAWebBoldFormatRegex` and
+//! kin): `*bold*`, `_italic_`,
 //! `~strikethrough~`, triple-backtick monospace (inline, the
 //! content may span lines and keeps its newlines),
 //! single-backtick inline code, `* ` and `- ` bulleted items,
 //! `1. ` numbered items (one or two digits, never zero, the
 //! author's own number paints, never a renumbering), and
 //! `> ` block quotes. Markers only count at a word boundary:
-//! the WA Web format regexes (`WAWebBoldFormatRegex` and kin,
-//! read in the local bundle) require the neighbour outside a
+//! the WA Web format regexes (`WAWebBoldFormatRegex` and kin)
+//! require the neighbour outside a
 //! marker to be a line edge, whitespace, or a punctuation or
 //! symbol character, read off the neighbour's Unicode
 //! general category, so `a_b_c`, `snake_case`, `2*3*4`, a
@@ -29,6 +29,25 @@
 //! run keeps the bold, and monospace inside a quote or list
 //! item stays inside that block. Code and monospace content
 //! is literal.
+//!
+//! The native grammar and the layers over it stand
+//! separate in this module. The native surface is the
+//! eight formats above plus the mention and link painting
+//! WhatsApp itself does, and that grammar is the whole
+//! parser: no other syntax parses here, so LaTeX math
+//! (`$...$`), markdown headings, tables and link labels,
+//! spoiler bars and HTML tags stay literal text, and a
+//! doubled marker is only the single WhatsApp marker
+//! standing inside its twin, never a markdown pair.
+//! Everything else in the file rides on the parsed runs
+//! without extending the grammar and is labelled where it
+//! stands: the in-chat search mark, the keyboard link
+//! selection and pointer cursor, the single-line quote
+//! preview, the parse cache, and the styled-run seam a
+//! math flow lays out beside its formula images. The math
+//! rendering itself lives outside this module and never
+//! feeds back into the parse, so a body paints the native
+//! formats whether or not any layer over them is engaged.
 //!
 //! Mentions paint only from metadata: the caller hands the
 //! exact display ranges the wire's mentioned JIDs resolved
@@ -1820,12 +1839,14 @@ fn highlight(theme: Theme, style: Style, selected: bool) -> HighlightStyle {
 }
 
 /// One styled run as its own element, at a caller's size
-/// and leading: the word grain the Meta AI math flow
-/// (`crate::latex`) lays out beside formula images, so a
-/// word there paints with the same highlights and mono
-/// family a block run paints with here. Links in such a
-/// run paint their ink but carry no action, the egui math
-/// path's own rule.
+/// and leading. This is a seam for an additional surface,
+/// not part of the native grammar: the math flow
+/// (`crate::latex`) lays these word runs out beside its
+/// formula images, so a word there paints with the same
+/// highlights and mono family a block run paints with
+/// here, while the math syntax itself never enters this
+/// module's parse. Links in such a run paint their ink
+/// but carry no action, the math path's own rule.
 pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f32) -> Div {
     let range = 0..segment.text.len();
     let highlights = if segment.style != Style::default() && !range.is_empty() {
@@ -1848,7 +1869,9 @@ pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f3
 /// How a rich text surface paints its links: a bubble's
 /// links open, a quote card's links are plain text in a
 /// single truncated line, because the card itself is the
-/// tap target.
+/// tap target. The single-line preview and the search
+/// term are layers over the native runs; neither adds a
+/// format to the grammar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RichOptions<'a> {
     pub interactive_links: bool,
@@ -1867,12 +1890,12 @@ impl RichOptions<'static> {
 }
 
 /// The highlights one block paints with the in-chat
-/// search mark laid over them: every elementary span
-/// between the standing highlights' and the term
+/// search mark laid over them, a layer over the native
+/// runs rather than a format of its own: every elementary
+/// span between the standing highlights' and the term
 /// ranges' edges keeps the style covering it, and a
 /// span inside a term range takes the warning wash as
-/// its ground, the egui `paint_search_highlights`
-/// colour at its alpha, under the same glyphs. Spans
+/// its ground, under the same glyphs. Spans
 /// neither styled nor marked paint plain and stand
 /// aside, so an empty term returns the standing
 /// highlights untouched in shape.
@@ -2052,9 +2075,13 @@ pub(crate) fn element_sized(
     root
 }
 
-/// One block's keyboard link selection. The scope is
-/// the message the block belongs to, handed in by the
-/// caller, so an identical-text block in another
+/// One block's keyboard link selection, an interaction
+/// layer over the native link runs, never a format: it
+/// paints only once the keyboard engages the block, so a
+/// resting bubble reads exactly as the native paint.
+/// The scope is the message the block belongs to,
+/// handed in by the caller, so an identical-text block
+/// in another
 /// message never reads this selection; block index and
 /// first link index place it inside that message, and
 /// the text verifies the entry still describes the
@@ -2721,6 +2748,44 @@ mod tests {
     }
 
     #[test]
+    fn non_native_syntax_stays_literal() {
+        // The parser is the eight WhatsApp formats alone:
+        // LaTeX math, markdown headings and tables, spoiler
+        // bars and HTML tags are plain text, markers and
+        // all, however the additional surfaces over the
+        // runs treat them elsewhere.
+        for body in [
+            "$E = mc^2$ and $$x^2$$",
+            "\\[x^2\\]",
+            "# Heading",
+            "| a | b |",
+            "||spoiler||",
+            "<b>bold</b>",
+            "-item and >quote",
+        ] {
+            assert!(styled(body).is_empty(), "no styled run in {body:?}: {:?}", styled(body));
+            assert_eq!(plain_text(body, &[]), body);
+            assert!(links(body).is_empty(), "no link in {body:?}");
+        }
+        assert!(matches!(parse_body("# Heading", &[]).blocks[0], Block::Text(_)));
+        // A markdown link label is literal text around the
+        // one link WhatsApp itself linkifies.
+        let body = "[label](https://example.com)";
+        assert_eq!(plain_text(body, &[]), body);
+        assert_eq!(links(body), vec!["https://example.com"]);
+        assert_eq!(styled(body), vec![("https://example.com".to_owned(), Style::LINK)]);
+        // A doubled marker is no markdown pair: the single
+        // WhatsApp marker inside its twin formats, and the
+        // twin stands literal beside it.
+        assert_eq!(plain_text("**bold**", &[]), "*bold*");
+        assert_eq!(styled("**bold**"), vec![("bold".to_owned(), Style::BOLD)]);
+        assert_eq!(plain_text("__italic__", &[]), "_italic_");
+        assert_eq!(styled("__italic__"), vec![("italic".to_owned(), Style::ITALIC)]);
+        assert_eq!(plain_text("~~strike~~", &[]), "~strike~");
+        assert_eq!(styled("~~strike~~"), vec![("strike".to_owned(), Style::STRIKE)]);
+    }
+
+    #[test]
     fn mentions_paint_only_at_their_exact_range() {
         // No spans: every @word is plain ink.
         assert!(styled("hi @alex and @+6283333333333").is_empty());
@@ -2770,7 +2835,7 @@ mod tests {
         assert_eq!(links("see www.example.com/x."), vec!["https://www.example.com/x"]);
         assert_eq!(links("see example.com, ok"), vec!["https://example.com"]);
         assert_eq!(links("mail alex@example.co.id!"), vec!["mailto:alex@example.co.id"]);
-        assert_eq!(links("call +62 851-9651-9731 ok"), vec!["tel:+6285196519731"]);
+        assert_eq!(links("call +62 812-3456-7890 ok"), vec!["tel:+6281234567890"]);
         assert_eq!(links("call +1 (415) 555-0132 ok"), vec!["tel:+14155550132"]);
         assert_eq!(links("go https://example.com/a_(b))"), vec!["https://example.com/a_(b)"]);
         // Trailing quotes, brackets and format markers stay
@@ -2839,16 +2904,15 @@ mod tests {
         assert_eq!(plain_text("a\r\n*b*", &[]), "a\nb");
         // Emoji and Arabic text segment untouched.
         assert_eq!(
-            plain_text("halo \u{1f44b} *\u{645}\u{631}\u{62d}\u{628}\u{627}*", &[]),
-            "halo \u{1f44b} \u{645}\u{631}\u{62d}\u{628}\u{627}"
+            plain_text("hello \u{1f44b} *\u{645}\u{631}\u{62d}\u{628}\u{627}*", &[]),
+            "hello \u{1f44b} \u{645}\u{631}\u{62d}\u{628}\u{627}"
         );
     }
 
     #[test]
     fn adversarial_shapes_parse_linear_and_exact() {
-        // The critic's three quadratic shapes at full size.
-        // Completion inside the suite is the regression
-        // lock; the box probe records the timings.
+        // Three quadratic shapes at full size. Completion
+        // inside the suite is the regression lock.
         let dotted = "a.".repeat(16_000);
         assert!(links(&dotted).is_empty());
         assert_eq!(plain_text(&dotted, &[]), dotted);
@@ -2880,8 +2944,7 @@ mod tests {
         }
         // Boundary-script link starts: a failed authority
         // scan must stay bounded instead of rescanning the
-        // token at every internal start (the round 2
-        // critic measured 2.48 s on the first shape).
+        // token at every internal start.
         for body in [
             "\u{6f22}a@b.".repeat(16_000),
             "\u{627}a@b.".repeat(16_000),
@@ -3061,9 +3124,9 @@ mod tests {
         // A sentence dot still stands outside the link.
         assert_eq!(links("see example.com. Next"), vec!["https://example.com"]);
         // The vendored generic list is the full IANA
-        // root zone, not a common subset: the round 3
-        // critic's names, brand names and the list's
-        // own edges all linkify, email form included,
+        // root zone, not a common subset: brand names
+        // and the list's own edges all linkify, email
+        // form included,
         // and made-up names still do not.
         for tld in [
             "shop",

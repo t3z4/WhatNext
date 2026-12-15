@@ -24316,3 +24316,39 @@ a tombstone for me stands unproven behind this seam
 and needs its own shell lane. The parity map message
 menu and message info item stands unchecked; this
 lane claims no 1:1 surface.
+## Rich text native grammar lane
+
+Audit over base `00970aba` against the native formatting
+surface: the parser already stood as WhatsApp's own eight
+formats alone (`*bold*`, `_italic_`, `~strikethrough~`,
+single-backtick inline code, inline triple-backtick
+monospace, `* ` and `- ` bulleted items, `1. ` numbered
+items, `> ` block quotes) with the mention and link
+painting WhatsApp itself does, but the additional layers
+riding on the parsed runs were not separated from that
+grammar in the module's own account, and the math seam
+read as part of the native surface. `rich_text.rs` now
+states the separation where a reader meets it: the eight
+formats plus mention and link painting are the whole
+parser, LaTeX math, markdown headings, tables and link
+labels, spoiler bars and HTML tags stay literal text, a
+doubled marker is only the single WhatsApp marker inside
+its twin, and the in-chat search mark, the keyboard link
+selection and pointer cursor, the single-line quote
+preview, the parse cache and the styled-run seam the math
+flow lays out beside its formula images are labelled as
+layers over the runs that never extend the grammar, with
+the math rendering itself outside the module and never
+feeding back into the parse. One test pins the
+non-native syntax literal, the markdown link label
+standing around the one link WhatsApp linkifies, and the
+doubled-marker reading. Test fixtures in the file now
+read in English with a fictional phone number, and the
+file carries no internal process references. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED: this
+lane ran no build, test, clippy, check or capture by
+instruction, so the new test, the eight formats against
+a same framing native capture in light and dark, a real
+GPU window, and Windows and macOS all stand unproven.
+The parity map formatting and rich text item stands
+unchecked; this lane claims no 1:1 surface.
