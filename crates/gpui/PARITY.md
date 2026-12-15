@@ -26814,3 +26814,12 @@ beside the guarded composer pill;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 channel poll bar lane
+
+Channels gap: a stray poll percent
+painted its bar past the track
+beside the guarded poll tally;
+it now rests inside the track.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
