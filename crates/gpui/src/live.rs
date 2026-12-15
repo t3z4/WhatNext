@@ -12024,14 +12024,24 @@ impl LiveBackend {
         });
     }
 
-    /// The explicit actions' logged-out gate. The
+    /// The explicit actions' no-session gate. The
     /// egui session object is dropped whole at log
     /// out and the connect gate stands in place of
     /// the chats, so no explicit action is reachable
     /// there and none files state against the next
     /// session. This adapter outlives the relink, so
     /// a stale action landing between `LoggedOut`
-    /// and the next `Connected` refuses here instead:
+    /// and the next `Connected` refuses here instead.
+    /// The same gate stands before the first
+    /// `Connected`, where no account has linked yet
+    /// (`account` is set only by `Connected` and
+    /// cleared only by `LoggedOut`): the roster seed
+    /// and the sync bootstrap file ahead of the link
+    /// and the pairing legs dispatch, but an explicit
+    /// action there has no session behind it either.
+    /// Once an account stands, a plain drop or crash
+    /// keeps the actions running on the standing
+    /// link, exactly as before:
     /// no dispatch to the dead worker, no pending
     /// mark the fresh session would settle or roll
     /// back, and no optimistic local change (an
@@ -12049,6 +12059,9 @@ impl LiveBackend {
     fn refuse_explicit_action_while_logged_out(&self) -> BackendResult<()> {
         if self.logged_out {
             return Err(BackendError::Unavailable("you were logged out".to_owned()));
+        }
+        if self.account.is_none() {
+            return Err(BackendError::Unavailable("not connected yet".to_owned()));
         }
         Ok(())
     }
@@ -18908,8 +18921,9 @@ impl BackendPort for LiveBackend {
             || settings.default_ephemeral_secs != self.settings.default_ephemeral_secs
             || settings.last_seen_privacy != self.settings.last_seen_privacy
             || settings.read_receipts != self.settings.read_receipts;
-        if self.logged_out && account_changed {
-            // Between log-out and the relink no session
+        if (self.logged_out || self.account.is_none()) && account_changed {
+            // Between log-out and the relink, and
+            // before the first link, no session
             // stands to take the account legs: dispatching
             // them would park a profile save no answer can
             // settle, and assigning them would paint a
@@ -18936,7 +18950,8 @@ impl BackendPort for LiveBackend {
                     let _ = self.persist_local_settings();
                 }
             }
-            return Err(BackendError::Unavailable("you were logged out".to_owned()));
+            let reason = if self.logged_out { "you were logged out" } else { "not connected yet" };
+            return Err(BackendError::Unavailable(reason.to_owned()));
         }
         if (name_changed || about_changed || photo_changed) && self.pending_own_profile.is_some() {
             return Err(BackendError::Unavailable(
@@ -18966,6 +18981,7 @@ impl BackendPort for LiveBackend {
             if settings.link_previews != live.settings.link_previews
                 && live.link_previews_synced_once
                 && !live.logged_out
+                && live.account.is_some()
             {
                 // Before the first completed sync the
                 // patch cannot land; the marker stays
@@ -19604,6 +19620,9 @@ mod tests {
 
     fn seeded() -> (LiveBackend, MpscReceiver<WireCommand>, ChatId) {
         let (mut live, cmd_rx) = manual();
+        // The standing roster session: the link
+        // stands, so explicit actions run.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let mut dm = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
         dm.unread = 2;
         dm.preview = "Sure, I will send the notes".to_owned();
@@ -19623,6 +19642,7 @@ mod tests {
 
     fn community_seeded() -> (LiveBackend, MpscReceiver<WireCommand>, CommunityId) {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let mut parent =
             live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
         parent.is_parent = true;
@@ -24096,6 +24116,119 @@ mod tests {
         assert!(live.live_call.is_some(), "the link join stands after the relink");
     }
 
+    /// Before the first `Connected` no explicit
+    /// action runs: the roster seed and the sync
+    /// bootstrap land ahead of the link on a fresh
+    /// or restored session, and the pairing legs
+    /// dispatch, but a stale action there would
+    /// dispatch to a worker with no session behind
+    /// it, file a pending mark the first session
+    /// settles or rolls back, or flip optimistic
+    /// local state with no answer behind it, the
+    /// logged-out refusal's rule one boundary
+    /// earlier. The egui connect gate stands in
+    /// place of the chats until the link, so no
+    /// explicit action is reachable there either.
+    /// The first `Connected` runs each action, and
+    /// a later connection drop keeps them running
+    /// on the standing link.
+    #[test]
+    fn explicit_actions_before_the_first_connected_refuse_and_the_link_runs_them() {
+        let (mut live, cmd_rx) = manual();
+        // The bootstrap stands whole ahead of the
+        // link: the roster row, the blocklist seed
+        // and the completed first sync all file.
+        let mut dm = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_300);
+        dm.unread = 2;
+        live.apply_wire_event(WireEvent::ChatUpsert(dm));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Sure, I will send the notes",
+            1_700_000_300,
+            false,
+        )));
+        live.apply_wire_event(WireEvent::Blocklist(vec![GROUP.to_owned()]));
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        assert!(live.blocked_jids.contains(GROUP), "the blocklist seed files");
+        assert!(live.link_previews_synced_once, "the first sync latches");
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        live.drain_events();
+        // Pairing dispatches ahead of the link.
+        assert_eq!(live.connect(), Ok(()));
+        assert_eq!(live.request_pair_code("10000000001"), Ok(()));
+        assert_eq!(cmd_rx.try_iter().count(), 2, "the pairing legs dispatch");
+        let refused = [
+            live.send_message(dm_id, "Too soon", None, &[]).map(|_| ()),
+            live.mark_read(dm_id),
+            live.set_archived(dm_id, true),
+            live.request_lists(),
+            live.create_channel("Study Notes", "Class notes"),
+            live.start_call(dm_id, false),
+            live.set_privacy_value(PrivacyCategory::LastSeen, "contacts"),
+            live.save_label(None, "Family", 1).map(|_| ()),
+        ];
+        for (at, result) in refused.iter().enumerate() {
+            assert_eq!(
+                result,
+                &Err(BackendError::Unavailable("not connected yet".to_owned())),
+                "action {at} refuses before the first Connected"
+            );
+        }
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no dispatch without a session");
+        assert!(live.drain_events().is_empty(), "no optimistic settlement event");
+        assert_eq!(live.messages(dm_id).unwrap().len(), 1, "no sent echo files");
+        assert_eq!(live.chats[DM].chat.unread_count, 2, "the unread stands");
+        assert!(!live.chats[DM].chat.archived, "the archive stands");
+        assert!(live.pending_channel_actions.is_empty(), "no pending channel mark");
+        assert!(live.live_call.is_none(), "no standing call files");
+        assert!(live.privacy.is_empty(), "no privacy mirror moves");
+        assert!(live.labels.is_empty(), "no label mints");
+        // A settings save splits the same way: the
+        // device preference applies, the account leg
+        // refuses and reverts, nothing dispatches.
+        let mut changed = live.settings();
+        changed.enter_to_send = !changed.enter_to_send;
+        changed.profile_name = "Alex".to_owned();
+        let device_value = changed.enter_to_send;
+        assert_eq!(
+            live.update_settings(changed),
+            Err(BackendError::Unavailable("not connected yet".to_owned()))
+        );
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no account dispatch without a session");
+        assert!(live.pending_own_profile.is_none(), "no profile save parks");
+        assert_eq!(live.settings().enter_to_send, device_value, "the device preference applies");
+        assert_eq!(live.settings().profile_name, "You", "the profile name reverts");
+        live.drain_events();
+        // The first link runs each action once.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        let ran = [
+            live.send_message(dm_id, "Right on time", None, &[]).map(|_| ()),
+            live.mark_read(dm_id),
+            live.set_archived(dm_id, true),
+            live.request_lists(),
+            live.create_channel("Study Notes", "Class notes"),
+            live.start_call(dm_id, false),
+            live.set_privacy_value(PrivacyCategory::LastSeen, "contacts"),
+            live.save_label(None, "Family", 1).map(|_| ()),
+        ];
+        for (at, result) in ran.iter().enumerate() {
+            assert_eq!(result, &Ok(()), "action {at} runs after the first Connected");
+        }
+        assert!(cmd_rx.try_iter().count() > 0, "the actions dispatch on the link");
+        // A plain drop keeps the standing link's
+        // actions running, exactly as before.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "dropped".to_owned() });
+        live.drain_events();
+        assert_eq!(
+            live.send_message(dm_id, "Still queued", None, &[]).map(|_| ()),
+            Ok(()),
+            "a drop after the first Connected refuses nothing"
+        );
+    }
+
     /// Between log-out and the relink the voice
     /// prefetch, video, status media and status
     /// privacy funnels ask nothing: log out empties
@@ -28243,6 +28376,7 @@ mod tests {
     #[test]
     fn channel_reaction_routes_by_server_id_without_a_second_snapshot() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             CHANNEL,
             "whatNext Updates",
@@ -28387,6 +28521,7 @@ mod tests {
     #[test]
     fn status_seen_sends_no_receipt_when_receipts_are_off() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let seed_status = |live: &mut LiveBackend, id: &str, timestamp: i64| {
             live.apply_wire_event(WireEvent::StatusReceived {
                 status: Box::new(LiveStatus {
@@ -28453,6 +28588,7 @@ mod tests {
     #[test]
     fn group_mark_read_groups_receipts_by_sender() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             GROUP,
             "Studio",
@@ -28498,6 +28634,7 @@ mod tests {
     #[test]
     fn group_star_and_reaction_name_the_author() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             GROUP,
             "Studio",
@@ -28676,7 +28813,8 @@ mod tests {
         // A fresh adapter over the document restores the
         // draft the moment the roster names its chat, and
         // the snapshot previews it before any open.
-        let (live, _cmd_rx) = manual();
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let mut live = live.with_settings_file(path.clone());
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
@@ -28727,6 +28865,7 @@ mod tests {
         let dm_id = rows.iter().find(|chat| chat.name == "Sarah Miller").unwrap().id;
         assert_eq!(fresh.draft(group_id).unwrap(), "group words");
         assert_eq!(fresh.draft(dm_id).unwrap(), "edited words");
+        fresh.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
 
         // A whitespace-only draft persists nothing, the
         // egui writer rule.
@@ -28781,7 +28920,8 @@ mod tests {
         let read_doc = |path: &std::path::Path| -> serde_json::Value {
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
         };
-        let (live, _cmd_rx) = manual();
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let mut live = live.with_settings_file(path.clone());
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
@@ -29192,6 +29332,7 @@ mod tests {
     #[test]
     fn pin_limit_is_enforced_before_the_wire() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         for index in 0..4 {
             let jid = format!("1000000000{index}@s.whatsapp.net");
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
@@ -29823,6 +29964,7 @@ mod tests {
     #[test]
     fn self_chat_opens_from_the_own_profile_and_channel_refresh_dispatches() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         assert_eq!(live.self_contact(), None);
         assert!(live.open_self_chat().is_err(), "no own number, no invented self");
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
@@ -30362,6 +30504,7 @@ mod tests {
     #[test]
     fn status_reaction_and_channel_follow_dispatch_exactly_and_roll_back() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::StatusReceived {
             status: Box::new(LiveStatus {
                 id: "st1".to_owned(),
@@ -30469,6 +30612,7 @@ mod tests {
         // guest. Admins and owners dispatch as before.
         let seed = |role: Option<backend::LiveChannelRole>| {
             let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
                 CHANNEL,
                 "City News",
@@ -30614,6 +30758,7 @@ mod tests {
         // and owners dispatch as before.
         let seed = |role: Option<backend::LiveChannelRole>| {
             let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
                 CHANNEL,
                 "City News",
@@ -30714,6 +30859,7 @@ mod tests {
         // Failed standing; admins and owners dispatch.
         let seed = |role: Option<backend::LiveChannelRole>| {
             let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
                 CHANNEL,
                 "City News",
@@ -30826,6 +30972,7 @@ mod tests {
         // owners dispatch as before.
         let seed = |role: Option<backend::LiveChannelRole>| {
             let (mut live, cmd_rx) = manual();
+            live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
             live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
                 CHANNEL,
                 "City News",
@@ -30896,6 +31043,7 @@ mod tests {
     #[test]
     fn channel_admin_and_post_writes_dispatch_and_settle() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             CHANNEL,
             "City News",
@@ -31116,6 +31264,7 @@ mod tests {
     #[test]
     fn channel_create_edit_picture_poll_post_report_dispatch_and_settle() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             CHANNEL,
             "City News",
@@ -31375,6 +31524,7 @@ mod tests {
     #[test]
     fn group_create_dispatches_and_settles_on_the_upsert() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
             "Sarah Miller",
@@ -31448,6 +31598,7 @@ mod tests {
     #[test]
     fn pending_group_actions_settle_once_at_session_boundaries() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
             "Sarah Miller",
@@ -31628,6 +31779,7 @@ mod tests {
     #[test]
     fn group_management_dispatches_and_settles() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             GROUP,
             "Studio",
@@ -31828,6 +31980,7 @@ mod tests {
     #[test]
     fn group_requests_reported_label_and_history_dispatch_and_settle() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             GROUP,
             "Studio",
@@ -31971,6 +32124,7 @@ mod tests {
     #[test]
     fn status_channel_community_and_call_mapping() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::StatusReceived {
             status: Box::new(LiveStatus {
                 id: "st1".to_owned(),
@@ -32536,6 +32690,8 @@ mod tests {
     #[test]
     fn own_status_files_apart_from_the_feed() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
         let own_status = |id: &str, body: &str, timestamp: i64| WireEvent::StatusReceived {
             status: Box::new(LiveStatus {
                 id: id.to_owned(),
@@ -33054,6 +33210,7 @@ mod tests {
     #[test]
     fn privacy_broadcast_and_date_search_dispatch_exactly() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         // Privacy state with a confirmed exception list.
         let mut state = BTreeMap::new();
         state.insert("last".to_owned(), "contact_blacklist".to_owned());
@@ -33124,6 +33281,7 @@ mod tests {
     #[test]
     fn settings_round_trip_through_profile_and_privacy() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
             name: "Alex".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
@@ -33187,7 +33345,8 @@ mod tests {
         // A document without the key falls back on, the
         // egui loader rule.
         std::fs::write(&path, r#"{"theme":"Dark"}"#).unwrap();
-        let (live, cmd_rx) = manual();
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let mut live = live.with_settings_file(path.clone());
         assert!(live.settings().read_receipts, "an absent key defaults on");
 
@@ -33498,6 +33657,7 @@ mod tests {
     #[test]
     fn batch28_wire_failure_settles_nothing() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         drop(cmd_rx);
         let mut changed = live.settings();
         changed.link_previews = false;
@@ -33779,6 +33939,7 @@ mod tests {
     #[test]
     fn own_profile_photo_and_about_land_in_settings() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.request_lists().unwrap();
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchChannels)));
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::FetchParticipatingCommunities)));
@@ -33919,6 +34080,7 @@ mod tests {
     #[test]
     fn own_profile_save_settles_only_on_the_backend_answer() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let profile = |name: &str, about: &str| {
             WireEvent::OwnProfile(backend::OwnProfile {
                 name: name.to_owned(),
@@ -34326,6 +34488,7 @@ mod tests {
     #[test]
     fn starred_and_day_reads_stand_on_the_archive() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
             "Sarah Miller",
@@ -34732,7 +34895,8 @@ mod tests {
             }),
             ..archive_access()
         };
-        let (live, _cmd_rx) = manual();
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         let mut live = live.with_archive(access);
         let chat_id = live.chat_id_for_jid(DM).unwrap();
         assert!(saved_chats.lock().unwrap().is_empty(), "the seed writes nothing back");
@@ -36157,6 +36321,7 @@ mod tests {
     #[test]
     fn channel_reaction_follower_mute_favorite_and_block_settle() {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             CHANNEL,
             "City News",
@@ -36312,6 +36477,8 @@ mod tests {
         assert!(cmd_rx.try_recv().is_err());
 
         // Own presence waits for the link and dedupes.
+        live.apply_wire_event(WireEvent::ConnectionLost { reason: "dropped".to_owned() });
+        live.drain_events();
         live.set_own_presence(true).unwrap();
         assert!(cmd_rx.try_recv().is_err());
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
@@ -36392,6 +36559,7 @@ mod tests {
             1_700_000_300,
         )));
         let first_chat = first.chats(ChatFilter::All, "")[0].id;
+        first.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         first.set_blocked(first_chat, true).unwrap();
         first.set_local_sticker_favorite(9, true).unwrap();
         first.apply_wire_event(WireEvent::StickerFavoriteChanged {
@@ -36840,6 +37008,7 @@ mod tests {
 
     fn rich_seeded() -> (LiveBackend, MpscReceiver<WireCommand>, ChatId) {
         let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             GROUP,
             "Studio",

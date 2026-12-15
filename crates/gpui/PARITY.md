@@ -22917,3 +22917,18 @@ seams against a live account, status posting from a
 Business linked device, which the server refuses, a real
 GPU window, and Windows and macOS. The parity map items
 stand unchecked; this round claims no 1:1 surface.
+
+Lane fix/gpui-pre-connected-latch (base a1d628dd):
+explicit actions before the first Connected now refuse
+unavailable with no dispatch, pending mark or optimistic
+state, the logged-out gate one boundary earlier; the
+roster seed, the sync bootstrap and the pairing legs
+still stand ahead of the link, a settings save still
+applies its device preferences while its account legs
+refuse and revert, and a plain drop after the first
+Connected keeps the actions running on the standing
+link. Standing-session test seeds now land Connected
+first. Gate on folk-upstash-54: fmt check exit 0, clippy
+-p gpui-app --all-targets -D warnings exit 0, test
+--lib 1266 passed with 0 failed. Still UNVERIFIED
+against a live account; no 1:1 surface claimed.
