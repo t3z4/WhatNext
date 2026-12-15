@@ -32140,16 +32140,20 @@ impl Render for Shell {
         let mode = self.platform.mode;
         let body = if let Some(gate) = &self.gate {
             // The gate is the whole window: no rail, no
-            // panel, no conversation behind it.
+            // panel, no conversation behind it. In portrait
+            // it stands on the phone ground like the panel
+            // page, not the desktop panel rung.
             div().size_full().child(crate::app_lock::render_gate(
-                theme,
+                portrait_ground_theme(theme, mode),
                 gate,
                 self.locale,
                 cx,
                 Self::on_lock_action,
             ))
         } else if self.destination == Destination::Connect {
-            div().size_full().child(self.connect_body(theme, cx))
+            // The connect page is whole-window too, so the
+            // portrait phone ground carries it as well.
+            div().size_full().child(self.connect_body(portrait_ground_theme(theme, mode), cx))
         } else {
             match mode {
                 LayoutMode::TwoPane => {
@@ -32198,7 +32202,7 @@ impl Render for Shell {
             .relative()
             .size_full()
             .group(DROP_GROUP)
-            .bg(theme.colors.bg_app.gpui())
+            .bg(window_ground(theme, mode).gpui())
             .text_color(theme.colors.text_primary.gpui())
             .font_family("sans-serif");
         // Emoji fallback families ride the root text style so
@@ -33005,6 +33009,18 @@ fn portrait_ground_theme(theme: Theme, mode: LayoutMode) -> Theme {
         return theme;
     }
     theme.portrait_ground()
+}
+
+/// The fill behind the whole window. Desktop shapes keep
+/// the app rung the rail paints; the portrait phone has no
+/// rail, so the root rests on the mobile ground itself and
+/// no desktop tone shows past the page, the bottom bar, or
+/// a whole-window gate or connect page.
+fn window_ground(theme: Theme, mode: LayoutMode) -> Color {
+    match mode {
+        LayoutMode::Portrait => theme.colors.bg_mobile_ground,
+        LayoutMode::TwoPane | LayoutMode::SinglePane => theme.colors.bg_app,
+    }
 }
 
 /// The width the panel actually paints at: the caller's
@@ -44556,6 +44572,16 @@ mod tests {
             (0xffffff, 0xf5_f1eb, 0xffffff, 0xf0_f2f5, 0xffffff),
             "light portrait rungs"
         );
+        // The whole-window fill follows the same split: the
+        // portrait root rests on the mobile ground in both
+        // schemes, while desktop shapes keep the app rung
+        // behind the rail and panel.
+        assert_eq!(window_ground(Theme::dark(), LayoutMode::Portrait).hex, 0x0b_1014);
+        assert_eq!(window_ground(Theme::light(), LayoutMode::Portrait).hex, 0xffffff);
+        for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane] {
+            assert_eq!(window_ground(Theme::dark(), mode).hex, 0x1d_1f1f);
+            assert_eq!(window_ground(Theme::light(), mode).hex, 0xf7_f5f3);
+        }
     }
 
     #[test]

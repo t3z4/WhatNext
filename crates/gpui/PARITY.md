@@ -23593,4 +23593,30 @@ passed and 0 failed with 1344 filtered out. Still
 UNVERIFIED: this seam against a live account, a
 real GPU window, and Windows and macOS. The parity
 map items stand unchecked; this lane claims no 1:1
+## Portrait whole-window mobile ground
+
+The panel, conversation column and drawer already stood
+on the measured WhatsApp Android dark ground `#0b1014`
+through `bg_mobile_ground` and `portrait_ground`, with
+the desktop panel rung `#161717` untouched. This lane
+closes the whole-window remainder: the window root fill
+rests on `bg_mobile_ground` in the true 9:16 portrait
+mode instead of the desktop app rung, and the app-lock
+gate and connect page, which replace the whole window,
+paint with the portrait ground theme there. Desktop
+shapes keep the app rung and panel rung exactly, and
+light portrait rests on the panel white. The portrait
+ground test now pins the window fill in both schemes
+and both desktop shapes beside the rung matrix. Lane
+gate once on the Upstash box `pet-asp-89417`
+(folk-upstash-56) at `128273eb` over base `fddff15c`,
+dev packages including dbus, fontconfig and libudev
+installed on the box: fmt `-p gpui-app -- --check`
+exit 0, clippy `-p gpui-app --all-targets -- -D
+warnings` exit 0, and `cargo test -p gpui-app --lib`
+over the portrait ground filter 1 passed and 0 failed
+with 1285 filtered out. Still UNVERIFIED: the portrait
+ground against a same-seed native phone frame, a real
+GPU window, and Windows and macOS. The parity map
+mobile item stands unchecked; this lane claims no 1:1
 surface.
