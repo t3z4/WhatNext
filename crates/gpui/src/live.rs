@@ -1160,7 +1160,7 @@ fn utc_offset_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) ->
 /// utc_offset`, then clock and day read off it) folded
 /// into the one conversion every wire timestamp crosses.
 fn minutes_in_zone(unix_seconds: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
-    (unix_seconds + utc_offset_in_zone(unix_seconds, zone)).div_euclid(60)
+    unix_seconds.saturating_add(utc_offset_in_zone(unix_seconds, zone)).div_euclid(60)
 }
 
 /// Wall-clock unix seconds, for call start stamps the

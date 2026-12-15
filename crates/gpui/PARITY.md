@@ -27640,3 +27640,9 @@ clippy, check or capture ran.
 Huge finite or stray ephemeral expiry instant measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 30 wall minute conversion lane
+
+Huge finite or stray wall minute conversion measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
