@@ -25934,3 +25934,12 @@ the track fraction rests at zero on
 a non-finite standing value.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 frame probe lane
+
+Diagnostics gap: non-finite frame
+probe intervals no longer poison
+the mean and percentiles of the
+summary a finished run prints.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

@@ -74,7 +74,11 @@ fn percentile(sorted_ms: &[f64], pct: f64) -> f64 {
 /// Summary lines for one finished probe run. Pure so the math
 /// is unit-tested without a window.
 fn summary(frames: u64, elapsed: Duration, intervals_ms: &[f64], viewport: (f32, f32)) -> String {
-    let mut sorted = intervals_ms.to_vec();
+    // A stray non-finite interval would poison the
+    // mean and every percentile past it; only real
+    // frame gaps enter the summary.
+    let mut sorted: Vec<f64> =
+        intervals_ms.iter().copied().filter(|ms| ms.is_finite()).collect();
     sorted.sort_by(f64::total_cmp);
     let mean =
         if sorted.is_empty() { 0.0 } else { sorted.iter().sum::<f64>() / sorted.len() as f64 };
