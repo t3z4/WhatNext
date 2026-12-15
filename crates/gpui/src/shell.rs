@@ -93,9 +93,9 @@
 //! painter); the panel
 //! and drawer modules paint at their fixed native widths
 //! (440 / 408 pt) on wide windows; in a narrower single-pane
-//! window or a share-capped push drawer the shell hands each
-//! surface the painted width so its internals reflow to the
-//! surface instead of clipping at the fixed measure;
+//! window the shell hands each panel surface the painted
+//! width, capped at the native measure, so its internals
+//! reflow to the surface instead of clipping;
 //! actions with no backing transition yet say so in a
 //! toast, or settle through the owning module's failure
 //! note where it has one, instead of pretending to work.
@@ -28150,7 +28150,7 @@ impl Shell {
                 let items = self.media_items();
                 let playback = self.conv_video_playback();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
-                props.width = paint_width;
+                props.width = paint_width.min(440.0);
                 props.playback = playback.as_ref();
                 props.locale = self.locale;
                 media::render_gallery(&props, cx, Self::on_media_action)
@@ -28176,7 +28176,7 @@ impl Shell {
                         state: &self.location_state,
                         places: &self.place_results,
                         map: None,
-                        width: paint_width,
+                        width: paint_width.min(440.0),
                         locale: self.locale,
                     };
                     media::render_location(&props, cx, Self::on_media_action)
