@@ -726,7 +726,8 @@ impl SliderState {
         if self.max <= self.min {
             return 0.0;
         }
-        ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+        let fraction = (self.value - self.min) / (self.max - self.min);
+        if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// Set from a pointer fraction of the track (tap or drag).
@@ -740,7 +741,18 @@ impl SliderState {
     /// slider steps by a hundredth of its range.
     pub fn step_by(&mut self, count: i32) {
         let unit = if self.step > 0.0 { self.step } else { (self.max - self.min) / 100.0 };
-        self.set_value(self.value + unit * count as f32);
+        let next = self.value + unit * count as f32;
+        // A huge range can overflow the step product to
+        // infinity, which set_value rightly ignores as a
+        // broken read; a keyboard step still lands on
+        // the end it was heading for.
+        if next.is_finite() {
+            self.set_value(next);
+        } else if count > 0 {
+            self.set_value(self.max);
+        } else if count < 0 {
+            self.set_value(self.min);
+        }
     }
 
     /// One keyboard step: arrows step, Home/End jump,

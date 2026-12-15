@@ -25924,3 +25924,13 @@ saturates when a file grows between
 the metadata and content reads.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 slider step lane
+
+Primitives gap: a slider keyboard
+step whose product overflows now
+lands on the end it headed for, and
+the track fraction rests at zero on
+a non-finite standing value.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
