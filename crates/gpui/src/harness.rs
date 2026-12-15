@@ -689,9 +689,11 @@ impl FrameStats {
         }
         let mut sorted = samples.to_vec();
         sorted.sort_unstable();
-        let total: Duration = sorted.iter().fold(Duration::ZERO, |acc, frame| acc.saturating_add(*frame));
+        let total: Duration = sorted
+            .iter()
+            .fold(Duration::ZERO, |acc, frame| acc.saturating_add(*frame));
         let percentile = |percent: usize| {
-            let rank = (percent * sorted.len()).div_ceil(100).max(1);
+            let rank = percent.saturating_mul(sorted.len()).div_ceil(100).max(1);
             sorted[rank.min(sorted.len()) - 1]
         };
         Some(Self {
@@ -1206,7 +1208,7 @@ impl HarnessState {
         let frame_verdicts =
             self.results.iter().filter_map(|record| record.metrics.frame).map(FrameStats::verdict);
         let mut summary = HarnessSummary {
-            total: self.queue.len() + self.results.len(),
+            total: self.queue.len().saturating_add(self.results.len()),
             completed: self.results.len(),
             pending: self.queue.len(),
             screenshots: self.results.iter().filter(|record| record.screenshot.is_some()).count(),
@@ -1215,8 +1217,8 @@ impl HarnessState {
         };
         for verdict in frame_verdicts {
             match verdict {
-                Verdict::Pass => summary.frame_pass += 1,
-                Verdict::Fail => summary.frame_fail += 1,
+                Verdict::Pass => summary.frame_pass = summary.frame_pass.saturating_add(1),
+                Verdict::Fail => summary.frame_fail = summary.frame_fail.saturating_add(1),
                 _ => {}
             }
         }
