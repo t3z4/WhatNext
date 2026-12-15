@@ -29272,7 +29272,10 @@ impl Shell {
     /// push drawer in two-pane mode, the page minus the
     /// rail in single-pane, the full page in portrait.
     fn conversation_pane_width(&self) -> f32 {
+        // A stray window width rests finite instead of
+        // carrying NaN through every pane arm.
         let window = self.platform.window.width;
+        let window = if window.is_finite() { window.clamp(0.0, 16_384.0) } else { 0.0 };
         match self.platform.mode {
             LayoutMode::TwoPane => {
                 let zone = conversation_zone_width(window, self.platform.mode);
