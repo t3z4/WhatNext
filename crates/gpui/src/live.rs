@@ -8455,6 +8455,32 @@ impl LiveBackend {
                     self.pending.push(PortEvent::MediaDownloadFailed { message_id: id, message });
                 }
             }
+            // A stray business answer behind the
+            // `LoggedOut` names the ended account:
+            // filing it would resurrect the profile,
+            // categories, catalog, collections, product
+            // image or verified name the reset cleared,
+            // to paint under the next account, and
+            // announcing it would settle a save nobody
+            // on this link made, so every business
+            // answer drops whole, the stray answer
+            // rule the order detail guard below takes.
+            WireEvent::BusinessProfileFetched { .. }
+            | WireEvent::BusinessProfileFetchFailed { .. }
+            | WireEvent::OwnBusinessProfileFetched { .. }
+            | WireEvent::OwnBusinessProfileFetchFailed { .. }
+            | WireEvent::OwnBusinessProfileSaved
+            | WireEvent::OwnBusinessProfileSaveFailed { .. }
+            | WireEvent::BusinessCategoriesFetched { .. }
+            | WireEvent::BusinessCategoriesFetchFailed { .. }
+            | WireEvent::CatalogFetched { .. }
+            | WireEvent::CatalogFetchFailed { .. }
+            | WireEvent::CollectionsFetched { .. }
+            | WireEvent::CollectionsFetchFailed { .. }
+            | WireEvent::ProductImageBytes { .. }
+            | WireEvent::ProductImageFetchFailed { .. }
+            | WireEvent::VerifiedNameResult { .. }
+                if self.logged_out => {}
             WireEvent::BusinessProfileFetched { chat_jid, profile } => {
                 self.business_profile_fetching.remove(&chat_jid);
                 self.business_profiles.insert(
@@ -21814,6 +21840,177 @@ mod tests {
             live.business_order_load(chat_id, "order-1"),
             Some(BusinessOrderLoad::Loaded(_))
         ));
+    }
+
+    #[test]
+    fn stray_business_answers_after_log_out_drop_whole_and_relink_answers() {
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        let profile = || backend::LiveBusinessProfile {
+            description: "Roastery".to_owned(),
+            email: None,
+            websites: vec![],
+            categories: vec![],
+            address: None,
+            hours_timezone: None,
+            hours: vec![],
+        };
+        let product = || backend::LiveProduct {
+            id: "p1".to_owned(),
+            name: Some("Beans".to_owned()),
+            description: None,
+            price_amount_1000: Some(1000),
+            sale_amount_1000: None,
+            price_currency: Some("IDR".to_owned()),
+            availability: Some("IN_STOCK".to_owned()),
+            hidden: false,
+            image_url: Some("https://cdn.example/p1.jpg".to_owned()),
+        };
+        let answers = |profile: &dyn Fn() -> backend::LiveBusinessProfile,
+                       product: &dyn Fn() -> backend::LiveProduct| {
+            vec![
+                WireEvent::BusinessProfileFetched {
+                    chat_jid: DM.to_owned(),
+                    profile: Some(profile()),
+                },
+                WireEvent::BusinessProfileFetchFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "late profile failure".to_owned(),
+                },
+                WireEvent::OwnBusinessProfileFetched { profile: Some(profile()) },
+                WireEvent::OwnBusinessProfileFetchFailed {
+                    message: "late own profile failure".to_owned(),
+                },
+                WireEvent::OwnBusinessProfileSaved,
+                WireEvent::OwnBusinessProfileSaveFailed {
+                    message: "late save failure".to_owned(),
+                },
+                WireEvent::BusinessCategoriesFetched {
+                    categories: vec![backend::LiveBusinessCategory {
+                        id: "cat-cafe".to_owned(),
+                        name: "Cafe".to_owned(),
+                    }],
+                },
+                WireEvent::BusinessCategoriesFetchFailed {
+                    message: "late categories failure".to_owned(),
+                },
+                WireEvent::CatalogFetched {
+                    chat_jid: DM.to_owned(),
+                    products: vec![product()],
+                    after_cursor: None,
+                },
+                WireEvent::CatalogFetchFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "late catalog failure".to_owned(),
+                },
+                WireEvent::CollectionsFetched {
+                    chat_jid: DM.to_owned(),
+                    collections: vec![backend::LiveCollection {
+                        id: Some("c1".to_owned()),
+                        name: Some("Kits".to_owned()),
+                        products: vec![product()],
+                    }],
+                },
+                WireEvent::CollectionsFetchFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "late collections failure".to_owned(),
+                },
+                WireEvent::ProductImageBytes {
+                    url: "https://cdn.example/p1.jpg".to_owned(),
+                    bytes: vec![0xff, 0xd8, 0xff],
+                },
+                WireEvent::ProductImageFetchFailed {
+                    url: "https://cdn.example/p1.jpg".to_owned(),
+                },
+                WireEvent::VerifiedNameResult {
+                    jid: DM.to_owned(),
+                    name: Some("Sarah Studio".to_owned()),
+                },
+            ]
+        };
+        // Every business answer behind the log-out
+        // drops whole: nothing files into the reset
+        // mirrors, nothing announces, no save settles
+        // and nothing dispatches to the dead worker.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        for answer in answers(&profile, &product) {
+            live.apply_wire_event(answer);
+        }
+        assert!(live.drain_events().is_empty(), "stray answers announce and settle nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray answers dispatch nothing");
+        assert!(live.business_profiles.is_empty(), "stray profile files nothing");
+        assert_eq!(live.own_business_profile(), BusinessProfileState::Loading);
+        assert!(live.business_categories().categories.is_empty());
+        assert!(!live.business_categories().landed, "stray categories file nothing");
+        assert!(live.catalogs.is_empty(), "stray catalog and collections file nothing");
+        assert!(live.product_images.is_empty(), "stray product image files nothing");
+        assert!(live.verified_names.is_empty(), "stray verified name files nothing");
+        // The same backend relinks and every answer
+        // files, announces and settles as usual.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_600,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        live.drain_events();
+        for answer in answers(&profile, &product) {
+            live.apply_wire_event(answer);
+        }
+        let events = live.drain_events();
+        assert!(
+            events.iter().any(|event| matches!(event, PortEvent::BusinessChanged)),
+            "relinked answers announce: {events:?}"
+        );
+        assert!(
+            events.contains(&PortEvent::BusinessSaveSettled { success: true, message: None }),
+            "relinked save settles: {events:?}"
+        );
+        assert!(
+            events.contains(&PortEvent::BusinessSaveSettled {
+                success: false,
+                message: Some("late save failure".to_owned()),
+            }),
+            "relinked save failure settles: {events:?}"
+        );
+        // The failure legs land last in each family,
+        // over the fetched state they refresh.
+        assert_eq!(
+            live.business_profile(chat_id),
+            BusinessProfileState::Failed("late profile failure".to_owned())
+        );
+        assert_eq!(live.own_business_profile(), BusinessProfileState::Loading);
+        assert_eq!(live.business_categories().categories.len(), 1);
+        assert_eq!(
+            live.business_categories().failed.as_deref(),
+            Some("late categories failure")
+        );
+        let catalog = live.business_catalog(Some(chat_id));
+        assert_eq!(catalog.products.len(), 1, "relinked catalog files its product");
+        assert_eq!(catalog.failed.as_deref(), Some("late catalog failure"));
+        assert_eq!(catalog.collections.as_ref().map(Vec::len), Some(1));
+        assert_eq!(catalog.collections_failed.as_deref(), Some("late collections failure"));
+        assert!(matches!(
+            live.product_images.get("https://cdn.example/p1.jpg"),
+            Some(ProductImage::Failed)
+        ));
+        assert_eq!(live.verified_name(Some(chat_id)).as_deref(), Some("Sarah Studio"));
+        // The relinked save re-reads the own profile
+        // and the catalog asks for its product image.
+        let commands: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            commands.iter().any(|command| matches!(command, WireCommand::FetchOwnBusinessProfile)),
+            "relinked save re-reads the profile: {commands:?}"
+        );
+        assert!(
+            commands.iter().any(|command| matches!(
+                command,
+                WireCommand::FetchProductImage { url } if url == "https://cdn.example/p1.jpg"
+            )),
+            "relinked catalog asks for its image: {commands:?}"
+        );
     }
 
     #[test]
