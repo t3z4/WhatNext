@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1839 keys) and the module tables in
+//! this central catalog (1840 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (234
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 591 keys only
+//! keys resolves in both locales, plus 592 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -43,8 +43,14 @@
 //! empty title (`chats.archived_empty`) is GPUI-only the
 //! same way: the egui catalogs carry no such line, so its
 //! wording is the one the search and chat-list empty
-//! states already painted, now in one place. The media
-//! picker, gallery and viewer sheets, the shell toasts,
+//! states already painted, now in one place. The archived
+//! explainer's keep-archived-off line
+//! (`chats.archived_explainer_unarchive`) is GPUI-only
+//! too: the egui catalogs carry only the stay-archived
+//! line, so its wording mirrors that line's shape and
+//! names the standing behavior (a new message moves the
+//! chat back to the list) and the switch's phone home.
+//! The media picker, gallery and viewer sheets, the shell toasts,
 //! menus, confirms and focus labels, and the composer
 //! accessibility words joined the same way in batch 30;
 //! the business pages the egui shell never sliced (tools,
@@ -233,6 +239,24 @@ fn platform_locale() -> Option<Locale> {
 /// carries yet.
 pub fn t(key: &str, locale: Locale) -> &str {
     try_t(key, locale).unwrap_or(key)
+}
+
+/// The Archived panel explainer for the standing
+/// keep-chats-archived value. The switch itself lives on
+/// the phone (Settings > Chats there); this client paints
+/// no switch for it, so the line must name the behavior
+/// the persisted value actually drives here instead of
+/// always claiming chats stay archived: kept on, they
+/// stay; off, a new message moves the chat back to the
+/// chat list, the rule the live and demo incoming paths
+/// apply. Both lines name the phone home either way.
+#[must_use]
+pub fn archived_explainer(keep_chats_archived: bool, locale: Locale) -> &'static str {
+    if keep_chats_archived {
+        t("chats.archived_explainer", locale)
+    } else {
+        t("chats.archived_explainer_unarchive", locale)
+    }
 }
 
 /// [`t`] without the fallbacks' disguise: `None` when neither
@@ -816,6 +840,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.archive_selected", "Archive selected"),
     ("chats.archived_empty", "No archived chats"),
     ("chats.archived_explainer", "These chats stay archived when new messages are received. To change this experience, go to Settings > Chats on your phone."),
+    ("chats.archived_explainer_unarchive", "These chats move back to your chat list when new messages are received. To change this experience, go to Settings > Chats on your phone."),
     ("chats.checking_username", "Checking the username..."),
     ("chats.connection_stopped", "Connection stopped."),
     ("chats.country", "Country"),
@@ -2673,6 +2698,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.archive_selected", "Arsipkan yang dipilih"),
     ("chats.archived_empty", "Tidak ada chat yang diarsipkan"),
     ("chats.archived_explainer", "Chat ini tetap diarsipkan ketika pesan baru diterima. Untuk mengubah pengalaman ini, buka Pengaturan > Chat di telepon Anda."),
+    ("chats.archived_explainer_unarchive", "Chat ini kembali ke daftar chat ketika pesan baru diterima. Untuk mengubah pengalaman ini, buka Pengaturan > Chat di telepon Anda."),
     ("chats.checking_username", "Memeriksa nama pengguna..."),
     ("chats.connection_stopped", "Koneksi berhenti."),
     ("chats.country", "Negara"),
@@ -4050,7 +4076,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1839, "central catalog key count");
+            assert_eq!(table.len(), 1840, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4061,10 +4087,29 @@ mod tests {
     }
 
     #[test]
+    fn archived_explainer_names_the_standing_keep_archived_value() {
+        // The switch lives on the phone, so the explainer
+        // is this client's only statement of the choice:
+        // it must not claim chats stay archived while the
+        // persisted value moves them back on a new
+        // message, in either locale.
+        assert_eq!(
+            archived_explainer(true, Locale::En),
+            "These chats stay archived when new messages are received. To change this experience, go to Settings > Chats on your phone."
+        );
+        assert_eq!(
+            archived_explainer(false, Locale::En),
+            "These chats move back to your chat list when new messages are received. To change this experience, go to Settings > Chats on your phone."
+        );
+        assert!(archived_explainer(true, Locale::Id).contains("tetap diarsipkan"));
+        assert!(archived_explainer(false, Locale::Id).contains("kembali ke daftar chat"));
+    }
+
+    #[test]
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (591), with no key in two tables: a duplicate would
+        // (592), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4084,7 +4129,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2073, "1482 egui keys plus 591 GPUI-only");
+        assert_eq!(seen.len(), 2074, "1482 egui keys plus 592 GPUI-only");
     }
 
     #[test]
@@ -18385,7 +18430,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 591 GPUI-only keys have no file to lock
+        // keys; the 592 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18409,6 +18454,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x4c0d_9c94_3c04_c682, "a table value changed; see the test note");
+        assert_eq!(hash, 0xb9ec_e9be_2e5b_701c, "a table value changed; see the test note");
     }
 }

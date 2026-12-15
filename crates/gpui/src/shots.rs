@@ -2306,6 +2306,7 @@ mod driver {
                         group: chat.is_group(),
                     })
                     .collect(),
+                keep_chats_archived: model.settings.keep_chats_archived,
                 load: search::LoadState::Ready,
                 session_only: false,
             };

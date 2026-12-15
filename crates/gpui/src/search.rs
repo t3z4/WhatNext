@@ -613,7 +613,7 @@ pub struct ArchivedItem {
 /// first, labels by name, blocked and archived by name or
 /// recency as the caller keeps them); this module filters
 /// and highlights but never re-sorts caller truth.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchProps {
     /// Global results: chats matching the query.
     pub chat_hits: Vec<ChatHit>,
@@ -632,12 +632,40 @@ pub struct SearchProps {
     pub blocked: Vec<BlockedItem>,
     /// Archived chats.
     pub archived: Vec<ArchivedItem>,
+    /// The standing keep-chats-archived value the Archived
+    /// explainer names. The switch lives on the phone, so
+    /// the caller passes the persisted value it applies on
+    /// an incoming message; the page paints no switch.
+    pub keep_chats_archived: bool,
     /// Where the open page's data stands.
     pub load: LoadState,
     /// Search and starred cover this session only, with no
     /// archive behind them: the pages label the narrower
     /// scope instead of claiming the whole history.
     pub session_only: bool,
+}
+
+impl Default for SearchProps {
+    fn default() -> Self {
+        Self {
+            chat_hits: Vec::new(),
+            message_hits: Vec::new(),
+            recent_chats: Vec::new(),
+            starred: Vec::new(),
+            labels: Vec::new(),
+            label_chats: Vec::new(),
+            blocked: Vec::new(),
+            archived: Vec::new(),
+            // The standing default everywhere the value is
+            // seeded (the model and settings defaults): a
+            // caller that supplies nothing paints the
+            // stay-archived explainer, never the move-back
+            // line over an unobserved choice.
+            keep_chats_archived: true,
+            load: LoadState::default(),
+            session_only: false,
+        }
+    }
 }
 
 impl SearchProps {
@@ -3704,7 +3732,7 @@ fn archived_body<T: 'static>(
             .pb(px(theme.spacing.s3))
             .text_size(px(theme.type_scale.body2))
             .text_color(colors.text_secondary.gpui())
-            .child(i18n::t("chats.archived_explainer", locale).to_owned()),
+            .child(i18n::archived_explainer(props.keep_chats_archived, locale).to_owned()),
     );
     body = body.child(match content {
         ArchivedContent::Empty => {
@@ -5180,6 +5208,10 @@ mod tests {
         assert_eq!(archived_content(0, 0), ArchivedContent::Empty);
         assert_eq!(archived_content(3, 0), ArchivedContent::NoMatch);
         assert_eq!(archived_content(3, 2), ArchivedContent::Rows);
+        // An unsupplied keep-chats-archived value stands at
+        // the seeded default, so the explainer never claims
+        // chats move back over an unobserved choice.
+        assert!(SearchProps::default().keep_chats_archived);
     }
 
     #[test]

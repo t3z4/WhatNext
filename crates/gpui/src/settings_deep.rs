@@ -1302,7 +1302,11 @@ pub enum SettingToggle {
     AnimatedAutoplay,
     /// Chats: spell check.
     SpellCheck,
-    /// Chats history: keep chats archived.
+    /// Keep chats archived. No page paints this switch:
+    /// its home is Settings > Chats on the phone, so the
+    /// identity stands only so a stray action settles
+    /// nothing here instead of flipping a value no row
+    /// offered.
     KeepChatsArchived,
     /// Backup: include videos.
     BackupIncludeVideos,
@@ -1778,7 +1782,10 @@ pub struct SettingsDeepState {
     pub animated_autoplay: bool,
     /// Chats: spell check switch.
     pub spell_check: bool,
-    /// Chats history: keep chats archived switch.
+    /// Keep chats archived, carried only: seeded from the
+    /// persisted value and folded back unchanged, because
+    /// no page paints its switch (the phone owns it) while
+    /// the incoming-message rule still applies it.
     pub keep_chats_archived: bool,
     /// Backup: cadence.
     pub backup_frequency: BackupFrequency,
@@ -2092,9 +2099,16 @@ impl SettingsDeepState {
             // backing in this build (no chat backup), so
             // the pages paint their reason instead of a
             // switch and a stray action settles nothing
-            // here.
+            // here. Keep chats archived is the same shape:
+            // no page paints it because its home is
+            // Settings > Chats on the phone, and the
+            // Archived explainer names that home; flipping
+            // the carried value here would settle a choice
+            // no row offered and desync it from the phone.
             SettingsAction::Toggle(
-                SettingToggle::BackupIncludeVideos | SettingToggle::BackupEncrypted,
+                SettingToggle::BackupIncludeVideos
+                | SettingToggle::BackupEncrypted
+                | SettingToggle::KeepChatsArchived,
             ) => false,
             SettingsAction::Toggle(toggle) => {
                 self.flip(toggle);
@@ -10822,6 +10836,15 @@ mod tests {
         for toggle in [SettingToggle::BackupIncludeVideos, SettingToggle::BackupEncrypted] {
             assert!(!state.apply(SettingsAction::Toggle(toggle)), "{toggle:?}");
         }
+        // Keep chats archived paints no switch on any page
+        // (the phone owns it), so a stray toggle settles
+        // nothing and the carried value stands either way.
+        assert!(state.keep_chats_archived);
+        assert!(!state.apply(SettingsAction::Toggle(SettingToggle::KeepChatsArchived)));
+        assert!(state.keep_chats_archived);
+        state.keep_chats_archived = false;
+        assert!(!state.apply(SettingsAction::Toggle(SettingToggle::KeepChatsArchived)));
+        assert!(!state.keep_chats_archived);
         assert!(!state.apply(SettingsAction::SetRenderer(RendererChoice::Wgpu)));
         assert!(!state.apply(SettingsAction::SetBackupFrequency(BackupFrequency::Daily)));
     }
