@@ -1147,6 +1147,18 @@ fn draft_to_park(editing: bool, text: &str) -> Option<&str> {
     (!editing).then_some(text)
 }
 
+/// The composer quote bar's excerpt as one line: every
+/// whitespace run (the quoted body's own line breaks
+/// included) collapses to one space and the ends trim,
+/// the chat-list snippet rule, so a multi-line quote
+/// never grows the bar past its heading and excerpt
+/// lines. The bar truncates the line with an ellipsis
+/// at its own width; a fixed character cut would end
+/// mid-word with no ellipsis at any width.
+fn quote_excerpt_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> bool {
     awaiting && session_ended && has_factory
 }
@@ -28329,7 +28341,10 @@ impl Shell {
     /// "Editing message", and the cancel cross, the
     /// egui accessory bar treatment.
     /// The reply bar above the composer: sender name and
-    /// the quoted excerpt as the message stands now
+    /// the quoted excerpt as the message stands now, each
+    /// one ellipsized line beside one accent bar stretched
+    /// the whole height of both, the bubble quote card's
+    /// anatomy,
     /// (edited shows edited, deleted and sealed show
     /// their safe words through `preview`), with the
     /// cancel X. A target that left the chat paints no
@@ -28343,7 +28358,7 @@ impl Shell {
             Sender::Me => i18n::t("common.you", self.locale).to_owned(),
             Sender::Other(name) => name.clone(),
         };
-        let excerpt: String = message.preview().chars().take(64).collect();
+        let excerpt = quote_excerpt_line(&message.preview());
         Some(
             div()
                 .flex_none()
@@ -28354,12 +28369,10 @@ impl Shell {
                 .rounded(px(theme.radius.sheet))
                 .bg(colors.bg_panel_alt.gpui())
                 .flex()
-                .items_center()
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
                         .w(px(3.0))
-                        .h(px(30.0))
                         .flex_none()
                         .rounded_full()
                         .bg(colors.accent.gpui()),
@@ -28367,10 +28380,12 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .flex()
                         .flex_col()
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.accent.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -28378,32 +28393,35 @@ impl Shell {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.text_secondary.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .child(excerpt),
                         ),
                 )
                 .child(
-                    a11y::button(self.label("common.cancel", "Cancel"))
-                        .apply(
-                            div()
-                                .id("reply-cancel")
-                                .size(px(28.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(icons::element_resting(
-                                    Icon::X,
-                                    icons::SIZE_ROW,
-                                    colors.text_secondary,
-                                )),
-                        )
-                        .on_click(cx.listener(|shell, _event, _window, cx| {
-                            shell.cancel_reply(cx);
-                        })),
+                    div().flex().items_center().child(
+                        a11y::button(self.label("common.cancel", "Cancel"))
+                            .apply(
+                                div()
+                                    .id("reply-cancel")
+                                    .size(px(28.0))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.cancel_reply(cx);
+                            })),
+                    ),
                 ),
         )
     }
@@ -28426,7 +28444,7 @@ impl Shell {
             Sender::Other(name) => name.clone(),
         };
         let heading = i18n::tf("composer.commenting_on", self.locale, &[("name", &sender)]);
-        let excerpt: String = message.preview().chars().take(64).collect();
+        let excerpt = quote_excerpt_line(&message.preview());
         Some(
             div()
                 .flex_none()
@@ -28437,12 +28455,10 @@ impl Shell {
                 .rounded(px(theme.radius.sheet))
                 .bg(colors.bg_panel_alt.gpui())
                 .flex()
-                .items_center()
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
                         .w(px(3.0))
-                        .h(px(30.0))
                         .flex_none()
                         .rounded_full()
                         .bg(colors.accent.gpui()),
@@ -28450,10 +28466,12 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .flex()
                         .flex_col()
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.accent.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -28461,32 +28479,35 @@ impl Shell {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.text_secondary.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .child(excerpt),
                         ),
                 )
                 .child(
-                    a11y::button(self.label("common.cancel", "Cancel"))
-                        .apply(
-                            div()
-                                .id("comment-cancel")
-                                .size(px(28.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(icons::element_resting(
-                                    Icon::X,
-                                    icons::SIZE_ROW,
-                                    colors.text_secondary,
-                                )),
-                        )
-                        .on_click(cx.listener(|shell, _event, _window, cx| {
-                            shell.cancel_comment(cx);
-                        })),
+                    div().flex().items_center().child(
+                        a11y::button(self.label("common.cancel", "Cancel"))
+                            .apply(
+                                div()
+                                    .id("comment-cancel")
+                                    .size(px(28.0))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.cancel_comment(cx);
+                            })),
+                    ),
                 ),
         )
     }
@@ -28584,12 +28605,10 @@ impl Shell {
                 .rounded(px(theme.radius.sheet))
                 .bg(colors.bg_panel_alt.gpui())
                 .flex()
-                .items_center()
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
                         .w(px(3.0))
-                        .h(px(18.0))
                         .flex_none()
                         .rounded_full()
                         .bg(colors.accent.gpui()),
@@ -28597,31 +28616,35 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(self.label("conversation.editing_message", "Editing message")),
                 )
                 .child(
-                    a11y::button(i18n::t("common.cancel", self.locale))
-                        .apply(
-                            div()
-                                .id("edit-cancel")
-                                .size(px(28.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(icons::element_resting(
-                                    Icon::X,
-                                    icons::SIZE_ROW,
-                                    colors.text_secondary,
-                                )),
-                        )
-                        .on_click(cx.listener(|shell, _event, _window, cx| {
-                            shell.cancel_edit(cx);
-                        })),
+                    div().flex().items_center().child(
+                        a11y::button(i18n::t("common.cancel", self.locale))
+                            .apply(
+                                div()
+                                    .id("edit-cancel")
+                                    .size(px(28.0))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.cancel_edit(cx);
+                            })),
+                    ),
                 ),
         )
     }
@@ -42835,6 +42858,23 @@ mod tests {
         assert_eq!(draft_to_park(false, ""), Some(""));
         assert_eq!(draft_to_park(true, "edited body"), None);
         assert_eq!(draft_to_park(true, ""), None);
+    }
+
+    #[test]
+    fn quote_bar_excerpt_flattens_to_one_line() {
+        // A multi-line quoted body paints as the bar's
+        // one excerpt line, breaks and whitespace runs
+        // collapsed; the bar's truncate ellipsizes it at
+        // the painted width, so no fixed character cut
+        // ends it mid-word without an ellipsis.
+        assert_eq!(
+            quote_excerpt_line("first line\n\nsecond   line\twith tabs"),
+            "first line second line with tabs"
+        );
+        assert_eq!(quote_excerpt_line("  padded  "), "padded");
+        assert_eq!(quote_excerpt_line(""), "");
+        let long = "word ".repeat(40);
+        assert_eq!(quote_excerpt_line(&long).chars().count(), 199);
     }
 
     #[test]

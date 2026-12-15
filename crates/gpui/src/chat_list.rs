@@ -1391,8 +1391,8 @@ impl RowData {
         // roster paths alike, so a multi-line last
         // message never reaches the fixed-height row
         // with its line breaks intact. The stored body
-        // and a standing draft keep their breaks; only
-        // the preview flattens.
+        // and the parked draft keep their breaks; only
+        // the row's preview and draft lines flatten.
         let preview = flatten_preview(&preview);
         let ticks =
             last.filter(|message| message.is_outgoing()).map(|message| match message.status {
@@ -1427,8 +1427,13 @@ impl RowData {
             // `row_state_for` trim gate: a whitespace-only
             // composer is no draft row, so the preview,
             // ticks and tags keep the snippet instead of
-            // a blank line under the draft prefix.
-            draft: model.draft_preview(chat.id).map(str::to_owned),
+            // a blank line under the draft prefix. The
+            // line flattens like the preview, so a
+            // multi-line draft paints and speaks as the
+            // one snippet line the fixed-height row has
+            // room for; the parked draft itself keeps
+            // its breaks for the composer.
+            draft: model.draft_preview(chat.id).map(flatten_preview),
             time: time_label(chat.last_activity, model.now_minutes(), locale),
             unread: chat.unread_count,
             mentioned: chat.mention_count > 0,
@@ -2919,7 +2924,7 @@ mod tests {
         model.set_draft(ChatId(3), "  half typed  ");
         let rows = snapshot(&model, Locale::En, None, None, None);
         let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
-        assert_eq!(liam.draft.as_deref(), Some("  half typed  "));
+        assert_eq!(liam.draft.as_deref(), Some("half typed"));
         // The spoken description carries the painted
         // draft prefix over the trimmed text, the egui
         // snippet label, in both locales, never the
@@ -2943,6 +2948,16 @@ mod tests {
         assert_eq!(row_description(&tagged, Locale::En), "Draft: half typed");
         tagged.draft = None;
         assert_eq!(row_description(&tagged, Locale::En), format!("Labels: Work. {preview}"));
+        // A multi-line draft flattens to the one snippet
+        // line, breaks and whitespace runs collapsed, in
+        // paint and speech alike; the parked draft keeps
+        // its breaks whole for the composer restore.
+        model.set_draft(ChatId(3), "first line\n\nsecond   line");
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
+        assert_eq!(liam.draft.as_deref(), Some("first line second line"));
+        assert_eq!(row_description(liam, Locale::En), "Draft: first line second line");
+        assert_eq!(model.draft(ChatId(3)), "first line\n\nsecond   line");
     }
 
     #[test]
