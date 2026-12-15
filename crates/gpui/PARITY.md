@@ -25416,3 +25416,11 @@ an untested zoom recovery; both now stand plain, with
 a viewer zoom recovery test beside the grid test.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 window size lane
+
+Connect and platform gap: a stray huge stored window
+size now caps at a bound no real display reaches
+instead of opening an unusable window.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

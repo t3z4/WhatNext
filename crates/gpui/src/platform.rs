@@ -120,6 +120,10 @@ pub const DEFAULT_WINDOW_HEIGHT: f32 = 900.0;
 pub const MIN_WINDOW_WIDTH: f32 = 320.0;
 /// Smallest height the user can resize the window to.
 pub const MIN_WINDOW_HEIGHT: f32 = 480.0;
+/// Widest stored window width the shell will reopen.
+pub const MAX_WINDOW_WIDTH: f32 = 16384.0;
+/// Tallest stored window height the shell will reopen.
+pub const MAX_WINDOW_HEIGHT: f32 = 16384.0;
 
 /// How the shell arranges its panes at a given window size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -243,9 +247,16 @@ impl WindowSize {
     pub fn sanitized(width: f32, height: f32) -> Self {
         let fallback = Self::default();
         Self {
-            width: if width.is_finite() { width.max(MIN_WINDOW_WIDTH) } else { fallback.width },
+            // A stray huge stored size caps at a bound no
+            // real display reaches instead of opening an
+            // unusable window.
+            width: if width.is_finite() {
+                width.clamp(MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH)
+            } else {
+                fallback.width
+            },
             height: if height.is_finite() {
-                height.max(MIN_WINDOW_HEIGHT)
+                height.clamp(MIN_WINDOW_HEIGHT, MAX_WINDOW_HEIGHT)
             } else {
                 fallback.height
             },
@@ -5747,5 +5758,19 @@ mod tests {
         assert_eq!(crashed.qr_payload, None);
         assert!(crashed.restart_pairing());
         assert_eq!(crashed.phase, ConnectPhase::Starting);
+    }
+}
+
+#[cfg(test)]
+mod batch11_window_size_tests {
+    use super::*;
+
+    #[test]
+    fn stray_huge_size_caps() {
+        let size = WindowSize::sanitized(1.0e9, 1.0e9);
+        assert_eq!(size.width, MAX_WINDOW_WIDTH);
+        assert_eq!(size.height, MAX_WINDOW_HEIGHT);
+        let size = WindowSize::sanitized(1200.0, 800.0);
+        assert_eq!((size.width, size.height), (1200.0, 800.0));
     }
 }
