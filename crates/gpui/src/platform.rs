@@ -1539,7 +1539,7 @@ pub fn play_outgoing_sound() {
                         for slot in chunk.iter_mut() {
                             *slot = sample;
                         }
-                        frame += 1;
+                        frame = frame.saturating_add(1);
                     }
                 },
                 |_| {},
