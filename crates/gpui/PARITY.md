@@ -26060,3 +26060,12 @@ calendar, so civil day math cannot
 overflow on a typed extreme year.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 photo render lane
+
+Media gap: rendering an edited photo
+now refuses a zero pixel image and keeps
+the crop origin inside the frame when
+rounding lands on the far edge.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

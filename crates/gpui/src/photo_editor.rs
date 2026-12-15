@@ -566,9 +566,14 @@ impl PhotoEditor {
     /// bytes are by construction what gets sent.
     pub fn render_edited(&self) -> Result<Vec<u8>, String> {
         let (w, h) = self.image_size();
+        if w == 0 || h == 0 {
+            return Err("the photo has no pixels to edit".to_owned());
+        }
         let crop = clamped_crop(self.crop);
-        let x = (crop[0] * w as f32).round() as u32;
-        let y = (crop[1] * h as f32).round() as u32;
+        // The origin stays inside the frame even when
+        // rounding lands it on the far edge.
+        let x = ((crop[0] * w as f32).round() as u32).min(w - 1);
+        let y = ((crop[1] * h as f32).round() as u32).min(h - 1);
         let cw = (((crop[2] - crop[0]) * w as f32).round() as u32).max(1).min(w - x);
         let ch = (((crop[3] - crop[1]) * h as f32).round() as u32).max(1).min(h - y);
         let cropped = self.image.crop_imm(x, y, cw, ch);
