@@ -2508,7 +2508,7 @@ fn overview_community<T: 'static>(
     let mut children = div().flex().flex_col();
     let mut position = 0usize;
     if let Some(announcement) = &community.announcement {
-        position += 1;
+        position = position.saturating_add(1);
         children = children.child(group_row(
             theme,
             locale,
@@ -2525,7 +2525,7 @@ fn overview_community<T: 'static>(
         ));
     }
     for group in &preview {
-        position += 1;
+        position = position.saturating_add(1);
         children = children.child(group_row(
             theme,
             locale,
@@ -2781,7 +2781,7 @@ fn overview_snapshot(community: &Community) -> Community {
         if group.archived {
             return false;
         }
-        active += 1;
+        active = active.saturating_add(1);
         active <= INLINE_GROUP_PREVIEW + 1
     });
     slim.other_groups.clear();
