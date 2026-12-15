@@ -25716,3 +25716,11 @@ mints now saturate instead of overflowing
 at their ceilings.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 shell sequence lane
+
+Shell gap: the place search, staged send
+and staged entry sequences now saturate
+instead of overflowing at their ceilings.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

@@ -4822,7 +4822,7 @@ impl Shell {
         // A place search still in flight for the ended
         // account answers under its old sequence and is
         // dropped as stale.
-        self.place_search_seq += 1;
+        self.place_search_seq = self.place_search_seq.saturating_add(1);
         self.contact_state = media::ContactState::default();
         self.poll_draft = media::PollDraft::default();
         self.event_draft = media::EventDraft::default();
@@ -4841,7 +4841,7 @@ impl Shell {
         self.staged_chat = None;
         self.next_staged_id = 1;
         self.staged_sending = false;
-        self.staged_send_seq += 1;
+        self.staged_send_seq = self.staged_send_seq.saturating_add(1);
         self.photo_editor = None;
         self.editor_focus_stops.clear();
         self.sticker_packs.clear();
@@ -19968,7 +19968,7 @@ impl Shell {
                 // next open either.
                 self.location_state = media::LocationState::default();
                 self.place_results.clear();
-                self.place_search_seq += 1;
+                self.place_search_seq = self.place_search_seq.saturating_add(1);
                 self.media_overlay = None;
                 self.text_target = TextTarget::None;
                 cx.notify();
@@ -20442,7 +20442,7 @@ impl Shell {
                 // the old draft answers stale.
                 self.location_state = media::LocationState::default();
                 self.place_results.clear();
-                self.place_search_seq += 1;
+                self.place_search_seq = self.place_search_seq.saturating_add(1);
                 self.media_overlay = Some(MediaOverlay::Location);
             }
             AttachKind::Contact => {
@@ -20837,7 +20837,7 @@ impl Shell {
                 _ => None,
             };
             let id = self.next_staged_id;
-            self.next_staged_id += 1;
+            self.next_staged_id = self.next_staged_id.saturating_add(1);
             self.staged.push(StagedEntry {
                 item: media::StagedItem {
                     id,
@@ -20985,7 +20985,7 @@ impl Shell {
             return;
         }
         let caption = self.staged_caption.trim().to_owned();
-        self.staged_send_seq += 1;
+        self.staged_send_seq = self.staged_send_seq.saturating_add(1);
         let seq = self.staged_send_seq;
         let entries = std::mem::take(&mut self.staged);
         self.staged_caption.clear();
@@ -22384,7 +22384,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        self.place_search_seq += 1;
+        self.place_search_seq = self.place_search_seq.saturating_add(1);
         let seq = self.place_search_seq;
         self.location_state.searching = true;
         self.location_state.error = None;
