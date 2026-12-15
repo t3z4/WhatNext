@@ -25760,3 +25760,11 @@ now saturates instead of overflowing at
 its ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 status count lane
+
+Status gap: feed row total and unviewed
+counts now saturate instead of
+overflowing at their ceilings.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
