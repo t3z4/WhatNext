@@ -3418,6 +3418,20 @@ impl BugSyncTracker {
         *self = Self::default();
     }
 
+    /// Whether a catch-up episode stands open at `now`:
+    /// syncing, with the quiet-window fallback ending a
+    /// stale episode without latching, the one rule the
+    /// summary and the chat list's loading paint share,
+    /// so the list never spins over an episode the
+    /// summary already calls settled.
+    #[must_use]
+    pub fn is_syncing(&self, now: std::time::Instant) -> bool {
+        let quiet = self
+            .last_activity
+            .is_some_and(|last| now.duration_since(last) > std::time::Duration::from_secs(180));
+        self.syncing && !quiet
+    }
+
     /// The fixed-vocabulary session summary a report
     /// carries, the egui `error_session_summary`: demo
     /// stands alone; a live session names whether it
@@ -3434,10 +3448,7 @@ impl BugSyncTracker {
         if demo {
             return core::error_report::SessionSummary::demo();
         }
-        let quiet = self
-            .last_activity
-            .is_some_and(|last| now.duration_since(last) > std::time::Duration::from_secs(180));
-        let sync = if self.syncing && !quiet {
+        let sync = if self.is_syncing(now) {
             "syncing"
         } else if self.synced_once {
             "synced"
@@ -5278,6 +5289,7 @@ mod tests {
         // The link came up and the catch-up is running:
         // connected, syncing, never a guessed synced.
         tracker.on_connected(t0);
+        assert!(tracker.is_syncing(at(1)), "the open episode reads syncing");
         assert_eq!(
             words(&tracker, false, true, 1),
             ("live".to_owned(), true, "syncing".to_owned())
@@ -5286,7 +5298,9 @@ mod tests {
         // episode ends without latching synced.
         tracker.on_sync_progress(at(100));
         assert_eq!(words(&tracker, false, true, 279).2, "syncing");
+        assert!(tracker.is_syncing(at(279)));
         assert_eq!(words(&tracker, false, true, 281).2, "not synced");
+        assert!(!tracker.is_syncing(at(281)), "the quiet window ends the episode");
         // An interrupted drain holds the episode open and
         // still latches nothing, linked or dropped.
         tracker.on_sync_interrupted(at(300));
@@ -5297,6 +5311,7 @@ mod tests {
         // Only the real completion latches synced, and
         // the latch survives a drop.
         tracker.on_sync_completed();
+        assert!(!tracker.is_syncing(at(302)), "completion closes the episode");
         assert_eq!(
             words(&tracker, false, true, 302),
             ("live".to_owned(), true, "synced".to_owned())

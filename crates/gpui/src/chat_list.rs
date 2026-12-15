@@ -55,7 +55,13 @@
 //! [`row_washes`] because the theme table carries no dedicated
 //! row-wash tokens (UNVERIFIED against a native capture), and
 //! font weights need the bundled families registered before the
-//! medium/semibold steps paint as measured.
+//! medium/semibold steps paint as measured. An empty list
+//! paints the egui shell's existing raster illustration for
+//! its cause bare at the egui display size, never a glyph on
+//! a disc; while the live roster is still syncing and no
+//! chat has landed, the list is loading, not empty, and
+//! paints the one centred spinner in its 120 pt block, no
+//! skeleton rows and no empty copy.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -459,6 +465,32 @@ pub enum ChatListAction {
 /// the render helper stays stateless.
 pub type ChatListHandler<T> = fn(&mut T, ChatListAction, &mut Context<T>);
 
+/// The roster loading paint the caller hands in while the
+/// live session is still syncing: the clock the shared
+/// spinner's arc reads and whether animation stands, the
+/// toast paint's own pair. `None` from the caller means
+/// the roster has settled, so an empty list is truly
+/// empty; a standing value over a roster that already
+/// landed paints nothing, the egui syncing gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatListLoading {
+    /// Caller clock in milliseconds.
+    pub now_ms: u64,
+    /// Whether animation stands.
+    pub animated: bool,
+}
+
+/// Whether the loading spinner stands in place of the
+/// empty state: the caller reports a sync in flight and
+/// no chat has landed yet, the egui `draw_chat_list_empty`
+/// gate whole. A search or filter over a landed roster
+/// is an empty cause, never loading, and a settled empty
+/// roster is the empty state, never a spinner.
+#[must_use]
+pub fn loading_stands(loading: Option<ChatListLoading>, model: &DemoModel) -> bool {
+    loading.is_some() && model.chats().is_empty()
+}
+
 /// Render the whole panel at the theme's fixed 440 pt width.
 /// `model` supplies rows, filter, search query and selection;
 /// `theme` supplies every color, radius, spacing and type step,
@@ -470,7 +502,17 @@ pub fn render<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
-    render_localized(theme, model, state, Locale::default(), None, Some(FOCUS_LIST), cx, on_action)
+    render_localized(
+        theme,
+        model,
+        state,
+        Locale::default(),
+        None,
+        Some(FOCUS_LIST),
+        None,
+        cx,
+        on_action,
+    )
 }
 
 /// [`render`] in the caller's locale: core strings and every
@@ -483,6 +525,7 @@ pub fn render_localized<T: 'static>(
     locale: Locale,
     selection: Option<&ChatSelection>,
     focused_stop: Option<&str>,
+    loading: Option<ChatListLoading>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -541,7 +584,12 @@ pub fn render_localized<T: 'static>(
                 ))
             });
     }
-    if rows.is_empty() {
+    if rows.is_empty() && loading_stands(loading, model) {
+        // Loading, not empty: the spinner stands where
+        // the empty state would, and no empty link is
+        // registered or answers behind it.
+        panel.child(loading_state(theme, locale, loading.expect("gate checked")))
+    } else if rows.is_empty() {
         panel.child(empty_state(theme, model, locale, focused_stop, cx, on_action))
     } else {
         panel.child(row_list(
@@ -2400,23 +2448,96 @@ fn empty_kind(model: &DemoModel) -> EmptyKind {
     }
 }
 
-/// The empty state's glyph, the egui
-/// `draw_chat_list_empty` rule whole: a search names
-/// the search glyph, a named filter its own glyph
-/// (Favorites the star, Groups the people, Archived
-/// the box), and every other cause the plain chat
-/// glyph, the label filter included, since its
-/// filter stands at All. No cause borrows the
-/// search glyph for a list nobody searched.
-fn empty_icon(kind: &EmptyKind) -> Icon {
+/// The empty state's illustration: the egui shell's
+/// existing raster artwork for the cause, at the egui
+/// pictogram display size, painted bare with no glyph
+/// disc behind it, the egui `composed_icon` anatomy. A
+/// search names the search artwork, a named filter its
+/// own (Favorites the star, Groups the people, Archived
+/// the box), a label filter the label artwork, and the
+/// roster and the plain list the chat artwork. Returns
+/// the embedded bytes and the display size in points.
+fn empty_illustration(kind: &EmptyKind) -> (&'static [u8], f32, f32) {
     match kind {
-        EmptyKind::Search(_) => Icon::Search,
-        EmptyKind::Archived | EmptyKind::Filter(ChatFilter::Archived) => Icon::Archive,
-        EmptyKind::Filter(ChatFilter::Favorites) => Icon::Star,
-        EmptyKind::Filter(ChatFilter::Groups) => Icon::Group,
-        EmptyKind::Roster
-        | EmptyKind::Label(_)
-        | EmptyKind::Filter(ChatFilter::All | ChatFilter::Unread) => Icon::Chat,
+        EmptyKind::Search(_) => {
+            (include_bytes!("../../app/assets/empty-states/search.png"), 168.0, 164.0)
+        }
+        EmptyKind::Archived | EmptyKind::Filter(ChatFilter::Archived) => {
+            (include_bytes!("../../app/assets/empty-states/archive.png"), 168.0, 155.0)
+        }
+        EmptyKind::Filter(ChatFilter::Favorites) => {
+            (include_bytes!("../../app/assets/empty-states/star.png"), 168.0, 163.0)
+        }
+        EmptyKind::Filter(ChatFilter::Groups) => {
+            (include_bytes!("../../app/assets/empty-states/group.png"), 168.0, 141.0)
+        }
+        EmptyKind::Label(_) => {
+            (include_bytes!("../../app/assets/empty-states/label.png"), 168.0, 155.0)
+        }
+        EmptyKind::Roster | EmptyKind::Filter(ChatFilter::All | ChatFilter::Unread) => {
+            (include_bytes!("../../app/assets/empty-states/chat.png"), 168.0, 150.0)
+        }
+    }
+}
+
+/// The illustration size fitted to the panel, the egui
+/// `fit_pictogram` rule: the display size stands whole
+/// while it fits the panel less its 32 pt reserve, and
+/// scales down keeping its aspect inside a narrower
+/// panel, so the artwork never clips at either edge.
+fn empty_illustration_size(kind: &EmptyKind, panel_width: f32) -> (f32, f32) {
+    let (_, width, height) = empty_illustration(kind);
+    let cap = (panel_width - 32.0).max(0.0);
+    if width <= cap || width <= 0.0 {
+        (width, height)
+    } else {
+        (cap, height * (cap / width))
+    }
+}
+
+/// The empty state's copy for its cause: the title and
+/// the caption under it while one stands, in the
+/// caller's locale, from the catalog lines the egui
+/// shell already carries. Each cause names itself: a
+/// dead search names the query and offers no filter
+/// caption for a list nobody filtered, the plain All
+/// list with every chat archived keeps the filter
+/// caption, and a named filter or label names itself
+/// with no caption, the egui filter form.
+fn empty_copy(kind: &EmptyKind, locale: Locale) -> (String, Option<&'static str>) {
+    match kind {
+        EmptyKind::Roster => (i18n::t("chats.none_yet", locale).to_owned(), None),
+        EmptyKind::Search(query) => (
+            format!("{} \u{201c}{query}\u{201d}", i18n::t("search.no_results", locale)),
+            None,
+        ),
+        // All with every chat archived: the entry row above is
+        // the way out, so no link back to All is offered.
+        EmptyKind::Filter(ChatFilter::All) => (
+            i18n::t("chats.no_match", locale).to_owned(),
+            Some(i18n::t("chats.no_match_caption", locale)),
+        ),
+        EmptyKind::Filter(filter) => {
+            // Exhaustive over the filter enum, so the name
+            // always resolves through its catalog key and
+            // no English fallback stands behind a filter
+            // the chips do not carry (Archived).
+            let name = i18n::t(
+                match filter {
+                    ChatFilter::All => "chats.filter_all",
+                    ChatFilter::Unread => "chats.filter_unread",
+                    ChatFilter::Favorites => "chats.filter_favorites",
+                    ChatFilter::Groups => "chats.filter_groups",
+                    ChatFilter::Archived => "chats.filter_archived",
+                },
+                locale,
+            );
+            (i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]), None)
+        }
+        EmptyKind::Label(name) => {
+            (i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]), None)
+        }
+        EmptyKind::Archived => (i18n::t("chats.archived_empty", locale).to_owned(), None),
     }
 }
 
@@ -2425,12 +2546,19 @@ fn empty_icon(kind: &EmptyKind) -> Icon {
 /// the shell focus registry and the keyboard activation
 /// share, so the ring never names a link the panel does
 /// not paint and Enter never fires a pick for a cause
-/// that left. `None` while rows stand, in the Archived
-/// destination, and on the plain All list with every chat
-/// archived, where the entry row above is the way out.
+/// that left. `None` while rows stand, while the roster
+/// is still loading (the spinner paints no link, so the
+/// registry and the keyboard must not name one), in the
+/// Archived destination, and on the plain All list with
+/// every chat archived, where the entry row above is
+/// the way out.
 #[must_use]
-pub fn empty_link(model: &DemoModel, locale: Locale) -> Option<(String, ChatListAction)> {
-    if !model.visible_chats().is_empty() {
+pub fn empty_link(
+    model: &DemoModel,
+    locale: Locale,
+    loading: bool,
+) -> Option<(String, ChatListAction)> {
+    if loading || !model.visible_chats().is_empty() {
         return None;
     }
     match empty_kind(model) {
@@ -2462,41 +2590,22 @@ fn empty_state<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let kind = empty_kind(model);
-    let icon = empty_icon(&kind);
-    let link = empty_link(model, locale);
-    let (title, caption) = match kind {
-        EmptyKind::Roster => (i18n::t("chats.none_yet", locale).to_owned(), None),
-        EmptyKind::Search(query) => (
-            format!("{} \u{201c}{query}\u{201d}", i18n::t("search.no_results", locale)),
-            Some(i18n::t("chats.no_match_caption", locale)),
-        ),
-        // All with every chat archived: the entry row above is
-        // the way out, so no link back to All is offered.
-        EmptyKind::Filter(ChatFilter::All) => (
-            i18n::t("chats.no_match", locale).to_owned(),
-            Some(i18n::t("chats.no_match_caption", locale)),
-        ),
-        EmptyKind::Filter(filter) => {
-            // Exhaustive over the filter enum, so the name
-            // always resolves through its catalog key and
-            // no English fallback stands behind a filter
-            // the chips do not carry (Archived).
-            let name = i18n::t(
-                match filter {
-                    ChatFilter::All => "chats.filter_all",
-                    ChatFilter::Unread => "chats.filter_unread",
-                    ChatFilter::Favorites => "chats.filter_favorites",
-                    ChatFilter::Groups => "chats.filter_groups",
-                    ChatFilter::Archived => "chats.filter_archived",
-                },
-                locale,
-            );
-            (i18n::tf("chats.no_chats_in_filter", locale, &[("filter", name)]), None)
-        }
-        EmptyKind::Label(name) => {
-            (i18n::tf("chats.no_chats_in_filter", locale, &[("filter", &name)]), None)
-        }
-        EmptyKind::Archived => (i18n::t("chats.archived_empty", locale).to_owned(), None),
+    let (bytes, _, _) = empty_illustration(&kind);
+    let (art_width, art_height) = empty_illustration_size(&kind, theme.layout.chat_list);
+    let link = empty_link(model, locale, false);
+    let (title, caption) = empty_copy(&kind, locale);
+    // The illustration bare and centred, the egui
+    // anatomy: no disc, no wash behind the artwork. A
+    // decode failure paints the bare seat at the same
+    // size, never a substitute glyph.
+    let artwork = match crate::avatar::photo_source(bytes) {
+        Some(source) => gpui::img(source)
+            .w(px(art_width))
+            .h(px(art_height))
+            .flex_none()
+            .object_fit(gpui::ObjectFit::Contain)
+            .into_any_element(),
+        None => div().w(px(art_width)).h(px(art_height)).flex_none().into_any_element(),
     };
     let mut column = div()
         .flex_1()
@@ -2506,16 +2615,7 @@ fn empty_state<T: 'static>(
         .justify_center()
         .gap(px(theme.spacing.s3))
         .px(px(theme.spacing.s5))
-        .child(
-            div()
-                .size(px(72.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(colors.bg_search.gpui())
-                .child(icons::element_resting(icon, icons::SIZE_DISPLAY, colors.text_secondary)),
-        )
+        .child(artwork)
         .child(
             div()
                 .max_w_full()
@@ -2566,6 +2666,33 @@ fn empty_state<T: 'static>(
         );
     }
     column
+}
+
+/// The loading paint while the roster syncs and no chat
+/// has landed: one centred spinner in a 120 pt block
+/// under the list chrome, the egui `loading_rows` form
+/// whole. No skeleton rows, no empty copy, no painted
+/// label; the progress node alone speaks the wait, in
+/// the connect screen's own words.
+fn loading_state(theme: Theme, locale: Locale, loading: ChatListLoading) -> Stateful<Div> {
+    let label = match locale {
+        Locale::En => "Loading your chats",
+        Locale::Id => "Memuat chat Anda\u{2026}",
+    };
+    a11y::progress(label, None).apply(
+        div()
+            .id("chat-list-loading")
+            .h(px(120.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::primitives::spinner(
+                theme.colors.text_primary,
+                24.0,
+                loading.now_ms,
+                loading.animated,
+            )),
+    )
 }
 
 #[cfg(test)]
@@ -3178,10 +3305,10 @@ mod tests {
         // own way, and no link stands while rows paint or
         // in the Archived destination.
         let mut model = DemoModel::demo();
-        assert_eq!(empty_link(&model, Locale::En), None, "rows stand");
+        assert_eq!(empty_link(&model, Locale::En, false), None, "rows stand");
         model.set_search_query("no such text");
         assert_eq!(
-            empty_link(&model, Locale::En),
+            empty_link(&model, Locale::En, false),
             Some(("Clear search".to_owned(), ChatListAction::ClearSearch))
         );
         model.clear_search();
@@ -3191,7 +3318,7 @@ mod tests {
         assert!(model.toggle_favorite(ChatId(3)));
         model.set_filter(ChatFilter::Favorites);
         assert_eq!(
-            empty_link(&model, Locale::En).map(|(_, action)| action),
+            empty_link(&model, Locale::En, false).map(|(_, action)| action),
             Some(ChatListAction::SelectFilter(ChatFilter::All))
         );
         model.set_filter(ChatFilter::All);
@@ -3201,12 +3328,18 @@ mod tests {
         assert!(model.set_chat_label("demo-label-work", ChatId(2), false));
         model.set_label_filter(Some("demo-label-work".to_owned()));
         assert_eq!(
-            empty_link(&model, Locale::En).map(|(_, action)| action),
+            empty_link(&model, Locale::En, false).map(|(_, action)| action),
             Some(ChatListAction::ClearLabelFilter)
         );
         model.set_label_filter(None);
         model.set_filter(ChatFilter::Archived);
-        assert_eq!(empty_link(&model, Locale::En), None, "Archived paints no link");
+        assert_eq!(empty_link(&model, Locale::En, false), None, "Archived paints no link");
+        // While the roster loads the spinner paints no
+        // link, so none registers or answers, whatever
+        // the empty cause underneath it.
+        model.set_filter(ChatFilter::All);
+        model.set_search_query("no such text");
+        assert_eq!(empty_link(&model, Locale::En, true), None, "loading paints no link");
     }
 
     #[test]
@@ -3222,19 +3355,110 @@ mod tests {
     }
 
     #[test]
-    fn empty_icon_names_its_cause() {
-        // The egui glyph rule: only a search wears the
-        // search glyph, a named filter its own, and
-        // the roster, the plain list and a label
-        // filter the plain chat glyph.
-        assert_eq!(empty_icon(&EmptyKind::Roster), Icon::Chat);
-        assert_eq!(empty_icon(&EmptyKind::Search("x".to_owned())), Icon::Search);
-        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::All)), Icon::Chat);
-        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::Unread)), Icon::Chat);
-        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::Favorites)), Icon::Star);
-        assert_eq!(empty_icon(&EmptyKind::Filter(ChatFilter::Groups)), Icon::Group);
-        assert_eq!(empty_icon(&EmptyKind::Label("Work".to_owned())), Icon::Chat);
-        assert_eq!(empty_icon(&EmptyKind::Archived), Icon::Archive);
+    fn empty_illustration_names_its_cause() {
+        // The egui pictogram rule: each cause paints its
+        // own existing raster artwork at the egui display
+        // size, a label filter the label artwork, and no
+        // two causes share an asset by accident.
+        let cases = [
+            (EmptyKind::Roster, (168.0, 150.0)),
+            (EmptyKind::Search("x".to_owned()), (168.0, 164.0)),
+            (EmptyKind::Filter(ChatFilter::All), (168.0, 150.0)),
+            (EmptyKind::Filter(ChatFilter::Unread), (168.0, 150.0)),
+            (EmptyKind::Filter(ChatFilter::Favorites), (168.0, 163.0)),
+            (EmptyKind::Filter(ChatFilter::Groups), (168.0, 141.0)),
+            (EmptyKind::Label("Work".to_owned()), (168.0, 155.0)),
+            (EmptyKind::Archived, (168.0, 155.0)),
+        ];
+        for (kind, size) in &cases {
+            let (bytes, width, height) = empty_illustration(kind);
+            assert_eq!((width, height), *size, "{kind:?}");
+            assert_eq!(&bytes[..4], b"\x89PNG", "{kind:?} paints the raster asset");
+        }
+        // Distinct causes, distinct artwork: the label
+        // seat is not the archive seat at the same size.
+        assert_ne!(
+            empty_illustration(&EmptyKind::Label("Work".to_owned())).0,
+            empty_illustration(&EmptyKind::Archived).0
+        );
+        assert_ne!(
+            empty_illustration(&EmptyKind::Roster).0,
+            empty_illustration(&EmptyKind::Search("x".to_owned())).0
+        );
+        // The fit rule: whole at the native panel width,
+        // scaled by aspect inside a narrow one, never
+        // wider than the panel less its reserve.
+        assert_eq!(empty_illustration_size(&EmptyKind::Roster, 440.0), (168.0, 150.0));
+        let (width, height) = empty_illustration_size(&EmptyKind::Roster, 200.0);
+        assert_eq!(width, 168.0);
+        assert_eq!(height, 150.0);
+        let (width, height) = empty_illustration_size(&EmptyKind::Roster, 132.0);
+        assert_eq!(width, 100.0);
+        assert!((height - 150.0 * 100.0 / 168.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn empty_copy_names_its_cause_in_english() {
+        // The catalog copy per cause: a dead search
+        // names the query with no filter caption, the
+        // plain list keeps its caption, and a named
+        // filter, a label and Archived name themselves.
+        assert_eq!(
+            empty_copy(&EmptyKind::Roster, Locale::En),
+            ("No chats yet. Start a new one.".to_owned(), None)
+        );
+        assert_eq!(
+            empty_copy(&EmptyKind::Search("emma".to_owned()), Locale::En),
+            ("No results \u{201c}emma\u{201d}".to_owned(), None)
+        );
+        assert_eq!(
+            empty_copy(&EmptyKind::Filter(ChatFilter::All), Locale::En),
+            (
+                "No chats match this filter.".to_owned(),
+                Some("Try a different search or filter.")
+            )
+        );
+        assert_eq!(
+            empty_copy(&EmptyKind::Filter(ChatFilter::Unread), Locale::En),
+            ("No chats in Unread".to_owned(), None)
+        );
+        assert_eq!(
+            empty_copy(&EmptyKind::Filter(ChatFilter::Favorites), Locale::En),
+            ("No chats in Favorites".to_owned(), None)
+        );
+        assert_eq!(
+            empty_copy(&EmptyKind::Label("Work".to_owned()), Locale::En),
+            ("No chats in Work".to_owned(), None)
+        );
+        assert_eq!(
+            empty_copy(&EmptyKind::Archived, Locale::En),
+            ("No archived chats".to_owned(), None)
+        );
+    }
+
+    #[test]
+    fn loading_stands_only_over_an_unlanded_roster() {
+        // The egui syncing gate: a sync in flight over
+        // no landed chat is loading, never the empty
+        // state; a landed roster under the same sync is
+        // its rows or its empty cause, and a settled
+        // empty roster is empty, never a spinner.
+        let loading = Some(ChatListLoading { now_ms: 0, animated: true });
+        let mut model = DemoModel::demo();
+        assert!(!loading_stands(loading, &model), "rows landed");
+        assert!(!loading_stands(None, &model), "settled");
+        // Empty the roster through the model's own
+        // delete door, then the gate turns on the sync
+        // alone, search or no search.
+        let ids: Vec<ChatId> = model.chats().iter().map(|chat| chat.id).collect();
+        for id in ids {
+            model.delete_chat(id);
+        }
+        assert!(model.chats().is_empty());
+        assert!(loading_stands(loading, &model), "syncing, nothing landed");
+        assert!(!loading_stands(None, &model), "settled empty is empty");
+        model.set_search_query("emma");
+        assert!(loading_stands(loading, &model), "a search waits for the roster too");
     }
 
     #[test]
