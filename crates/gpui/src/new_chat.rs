@@ -4999,6 +4999,7 @@ pub fn render<T: 'static>(
     panel = panel.child(match &state.page {
         NewChatPage::Picker => div()
             .flex_1()
+            .min_h(px(0.0))
             .flex()
             .flex_col()
             .child(picker_body(theme, locale, &strings, state, props, cx, on_action)),
