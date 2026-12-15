@@ -24111,6 +24111,81 @@ native capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The parity
 map header and search pill item stands unchecked; this
 lane claims no 1:1 surface.
+
+## Emoji picker and skin tone lane
+
+Audit over base `71edb644`: the picker sheet, its
+categories, search, recents book and skin tone row
+already stand in `media.rs` on the egui construction,
+and a pick already lands toned at the composer caret
+through `ComposerState::insert_emoji`. The composer
+side carried two gaps. Its grapheme rule glued a ZWJ
+to whatever stood on both sides, so a joiner pasted
+between letters, or trailing a toned emoji before a
+letter, welded the letter into the emoji and one
+backspace took both. And a pick at the grapheme cap
+deleted the selection, inserted nothing, recorded an
+undo step and still reported success. `composer.rs`
+now follows the UAX #29 GB11 shape: no break before a
+ZWJ, and the joiner glues the next pictograph on only
+inside an emoji sequence, a pictograph with any skin
+tone or variation selector before it and a pictograph
+after it, so the toned hand, the two-tone handshake,
+the toned person at work and the toned couple each
+stand as one grapheme for the caret, the count and
+one backspace, while a stray joiner breaks. Skin tone
+modifiers and regional indicators open no sequence of
+their own. A pick the cap leaves no room for whole is
+refused before anything moves, leaving the text, the
+selection and the history exactly as they stood.
+Three tests pin the toned sequences, the stray joiner
+and the refused pick. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: this lane ran no build,
+test, clippy, check or capture by instruction, so the
+new tests, the picker cells and skin tone row against
+a same framing native capture in light and dark, the
+color emoji pixels behind a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+emoji picker item stands unchecked; this lane claims
+no 1:1 surface.
+## Chat list filter chips lane
+
+Audit over base `71edb644` against the settled egui
+construction (ui-kit `chip`, `CHIP_HEIGHT`, `CHIP_FONT`
+and `CHIP_PAD_X`, the chatlist filter strip): the four
+native chips, All, Unread, Favorites and Groups with
+their counted labels, already stood in chip order with
+the selected wash, the inset ring and the accent focus
+ring, but each painted chip measured its label plus
+twice the 12 pt side padding plus its 1 pt ring on
+both sides, 2 pt wider than the native chip whose ring
+stands inside the seat, and the lists chevron held a
+fixed seat beside the strip at every panel width. At
+the 405 pt portrait width that left the strip 337 pt,
+under the counted chips' full measure, so the Groups
+chip rested cut beside the fixed disc. `chat_list.rs`
+now keeps the ring inside the native seat on the
+counted chips and the standing label chip alike, and
+below the native 440 pt panel width the chevron leaves
+its fixed seat and closes the strip itself, the mobile
+construction, so the four chips stand whole in the
+372 pt portrait strip and the chevron scrolls in
+behind them; at the native width it stands fixed at
+the row's right end exactly as before. A keyboard
+landing on the in-strip chevron reveals it through the
+same latch the chips use, behind the standing label
+chip while one stands, and queues nothing at the fixed
+seat. One test is renamed and extended to pin the seat
+by width, the ring inside the padding seat on both
+chip forms, and the chevron reveal indices. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or capture
+by instruction, so the new test, the chip row against
+a same framing native capture at portrait and desktop
+widths in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+chat list item stands unchecked; this lane claims no
+1:1 surface.
 ## Text bubble tail, stream margin and run gap lane
 
 Audit over base `71edb644` against the settled egui
