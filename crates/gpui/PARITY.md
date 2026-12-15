@@ -23123,3 +23123,29 @@ Still UNVERIFIED: this seam against a live
 account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked;
 this lane claims no 1:1 surface.
+
+## Stray latch integration gate
+
+The four stray-after-log-out lanes (chat renamed,
+failure reports, reaction reports, name directory)
+merged serially on the latch integration head
+c61141bf and landed on gpui at 612cdc60. The merge
+kept one chat-rename guard arm where two lanes had
+added the same arm. One independent critic passed
+the surface with no blocking finding. Full gate on
+the Upstash box more-gorilla-09613
+(folk-upstash-49) at 612cdc60: fmt exit 0, clippy
+default and headless-shots exit 0 with no code
+warnings, test 1276 default and 1335
+headless-shots passed with 0 failed, capture 310
+PNG with missing_tiles=0 on 310 of 310, and check
+--features whatsapp exit 0. The bootstrap family
+(chat upsert, message upsert, status received,
+saved contacts, channels listed, participating
+communities) still stands before the first
+Connected by design; closing it against a stray
+ended account needs a session generation on the
+wire, recorded as debt. Still UNVERIFIED: this
+seam against a live account, a real GPU window,
+and Windows and macOS. The parity map items stand
+unchecked; this integration claims no 1:1 surface.
