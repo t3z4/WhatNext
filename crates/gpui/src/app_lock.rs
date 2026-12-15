@@ -251,6 +251,13 @@ fn pin_arc_seats(entry_len: usize) -> usize {
 /// quiet controls under the dial. No digit is filled by
 /// default: hover lifts the fill one step. The entry
 /// itself never reaches the paint, only its length.
+/// The dial diameter for a requested size: a stray
+/// non-finite read rests at the measured floor instead
+/// of painting the dial at NaN geometry.
+fn dial_diameter(diameter: f32) -> f32 {
+    if diameter.is_finite() { diameter.clamp(220.0, 312.0) } else { 220.0 }
+}
+
 pub fn render_dial<T: 'static>(
     theme: Theme,
     entry_len: usize,
@@ -260,7 +267,7 @@ pub fn render_dial<T: 'static>(
     cx: &mut Context<T>,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> Div {
-    let diameter = diameter.clamp(220.0, 312.0);
+    let diameter = dial_diameter(diameter);
     let key_r = (diameter * 0.105).clamp(26.0, 34.0);
     let ring_r = diameter / 2.0 - key_r - 10.0;
     let colors = theme.colors;
@@ -944,5 +951,18 @@ mod tests {
         let empty = password_field_a11y("Password", 0);
         assert_eq!(empty.value.as_deref(), Some(""));
         assert!(empty.validate().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod batch11_dial_tests {
+    use super::*;
+
+    #[test]
+    fn stray_diameter_rests_at_the_floor() {
+        assert_eq!(dial_diameter(f32::NAN), 220.0);
+        assert_eq!(dial_diameter(f32::INFINITY), 220.0);
+        assert_eq!(dial_diameter(260.0), 260.0);
+        assert_eq!(dial_diameter(999.0), 312.0);
     }
 }
