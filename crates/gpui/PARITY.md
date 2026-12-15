@@ -26585,3 +26585,12 @@ the guarded stage width; both sheets
 now rest finite and non-negative.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 media stage lane
+
+Media gap: a huge finite viewer width
+staged infinite beside the guarded
+non-finite floor; the stage now caps
+at a finite measure.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
