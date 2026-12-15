@@ -1386,7 +1386,7 @@ pub fn about_duration_line(expiry_secs: Option<u64>, now_minutes: i64, locale: L
     match expiry_secs {
         None => label("profile.my_about_duration", "Until I change it", locale).to_owned(),
         Some(secs) => {
-            let until = now_minutes + i64::try_from(secs / 60).unwrap_or(i64::MAX);
+            let until = now_minutes.saturating_add(i64::try_from(secs / 60).unwrap_or(i64::MAX));
             let weekday = u32::try_from((until.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0);
             label("profile.my_about_until", "Until {weekday} at {time}", locale)
                 .replace("{weekday}", i18n::weekday_name(locale, weekday))
