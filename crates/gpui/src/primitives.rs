@@ -707,9 +707,9 @@ impl SliderState {
     pub fn new(min: f32, max: f32, step: f32, value: f32) -> Self {
         // A non-finite bound or step rests at a sane
         // range instead of poisoning every later clamp.
-        let min = if min.is_finite() { min } else { 0.0 };
-        let max = if max.is_finite() { max.max(min) } else { min };
-        let step = if step.is_finite() { step.max(0.0) } else { 0.0 };
+        let min = if min.is_finite() { min.clamp(-16_384.0, 16_384.0) } else { 0.0 };
+        let max = if max.is_finite() { max.clamp(min, 16_384.0) } else { min };
+        let step = if step.is_finite() { step.clamp(0.0, 16_384.0) } else { 0.0 };
         let mut state = Self { min, max, step, value: min, dragging: false };
         state.set_value(value);
         state
