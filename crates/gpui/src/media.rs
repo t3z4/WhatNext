@@ -9460,4 +9460,15 @@ mod batch11_grid_tests {
         assert_eq!(grid_cell(f32::NAN, 3), 48.0);
         assert!(grid_cell(400.0, 3) > 48.0);
     }
+
+    #[test]
+    fn stray_zoom_recovers_to_fit() {
+        let mut viewer = ViewerState::open(MediaId(1));
+        viewer.zoom = f32::NAN;
+        viewer.zoom_in();
+        assert_eq!(viewer.zoom, 1.25);
+        viewer.zoom = f32::INFINITY;
+        viewer.zoom_out();
+        assert_eq!(viewer.zoom, 1.0);
+    }
 }

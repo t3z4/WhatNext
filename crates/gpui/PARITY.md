@@ -25408,3 +25408,11 @@ now rests the catalog product image empty instead of
 painting NaN geometry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 checkpoint 67 repair lane
+
+The second review found an unused flyout binding and
+an untested zoom recovery; both now stand plain, with
+a viewer zoom recovery test beside the grid test.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

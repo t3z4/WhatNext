@@ -8916,6 +8916,6 @@ mod batch11_product_image_tests {
     fn stray_width_rests_empty() {
         assert_eq!(product_image_size(f32::NAN, 16.0), 0.0);
         assert_eq!(product_image_size(400.0, f32::INFINITY), 0.0);
-        assert_eq!(product_image_size(400.0, 16.0), 368.0_f32.min(PRODUCT_IMAGE_MAX));
+        assert_eq!(product_image_size(400.0, 16.0), PRODUCT_IMAGE_MAX);
     }
 }
