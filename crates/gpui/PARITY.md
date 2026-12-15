@@ -27130,3 +27130,11 @@ non-finite beside the guarded stage;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 checkpoint 67 repair lane
+
+Checkpoint review: huge finite row menu
+measures stood beside the guarded
+checklist; they now rest capped.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
