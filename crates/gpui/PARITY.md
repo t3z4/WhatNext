@@ -26705,3 +26705,12 @@ beside the guarded preview geometry;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 avatar composite seat lane
+
+Avatar gap: a stray seat size painted
+a negative or non-finite composite
+seat beside the guarded composite
+geometry; it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
