@@ -26144,3 +26144,12 @@ overflowing on a stale highlight;
 both now wrap in wide or bounded math.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 mute until lane
+
+Home gap: a timed mute end added raw
+to the clock reading; it now saturates
+instead of overflowing into the past
+and unmuting at once.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
