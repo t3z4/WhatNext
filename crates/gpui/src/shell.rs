@@ -22707,7 +22707,7 @@ impl Shell {
             connect::PasskeyTransport::SecurityKey => passkey::PasskeyTransport::SecurityKey,
             connect::PasskeyTransport::Phone => passkey::PasskeyTransport::Phone,
         };
-        let pin_wait = request.budget() + Duration::from_secs(60);
+        let pin_wait = request.budget().saturating_add(Duration::from_secs(60));
         let (tx, rx) = std::sync::mpsc::channel::<passkey::CeremonyMessage>();
         let done_tx = tx.clone();
         let ui: Arc<dyn passkey::CeremonyUi> =
