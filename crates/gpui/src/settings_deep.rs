@@ -3017,13 +3017,23 @@ fn shortcut_chips_width(chord: &str) -> f32 {
 /// label and the caps together exceed the row, so side by
 /// side the caps would paint over the label's tail.
 fn shortcut_row_stacks(row_w: f32, label_w: f32, chord: &str) -> bool {
+    // A stray non-finite measure stacks, the safe shape:
+    // caps under the label never paint over its tail.
+    if !row_w.is_finite() || !label_w.is_finite() {
+        return true;
+    }
     label_w + 12.0 + shortcut_chips_width(chord) > row_w
 }
 
 /// The dialog card size for a window, the egui rule: the
 /// window less its margins, capped at 880 by 640.
 fn shortcuts_dialog_size(window_w: f32, window_h: f32) -> (f32, f32) {
-    ((window_w - 32.0).clamp(0.0, 880.0), (window_h - 48.0).clamp(0.0, 640.0))
+    // A stray non-finite window read rests empty instead
+    // of painting the dialog at NaN geometry.
+    let axis = |value: f32, margin: f32, cap: f32| {
+        if value.is_finite() { (value - margin).clamp(0.0, cap) } else { 0.0 }
+    };
+    (axis(window_w, 32.0, 880.0), axis(window_h, 48.0, 640.0))
 }
 
 /// One dialog row: the action label on the left, its
@@ -10991,5 +11001,18 @@ mod tests {
             compact.contains("letstop_id=register_language_menu_row(id,index,choice,text);"),
             "the dropdown registers menu rows through their helper"
         );
+    }
+}
+
+#[cfg(test)]
+mod batch11_shortcuts_tests {
+    use super::*;
+
+    #[test]
+    fn stray_window_rests_empty_and_stacks() {
+        assert_eq!(shortcuts_dialog_size(f32::NAN, f32::INFINITY), (0.0, 0.0));
+        assert_eq!(shortcuts_dialog_size(1200.0, 800.0), (880.0, 640.0));
+        assert!(shortcut_row_stacks(f32::NAN, 100.0, "Ctrl+K"));
+        assert!(!shortcut_row_stacks(600.0, 100.0, "Ctrl+K"));
     }
 }
