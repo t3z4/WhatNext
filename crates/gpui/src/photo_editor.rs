@@ -1121,7 +1121,7 @@ fn stamp_disc(image: &mut image::RgbaImage, center: [f32; 2], radius: f32, color
     if !center[0].is_finite() || !center[1].is_finite() || !radius.is_finite() {
         return;
     }
-    let r = radius.max(0.5);
+    let r = radius.clamp(0.5, 16_384.0);
     // The scan stays inside the image however wide
     // the brush or far the centre stands.
     let x0 = ((center[0] - r).floor() as i64).max(0);

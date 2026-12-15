@@ -27400,3 +27400,9 @@ clippy, check or capture ran.
 Huge finite diagnostics fps measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 photo stamp radius lane
+
+Huge finite photo stamp radius measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
