@@ -1297,7 +1297,7 @@ fn boundaries(text: &str) -> Vec<usize> {
         }
         cluster_pictographic |= is_extended_pictographic(ch);
         if is_regional_indicator(ch) {
-            regional_run += 1;
+            regional_run = regional_run.saturating_add(1);
         } else {
             regional_run = 0;
         }

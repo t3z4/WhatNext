@@ -27808,3 +27808,9 @@ clippy, check or capture ran.
 Huge finite or stray business and drawer link index step measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 32 composer regional run lane
+
+Huge finite or stray composer regional run measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
