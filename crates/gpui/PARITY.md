@@ -25296,3 +25296,13 @@ The second review found a redundant iterator conversion
 and an overlong test line in the demo decision; both now
 rest in the plain form. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction.
+
+## Batch 10 surface gaps lane one
+
+Gap registry, shell through composer: no desktop or
+light reference frame, the stale mobile chrome diff
+stands at 25.89 percent, and conversation and composer
+have no frozen frame at all. Bubble, media, voice, pill
+heights, device IME and emoji color stay unproven.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran by instruction.
