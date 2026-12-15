@@ -9038,10 +9038,21 @@ mod tests {
             .find(|message| message.kind == crate::model::MessageKind::Image)
             .expect("demo dataset carries a photo")
             .clone();
-        // The gallery item paints the same model bytes
-        // the conversation tile paints.
+        // The demo photo carries no bytes, so the
+        // gallery item stands on the placeholder tile.
+        let mut unresolved = item(photo.id.0, MediaKind::Photo);
+        unresolved.apply_message_media(&photo);
+        assert!(!unresolved.view_once);
+        assert_eq!(unresolved.load, LoadState::NotDownloaded);
+        assert!(unresolved.tile_source().is_none());
+        assert!(unresolved.viewer_source().is_none());
+        // Bytes landed on the message resolve the item
+        // through the same field the conversation tile
+        // paints.
+        let mut landed = photo.clone();
+        landed.media_bytes = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         let mut resolved = item(photo.id.0, MediaKind::Photo);
-        resolved.apply_message_media(&photo);
+        resolved.apply_message_media(&landed);
         assert!(!resolved.view_once);
         assert_eq!(resolved.load, LoadState::Ready);
         assert!(resolved.tile_source().is_some());

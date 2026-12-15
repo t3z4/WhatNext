@@ -2156,21 +2156,21 @@ impl DemoModel {
 
         let mut photo = Message::incoming(4, 1, "Emma Wilson", "the new hero slice", at(3, 18, 39));
         photo.kind = MessageKind::Image;
-        // Labelled demo bytes in the same field the live
-        // adapter fills from the wire thumbnail, so the
-        // demo tile, drawer gallery, and media gallery
-        // paint through the one live path.
-        photo.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
-        // Labelled demo video: the poster rides the
-        // same field the live wire thumbnail fills, and
-        // no source stands behind it, so the viewer
-        // fetch refuses in test mode instead of faking
-        // playback.
+        // No demo media bytes: the only generated fixture
+        // is the 48x48 profile photo, and stretching its
+        // cream disc across a media tile read as a coarse
+        // pixel circle, never a photo. With no bytes the
+        // bubble, drawer gallery, and media gallery stand
+        // on the native placeholder tile (theme tile rung,
+        // centred image or video mark) until a live fetch
+        // lands real pixels in this same field.
+        // Labelled demo video: no poster stands behind
+        // it either, so the viewer fetch refuses in test
+        // mode instead of faking playback.
         let mut video =
             Message::incoming(13, 1, "Emma Wilson", "the walkthrough clip", at(3, 18, 41));
         video.kind = MessageKind::Video;
         video.video_secs = 65;
-        video.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
         let mut voice = Message::incoming(9, 4, "Sofia Reyes", "", at(3, 9, 31));
         voice.kind = MessageKind::Voice;
         voice.voice_secs = 42;
@@ -5050,24 +5050,39 @@ mod tests {
     }
 
     #[test]
-    fn media_bytes_ride_the_message_and_view_once_never_paints() {
+    fn demo_media_stands_on_the_placeholder_and_view_once_never_paints() {
         let model = DemoModel::demo();
         let photo = model
             .messages_for(ChatId(1))
             .into_iter()
             .find(|message| message.kind == MessageKind::Image)
             .expect("demo dataset carries a photo");
-        // The labelled demo bytes stand in the field the
-        // live adapter fills from the wire thumbnail.
-        assert_eq!(photo.paintable_media_bytes().map(|bytes| &bytes[..]), Some(DEMO_PHOTO_PNG));
+        // No demo bytes ride the media messages: the
+        // profile fixture stretched over a tile was a
+        // coarse cream disc, so the demo photo and video
+        // stand on the placeholder tile instead.
+        assert!(photo.media_bytes.is_none());
+        assert!(photo.paintable_media_bytes().is_none());
         assert!(!photo.view_once);
+        let video = model
+            .messages_for(ChatId(1))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Video)
+            .expect("demo dataset carries a video");
+        assert!(video.media_bytes.is_none());
+        assert!(video.paintable_media_bytes().is_none());
+        // Bytes the live adapter lands in the same field
+        // paint through the one path.
+        let mut landed = photo.clone();
+        landed.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
+        assert_eq!(landed.paintable_media_bytes().map(|bytes| &bytes[..]), Some(DEMO_PHOTO_PNG));
         // Text carries no media bytes.
         let text = model.messages_for(ChatId(1))[0];
         assert!(text.media_bytes.is_none());
         assert!(text.paintable_media_bytes().is_none());
         // View-once never paints, even with bytes attached
         // by mistake: the gate, not the caller, decides.
-        let mut once = photo.clone();
+        let mut once = landed;
         once.view_once = true;
         assert!(once.media_bytes.is_some());
         assert!(once.paintable_media_bytes().is_none());

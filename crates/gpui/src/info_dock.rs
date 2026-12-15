@@ -5368,18 +5368,16 @@ mod tests {
             assert_eq!(slice.len(), counts.of(tab), "{tab:?} slice matches its count");
             assert_eq!(gallery_photos(&slice).len(), slice.len());
         }
-        // The demo photo's labelled model bytes are the
-        // media tile's bytes, the same field the
-        // conversation tile paints.
+        // The demo media carries no bytes, so both
+        // drawer tiles stand on the placeholder, the
+        // same field the conversation tile reads.
         let slice = gallery_messages(&messages, MediaTab::Media);
-        assert_eq!(
-            gallery_photos(&slice),
-            vec![Some(crate::model::DEMO_PHOTO_PNG), Some(crate::model::DEMO_PHOTO_PNG)]
-        );
+        assert_eq!(gallery_photos(&slice), vec![None, None]);
         // View-once never hands bytes to a drawer tile,
         // even with bytes on the message by mistake.
         let mut once = slice[0].clone();
         once.view_once = true;
+        once.media_bytes = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         assert_eq!(gallery_photos(&[&once]), vec![None]);
     }
 
