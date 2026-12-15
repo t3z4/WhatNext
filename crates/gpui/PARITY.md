@@ -26435,3 +26435,13 @@ beside the guarded word bounds; it
 now rests on the boundary first.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 frame stats lane
+
+Diagnostics gap: huge finite frame
+samples overflowed their mean to
+infinity and read zero fps beside
+the guarded percentile; the mean
+now scales before summing.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
