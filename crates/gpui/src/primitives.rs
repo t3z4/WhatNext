@@ -1410,11 +1410,21 @@ fn menu_full<T: 'static>(
         .collect();
     a11y::menu(label.to_owned())
         .apply(surface(theme).id(id_prefix))
-        .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
+        .w(px(menu_width(width)))
         .py(px(theme.layout.menu_pad_y))
         .flex()
         .flex_col()
         .children(rows)
+}
+
+/// A menu measure: a stray non-finite width rests at
+/// the measured floor instead of NaN geometry.
+fn menu_width(width: f32) -> f32 {
+    if width.is_finite() {
+        width.clamp(MENU_MIN_W, MENU_MAX_W)
+    } else {
+        MENU_MIN_W
+    }
 }
 
 /// A context menu surface: the measured context fill, 9 pt
@@ -1556,7 +1566,7 @@ fn context_menu_full<T: 'static>(
         .collect();
     a11y::menu(label.to_owned())
         .apply(div().id(id_prefix))
-        .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
+        .w(px(menu_width(width)))
         // A long checklist scrolls inside the capped
         // surface instead of running off the window foot,
         // the egui label menu rule.
@@ -1946,7 +1956,7 @@ pub fn combobox<T: 'static>(
 #[must_use]
 pub fn slider_fraction(pointer_x: f32, origin_x: f32, width: f32) -> f32 {
     let track = width - 20.0;
-    if !pointer_x.is_finite() || !origin_x.is_finite() || track <= 0.0 {
+    if !pointer_x.is_finite() || !origin_x.is_finite() || !track.is_finite() || track <= 0.0 {
         return 0.0;
     }
     ((pointer_x - origin_x - 10.0) / track).clamp(0.0, 1.0)
@@ -2553,5 +2563,17 @@ mod batch11_clamp_origin_tests {
         assert_eq!(origin, (8.0, 8.0));
         assert_eq!(clamp_origin(700.0, 550.0, 200.0, 100.0, (800.0, 600.0), 8.0), (592.0, 492.0));
         assert_eq!(clamp_origin(10.0, 10.0, 200.0, 100.0, (800.0, 600.0), f32::NAN), (10.0, 10.0));
+    }
+}
+
+#[cfg(test)]
+mod batch12_primitives_width_tests {
+    use super::*;
+
+    #[test]
+    fn stray_widths_rest() {
+        assert_eq!(menu_width(f32::NAN), MENU_MIN_W);
+        assert_eq!(menu_width(999.0), MENU_MAX_W);
+        assert_eq!(slider_fraction(50.0, 0.0, f32::NAN), 0.0);
     }
 }
