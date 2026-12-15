@@ -622,8 +622,15 @@ pub fn render_transport<T: 'static, F>(
 where
     F: Fn(&mut T, TransportAction, &mut Context<T>) + Clone + 'static,
 {
-    let duration = state.duration_secs.max(0.0);
-    let position = state.position_secs.clamp(0.0, duration.max(0.0));
+    // A non-finite duration or position rests
+    // at zero: infinity over infinity handed
+    // the seek fill a NaN fraction.
+    let duration = if state.duration_secs.is_finite() { state.duration_secs.max(0.0) } else { 0.0 };
+    let position = if state.position_secs.is_finite() {
+        state.position_secs.clamp(0.0, duration)
+    } else {
+        0.0
+    };
     let fraction = if duration > 0.0 { (position / duration).clamp(0.0, 1.0) } else { 0.0 };
     let clock = format!("{} / {}", video_clock(position), video_clock(duration));
     // The seek track takes what the play slot, the clock,
