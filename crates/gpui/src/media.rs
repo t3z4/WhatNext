@@ -4115,6 +4115,10 @@ fn sized_image(
     // sticker or avatar painted through here must not
     // fall under the stricter media cap.
     crate::asset_cache::touch(source, class);
+    // A stray seat size rests finite instead of
+    // painting the image without bound.
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
+    let height = if height.is_finite() { height.clamp(0.0, 16_384.0) } else { 0.0 };
     let loading = theme;
     let fallback = theme;
     img(source.clone())
