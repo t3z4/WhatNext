@@ -1268,7 +1268,10 @@ pub fn segment_fill(segment: usize, index: usize, shown_frac: f32) -> f32 {
 /// A stage measure from a props width: a stray
 /// non-finite read rests empty instead of NaN geometry.
 fn stage_width(width: f32, inset: f32, cap: f32) -> f32 {
-    if width.is_finite() {
+    // The inset and cap stand beside the width:
+    // a non-finite cap would panic the clamp
+    // and a non-finite inset poison it.
+    if width.is_finite() && inset.is_finite() && cap.is_finite() && cap >= 0.0 {
         (width - inset).clamp(0.0, cap)
     } else {
         0.0
