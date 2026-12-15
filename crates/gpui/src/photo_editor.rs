@@ -1286,7 +1286,13 @@ pub fn pasted_dir_in(data_dir: &Path) -> PathBuf {
 #[must_use]
 pub fn pasted_image_path_in(dir: &Path, now_unix: i64) -> PathBuf {
     static PASTE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let counter = PASTE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let counter = PASTE_COUNTER
+        .fetch_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |value| Some(value.saturating_add(1)),
+        )
+        .unwrap_or(u64::MAX);
     dir.join(format!("pasted-{now_unix}-{}-{counter}.png", std::process::id()))
 }
 

@@ -25877,3 +25877,12 @@ wrapping back onto a retired stamp
 a stale answer could still carry.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 paste counter lane
+
+Composer gap: the pasted image
+name counter now saturates instead
+of wrapping onto a name an earlier
+staged paste still points at.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
