@@ -108,6 +108,11 @@ pub fn grid_columns(content_width: f32) -> usize {
 /// Square cell edge for a content width and column count.
 #[must_use]
 pub fn grid_cell(content_width: f32, columns: usize) -> f32 {
+    // A stray non-finite width rests at the cell floor
+    // instead of painting an unbounded tile.
+    if !content_width.is_finite() {
+        return 48.0;
+    }
     let columns = columns.max(1) as f32;
     ((content_width - GRID_GAP * (columns - 1.0)) / columns).max(48.0)
 }
@@ -1131,14 +1136,18 @@ impl ViewerState {
     /// Zoom one step in, clamped at four times fit,
     /// the egui viewer's cap.
     pub fn zoom_in(&mut self) {
-        self.zoom = (self.zoom * 1.25).clamp(1.0, 4.0);
+        // A stray non-finite zoom recovers to fit first,
+        // so one bad read never wedges the viewer.
+        let zoom = if self.zoom.is_finite() { self.zoom } else { 1.0 };
+        self.zoom = (zoom * 1.25).clamp(1.0, 4.0);
     }
 
     /// Zoom one step out, clamped at fit: the egui
     /// scale floors at 1.0, so this never shrinks the
     /// photo below its fitted size.
     pub fn zoom_out(&mut self) {
-        self.zoom = (self.zoom / 1.25).clamp(1.0, 4.0);
+        let zoom = if self.zoom.is_finite() { self.zoom } else { 1.0 };
+        self.zoom = (zoom / 1.25).clamp(1.0, 4.0);
     }
 
     /// Keyboard for the overlay: arrows walk, Escape asks
@@ -9438,5 +9447,17 @@ mod tests {
         assert_eq!(gif_mime(std::path::Path::new("loop.webm")), Some("video/webm"));
         assert_eq!(gif_mime(std::path::Path::new("still.png")), None);
         assert_eq!(gif_mime(std::path::Path::new("noext")), None);
+    }
+}
+
+#[cfg(test)]
+mod batch11_grid_tests {
+    use super::*;
+
+    #[test]
+    fn stray_width_rests_at_the_cell_floor() {
+        assert_eq!(grid_cell(f32::INFINITY, 3), 48.0);
+        assert_eq!(grid_cell(f32::NAN, 3), 48.0);
+        assert!(grid_cell(400.0, 3) > 48.0);
     }
 }
