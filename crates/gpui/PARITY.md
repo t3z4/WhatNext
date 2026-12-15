@@ -25478,3 +25478,11 @@ length now rests empty instead of painting NaN
 geometry or progress.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 primitives width lane
+
+Primitives gap: a stray non-finite menu width rests
+at the measured floor and a stray slider track rests
+at the low end instead of NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
