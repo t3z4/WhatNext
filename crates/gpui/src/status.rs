@@ -1090,9 +1090,9 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
         runs[idx].push((item.posted_at, item.viewed));
         let (label, real) = author_label(item);
         let row = &mut authors[idx];
-        row.count += 1;
+        row.count = row.count.saturating_add(1);
         if !item.viewed {
-            row.unviewed += 1;
+            row.unviewed = row.unviewed.saturating_add(1);
         }
         if item.posted_at >= row.latest {
             row.latest = item.posted_at;
