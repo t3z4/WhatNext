@@ -816,13 +816,13 @@ impl ScrollMetrics {
     #[must_use]
     pub fn fps(self) -> f32 {
         let rate = self.frames.samples as f32 / self.elapsed.as_secs_f32();
-        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate }
+        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate.clamp(0.0, 1_000_000.0) }
     }
 
     #[must_use]
     pub fn px_per_second(self) -> f32 {
         let rate = self.distance_px / self.elapsed.as_secs_f32();
-        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate }
+        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate.clamp(0.0, 1_000_000.0) }
     }
 
     /// The scroll verdict is the frame budget verdict, plus
