@@ -622,8 +622,10 @@ impl ComboboxState {
             self.highlighted = 0;
             return;
         }
-        let next = self.highlighted as i32 + delta;
-        self.highlighted = next.clamp(0, len as i32 - 1) as usize;
+        let highlighted = i64::try_from(self.highlighted).unwrap_or(i64::MAX);
+        let last = i64::try_from(len - 1).unwrap_or(i64::MAX);
+        let next = highlighted.saturating_add(i64::from(delta)).clamp(0, last);
+        self.highlighted = usize::try_from(next).unwrap_or(0);
     }
 
     /// Pick the highlighted option: records the selection,
@@ -2575,5 +2577,18 @@ mod batch12_primitives_width_tests {
         assert_eq!(menu_width(f32::NAN), MENU_MIN_W);
         assert_eq!(menu_width(999.0), MENU_MAX_W);
         assert_eq!(slider_fraction(50.0, 0.0, f32::NAN), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod batch12_combobox_tests {
+    use super::*;
+
+    #[test]
+    fn huge_highlight_rests_at_last_match() {
+        let options = vec!["a".to_owned(), "b".to_owned()];
+        let mut state = ComboboxState { highlighted: usize::MAX, ..Default::default() };
+        state.move_highlight(&options, 1);
+        assert_eq!(state.highlighted, 1);
     }
 }
