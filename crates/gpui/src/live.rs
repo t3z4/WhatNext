@@ -24040,7 +24040,7 @@ mod tests {
         );
         assert_eq!(live.draft(dm_id).unwrap(), "", "no draft parks");
         assert!(live.privacy.is_empty(), "no privacy mirror moves");
-        assert_eq!(live.labels.len(), 1, "no label or list mints");
+        assert!(live.labels.is_empty(), "the stray label report files nothing");
         assert!(live.chat_labels.is_empty(), "no chat label files");
         assert!(live.message_labels.is_empty(), "no message label files");
         assert_eq!(live.quick_replies[0].message, "Thanks", "the quick reply stands");
@@ -24088,7 +24088,7 @@ mod tests {
         assert_eq!(live.pending_channel_actions.len(), 6, "the channel waits file once");
         assert!(live.chats[DM].chat.archived, "the archive lands after the relink");
         assert_eq!(live.draft(dm_id).unwrap(), "See you soon", "the draft parks after the relink");
-        assert_eq!(live.labels.len(), 3, "the label and list mint after the relink");
+        assert_eq!(live.labels.len(), 2, "the label and list mint after the relink");
         assert!(live.live_call.is_some(), "the link join stands after the relink");
     }
 
