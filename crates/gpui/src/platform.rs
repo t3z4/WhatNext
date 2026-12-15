@@ -354,9 +354,18 @@ impl DrawerPlacement {
     /// The width the drawer takes, zero when closed.
     #[must_use]
     pub const fn width(self) -> f32 {
-        match self {
+        let width = match self {
             Self::Closed => 0.0,
             Self::Push { width } | Self::Overlay { width } | Self::FullScreen { width } => width,
+        };
+        // A stray placement width rests finite instead
+        // of carrying NaN into the pane arithmetic.
+        if !(width >= 0.0) {
+            0.0
+        } else if width > 16_384.0 {
+            16_384.0
+        } else {
+            width
         }
     }
 
