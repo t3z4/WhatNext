@@ -3100,10 +3100,24 @@ fn picker_body<T: 'static>(
     props: &NewChatProps,
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     match &props.load {
-        LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
+        LoadState::Loading => {
+            return div()
+                .id("new-chat-picker-scroll")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(loading_rows(theme, strings));
+        }
+        LoadState::Failed(reason) => {
+            return div()
+                .id("new-chat-picker-scroll")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(failed_state(theme, strings, reason, cx, on_action));
+        }
         LoadState::Ready => {}
     }
     let query = &state.picker_query;
@@ -3114,7 +3128,7 @@ fn picker_body<T: 'static>(
     // construction. The empty states keep the plain
     // column so their centred block holds the seat.
     let mut col = if hits.is_empty() {
-        div().flex_1().flex().flex_col()
+        div().id("new-chat-picker-scroll").flex_1().flex().flex_col()
     } else {
         div()
             .id("new-chat-picker-scroll")
@@ -4983,7 +4997,11 @@ pub fn render<T: 'static>(
         ));
     }
     panel = panel.child(match &state.page {
-        NewChatPage::Picker => picker_body(theme, locale, &strings, state, props, cx, on_action),
+        NewChatPage::Picker => div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .child(picker_body(theme, locale, &strings, state, props, cx, on_action)),
         NewChatPage::ContactForm => {
             contact_form_body(theme, locale, &strings, state, props, cx, on_action)
         }

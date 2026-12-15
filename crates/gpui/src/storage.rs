@@ -370,7 +370,7 @@ fn measure_media_dir(
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
-    let mut total = 0;
+    let mut total: u64 = 0;
     for entry in entries.flatten() {
         if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
@@ -484,7 +484,7 @@ fn clear_chat_in(dir: &Path, user_part: &str) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
-    let mut removed = 0;
+    let mut removed: usize = 0;
     for entry in entries.flatten() {
         // The stem contract is ASCII, so a name that is
         // not UTF-8 cannot be this chat's download; a
