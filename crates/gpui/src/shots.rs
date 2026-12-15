@@ -202,14 +202,14 @@ impl SceneStats {
     #[must_use]
     pub const fn total(self) -> usize {
         self.shadows
-            + self.quads
-            + self.paths
-            + self.underlines
-            + self.monochrome_sprites
-            + self.subpixel_sprites
-            + self.polychrome_sprites
-            + self.surfaces
-            + self.backdrop_filters
+            .saturating_add(self.quads)
+            .saturating_add(self.paths)
+            .saturating_add(self.underlines)
+            .saturating_add(self.monochrome_sprites)
+            .saturating_add(self.subpixel_sprites)
+            .saturating_add(self.polychrome_sprites)
+            .saturating_add(self.surfaces)
+            .saturating_add(self.backdrop_filters)
     }
 
     /// One-line structured form for reports and logs:
