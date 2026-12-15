@@ -786,7 +786,8 @@ impl VariableList {
         let index = index.min(self.heights.len() - 1);
         let top = self.offset_of(index);
         let height = f64::from(self.heights[index]);
-        let viewport = viewport_height.max(0.0);
+        let viewport =
+            if viewport_height.is_finite() { viewport_height.clamp(0.0, 16_384.0) } else { 0.0 };
         let target = match align {
             ScrollAlign::Top => top,
             ScrollAlign::Bottom => top + height - viewport,
