@@ -62,7 +62,7 @@ use crate::business::{self, ProfileLoad};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{Chat, ChatId, ChatKind, Community, Message, MessageId, MessageKind};
-use crate::theme::Theme;
+use crate::theme::{Color, Theme, ON_SCRIM};
 
 /// Drawer width in points, divider included. The widest panel
 /// the three-column layout gives the info surface (egui
@@ -102,6 +102,22 @@ const GALLERY_TAB_H: f32 = 34.0;
 /// Height of the active gallery tab's accent underline
 /// (the egui gallery strokes it 2 pt over the hairline).
 const GALLERY_TAB_UNDERLINE_H: f32 = 2.0;
+
+/// Diameter of a video tile's play disc (the egui cell
+/// fills a circle of radius three quarters of the 20 pt
+/// control glyph, so 30 pt across).
+const GALLERY_VIDEO_DISC: f32 = 30.0;
+/// Text size of a video tile's duration (the egui cell
+/// paints it at the 10 pt micro step, white over the
+/// frame at the cell's bottom right).
+const GALLERY_DURATION_TEXT: f32 = 10.0;
+/// Height of one links or docs gallery row (the egui
+/// sections allocate each row 52 pt, whatever its text).
+const GALLERY_ROW_H: f32 = 52.0;
+/// Alpha of the wash a media tile wears under the
+/// pointer (the egui cell crossfades the panel-alt rung
+/// to 70 of 255 on hover, over the imagery).
+const GALLERY_TILE_HOVER_ALPHA: u8 = 70;
 
 /// Ink of one gallery tab label: the active tab reads in
 /// the primary text colour, the rest secondary, the egui
@@ -709,6 +725,34 @@ pub struct GalleryItem<'a> {
     /// Sealed media: its tile paints the lock
     /// placeholder, never content, the egui cell rule.
     pub view_once: bool,
+    /// Stated length of a video tile in seconds, the
+    /// play disc and duration the tile wears; `None`
+    /// for a photo, a GIF and every links/docs row.
+    /// A stated zero stands the disc alone, never an
+    /// invented 0:00 under it.
+    pub video_secs: Option<u32>,
+    /// A GIF tile: it wears the GIF badge on the scrim
+    /// chip instead of the play disc and duration, the
+    /// global gallery's tile rule.
+    pub gif: bool,
+}
+
+/// The tile marks one message's gallery item carries:
+/// a video's stated length, or the GIF flag, never
+/// both and never for sealed media, whose tile is the
+/// lock placeholder alone. The caller feeds the pair
+/// into [`GalleryItem`] beside the slice it built, so
+/// a tile can never wear another message's duration.
+#[must_use]
+pub fn gallery_tile_marks(message: &Message) -> (Option<u32>, bool) {
+    if message.view_once || message.kind != MessageKind::Video {
+        return (None, false);
+    }
+    if message.gif_playback {
+        (None, true)
+    } else {
+        (Some(message.video_secs), false)
+    }
 }
 
 /// Everything the dock can ask the caller to do. Confirmations
@@ -3216,12 +3260,16 @@ fn gallery_photo_bytes<'a>(photos: &[Option<&'a [u8]>], index: usize) -> Option<
 /// the lock mark and no bytes whatever resolved, the
 /// egui placeholder cell: sealed content is never
 /// painted here, and the generic image mark read as a
-/// photo still loading.
-fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>, view_once: bool) -> AnyElement {
+/// photo still loading. A video or GIF tile with no
+/// poster stands on the plain tile rung under its own
+/// marks, the conversation tile's rule: no image mark
+/// clashing under the play disc, and no fake frame.
+fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>, item: &GalleryItem<'_>) -> AnyElement {
     let size = gallery_tile_size(theme);
-    if view_once {
+    if item.view_once {
         return gallery_tile_placeholder(theme, Icon::Lock).into_any_element();
     }
+    let moving = item.video_secs.is_some() || item.gif;
     match photo.and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
@@ -3234,11 +3282,44 @@ fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>, view_once: bool) -> 
                     div().size(px(size)).bg(loading.colors.bg_tile.gpui()).into_any_element()
                 })
                 .with_fallback(move || {
-                    gallery_tile_placeholder(fallback, Icon::Image).into_any_element()
+                    if moving {
+                        div().size(px(size)).bg(fallback.colors.bg_tile.gpui()).into_any_element()
+                    } else {
+                        gallery_tile_placeholder(fallback, Icon::Image).into_any_element()
+                    }
                 })
                 .into_any_element()
         }
+        None if moving => div().size(px(size)).bg(theme.colors.bg_tile.gpui()).into_any_element(),
         None => gallery_tile_placeholder(theme, Icon::Image).into_any_element(),
+    }
+}
+
+/// Accessible label of one media tile: the item's own
+/// title over its clock, the egui cell label, falling
+/// back to the kind word (photo, video or GIF) when
+/// the caller named no title, so a video tile never
+/// announces as a photo.
+fn gallery_tile_label(item: &GalleryItem<'_>, locale: Locale) -> String {
+    let title = if item.title.is_empty() {
+        i18n::t(
+            if item.gif {
+                "message.gif"
+            } else if item.video_secs.is_some() {
+                "profile.gallery_video"
+            } else {
+                "profile.gallery_photo"
+            },
+            locale,
+        )
+        .to_string()
+    } else {
+        item.title.to_string()
+    };
+    if item.subtitle.is_empty() {
+        title
+    } else {
+        format!("{title}, {}", item.subtitle)
     }
 }
 
@@ -3323,7 +3404,7 @@ fn media_body<T: 'static>(
         .child(div().h(px(theme.spacing.s2_5)));
     if props.gallery_items.is_empty() {
         let (title, caption) = tab.empty(props.locale);
-        return body.child(empty_state(theme, title, caption));
+        return body.flex_1().child(gallery_empty_state(theme, title, caption));
     }
     match tab {
         MediaTab::Media => {
@@ -3341,32 +3422,94 @@ fn media_body<T: 'static>(
                         // they resolve the cell is the honest
                         // tile rung with the vector image
                         // mark, and a view-once cell stands
-                        // on the lock mark instead. The
-                        // caption rides only in the
-                        // accessible label either way.
-                        div()
+                        // on the lock mark instead. A video
+                        // cell wears the play disc at its
+                        // centre and its stated duration at
+                        // the bottom right, a GIF cell the
+                        // GIF badge on the scrim chip, the
+                        // egui cell and the global gallery
+                        // between them; sealed media wears
+                        // neither. The caption rides only in
+                        // the accessible label either way.
+                        let size = gallery_tile_size(theme);
+                        let mut tile = div()
                             .id(("info-gallery-tile", index))
-                            .size(px(gallery_tile_size(theme)))
+                            .relative()
+                            .size(px(size))
                             .flex_none()
                             .rounded(px(theme.radius.micro))
                             .overflow_hidden()
                             .bg(theme.colors.bg_tile.gpui())
                             .cursor_pointer()
                             .role(gpui::Role::Button)
-                            .aria_label(if item.title.is_empty() {
-                                tr(props, "profile.gallery_photo").to_string()
-                            } else {
-                                item.title.to_string()
-                            })
+                            .aria_label(gallery_tile_label(item, props.locale))
                             .child(gallery_tile_content(
                                 theme,
                                 gallery_photo_bytes(props.gallery_photos, index),
-                                item.view_once,
-                            ))
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
-                                on_action(this, InfoAction::OpenGalleryItem(index), cx);
-                            }))
-                            .into_any_element()
+                                item,
+                            ));
+                        if let Some(secs) = item.video_secs.filter(|_| !item.view_once) {
+                            tile = tile.child(
+                                div()
+                                    .absolute()
+                                    .left(px((size - GALLERY_VIDEO_DISC) / 2.0))
+                                    .top(px((size - GALLERY_VIDEO_DISC) / 2.0))
+                                    .size(px(GALLERY_VIDEO_DISC))
+                                    .rounded_full()
+                                    .bg(theme.colors.modal_backdrop.gpui())
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icons::element_selected(
+                                        Icon::Play,
+                                        icons::SIZE_CONTROL,
+                                        ON_SCRIM,
+                                    )),
+                            );
+                            if secs > 0 {
+                                tile = tile.child(
+                                    div()
+                                        .absolute()
+                                        .right(px(5.0))
+                                        .bottom(px(5.0))
+                                        .text_color(ON_SCRIM.gpui())
+                                        .text_size(px(GALLERY_DURATION_TEXT))
+                                        .child(crate::model::voice_duration_label(secs)),
+                                );
+                            }
+                        }
+                        if item.gif && !item.view_once {
+                            tile = tile.child(
+                                div()
+                                    .absolute()
+                                    .right(px(theme.spacing.s1_5))
+                                    .bottom(px(theme.spacing.s1))
+                                    .px(px(theme.spacing.s1_5))
+                                    .py(px(theme.spacing.half))
+                                    .rounded(px(theme.radius.tiny))
+                                    .bg(theme.colors.modal_backdrop.gpui())
+                                    .text_color(ON_SCRIM.gpui())
+                                    .text_size(px(theme.type_scale.caption))
+                                    .child(tr(props, "message.gif")),
+                            );
+                        }
+                        // Pointer feedback over whatever
+                        // the cell holds, the egui wash:
+                        // the overlay itself answers the
+                        // hover, so the wash lies over the
+                        // imagery and the marks alike, and
+                        // the tap still lands on the tile.
+                        tile.child(div().absolute().inset_0().hover(|style| {
+                            style.bg(Color::with_alpha(
+                                theme.colors.bg_panel_alt.hex,
+                                GALLERY_TILE_HOVER_ALPHA,
+                            )
+                            .gpui())
+                        }))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            on_action(this, InfoAction::OpenGalleryItem(index), cx);
+                        }))
+                        .into_any_element()
                     })
                     .collect();
                 body = body.child(
@@ -3389,17 +3532,8 @@ fn media_body<T: 'static>(
         }
         MediaTab::Docs => {
             for (index, item) in props.gallery_items.iter().enumerate() {
-                let mut spec = RowSpec::action(
-                    "info-gallery-row",
-                    Icon::Document,
-                    item.title.to_string(),
-                    InfoAction::OpenGalleryItem(index),
-                );
-                spec.id_index = Some(index);
-                if !item.subtitle.is_empty() {
-                    spec.subtitle = Some(item.subtitle.to_string());
-                }
-                body = body.child(row(props, spec, cx, on_action));
+                body = body.child(gallery_doc_row(props, item, index, cx, on_action));
+                body = body.child(div().h(px(theme.spacing.half)));
             }
             body
         }
@@ -3438,7 +3572,7 @@ fn gallery_link_row<T: 'static>(
         .apply(
             div()
                 .id(("info-gallery-link-row", index))
-                .h(px(52.0))
+                .h(px(GALLERY_ROW_H))
                 .px(px(theme.layout.drawer_inset_x))
                 .flex()
                 .flex_col()
@@ -3471,6 +3605,133 @@ fn gallery_link_row<T: 'static>(
                             .child(item.subtitle.to_string()),
                     )
                 })
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, InfoAction::OpenGalleryItem(index), cx);
+                })),
+        )
+        .into_any_element()
+}
+
+/// The native empty state of one gallery tab, the egui
+/// gallery whole: a centred title in primary ink over
+/// its explanation in secondary, nothing else, the
+/// block centred in the space under the tabs (in the
+/// native reference its centre sits at half the region
+/// below the tab strip). The generic dock empty state
+/// stood at the top in secondary and faint ink, so an
+/// empty tab read as a caption under the tabs instead
+/// of the native centred block.
+fn gallery_empty_state(theme: Theme, title: &str, caption: &str) -> Div {
+    div()
+        .flex_1()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1))
+        .px(px(theme.layout.drawer_inset_x))
+        .py(px(theme.spacing.s6))
+        .child(
+            div()
+                .max_w_full()
+                .text_center()
+                .text_color(theme.colors.text_primary.gpui())
+                .text_size(px(theme.type_scale.body))
+                .child(title.to_string()),
+        )
+        .when(!caption.is_empty(), |block| {
+            block.child(
+                div()
+                    .max_w_full()
+                    .text_center()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .child(caption.to_string()),
+            )
+        })
+}
+
+/// Accessible node for a gallery document row: the
+/// file name and its size and date meta, announced as
+/// a button, the egui docs section whole.
+fn gallery_doc_a11y(title: &str, subtitle: &str) -> A11y {
+    if subtitle.is_empty() {
+        a11y::button(title.to_owned())
+    } else {
+        a11y::button(format!("{title}, {subtitle}"))
+    }
+}
+
+/// One shared-document row on the media sub-page, the
+/// egui docs section whole: the document glyph on the
+/// drawer icon seat, the file name in medium primary
+/// ink over the size and date meta in caption
+/// secondary ink, both ellipsized to the row, at the
+/// section's 52 pt measure. The generic dock row let
+/// a long file name wrap and grow the row, and stood
+/// its meta a type step too large.
+fn gallery_doc_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    item: &GalleryItem<'_>,
+    index: usize,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    gallery_doc_a11y(item.title, item.subtitle)
+        .apply(
+            div()
+                .id(("info-gallery-row", index))
+                .h(px(GALLERY_ROW_H))
+                .px(px(theme.layout.drawer_inset_x))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s4))
+                .cursor_pointer()
+                .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                .child(div().w(px(ROW_ICON_SEAT)).flex_none().flex().justify_center().child(
+                    icons::element_resting(
+                        Icon::Document,
+                        icons::SIZE_MENU,
+                        theme.colors.text_secondary,
+                    ),
+                ))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .gap(px(theme.spacing.half))
+                        .child(
+                            div()
+                                .max_w_full()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .truncate()
+                                .whitespace_nowrap()
+                                .text_color(theme.colors.text_primary.gpui())
+                                .text_size(px(theme.type_scale.dialog_body))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(item.title.to_string()),
+                        )
+                        .when(!item.subtitle.is_empty(), |block| {
+                            block.child(
+                                div()
+                                    .max_w_full()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .whitespace_nowrap()
+                                    .text_color(theme.colors.text_secondary.gpui())
+                                    .text_size(px(theme.type_scale.caption))
+                                    .child(item.subtitle.to_string()),
+                            )
+                        }),
+                )
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, InfoAction::OpenGalleryItem(index), cx);
                 })),
@@ -5570,6 +5831,65 @@ mod tests {
     }
 
     #[test]
+    fn gallery_tile_marks_name_the_moving_kind_alone() {
+        // The disc, duration and GIF badge a tile wears
+        // come from its own message: a video states its
+        // length, a GIF flags itself instead, a photo
+        // and sealed media wear neither mark.
+        let model = crate::model::DemoModel::demo();
+        let mut message = model.messages_for(crate::model::ChatId(1))[0].clone();
+        message.kind = MessageKind::Video;
+        message.video_secs = 65;
+        message.gif_playback = false;
+        message.view_once = false;
+        assert_eq!(gallery_tile_marks(&message), (Some(65), false));
+        assert_eq!(crate::model::voice_duration_label(65), "1:05");
+        message.gif_playback = true;
+        assert_eq!(gallery_tile_marks(&message), (None, true));
+        message.view_once = true;
+        assert_eq!(gallery_tile_marks(&message), (None, false), "sealed media leaks no mark");
+        message.kind = MessageKind::Image;
+        message.view_once = false;
+        message.gif_playback = false;
+        assert_eq!(gallery_tile_marks(&message), (None, false));
+        // The egui cell measures the marks stand on.
+        assert_eq!(GALLERY_VIDEO_DISC, 30.0);
+        assert_eq!(GALLERY_DURATION_TEXT, 10.0);
+        assert_eq!(GALLERY_ROW_H, 52.0);
+    }
+
+    #[test]
+    fn gallery_tile_label_names_kind_and_clock() {
+        // A titled tile announces its title over its
+        // clock, the egui cell label; an untitled tile
+        // falls back to its kind word, so a video or
+        // GIF tile never announces as a photo.
+        let item = |title, subtitle, video_secs, gif| GalleryItem {
+            title,
+            subtitle,
+            view_once: false,
+            video_secs,
+            gif,
+        };
+        assert_eq!(
+            gallery_tile_label(&item("Photo", "12:30", None, false), Locale::En),
+            "Photo, 12:30"
+        );
+        assert_eq!(gallery_tile_label(&item("", "", None, false), Locale::En), "Photo");
+        assert_eq!(
+            gallery_tile_label(&item("", "12:30", Some(65), false), Locale::En),
+            "Video, 12:30"
+        );
+        assert_eq!(gallery_tile_label(&item("", "", None, true), Locale::En), "GIF");
+        assert_eq!(gallery_tile_label(&item("", "", Some(0), false), Locale::Id), "Video");
+        // The docs row node names the file over its meta.
+        let node = gallery_doc_a11y("report.pdf", "1.2 MB, Today, 12:30");
+        assert_eq!(node.role, Some(gpui::Role::Button));
+        assert_eq!(node.label.as_deref(), Some("report.pdf, 1.2 MB, Today, 12:30"));
+        assert_eq!(gallery_doc_a11y("report.pdf", "").label.as_deref(), Some("report.pdf"));
+    }
+
+    #[test]
     fn gallery_photo_bytes_are_index_aligned_and_optional() {
         let png = crate::model::DEMO_PHOTO_PNG;
         let photos: [Option<&[u8]>; 2] = [Some(png), None];
@@ -5653,7 +5973,7 @@ mod tests {
         // address and a phone number linkify in the
         // bubble as mailto and tel hrefs, which the
         // http(s) filter keeps off this tab.
-        for body in ["the http spec", "mail alex@example.co.id", "call +62 851-9651-9731"] {
+        for body in ["the http spec", "mail alex@example.co.id", "call +44 20 7946 0958"] {
             assert!(!MediaTab::Links.includes(&case(MessageKind::Text, body)), "{body}");
         }
         // Deleted content stands on no tab and view-once

@@ -35963,14 +35963,17 @@ mod tests {
         // Unresolved labels never enter the directory.
         live.apply_wire_event(WireEvent::SenderNamed {
             sender_jid: "10000000005@s.whatsapp.net".to_owned(),
-            name: "+62 851-9651-9731".to_owned(),
+            name: "+44 20 7946 0958".to_owned(),
         });
         let names = live.spell_names();
         for expected in ["Sarah Miller", "Ben Pushname", "Sofia Member", "Dana Saved", "Alex Owner"]
         {
             assert!(names.iter().any(|name| name == expected), "{expected} in {names:?}");
         }
-        assert!(!names.iter().any(|name| name.contains("851")), "phone labels stay out: {names:?}");
+        assert!(
+            !names.iter().any(|name| name.contains("7946")),
+            "phone labels stay out: {names:?}"
+        );
     }
 
     #[test]

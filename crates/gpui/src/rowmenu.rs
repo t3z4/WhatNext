@@ -346,13 +346,12 @@ pub fn kebab_menu_width(longest_label_chars: usize) -> f32 {
 /// `list_kebab_menu` set plus the business tools row the
 /// native business menu carries and this shell can
 /// really open. The shell rows this rewrite once added
-/// (Media, Shortcuts, Settings, About) stand retired
-/// below and are never emitted: their destinations keep
-/// their native doors elsewhere (Settings on the rail,
-/// About and Shortcuts inside Settings, media inside
-/// each chat's info). Linked devices stays emitted until
-/// its native Settings door stands, so a linked account
-/// never loses the way to that surface. Business rows are gated
+/// (Media, Shortcuts, Settings, Linked devices, About)
+/// stand retired below and are never emitted: their
+/// destinations keep their native doors elsewhere
+/// (Settings on the rail, About, Shortcuts and Linked
+/// devices inside Settings, media inside each chat's
+/// info). Business rows are gated
 /// on the known-business fact so one never shows on a
 /// guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -424,15 +423,15 @@ impl KebabRow {
     #[must_use]
     pub fn backing(self) -> Backing {
         match self {
-            Self::NewGroup
-            | Self::Starred
-            | Self::Labels
-            | Self::BusinessTools
-            | Self::LinkedDevices => Backing::Navigate,
+            Self::NewGroup | Self::Starred | Self::Labels | Self::BusinessTools => {
+                Backing::Navigate
+            }
             Self::SelectChats => Backing::Mode,
             Self::Separator => Backing::Separator,
             Self::LogOut => Backing::Confirm,
-            Self::Media | Self::Shortcuts | Self::Settings | Self::About => Backing::Retired,
+            Self::Media | Self::Shortcuts | Self::Settings | Self::LinkedDevices | Self::About => {
+                Backing::Retired
+            }
         }
     }
 }
@@ -454,9 +453,6 @@ pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
         // The one separator stands directly above Log
         // out, where the native menu breaks before the
         // account row, and Log out closes the menu.
-        // Linked devices stands above the separator
-        // until its Settings door exists.
-        KebabRow::LinkedDevices,
         KebabRow::Separator,
         KebabRow::LogOut,
     ]);
@@ -1034,7 +1030,6 @@ mod tests {
                 KebabRow::NewGroup,
                 KebabRow::Starred,
                 KebabRow::SelectChats,
-                KebabRow::LinkedDevices,
                 KebabRow::Separator,
                 KebabRow::LogOut,
             ]
@@ -1050,7 +1045,6 @@ mod tests {
                 KebabRow::Labels,
                 KebabRow::SelectChats,
                 KebabRow::BusinessTools,
-                KebabRow::LinkedDevices,
                 KebabRow::Separator,
                 KebabRow::LogOut,
             ],
