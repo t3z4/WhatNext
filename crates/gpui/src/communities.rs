@@ -2908,7 +2908,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
             trailing: GroupTrailing::Chat,
             action: CommunitiesAction::OpenChat(announcement.id.clone()),
             position: 1,
-            total: 1 + active.len(),
+            total: active.len().saturating_add(1),
         });
     }
     // The announcement row opens this set, so the joined
@@ -2922,7 +2922,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
         admin_view,
         0,
         announcement_offset,
-        announcement_offset + active.len(),
+        announcement_offset.saturating_add(active.len()),
     );
     // Archived subgroups sit behind the See archive
     // expander, the native partition: still the user's
@@ -3050,13 +3050,13 @@ fn push_group_run(
 ) {
     for (index, group) in groups.iter().enumerate() {
         items.push(HomeItem::Group {
-            id: ("communities-joined", id_base + index),
+            id: ("communities-joined", id_base.saturating_add(index)),
             group: (*group).clone(),
             announcement: false,
             subtitle: group_subtitle(group, locale),
             trailing: if admin_view { GroupTrailing::Kebab } else { GroupTrailing::Chat },
             action: CommunitiesAction::OpenChat(group.id.clone()),
-            position: position_offset + index + 1,
+            position: position_offset.saturating_add(index).saturating_add(1),
             total,
         });
     }
