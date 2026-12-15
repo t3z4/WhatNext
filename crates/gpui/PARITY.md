@@ -26309,3 +26309,12 @@ the guarded diameter; stray reads now
 rest at the origin.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 crop ratio lane
+
+Photo gap: the Original crop preset
+returned a degenerate image aspect
+as a standing ratio; it now refuses
+like the free preset.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
