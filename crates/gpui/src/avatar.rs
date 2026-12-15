@@ -116,7 +116,7 @@ impl AvatarKind {
     fn radius(self, size: f32) -> f32 {
         // A stray size rests empty instead of a
         // negative or non-finite corner radius.
-        let size = if size.is_finite() { size.max(0.0) } else { 0.0 };
+        let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
         match self {
             Self::Community => (size * 0.22).round(),
             _ => size / 2.0,
