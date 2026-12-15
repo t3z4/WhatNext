@@ -21881,9 +21881,7 @@ mod tests {
                     message: "late own profile failure".to_owned(),
                 },
                 WireEvent::OwnBusinessProfileSaved,
-                WireEvent::OwnBusinessProfileSaveFailed {
-                    message: "late save failure".to_owned(),
-                },
+                WireEvent::OwnBusinessProfileSaveFailed { message: "late save failure".to_owned() },
                 WireEvent::BusinessCategoriesFetched {
                     categories: vec![backend::LiveBusinessCategory {
                         id: "cat-cafe".to_owned(),
@@ -21918,9 +21916,7 @@ mod tests {
                     url: "https://cdn.example/p1.jpg".to_owned(),
                     bytes: vec![0xff, 0xd8, 0xff],
                 },
-                WireEvent::ProductImageFetchFailed {
-                    url: "https://cdn.example/p1.jpg".to_owned(),
-                },
+                WireEvent::ProductImageFetchFailed { url: "https://cdn.example/p1.jpg".to_owned() },
                 WireEvent::VerifiedNameResult {
                     jid: DM.to_owned(),
                     name: Some("Sarah Studio".to_owned()),
@@ -21983,10 +21979,7 @@ mod tests {
         );
         assert_eq!(live.own_business_profile(), BusinessProfileState::Loading);
         assert_eq!(live.business_categories().categories.len(), 1);
-        assert_eq!(
-            live.business_categories().failed.as_deref(),
-            Some("late categories failure")
-        );
+        assert_eq!(live.business_categories().failed.as_deref(), Some("late categories failure"));
         let catalog = live.business_catalog(Some(chat_id));
         assert_eq!(catalog.products.len(), 1, "relinked catalog files its product");
         assert_eq!(catalog.failed.as_deref(), Some("late catalog failure"));
