@@ -8268,6 +8268,21 @@ impl LiveBackend {
                 // in flight.
                 self.last_error = Some(message);
             }
+            // A stray contact lookup answer behind the
+            // `LoggedOut` names the ended account: filing
+            // a resolved chat would upsert it and mint a
+            // fresh chat id over the reset, and
+            // announcing any answer would open that chat
+            // or start a call from the dial sheet under
+            // the next account, so every lookup answer
+            // drops whole, the stray answer rule.
+            WireEvent::ContactResolved { .. }
+            | WireEvent::ContactNotFound { .. }
+            | WireEvent::UsernameNotFound { .. }
+            | WireEvent::UsernameKeyRequired { .. }
+            | WireEvent::ContactLookupFailed { .. }
+            | WireEvent::UsernameLookupFailed { .. }
+                if self.logged_out => {}
             WireEvent::ContactResolved { chat, alt_jid } => {
                 // One person, one chat: a roster row under
                 // either address form opens as-is and the
@@ -21724,6 +21739,69 @@ mod tests {
             live.resolve_contact("999@lid"),
             Err(BackendError::Unsupported("contact lookup"))
         );
+    }
+
+    #[test]
+    fn stray_contact_lookup_answers_after_log_out_drop_whole_and_relink_answers() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        // Every lookup answer for the ended account
+        // lands late, after the roster and intern maps
+        // cleared: none files a chat, mints an id, or
+        // announces, so the shell opens no old chat
+        // and starts no call from the dial sheet.
+        live.apply_wire_event(WireEvent::ContactResolved {
+            chat: live_chat("10000000002@s.whatsapp.net", "Emma", LiveChatKind::Dm, 0),
+            alt_jid: None,
+        });
+        live.apply_wire_event(WireEvent::ContactResolved {
+            chat: live_chat("999@lid", "Sarah", LiveChatKind::Dm, 0),
+            alt_jid: Some(DM.to_owned()),
+        });
+        live.apply_wire_event(WireEvent::ContactNotFound { phone: "10000000003".to_owned() });
+        live.apply_wire_event(WireEvent::UsernameNotFound { username: "@emma.wilson".to_owned() });
+        live.apply_wire_event(WireEvent::UsernameKeyRequired {
+            username: "@emma.wilson".to_owned(),
+            server_username: None,
+        });
+        live.apply_wire_event(WireEvent::ContactLookupFailed {
+            phone: "10000000003".to_owned(),
+            message: "could not look up".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::UsernameLookupFailed {
+            username: "@emma.wilson".to_owned(),
+            message: "could not look up".to_owned(),
+        });
+        assert!(live.drain_events().is_empty(), "stray lookup answers announce nothing");
+        assert!(live.ids().chats.is_empty(), "stray lookup answers intern nothing");
+        assert!(live.chats(ChatFilter::All, "").is_empty(), "stray lookup answers file no chat");
+        // The same backend relinks and the lookup runs
+        // whole again: the ask dispatches, the fresh
+        // resolve files its chat under the very next
+        // id in sequence, exactly as if the strays
+        // never landed, and a not-found answer
+        // announces as usual.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.lookup_contact(&ContactLookup::Phone("10000000002".to_owned())).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::LookupContact { ref phone }) if phone == "10000000002"
+        ));
+        live.apply_wire_event(WireEvent::ContactResolved {
+            chat: live_chat("10000000002@s.whatsapp.net", "Emma", LiveChatKind::Dm, 0),
+            alt_jid: None,
+        });
+        assert!(
+            live.drain_events().contains(&PortEvent::ContactResolved(ChatId(chat_id.0 + 1))),
+            "the id sequence skips nothing for the strays"
+        );
+        assert_eq!(live.chats(ChatFilter::All, "").len(), 1);
+        live.apply_wire_event(WireEvent::ContactNotFound { phone: "10000000003".to_owned() });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::ContactNotFound(ContactLookup::Phone("10000000003".to_owned()))));
     }
 
     #[test]
