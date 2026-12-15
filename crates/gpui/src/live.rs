@@ -5208,6 +5208,18 @@ impl LiveBackend {
                     self.settle_community(CommunityActionKind::JoinByLink, None, true, None);
                 }
             }
+            // A stray rename behind the `LoggedOut`
+            // names the ended account: an authoritative
+            // rename applies outright and a heal reads
+            // the absent chat as healable, so either
+            // would learn that account's name into the
+            // directory and write it through the
+            // archive callback into the next session's
+            // seed. It drops whole, the stray answer
+            // rule. The connect heal stands:
+            // `Connected` lands first and clears the
+            // latch.
+            WireEvent::ChatRenamed { .. } if self.logged_out => {}
             WireEvent::ChatRenamed { chat_jid, title, authoritative } => {
                 // The wire contract's rename discipline,
                 // the egui rule: a heal applies only

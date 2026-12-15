@@ -23025,3 +23025,19 @@ these seams against a live account, a real GPU
 window, and Windows and macOS. The parity map
 items stand unchecked; this integration claims
 no 1:1 surface.
+
+## Stray chat renamed after log-out
+
+A stray chat rename behind the log-out latch drops
+whole in both shapes: an authoritative rename and a
+heal, whose absent chat reads healable, learn no
+ended account name into the directory, write nothing
+through the archive rename callback into the next
+session's seed, mint no roster row, intern no chat
+and announce nothing. The archive sink coverage is
+this lane's added proof: the base head failed the new
+test with all three stray renames reaching the sink.
+The same heal after the relink lands whole on the
+placeholder title. Still UNVERIFIED: this seam
+against a live account. The parity map items stand
+unchecked; this lane claims no 1:1 surface.
