@@ -25570,5 +25570,11 @@ check or capture ran by instruction.
 The final review found the combobox highlight move
 still overflowing on a huge standing highlight; it
 now saturates at the last match like the other steps.
+## Batch 13 search stale current lane
+
+Archive/search gap: a standing match index left past
+a shrunken match list now rests on the newest match
+in the counter and steppers instead of reading past
+the total.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.

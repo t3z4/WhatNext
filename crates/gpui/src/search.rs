@@ -1130,7 +1130,7 @@ impl InChatState {
         // fresh query lands; the clamp keeps both ends
         // standing instead of wrapping to the far end.
         let len = self.matches.len() as i64;
-        let from = self.current.map_or(len - 1, |index| index as i64);
+        let from = self.current.map_or(len - 1, |index| index.min(self.matches.len() - 1) as i64);
         let next = (from + delta).clamp(0, len - 1);
         self.current = usize::try_from(next).ok();
         self.current_match()
@@ -1167,7 +1167,7 @@ impl InChatState {
         } else {
             format!(
                 "{}/{}",
-                self.current.map_or(self.matches.len(), |index| index + 1),
+                self.current.map_or(self.matches.len(), |index| index.min(self.matches.len() - 1) + 1),
                 self.matches.len()
             )
         }
@@ -1193,7 +1193,7 @@ impl InChatState {
             return false;
         }
         let len = self.matches.len() as i64;
-        let from = self.current.map_or(len - 1, |index| index as i64);
+        let from = self.current.map_or(len - 1, |index| index.min(self.matches.len() - 1) as i64);
         (from + delta).clamp(0, len - 1) != from
     }
 }
@@ -5132,6 +5132,18 @@ mod tests {
         assert_eq!(search.counter_label(Locale::En), "3/3");
         assert!(!search.can_step_next());
         assert!(search.can_step_previous());
+    }
+
+    #[test]
+    fn in_chat_stale_current_rests_on_the_newest_match() {
+        let mut search = InChatState::default();
+        search.open(ChatId(1));
+        search.set_query("slice");
+        search.matches = vec![MessageId(1), MessageId(2), MessageId(3)];
+        search.current = Some(99);
+        assert_eq!(search.counter_label(Locale::En), "3/3");
+        assert!(!search.can_step_next());
+        assert_eq!(search.step_previous(), Some(MessageId(2)));
     }
 
     #[test]
