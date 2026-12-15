@@ -895,7 +895,10 @@ impl TabCounts {
     /// Every item in scope.
     #[must_use]
     pub const fn total(self) -> usize {
-        self.photos + self.videos + self.documents + self.links
+        self.photos
+            .saturating_add(self.videos)
+            .saturating_add(self.documents)
+            .saturating_add(self.links)
     }
 }
 
