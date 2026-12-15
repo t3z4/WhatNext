@@ -119,7 +119,7 @@ pub fn tick(window: &mut Window) {
             }
         }
         probe.last = Some(now);
-        probe.frames = probe.frames.saturating_add(1);
+        probe.frames = bump_frames(probe.frames);
         let elapsed = now.duration_since(started);
         (elapsed >= probe.span && probe.frames >= 2)
             .then(|| summary(probe.frames, elapsed, &probe.intervals_ms, viewport))
@@ -130,6 +130,10 @@ pub fn tick(window: &mut Window) {
         let _ = std::io::stdout().flush();
         std::process::exit(0);
     }
+}
+
+fn bump_frames(frames: u64) -> u64 {
+    frames.saturating_add(1)
 }
 
 #[cfg(test)]
@@ -158,6 +162,7 @@ mod tests {
 
     #[test]
     fn frame_count_saturates_at_the_ceiling() {
-        assert_eq!(u64::MAX.saturating_add(1), u64::MAX);
+        assert_eq!(bump_frames(u64::MAX), u64::MAX);
+        assert_eq!(bump_frames(41), 42);
     }
 }

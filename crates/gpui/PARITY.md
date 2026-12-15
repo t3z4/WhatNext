@@ -25724,3 +25724,15 @@ and staged entry sequences now saturate
 instead of overflowing at their ceilings.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 checkpoint 33 repair lane
+
+The checkpoint review found the frame
+probe ceiling test asserting arithmetic
+instead of the guarded path, and the live
+id test covering two of six mints; the
+probe bump is now a named step the test
+exercises, and every mint stands at its
+ceiling in the test.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
