@@ -6354,6 +6354,24 @@ impl LiveBackend {
                 self.push_chat_upsert(&chat_jid);
             }
             WireEvent::StatusReceived { status } => self.upsert_status(*status),
+            // A stray status post, media post, delete
+            // failure or mute change behind the
+            // `LoggedOut` names the ended account: the
+            // post would file into My status and mint
+            // its id over the reset, the media post
+            // would spend the staged bytes beside it,
+            // the failure would mint a status id just
+            // to announce a delete no surface holds,
+            // and the mute would file its author over
+            // the clean slate, so all four drop whole
+            // and the relinked session posts and mutes
+            // from its own answers. The received feed
+            // above stands: it is bootstrap, landing
+            // before `Connected` on a fresh link.
+            WireEvent::StatusPosted { .. } if self.logged_out => {}
+            WireEvent::StatusMediaPosted { .. } if self.logged_out => {}
+            WireEvent::StatusDeleteFailed { .. } if self.logged_out => {}
+            WireEvent::StatusMuteChanged { .. } if self.logged_out => {}
             WireEvent::StatusPosted { text, message_id } => {
                 // The post joins My status under its
                 // protocol id with the stage background the
@@ -6489,6 +6507,18 @@ impl LiveBackend {
                     self.upsert_channel(channel);
                 }
             }
+            // A stray follow answer or info fetch
+            // behind the `LoggedOut` names the ended
+            // account: filing either would resurrect
+            // its channel row and mint its id over the
+            // reset, and the follow would spend a
+            // pending mark the boundary already
+            // released, so both drop whole and the
+            // relinked session reads its channels from
+            // its own list above, the bootstrap answer
+            // that stands.
+            WireEvent::ChannelFollowed { .. } if self.logged_out => {}
+            WireEvent::ChannelInfoFetched { .. } if self.logged_out => {}
             WireEvent::ChannelFollowed { channel } => {
                 self.pending_channel_follows.remove(&channel.jid);
                 self.upsert_channel(channel);
@@ -6711,6 +6741,15 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            // A stray post revoke behind the
+            // `LoggedOut` names the ended account: the
+            // reset already forgot its messages and
+            // receipts, so the revoke would only mint
+            // a message id into the clean roster to
+            // announce a deletion no surface holds. It
+            // drops whole, and the relinked session
+            // revokes from its own answers.
+            WireEvent::ChannelUpdateRevoked { .. } if self.logged_out => {}
             WireEvent::ChannelUpdateRevoked { jid, message_id } => {
                 // Forget the receipt history without
                 // condition, the delete-for-me rule: a
@@ -6963,6 +7002,17 @@ impl LiveBackend {
                     message: None,
                 });
             }
+            // A stray subgroup list or linked
+            // participant answer behind the `LoggedOut`
+            // names the ended account: filing either
+            // would resurrect its community record and
+            // member names over the reset and announce
+            // a snapshot no surface holds, so both drop
+            // whole and the relinked session reads its
+            // communities from its own participating
+            // list, the bootstrap answer that stands.
+            WireEvent::CommunitySubgroups { .. } if self.logged_out => {}
+            WireEvent::CommunityLinkedParticipants { .. } if self.logged_out => {}
             WireEvent::CommunitySubgroups { community_jid, mut subgroups } => {
                 // The reported list is a display surface
                 // of its own (the other-group rows and
@@ -25485,6 +25535,281 @@ mod tests {
         );
         assert_eq!(live.channels().len(), 1, "connected channel answer files its row");
         assert_eq!(live.communities().len(), 1, "connected community answer files its row");
+    }
+
+    /// Stray status, channel and community answers
+    /// behind the log-out latch drop whole: no post
+    /// files into My status, no staged media spends,
+    /// no delete failure or revoke mints an id to
+    /// announce with, no mute, follow, info record,
+    /// subgroup list or member name files over the
+    /// reset. The same answers after the relink land
+    /// whole, and behind a real `LoggedOut` reset
+    /// they resurrect nothing and burn no id, so the
+    /// relinked bootstrap takes the very next ids in
+    /// sequence.
+    #[test]
+    fn stray_status_channel_community_answers_after_log_out_drop_whole_and_relink_lands() {
+        let (mut live, cmd_rx) = manual();
+        let channel = |followers: u64, role: backend::LiveChannelRole| LiveChannel {
+            jid: CHANNEL.to_owned(),
+            name: "City News".to_owned(),
+            description: String::new(),
+            followers,
+            verified: false,
+            role,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        };
+        let live_status = |id: &str, author_jid: &str, from_me: bool| LiveStatus {
+            id: id.to_owned(),
+            author_jid: author_jid.to_owned(),
+            author_name: None,
+            body: "Morning".to_owned(),
+            timestamp: 1_700_000_500,
+            from_me,
+            kind: LiveMessageKind::Media {
+                media: MediaKind::Photo,
+                caption: "Morning".to_owned(),
+                seconds: 0,
+                size_bytes: 4,
+            },
+            background_argb: None,
+            reactions: Vec::new(),
+            my_reaction: None,
+            photo_ref: None,
+            photo_thumbnail: None,
+            video_ref: None,
+            video_thumbnail: None,
+            poster_ref: None,
+            video_width: None,
+            video_height: None,
+        };
+        let strays = || {
+            vec![
+                WireEvent::StatusPosted {
+                    text: "Late post".to_owned(),
+                    message_id: "post-late".to_owned(),
+                },
+                WireEvent::StatusMediaPosted {
+                    status: Box::new(live_status(
+                        "post-media-late",
+                        "10000000000@s.whatsapp.net",
+                        true,
+                    )),
+                },
+                WireEvent::StatusDeleteFailed {
+                    message_id: "post-never".to_owned(),
+                    message: "could not delete".to_owned(),
+                },
+                WireEvent::StatusMuteChanged { author_jid: DM.to_owned(), muted: true },
+                WireEvent::ChannelFollowed {
+                    channel: channel(99, backend::LiveChannelRole::Follower),
+                },
+                WireEvent::ChannelInfoFetched {
+                    info: backend::LiveChannelInfo {
+                        channel: channel(99, backend::LiveChannelRole::Follower),
+                        admin_count: Some(3),
+                        follower_names: vec!["Emma".to_owned()],
+                    },
+                },
+                WireEvent::ChannelUpdateRevoked {
+                    jid: CHANNEL.to_owned(),
+                    message_id: "orphan-post".to_owned(),
+                },
+                WireEvent::CommunitySubgroups {
+                    community_jid: COMMUNITY.to_owned(),
+                    subgroups: vec![CommunitySubgroupInfo {
+                        jid: GROUP.to_owned(),
+                        subject: "General".to_owned(),
+                        participant_count: Some(3),
+                        is_default_sub_group: false,
+                        is_general_chat: true,
+                        is_hidden_group: false,
+                    }],
+                },
+                WireEvent::CommunityLinkedParticipants {
+                    community_jid: COMMUNITY.to_owned(),
+                    members: vec![(DM.to_owned(), "Sarah Miller".to_owned(), false, None)],
+                },
+            ]
+        };
+        // Standing state behind the latch: a guest
+        // channel with a follow in flight, a community
+        // with its subgroup chat, a feed status, an
+        // orphan receipt and staged status media.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![channel(10, backend::LiveChannelRole::Guest)],
+        });
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Computer Science 26".to_owned()),
+                description: None,
+                participant_count: Some(3),
+            }],
+        });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "General",
+            LiveChatKind::Group,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::StatusReceived {
+            status: Box::new(live_status("st-feed", DM, false)),
+        });
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: CHANNEL.to_owned(),
+            message_ids: vec!["orphan-post".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_500,
+            actor: None,
+        });
+        let orphan_id = live.ids().message(CHANNEL, "orphan-post");
+        live.pending_channel_follows.insert(CHANNEL.to_owned(), false);
+        live.pending_status_media = Some(OutgoingStatusMedia {
+            video: false,
+            data: vec![0xff, 0xd8, 0xff, 1],
+            mime: "image/jpeg".to_owned(),
+            caption: "Morning".to_owned(),
+            thumbnail: Vec::new(),
+            seconds: 0,
+        });
+        live.drain_events();
+        while cmd_rx.try_recv().is_ok() {}
+        let counters = |live: &LiveBackend| {
+            let ids = live.ids();
+            (ids.next_chat, ids.next_message, ids.next_status, ids.next_channel, ids.next_community)
+        };
+        let before = counters(&live);
+        // The latch stands with every entry behind it:
+        // the strays announce nothing, file nothing
+        // and mint nothing.
+        live.logged_out = true;
+        for stray in strays() {
+            live.apply_wire_event(stray);
+        }
+        assert!(live.drain_events().is_empty(), "stray answers announce nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "stray answers dispatch nothing");
+        assert_eq!(counters(&live), before, "stray answers mint no id");
+        assert!(live.own_statuses.is_empty(), "no stray post files into My status");
+        assert!(live.status_post_audiences.is_empty(), "no stray audience files");
+        assert!(live.pending_status_media.is_some(), "staged media does not spend");
+        assert!(live.muted_status_authors.is_empty(), "no stray mute files");
+        assert!(!live.statuses["st-feed"].status.author_muted, "the feed entry stands unmuted");
+        assert!(live.last_error.is_none(), "the stray failure files no error");
+        assert_eq!(live.channels()[0].followers, 10, "no stray follow files");
+        assert!(!live.channels()[0].following, "the guest standing stands");
+        assert!(live.channels[CHANNEL].info.is_none(), "no stray info record files");
+        assert!(live.pending_channel_follows.contains_key(CHANNEL), "the follow mark stands");
+        assert_eq!(live.message_receipts(orphan_id).len(), 1, "the stray revoke forgets nothing");
+        assert!(live.community_subgroups.is_empty(), "no stray subgroup list files");
+        assert!(live.community_members.is_empty(), "no stray member list files");
+        assert!(!live.names.contains_key(DM), "no stray member name learns");
+        assert_eq!(live.chats[GROUP].parent_jid, None, "no stray parent tag files");
+        // The same answers after the relink land whole,
+        // exactly as if the strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        for answer in strays() {
+            live.apply_wire_event(answer);
+        }
+        let events = live.drain_events();
+        assert_eq!(
+            events.iter().filter(|event| matches!(event, PortEvent::StatusPosted(_))).count(),
+            2,
+            "both relinked posts announce: {events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::StatusDeleteFailed { message, .. } if message == "could not delete"
+            )),
+            "the relinked delete failure announces: {events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                PortEvent::StatusAuthorMuteChanged { muted: true, .. }
+            )),
+            "the relinked mute announces: {events:?}"
+        );
+        assert!(
+            events.iter().any(|event| matches!(event, PortEvent::ChannelUpdated(_))),
+            "the relinked channel answers announce: {events:?}"
+        );
+        assert_eq!(
+            events.iter().filter(|event| matches!(event, PortEvent::CommunityUpdated(_))).count(),
+            2,
+            "both relinked community answers announce: {events:?}"
+        );
+        assert_eq!(live.own_statuses.len(), 2, "both relinked posts file");
+        assert!(live.pending_status_media.is_none(), "the relinked media post spends its bytes");
+        assert!(live.muted_status_authors.contains(DM), "the relinked mute files");
+        assert!(live.statuses["st-feed"].status.author_muted, "the feed entry mutes");
+        assert_eq!(live.channels()[0].followers, 99, "the relinked follow files");
+        assert!(live.channels()[0].following, "the relinked follow lands");
+        assert_eq!(
+            live.channels[CHANNEL].info.as_ref().and_then(|info| info.admin_count),
+            Some(3),
+            "the relinked info record files"
+        );
+        assert!(live.pending_channel_follows.is_empty(), "the relinked follow spends its mark");
+        assert!(live.message_receipts(orphan_id).is_empty(), "the relinked revoke forgets");
+        assert!(live.community_subgroups.contains_key(COMMUNITY), "the subgroup list files");
+        assert!(live.community_members.contains_key(COMMUNITY), "the member list files");
+        assert_eq!(live.names.get(DM).map(String::as_str), Some("Sarah Miller"));
+        assert_eq!(live.chats[GROUP].parent_jid.as_deref(), Some(COMMUNITY));
+        // Behind a real log-out reset the same strays
+        // resurrect nothing and burn no id: the
+        // relinked bootstrap and post take the very
+        // next ids in sequence.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        while cmd_rx.try_recv().is_ok() {}
+        let before = counters(&live);
+        for stray in strays() {
+            live.apply_wire_event(stray);
+        }
+        assert!(live.drain_events().is_empty(), "strays behind the reset announce nothing");
+        assert_eq!(cmd_rx.try_iter().count(), 0, "strays behind the reset dispatch nothing");
+        assert_eq!(counters(&live), before, "strays behind the reset mint no id");
+        assert!(live.own_statuses.is_empty() && live.statuses.is_empty());
+        assert!(live.channels.is_empty() && live.communities.is_empty());
+        assert!(live.community_subgroups.is_empty() && live.community_members.is_empty());
+        assert!(live.muted_status_authors.is_empty(), "no mute resurrects behind the reset");
+        assert!(live.last_error.is_none(), "no failure resurrects behind the reset");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![channel(10, backend::LiveChannelRole::Guest)],
+        });
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Computer Science 26".to_owned()),
+                description: None,
+                participant_count: Some(3),
+            }],
+        });
+        live.apply_wire_event(WireEvent::StatusReceived {
+            status: Box::new(live_status("st-feed", DM, false)),
+        });
+        live.apply_wire_event(WireEvent::StatusPosted {
+            text: "Back again".to_owned(),
+            message_id: "post-back".to_owned(),
+        });
+        assert_eq!(live.channels()[0].id, ChannelId(before.3 + 1), "channel id skips nothing");
+        assert_eq!(
+            live.communities()[0].id,
+            CommunityId(before.4 + 1),
+            "community id skips nothing"
+        );
+        assert_eq!(live.statuses["st-feed"].status.id, StatusId(before.2 + 1));
+        assert_eq!(live.own_statuses["post-back"].status.id, StatusId(before.2 + 2));
+        live.drain_events();
     }
 
     #[test]
