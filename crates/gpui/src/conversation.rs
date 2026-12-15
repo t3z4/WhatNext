@@ -4010,6 +4010,9 @@ fn quote_card<T: 'static>(
 /// land or when no known format claims them, and the
 /// play disc over a video poster, the egui thumbnail.
 fn quote_thumbnail(theme: Theme, media: &QuoteMedia, side: f32) -> Div {
+    // A stray side measure rests finite instead of
+    // painting an unbounded thumbnail square.
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     let mut thumb = div()
         .relative()
