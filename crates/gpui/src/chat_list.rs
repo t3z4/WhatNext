@@ -2695,6 +2695,9 @@ fn empty_illustration(kind: &EmptyKind) -> (&'static [u8], f32, f32) {
 /// scales down keeping its aspect inside a narrower
 /// panel, so the artwork never clips at either edge.
 fn empty_illustration_size(kind: &EmptyKind, panel_width: f32) -> (f32, f32) {
+    // A stray panel width rests finite instead of
+    // scaling the artwork to a non-finite seat.
+    let panel_width = if panel_width.is_finite() { panel_width.clamp(0.0, 16_384.0) } else { 0.0 };
     let (_, width, height) = empty_illustration(kind);
     let cap = (panel_width - 32.0).max(0.0);
     if width <= cap || width <= 0.0 {
