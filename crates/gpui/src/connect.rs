@@ -201,8 +201,13 @@ pub fn account_menu_height(
         + if app_lock_enabled { 50.0 } else { 0.0 };
     if area_h.is_finite() {
         natural.min((area_h - 16.0).max(0.0))
-    } else {
+    } else if natural.is_finite() {
         natural
+    } else {
+        // An extreme slot count beside a stray
+        // area reading rests at the base menu
+        // instead of an unbounded height.
+        if can_log_out { 384.0 } else { 334.0 }
     }
 }
 
