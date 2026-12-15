@@ -27448,3 +27448,9 @@ clippy, check or capture ran.
 Huge finite settings shortcut widths measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 28 voice source frame rate lane
+
+Huge finite or stray voice source frame rate measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

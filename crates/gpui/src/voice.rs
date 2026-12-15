@@ -1194,6 +1194,10 @@ fn sample_at(pcm: &[i16], pos: f64) -> f32 {
 /// at the sink's own rate, the rate already folded
 /// into how fast the stretch walks the input.
 fn pull(state: &mut PlayState, out: &mut [f32], source_per_frame: f64) {
+    // A stray sink rate rests at silence instead of
+    // walking the position to NaN or past the note.
+    let source_per_frame =
+        if source_per_frame.is_finite() { source_per_frame.clamp(0.0, 1_024.0) } else { 0.0 };
     if state.rate > 1.0 {
         pull_stretched(state, out, source_per_frame);
         return;
