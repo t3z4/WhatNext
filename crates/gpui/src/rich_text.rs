@@ -2491,7 +2491,11 @@ fn block_element(
             // and wrapped lines align under the item text.
             // A right-to-left item hangs its marker on the
             // right, its start side.
-            let gutter = if marker == "\u{2022}" { 12.0 } else { 12.0 + 8.0 * marker.len() as f32 };
+            let gutter = if marker == "\u{2022}" {
+                12.0
+            } else {
+                (12.0 + 8.0 * marker.len().min(64) as f32).min(16_384.0)
+            };
             let marker_div = div()
                 .w(px(gutter))
                 .flex_none()
