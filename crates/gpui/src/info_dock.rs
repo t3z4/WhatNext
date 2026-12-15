@@ -2479,7 +2479,7 @@ fn business_section<T: 'static>(
                         InfoAction::OpenBusinessLink(target),
                     );
                     spec.id_index = Some(link_index);
-                    link_index += 1;
+                    link_index = link_index.saturating_add(1);
                     sections.push(row(props, spec, cx, on_action));
                 }
                 None => sections.push(prose(theme, text).into_any_element()),

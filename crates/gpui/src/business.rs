@@ -5886,12 +5886,12 @@ fn other_profile_body<T: 'static>(
     if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
         body =
             body.child(link_line(theme, link_index, email, email_target(email), weak, on_action));
-        link_index += 1;
+        link_index = link_index.saturating_add(1);
     }
     for site in profile.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
         body =
             body.child(link_line(theme, link_index, site, website_target(site), weak, on_action));
-        link_index += 1;
+        link_index = link_index.saturating_add(1);
     }
     if let Some(address) = profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
         body = body.child(prose(theme, address.to_owned()));
