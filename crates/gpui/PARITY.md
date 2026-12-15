@@ -25643,3 +25643,11 @@ saturates through the relative day read instead
 of overflowing the day difference.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 checkpoint 67 repair lane
+
+The checkpoint review found the undo quarter turn
+read still overflowing on a stray restored
+rotation count; it now reads inside four turns.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

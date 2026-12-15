@@ -855,7 +855,7 @@ fn rotated_crop(crop: [f32; 4]) -> [f32; 4] {
 /// Quarter turns clockwise that take an image turned
 /// `from` to one turned `to`, both modulo 4.
 fn quarter_turns(from: u8, to: u8) -> u8 {
-    (to + 4 - from) % 4
+    (to % 4 + 4 - from % 4) % 4
 }
 
 /// The centre of a movable element; strokes are not moved
@@ -2983,6 +2983,8 @@ mod tests {
         assert_eq!(quarter_turns(0, 1), 1);
         assert_eq!(quarter_turns(1, 0), 3);
         assert_eq!(quarter_turns(3, 1), 2);
+        assert_eq!(quarter_turns(0, u8::MAX), 3);
+        assert_eq!(quarter_turns(u8::MAX, 0), 1);
     }
 
     /// A crop turns with the image: four quarter turns
