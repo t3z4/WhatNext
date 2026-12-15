@@ -192,7 +192,7 @@ fn demo_requested() -> bool {
 /// argument or a truthy-looking env value never paints demo
 /// data on the default live launch.
 fn demo_requested_from(args: impl Iterator<Item = String>, env: Option<&str>) -> bool {
-    args.into_iter().any(|arg| arg == "--demo") || env == Some("1")
+    args.any(|arg| arg == "--demo") || env == Some("1")
 }
 
 /// The account slot this binary owns, separate from the egui
@@ -763,7 +763,13 @@ mod tests {
 
     #[test]
     fn demo_is_exact_opt_in_only() {
-        let args = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>().into_iter();
+        let args = |items: &[&str]| {
+            items
+                .iter()
+                .map(|item| (*item).to_owned())
+                .collect::<Vec<_>>()
+                .into_iter()
+        };
         assert!(demo_requested_from(args(&["app", "--demo"]), None));
         assert!(demo_requested_from(args(&["app"]), Some("1")));
         assert!(!demo_requested_from(args(&["app"]), None));

@@ -25289,3 +25289,10 @@ previous standing value, never an invented number. The
 community member count fallback now saturates instead of
 truncating a stray roster length. Still UNVERIFIED: no
 build, test, clippy, check or capture ran by instruction.
+
+## Batch 10 checkpoint repair lane
+
+The second review found a redundant iterator conversion
+and an overlong test line in the demo decision; both now
+rest in the plain form. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction.
