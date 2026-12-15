@@ -6871,7 +6871,7 @@ impl BackendPort for DemoBackend {
             }
             None => {
                 let minted = format!("demo-label-{}", self.next_label_id);
-                self.next_label_id = self.next_label_id.wrapping_add(1);
+                self.next_label_id = self.next_label_id.saturating_add(1);
                 minted
             }
         };
@@ -7054,7 +7054,7 @@ impl BackendPort for DemoBackend {
             }
             None => {
                 let minted = format!("demo-quick-{}", self.business.next_quick_reply_id);
-                self.business.next_quick_reply_id = self.business.next_quick_reply_id.wrapping_add(1);
+                self.business.next_quick_reply_id = self.business.next_quick_reply_id.saturating_add(1);
                 self.business.quick_replies.push(QuickReply {
                     id: minted.clone(),
                     shortcut,
