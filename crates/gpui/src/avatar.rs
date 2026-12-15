@@ -299,6 +299,7 @@ fn paint_of(photo: AvatarPhoto<'_>) -> Paint<'_> {
 /// `paint_loading_disc` (its fill is the same tile tone).
 /// Native shows no skeleton here and neither does this.
 fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     div().size(px(size)).flex_none().rounded(px(kind.radius(size))).bg(theme.colors.bg_tile.gpui())
 }
 
@@ -641,6 +642,7 @@ pub fn community_composite_state(
 /// tint pair, the construction [`community_composite`]
 /// records.
 fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, AvatarKind::Community, seed);
     let (glyph_origin, glyph_size) = composite_glyph_geometry(side);
     div()
