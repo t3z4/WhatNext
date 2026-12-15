@@ -26181,3 +26181,13 @@ layout a NaN card and bubble width;
 both now rest finite beside the pane.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 checkpoint 67 repair lane
+
+The checkpoint review found the status
+clock and local day adds overflowing
+beside the saturated lifetime horizon,
+and the day difference raw; all now
+saturate on an extreme reading.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
