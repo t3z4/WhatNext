@@ -26805,3 +26805,12 @@ ceiling beside the guarded dialog;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 composer height lane
+
+Composer gap: a stray theme measure
+stood a non-finite field height
+beside the guarded composer pill;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
