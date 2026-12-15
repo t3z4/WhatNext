@@ -26042,3 +26042,12 @@ an extreme channel count cannot overflow
 the mono average.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 checkpoint 67 repair lane
+
+The checkpoint review found the popup
+group count still incremented raw beside
+its saturated total, and rich text cache
+accounting summed raw beside both.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

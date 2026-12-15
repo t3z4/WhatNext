@@ -298,21 +298,20 @@ const CACHE_CAP_BYTES: usize = 4 * 1024 * 1024;
 const CACHE_MAX_ENTRY_BYTES: usize = 256 * 1024;
 
 fn entry_bytes(body: &str, spans: &[MentionSpan], parsed: &Parsed) -> usize {
-    let segments: usize = parsed
-        .blocks
-        .iter()
-        .map(|block| {
-            block
-                .segments()
-                .iter()
-                .map(|segment| {
-                    segment.text.len() + segment.href.as_ref().map_or(0, String::len) + 64
-                })
-                .sum::<usize>()
-                + 64
-        })
-        .sum();
-    body.len() + spans.iter().map(|span| span.text.len() + 32).sum::<usize>() + segments
+    // Saturating throughout: cache accounting must read
+    // over budget, never wrap under it.
+    let segments: usize = parsed.blocks.iter().fold(0_usize, |total, block| {
+        let block_bytes = block.segments().iter().fold(0_usize, |sum, segment| {
+            sum.saturating_add(segment.text.len())
+                .saturating_add(segment.href.as_ref().map_or(0, String::len))
+                .saturating_add(64)
+        });
+        total.saturating_add(block_bytes).saturating_add(64)
+    });
+    let span_bytes = spans.iter().fold(0_usize, |sum, span| {
+        sum.saturating_add(span.text.len()).saturating_add(32)
+    });
+    body.len().saturating_add(span_bytes).saturating_add(segments)
 }
 
 pub(crate) fn parse_cached(body: &str, spans: &[MentionSpan]) -> Rc<Parsed> {
