@@ -699,9 +699,15 @@ fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8)
 
 /// One filled vector glyph in the pair's glyph tone: the
 /// silhouette and group marks are filled shapes in native,
-/// never outline icons.
+/// never outline icons. Every seat here centers the mark
+/// in a disc or tile, so it paints through
+/// [`icons::element_centered_ink`]: the ink center lands
+/// on the disc center, the egui `draw_centered_ink`
+/// split, instead of the design grid alone reading the
+/// Communities, person and group marks high. Layout
+/// icons elsewhere keep grid placement.
 fn glyph(icon: Icon, size: f32, pair: AvatarPair) -> AnyElement {
-    icons::element(icon, size, pair.glyph, true)
+    icons::element_centered_ink(icon, size, pair.glyph, true)
 }
 
 /// The tint pair a kind paints in: identity hues for person,

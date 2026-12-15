@@ -23948,12 +23948,20 @@ pins the disc marks against the assets: Communities
 ink center at (12, 11.5), person at (12, 11.9),
 group at (12, 11.9125), and channel and Meta AI
 already centered at (12, 12), plus real ink inside
-the grid for every icon in both states. This lane is
-facade only by scope, so no surface moves yet: the
-avatar disc call site migration onto
-`element_centered_ink` is still owed, and no visual
-change is claimed. No new UI wording, so the i18n
-pins stand. Still UNVERIFIED: this lane ran no
+the grid for every icon in both states. The avatar
+disc call site is migrated: `glyph` in `avatar.rs`,
+the one seat behind the person, group, channel,
+community and own-account default marks and both
+community composite forms, now paints through
+`element_centered_ink`, so those marks shift down by
+their measured ink offset (half a grid unit for
+Communities, about a tenth for person and group,
+none for channel). The Meta AI flower stays on
+`element_meta_ai`, whose ink already centers and
+whose gradient painter is separate, the initial
+letter stays text, and layout icons elsewhere keep
+`element` and grid placement. No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: this lane ran no
 build, test, clippy, check or capture by instruction,
 so the new test, the disc marks against a same
 framing native capture in light and dark, a real GPU
