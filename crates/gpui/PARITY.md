@@ -25564,3 +25564,11 @@ saturates at the last row instead of overflowing the
 index arithmetic.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 final repair lane
+
+The final review found the combobox highlight move
+still overflowing on a huge standing highlight; it
+now saturates at the last match like the other steps.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
