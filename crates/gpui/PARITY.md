@@ -27664,3 +27664,9 @@ clippy, check or capture ran.
 Huge finite or stray day search bounds measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 30 shifted mention span lane
+
+Huge finite or stray shifted mention span measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

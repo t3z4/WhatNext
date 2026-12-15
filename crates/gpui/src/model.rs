@@ -613,7 +613,10 @@ impl MentionSpan {
     /// prefixed to the body it stands in.
     #[must_use]
     pub fn shifted(&self, offset: usize) -> Self {
-        Self { text: self.text.clone(), range: self.range.start + offset..self.range.end + offset }
+        Self {
+            text: self.text.clone(),
+            range: self.range.start.saturating_add(offset)..self.range.end.saturating_add(offset),
+        }
     }
 }
 
