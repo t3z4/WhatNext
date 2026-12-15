@@ -23174,3 +23174,40 @@ Still UNVERIFIED: this seam against a live
 account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked;
 this lane claims no 1:1 surface.
+
+## Starred and page reads while logged out
+
+The starred read and the whole-archive page read
+now stand down behind the log-out latch. Before,
+a starred read between log-out and the relink
+answered the ended account's archive rows, minted
+chat and message ids into the roster the reset
+cleared and filed star targets the next session
+never earned; a page read in the same window
+filed the ended account's archive rows back,
+latched the chat paged to its start and wrote a
+restored echo's settled rung to the archive. The
+page read also polls first now, the explicit
+actions' rule, so a queued LoggedOut settles
+before the read is judged. Before the first
+Connected both reads still run whole over the
+archive seed, the restart rule; only the latch
+stands them down, and after the relink they read
+whole again. The audit beside them found no
+change to make: the star write already polls and
+refuses while logged out, and the channel page
+funnel already returns behind the latch, each
+with its own standing test. One test failed on
+the base at the starred hit assert and now locks
+the family, the relink legs included. Lane gate
+once on the Upstash box `discrete-mastiff-38744`
+(folk-upstash-46) at `d1e62412`: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0,
+and `cargo test -p gpui-app --lib logged_out` 16
+passed and 0 failed, the new test among them,
+with the four adjacent starred and page tests
+passing beside it. Still UNVERIFIED: this seam
+against a live account, a real GPU window, and
+Windows and macOS. The parity map items stand
+unchecked; this lane claims no 1:1 surface.

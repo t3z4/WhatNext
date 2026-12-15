@@ -14277,6 +14277,21 @@ impl BackendPort for LiveBackend {
     }
 
     fn page_chat_fully(&mut self, chat_id: ChatId) -> bool {
+        self.poll();
+        // Between log-out and the relink the page
+        // read is a no-op, the ensure funnels' rule:
+        // filing the ended account's archive rows
+        // would refill the roster the reset cleared,
+        // latch the chat paged to its start for the
+        // next session and write a restored echo's
+        // settled rung back to the archive, all for
+        // a jump no surface can still hold. Before
+        // the first Connected the archive seed's
+        // chats still page whole, the restart rule;
+        // only the latch stands the read down.
+        if self.logged_out {
+            return false;
+        }
         let Ok(jid) = self.chat_jid(chat_id) else {
             return false;
         };
@@ -16059,6 +16074,19 @@ impl BackendPort for LiveBackend {
     }
 
     fn starred_messages(&self) -> Vec<SearchHit> {
+        // Between log-out and the relink the starred
+        // read answers empty, the page read's rule:
+        // the archive rows name the ended account,
+        // and reading them would mint chat and
+        // message ids into the roster the reset
+        // cleared and file star targets the next
+        // session never earned. Before the first
+        // Connected the archive stars still read
+        // whole, the restart rule; only the latch
+        // stands the read down.
+        if self.logged_out {
+            return Vec::new();
+        }
         let unstarred: HashSet<MessageId> = self
             .archive_unstarred
             .lock()
@@ -36298,6 +36326,97 @@ mod tests {
                 if message_id == "star1"
         ));
         assert!(live.starred_messages().is_empty());
+    }
+
+    #[test]
+    fn starred_and_page_reads_while_logged_out_file_nothing_and_relink_reads() {
+        let (live, _cmd_rx, chat_id) = seeded();
+        let starred_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let page_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let delivery_writes = Arc::new(Mutex::new(Vec::new()));
+        let starred_sink = starred_calls.clone();
+        let page_sink = page_calls.clone();
+        let delivery_sink = delivery_writes.clone();
+        let access = ArchiveAccess {
+            starred: Arc::new(move || {
+                starred_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(vec![(
+                    LiveMessage::text(
+                        "star1",
+                        DM,
+                        Some("Sarah Miller".to_owned()),
+                        "kept forever",
+                        1_700_000_300,
+                        false,
+                    ),
+                    8,
+                )])
+            }),
+            page: Arc::new(move |_chat_jid, _before_ts, _before_id, _limit| {
+                page_sink.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let mut echo =
+                    LiveMessage::text("echo1", DM, None, "never confirmed", 1_700_000_100, true);
+                echo.delivery = Some(DeliveryState::Sending);
+                Ok(vec![(echo, 0)])
+            }),
+            save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+                delivery_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    delivery,
+                ));
+            }),
+            ..archive_access()
+        };
+        let mut live = live.with_archive(access);
+        assert_eq!(live.starred_messages().len(), 1, "the connected starred read stands");
+        // Behind the latch, with the roster still
+        // standing, neither archive read runs: the
+        // starred read answers no ended account hit,
+        // mints no id and files no star target, and
+        // the page read files no row, latches no
+        // exhaustion and writes no settled rung back
+        // to the archive.
+        live.logged_out = true;
+        assert!(live.starred_messages().is_empty(), "no starred hit behind the latch");
+        assert!(!live.page_chat_fully(chat_id), "no page files behind the latch");
+        assert_eq!(starred_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(page_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1, "only the cached row stands");
+        assert!(!live.archive_paged_to_start.contains(DM));
+        assert!(delivery_writes.lock().unwrap().is_empty());
+        // Behind a real log-out reset the same reads
+        // stay empty and mint nothing into the clean
+        // roster the next session seeds from.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        assert!(live.starred_messages().is_empty(), "no starred hit behind the reset");
+        assert!(!live.page_chat_fully(chat_id), "no page files behind the reset");
+        assert_eq!(starred_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(page_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(live.archive_star_targets.lock().unwrap().is_empty());
+        assert!(live.ids().chats.is_empty(), "no chat id mints behind the reset");
+        assert!(live.ids().messages.is_empty(), "no message id mints behind the reset");
+        assert!(delivery_writes.lock().unwrap().is_empty());
+        // After the relink both reads run whole
+        // again, exactly as if the strays never
+        // landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        live.drain_events();
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        assert_eq!(live.starred_messages().len(), 1, "the relinked starred read stands");
+        assert!(live.page_chat_fully(chat_id), "the relinked page files in");
+        assert_eq!(
+            *delivery_writes.lock().unwrap(),
+            vec![(DM.to_owned(), "echo1".to_owned(), DeliveryState::Failed)],
+            "the restored echo writes its settled rung back once, after the relink"
+        );
     }
 
     #[test]
