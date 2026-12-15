@@ -1915,7 +1915,16 @@ fn brand_bytes(dark: bool) -> &'static [u8] {
 /// a drawn stand-in; a sniff failure keeps the empty seat
 /// rather than improvising a glyph, the egui decode-failure
 /// rule.
+fn brand_mark_size(size: f32) -> f32 {
+    if size.is_finite() {
+        size.max(0.0)
+    } else {
+        0.0
+    }
+}
+
 fn brand_mark(dark: bool, size: f32) -> AnyElement {
+    let size = brand_mark_size(size);
     match crate::avatar::photo_source(brand_bytes(dark)) {
         Some(source) => img(source)
             .w(px(size))
@@ -5948,5 +5957,17 @@ mod tests {
         // the struct without a mapping row fails here
         // instead of standing outside the guard.
         assert_eq!(checked, 134, "catalog field mapping rows");
+    }
+}
+
+#[cfg(test)]
+mod batch12_brand_mark_tests {
+    use super::*;
+
+    #[test]
+    fn stray_mark_size_rests_empty() {
+        assert_eq!(brand_mark_size(f32::NAN), 0.0);
+        assert_eq!(brand_mark_size(-4.0), 0.0);
+        assert_eq!(brand_mark_size(32.0), 32.0);
     }
 }

@@ -25541,3 +25541,10 @@ stacks the guest notice, the safe shape, instead of
 painting it over the row beside it.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 connect brand mark lane
+
+Connect gap: a stray non-finite brand mark size now
+rests empty instead of painting NaN geometry.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
