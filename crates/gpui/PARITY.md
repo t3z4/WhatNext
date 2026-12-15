@@ -27772,3 +27772,9 @@ clippy, check or capture ran.
 Huge finite or stray composer chooser highlight wrap measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 31 menu typeahead scan offset lane
+
+Huge finite or stray menu typeahead scan offset measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
