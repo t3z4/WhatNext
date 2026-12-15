@@ -332,7 +332,9 @@ impl ToTarget {
 
     fn push(&mut self, interleaved: &[i16], out: &mut Vec<i16>) {
         for frame in interleaved.chunks_exact(self.channels) {
-            let sum: i32 = frame.iter().map(|s| i32::from(*s)).sum();
+            // Wide sum: a device may report a channel
+            // count whose full-scale frame overflows i32.
+            let sum: i64 = frame.iter().map(|s| i64::from(*s)).sum();
             self.buf.push(sum as f32 / self.channels as f32);
         }
         while self.pos + 1.0 < self.buf.len() as f64 {
