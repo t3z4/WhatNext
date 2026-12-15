@@ -7488,6 +7488,16 @@ impl LiveBackend {
                     reason,
                 });
             }
+            // Stray call reports behind the `LoggedOut`
+            // name the ended account: filing them would
+            // resurrect its call history over the reset
+            // and mint call and chat ids the relink
+            // sequence would skip, and announcing them
+            // would paint its missed notice under the
+            // next account, so both drop whole, the
+            // stray offer rule above.
+            WireEvent::CallMissed { .. } | WireEvent::CallEndedElsewhere { .. }
+                if self.logged_out => {}
             WireEvent::CallMissed { call_id, chat_jid, at } => {
                 // The missed signal carries no media kind; the
                 // backend contract records these as voice calls,
@@ -7589,6 +7599,15 @@ impl LiveBackend {
             WireEvent::CallVideoAu { sender, data, keyframe, orientation } => {
                 self.queue_call_au(sender, data, keyframe, orientation);
             }
+            // Stray call link answers behind the
+            // `LoggedOut` settle a create or preview
+            // the ended account asked for: announcing
+            // either would hand its link, or a creator
+            // resolved against the reset roster, to
+            // the next account's sheet, so both drop
+            // whole.
+            WireEvent::CallLinkCreated { .. } | WireEvent::CallLinkPreview { .. }
+                if self.logged_out => {}
             WireEvent::CallLinkCreated { url, video } => {
                 self.pending.push(PortEvent::CallLinkCreated { url, video });
             }
@@ -8402,6 +8421,20 @@ impl LiveBackend {
             | WireEvent::UsernameLookupFailed { message, .. } => {
                 self.pending.push(PortEvent::ContactLookupFailed(message));
             }
+            // Stray media answers behind the
+            // `LoggedOut` name the ended account's
+            // downloads and voice fetches: announcing
+            // them would mint message and status ids
+            // over the reset, hand its saved paths
+            // and voice bytes to the next account's
+            // player, and paint its failures as this
+            // session's error, so all four drop
+            // whole, status routing included.
+            WireEvent::MediaSaved { .. }
+            | WireEvent::VoiceBytes { .. }
+            | WireEvent::VoiceFetchFailed { .. }
+            | WireEvent::MediaDownloadFailed { .. }
+                if self.logged_out => {}
             WireEvent::MediaSaved { chat_jid, message_id, path } => {
                 // A save addressed to the broadcast names
                 // a status, never a chat message: the
@@ -25124,6 +25157,128 @@ mod tests {
             "the relinked reports announce whole"
         );
         assert!(live.link_previews_synced_once, "the relinked completion latches");
+    }
+
+    #[test]
+    fn stray_call_and_media_answers_after_log_out_file_nothing_and_relink_settles() {
+        let (mut live, _cmd_rx, _chat_id) = seeded();
+        // Every call report, call link answer and
+        // media answer the ended account could still
+        // land late, the status routed save and
+        // failure included.
+        let answers = || {
+            vec![
+                WireEvent::CallMissed {
+                    call_id: "call-missed".to_owned(),
+                    chat_jid: DM.to_owned(),
+                    at: 1_700_000_900,
+                },
+                WireEvent::CallEndedElsewhere {
+                    call_id: "call-elsewhere".to_owned(),
+                    chat_jid: DM.to_owned(),
+                    answered: true,
+                    at: 1_700_000_960,
+                },
+                WireEvent::CallLinkCreated {
+                    url: "https://call.whatsapp.com/video/abc".to_owned(),
+                    video: true,
+                },
+                WireEvent::CallLinkPreview {
+                    url: "https://call.whatsapp.com/video/abc".to_owned(),
+                    creator_jid: DM.to_owned(),
+                    video: true,
+                    waiting_room: true,
+                },
+                WireEvent::MediaSaved {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    path: "/tmp/notes.pdf".to_owned(),
+                },
+                WireEvent::MediaSaved {
+                    chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                    message_id: "st1".to_owned(),
+                    path: "/tmp/status.jpg".to_owned(),
+                },
+                WireEvent::VoiceBytes {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    bytes: vec![1, 2, 3],
+                },
+                WireEvent::VoiceFetchFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "gone".to_owned(),
+                },
+                WireEvent::MediaDownloadFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "gone".to_owned(),
+                },
+                WireEvent::MediaDownloadFailed {
+                    chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                    message_id: "st1".to_owned(),
+                    message: "expired".to_owned(),
+                },
+            ]
+        };
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        for event in answers() {
+            live.apply_wire_event(event);
+        }
+        assert!(live.drain_events().is_empty(), "stray answers announce nothing");
+        assert!(live.calls().is_empty(), "stray call reports file no history");
+        assert_eq!(live.missed_call_count(), 0, "stray reports count no missed call");
+        assert!(live.call_peers.is_empty(), "stray call reports file no peer");
+        assert!(live.message_meta.is_empty(), "stray media answers file no meta");
+        assert!(live.last_error.is_none(), "stray failures paint no error");
+        assert!(live.ids().chats.is_empty(), "stray answers intern no chat");
+        assert!(live.ids().messages.is_empty(), "stray answers intern no message");
+        assert!(live.ids().statuses.is_empty(), "stray answers intern no status");
+        assert!(live.ids().calls.is_empty(), "stray answers intern no call");
+        // The relink settles the very same answers
+        // whole, exactly as if the strays never
+        // landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        live.drain_events();
+        for event in answers() {
+            live.apply_wire_event(event);
+        }
+        let events = live.drain_events();
+        for announced in [
+            "missed",
+            "elsewhere",
+            "link created",
+            "link preview",
+            "media saved",
+            "status saved",
+            "voice bytes",
+            "voice failed",
+            "download failed",
+            "status download failed",
+        ] {
+            let present = events.iter().any(|event| match announced {
+                "missed" => matches!(event, PortEvent::CallMissed { .. }),
+                "elsewhere" => matches!(event, PortEvent::CallEndedElsewhere { .. }),
+                "link created" => matches!(event, PortEvent::CallLinkCreated { .. }),
+                "link preview" => matches!(event, PortEvent::CallLinkPreview(_)),
+                "media saved" => matches!(event, PortEvent::MediaSaved { .. }),
+                "status saved" => matches!(event, PortEvent::StatusMediaSaved { .. }),
+                "voice bytes" => matches!(event, PortEvent::VoiceBytes { .. }),
+                "voice failed" => matches!(event, PortEvent::VoiceFetchFailed { .. }),
+                "download failed" => matches!(event, PortEvent::MediaDownloadFailed { .. }),
+                _ => matches!(event, PortEvent::StatusMediaDownloadFailed { .. }),
+            });
+            assert!(present, "the relinked {announced} answer announces");
+        }
+        assert_eq!(live.calls().len(), 2, "the relinked reports file their history");
+        assert_eq!(live.missed_call_count(), 1, "the relinked missed call counts");
     }
 
     #[test]
