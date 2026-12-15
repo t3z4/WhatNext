@@ -73,7 +73,10 @@
 //! alone, never an empty list that reads as a fetch that
 //! answered with nothing. The directory
 //! entry row under the followed list is the same native
-//! door the Updates surface carries; the egui panel's
+//! door the Updates surface carries, and while the
+//! directory stands unavailable its caption carries the
+//! unavailable words instead of promising a browse that
+//! cannot happen; the egui panel's
 //! rows-only shape is otherwise kept. New directory and
 //! report wording is marked UNVERIFIED against a native
 //! frame in both locales.
@@ -534,6 +537,23 @@ pub const fn directory_footer_state(
         LoadState::Failed(_) if entries > 0 => DirectoryFooter::Retry,
         LoadState::Ready if has_more => DirectoryFooter::LoadMore,
         _ => DirectoryFooter::None,
+    }
+}
+
+/// The caption key the Find channels door under the
+/// followed rows carries for one directory load state.
+/// While no directory fetch exists the door must not
+/// promise browsing it cannot deliver, so it carries
+/// the same unavailable words the directory page itself
+/// paints; the browse caption stands only once a fetch
+/// can actually answer, whatever state that fetch is
+/// in. The door still opens either way, so the notice
+/// and its close stay reachable in one tap.
+#[must_use]
+pub const fn directory_door_caption_key(load: &LoadState) -> &'static str {
+    match load {
+        LoadState::Unavailable => "channels.find_unavailable",
+        _ => "channels.find_caption",
     }
 }
 
@@ -2759,7 +2779,14 @@ fn nav_row_seated<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let ink = if danger { colors.danger } else { colors.text_primary };
-    let node = a11y::button(title.clone());
+    // The painted subtitle is part of what the row says,
+    // so it rides the button label too: the Find channels
+    // door announces its unavailable caption instead of
+    // reading as a plain browse door to assistive tech.
+    let node = a11y::button(match &subtitle {
+        Some(subtitle) => format!("{title}, {subtitle}"),
+        None => title.clone(),
+    });
     let row = div()
         .id(id)
         .min_h(px(ROW_MIN_H))
@@ -3451,7 +3478,7 @@ fn followed_body<T: 'static>(
         "channels-find-door",
         Icon::Search,
         s("channels.find", locale).to_owned(),
-        Some(s("channels.find_caption", locale).to_owned()),
+        Some(s(directory_door_caption_key(props.directory_load), locale).to_owned()),
         false,
         true,
         ChannelsAction::OpenPage(ChannelsPage::Directory),
@@ -6448,6 +6475,22 @@ mod tests {
         for locale in [Locale::En, Locale::Id] {
             assert_ne!(s("channels.find_unavailable", locale), "channels.find_unavailable");
             assert_ne!(s("channels.find_unavailable", locale), s("channels.find_empty", locale));
+        }
+        // The door under the followed rows promises no
+        // browse while no fetch exists: its caption is the
+        // unavailable words, and the browse caption returns
+        // only for states a real fetch can stand in.
+        assert_eq!(
+            directory_door_caption_key(&LoadState::Unavailable),
+            "channels.find_unavailable"
+        );
+        for load in [
+            LoadState::Loading,
+            LoadState::Ready,
+            LoadState::Failed(None),
+            LoadState::PartialFailed(None),
+        ] {
+            assert_eq!(directory_door_caption_key(&load), "channels.find_caption");
         }
     }
 
