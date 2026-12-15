@@ -4170,11 +4170,25 @@ fn reaction_pill<T: 'static>(
     node.apply(pill)
 }
 
+/// The select hint under a poll question, the
+/// conversation poll's words: one pick or many, by the
+/// poll's own standing.
+fn poll_select_hint_key(multiple: bool) -> &'static str {
+    if multiple { "poll.select_multiple" } else { "poll.select_one" }
+}
+
 /// The poll block inside a post bubble: the question,
-/// then one tappable option row per choice with its share
-/// bar once a vote stands, the native poll anatomy.
+/// the select hint under it, then one tappable option
+/// row per choice with its share bar once a vote
+/// stands, the native poll anatomy the conversation
+/// poll already carries. The option mark is the
+/// bordered box with a check while picked, never a
+/// glyph that names no selection, and the a11y node
+/// follows the poll: checkbox where more than one
+/// option may stand, radio where only one may.
 fn poll_block<T: 'static>(
     theme: Theme,
+    locale: Locale,
     post: &Post,
     poll: &Poll,
     cx: &mut Context<T>,
@@ -4183,20 +4197,32 @@ fn poll_block<T: 'static>(
     let colors = theme.colors;
     let mut block = div().flex().flex_col().gap(px(theme.spacing.s2)).child(
         div()
-            .text_size(px(theme.type_scale.body))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(colors.text_primary.gpui())
-            .child(poll.question.clone()),
+            .flex()
+            .flex_col()
+            .gap(px(theme.spacing.half))
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.body))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(colors.text_primary.gpui())
+                    .child(poll.question.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(s(poll_select_hint_key(poll.multiple), locale).to_owned()),
+            ),
     );
     let voted = poll.voted();
     for (index, option) in poll.options.iter().enumerate() {
         let percent = poll.percent(index);
-        let node = a11y::radio(
-            format!("{}, {}%", option.label, percent),
-            option.selected,
-            index + 1,
-            poll.options.len(),
-        );
+        let label = format!("{}, {}%", option.label, percent);
+        let node = if poll.multiple {
+            a11y::checkbox(label, a11y::TriState::from_bool(option.selected))
+        } else {
+            a11y::radio(label, option.selected, index + 1, poll.options.len())
+        };
         let post_id = post.id.clone();
         let row = div()
             .id(("channels-poll-option", index))
@@ -4216,12 +4242,25 @@ fn poll_block<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s2))
-                    .child(icons::element(
-                        if option.selected { Icon::CheckCircle } else { Icon::Blocks },
-                        icons::SIZE_ROW,
-                        if option.selected { colors.accent } else { colors.text_faint },
-                        option.selected,
-                    ))
+                    .child(
+                        div()
+                            .size(px(18.0))
+                            .flex_none()
+                            .rounded(px(4.0))
+                            .border_1()
+                            .border_color(colors.text_secondary.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(option.selected, |mark| {
+                                mark.child(icons::element(
+                                    Icon::Check,
+                                    icons::SIZE_BADGE,
+                                    colors.accent,
+                                    true,
+                                ))
+                            }),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -4380,7 +4419,7 @@ fn post_row<T: 'static>(
         );
     }
     if let Some(poll) = &post.poll {
-        bubble = bubble.child(poll_block(theme, post, poll, cx, on_action));
+        bubble = bubble.child(poll_block(theme, props.locale, post, poll, cx, on_action));
     }
     if !post.body.trim().is_empty() {
         bubble = bubble.child(
@@ -6084,6 +6123,31 @@ mod tests {
         };
         assert_eq!(maxed.percent(0), 50);
         assert_eq!(maxed.percent(1), 50);
+    }
+
+    #[test]
+    fn poll_block_keeps_the_native_select_anatomy() {
+        // The hint names the poll's own rule, one pick
+        // or many, in the conversation poll's words.
+        assert_eq!(poll_select_hint_key(false), "poll.select_one");
+        assert_eq!(poll_select_hint_key(true), "poll.select_multiple");
+        assert_eq!(s(poll_select_hint_key(false), Locale::En), "Select one");
+        assert_eq!(s(poll_select_hint_key(true), Locale::Id), "Pilih satu atau lebih");
+        // The option mark is the bordered box with a
+        // check while picked, and the a11y node follows
+        // the multiple standing, never a glyph that
+        // names no selection and never a radio group
+        // over a many-pick poll.
+        let source = include_str!(concat!("channels", ".rs"));
+        let block = source
+            .split("fn poll_block<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn post_media<").next())
+            .expect("the poll block stands in this file");
+        assert!(!block.contains("Icon::Blocks"), "no extension glyph marks an option");
+        assert!(block.contains("Icon::Check"), "the picked box carries its check");
+        assert!(block.contains("a11y::checkbox"), "a many-pick poll announces checkboxes");
+        assert!(block.contains("a11y::radio"), "a one-pick poll announces radios");
     }
 
     #[test]
