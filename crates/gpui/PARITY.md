@@ -27568,3 +27568,9 @@ clippy, check or capture ran.
 Huge finite or stray message info scroll height measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 29 message info card width lane
+
+Huge finite or stray message info card width measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
