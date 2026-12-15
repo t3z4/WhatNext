@@ -82,14 +82,17 @@ impl Color {
     /// An opaque token color.
     #[must_use]
     pub const fn opaque(hex: u32) -> Self {
-        Self { hex, alpha: 255 }
+        // Mask to the RRGGBB token: stray high bits from
+        // a custom theme value must never leak into the
+        // paint value or the channel math.
+        Self { hex: hex & 0x00ff_ffff, alpha: 255 }
     }
 
     /// A token color at an explicit alpha (scrims, shadows,
     /// selection washes).
     #[must_use]
     pub const fn with_alpha(hex: u32, alpha: u8) -> Self {
-        Self { hex, alpha }
+        Self { hex: hex & 0x00ff_ffff, alpha }
     }
 
     /// The GPUI paint value (`rgba` takes `0xRRGGBBAA`).

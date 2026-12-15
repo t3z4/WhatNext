@@ -24846,3 +24846,14 @@ invite and storage lanes found one formatting seam
 in the new storage test and wrapped it to the
 crate measure. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction.
+
+## Batch 7 custom theme lane
+
+Theme token colors now mask to the RRGGBB token
+at construction, so stray high bits in a custom
+theme value cannot leak into the paint value or
+the channel math. Still UNVERIFIED: no build,
+test, clippy, check or capture ran by instruction,
+and the light tokens stand unmeasured against a
+native frame, so the parity map theme item stays
+unchecked.
