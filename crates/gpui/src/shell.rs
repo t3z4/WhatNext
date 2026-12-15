@@ -32460,8 +32460,14 @@ impl Shell {
             |_bounds, _window, _cx| {},
             move |bounds, _state, window, _cx| {
                 let origin = bounds.origin;
-                let width = f32::from(bounds.size.width);
-                let height = f32::from(bounds.size.height);
+                let width = {
+                    let value = f32::from(bounds.size.width);
+                    if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 }
+                };
+                let height = {
+                    let value = f32::from(bounds.size.height);
+                    if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 }
+                };
                 let budget_y = origin.y + px(height - (16.7 / 50.0) * height);
                 let mut budget = PathBuilder::stroke(px(1.0));
                 budget.move_to(point(origin.x, budget_y));
