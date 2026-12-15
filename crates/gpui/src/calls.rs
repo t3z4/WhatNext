@@ -2965,8 +2965,9 @@ fn search_field<T: 'static>(
 
 /// Section header: semibold label, optional See all pill
 /// at the right edge. The label ellipsizes into the width
-/// the pill leaves, so a long locale label never pushes
-/// the pill out of the panel.
+/// the pill and the gap beside it leave, so a long locale
+/// label never pushes the pill out of the panel or runs
+/// into it.
 fn section_header<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2982,6 +2983,7 @@ fn section_header<T: 'static>(
         .flex()
         .items_center()
         .justify_between()
+        .gap(px(theme.spacing.s3))
         .child(
             div()
                 .flex_1()
@@ -3747,7 +3749,9 @@ fn favorite_name(contact: &Contact, locale: Locale) -> String {
 /// at the trailing edge. The row body opens the chat; the
 /// discs start real calls. The name ellipsizes into the
 /// width the two discs leave instead of pushing them
-/// out of the row.
+/// out of the row. The avatar reads the raw roster name,
+/// so a blank one paints the silhouette while the label
+/// and accessibility name read the no-caller-ID wording.
 #[allow(clippy::too_many_arguments)]
 fn favorite_row<T: 'static>(
     theme: Theme,
@@ -3773,7 +3777,7 @@ fn favorite_row<T: 'static>(
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(avatar_kind(
             theme,
-            &name,
+            &contact.name,
             contact_avatar_kind(contact),
             contact.avatar.as_ref(),
             49.0,
@@ -3925,7 +3929,7 @@ fn history_row<T: 'static>(
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(avatar_kind(
             theme,
-            &name,
+            history_avatar_name(contact, entry),
             history_avatar_kind(entry, contact),
             contact.and_then(|c| c.avatar.as_ref()),
             49.0,
@@ -4021,6 +4025,22 @@ fn history_name(contact: Option<&Contact>, entry: Option<&HistoryEntry>, locale:
     match entry {
         Some(entry) => entry.display_name(locale).to_owned(),
         None => s("call.unknown_caller", locale).to_owned(),
+    }
+}
+
+/// The raw name a history row's avatar reads: the same
+/// seat order [`history_name`] paints by, minus the
+/// no-caller-ID wording, so a peer with no real name
+/// paints the silhouette instead of that wording's
+/// initial. The label and accessibility name still read
+/// [`history_name`].
+fn history_avatar_name<'a>(contact: Option<&'a Contact>, entry: &'a HistoryEntry) -> &'a str {
+    if let Some(contact) = contact.filter(|c| !c.name.trim().is_empty()) {
+        return &contact.name;
+    }
+    match entry.peer_name.as_deref() {
+        Some(name) if !name.trim().is_empty() => name,
+        _ => "",
     }
 }
 
@@ -4121,6 +4141,9 @@ fn empty_state<T: 'static>(
 }
 
 /// One empty-state action tile: glyph disc over its label.
+/// The label wraps to the tile width and centres every
+/// line instead of truncating, so a long locale label
+/// reads whole.
 #[allow(clippy::too_many_arguments)]
 fn action_tile<T: 'static>(
     props: &CallsProps<'_>,
@@ -4156,10 +4179,9 @@ fn action_tile<T: 'static>(
         .child(
             div()
                 .max_w_full()
-                .overflow_hidden()
-                .truncate()
                 .text_center()
                 .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
                 .child(label.to_owned()),
@@ -7407,10 +7429,22 @@ mod tests {
         let favorite = slice("fn favorite_row<", "fn call_disc_button<");
         assert!(favorite.contains(".flex_1()\n                .min_w(px(0.0))"));
         assert!(favorite.contains("favorite_name(contact, locale)"));
+        assert!(
+            favorite.contains("&contact.name,\n            contact_avatar_kind(contact)"),
+            "the favorite avatar reads the raw roster name, blank paints the silhouette"
+        );
         let history = slice("fn history_row<", "fn history_name(");
         assert!(history.matches(".min_w(px(0.0))").count() >= 6, "every seat shrinks");
         assert!(history.contains("colors.danger.gpui()"), "the missed label stays red");
         assert!(history.contains("entry.direction_icon()"), "the direction glyph stands");
+        assert!(
+            history.contains("history_avatar_name(contact, entry)"),
+            "the history avatar reads the raw peer name, never the no-caller-ID wording"
+        );
+        let tile = slice("fn action_tile<", "fn no_match_state(");
+        assert!(tile.contains(".max_w_full()"), "the tile label wraps to the tile");
+        assert!(tile.contains(".text_center()"), "every wrapped tile line centres");
+        assert!(!tile.contains(".truncate()"), "the tile label never truncates");
         let empty = slice("fn empty_state<", "fn action_tile<");
         assert_eq!(empty.matches(".max_w_full()").count(), 2);
         assert_eq!(empty.matches(".text_center()").count(), 2);
@@ -7418,6 +7452,10 @@ mod tests {
         assert_eq!(no_match.matches(".text_center()").count(), 2);
         let header = slice("fn section_header<", "fn filter_chip<");
         assert!(header.contains(".min_w(px(0.0))"), "the section label ellipsizes");
+        assert!(
+            header.contains(".gap(px(theme.spacing.s3))"),
+            "the section label keeps its gap from the See all pill"
+        );
     }
 
     #[test]
@@ -7434,5 +7472,22 @@ mod tests {
         assert_eq!(history_name(Some(&contact("sofia", "")), Some(&e), Locale::En), "No caller ID");
         // No contact and no entry keeps the same wording.
         assert_eq!(history_name(None, None, Locale::En), "No caller ID");
+    }
+
+    #[test]
+    fn history_avatar_name_stays_blank_without_a_real_peer_name() {
+        let mut e = entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45);
+        // A real roster name wins, then the entry name.
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "Sofia")), &e), "Sofia");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "  ")), &e), "Peer sofia");
+        assert_eq!(history_avatar_name(None, &e), "Peer sofia");
+        // No real name anywhere: blank, so the avatar
+        // paints the silhouette while the row label reads
+        // the no-caller-ID wording.
+        e.peer_name = Some(" \t".to_owned());
+        assert_eq!(history_avatar_name(None, &e), "");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "")), &e), "");
+        e.peer_name = None;
+        assert_eq!(history_avatar_name(None, &e), "");
     }
 }
