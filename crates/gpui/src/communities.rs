@@ -229,9 +229,11 @@ pub const EN: &[(&str, &str)] = &[
     ("community.link_group", "Link a group"),
     ("community.linking", "Linking group"),
     ("community.manage_groups", "Manage groups"),
+    ("community.members_count_one", "1 member"),
     ("community.name_label", "Community name"),
     ("community.name_required", "Give the community a name first."),
     ("community.new_subgroup", "New subgroup name"),
+    ("community.no_groups", "No groups in this community yet."),
     (
         "community.no_link_candidates",
         "No groups available to link. Groups you admin that have no community appear here.",
@@ -245,6 +247,7 @@ pub const EN: &[(&str, &str)] = &[
     ("community.show_less", "Show less"),
     ("community.shown_in_chat_list", "Shown together in the chat list"),
     ("community.subtitle", "Community \u{b7} {count} groups"),
+    ("community.subtitle_one", "Community \u{b7} 1 group"),
     ("community.unlink_confirm", "Unlink"),
     (
         "community.unlink_failed",
@@ -309,9 +312,11 @@ pub const ID: &[(&str, &str)] = &[
     ("community.link_group", "Tautkan grup"),
     ("community.linking", "Menautkan grup"),
     ("community.manage_groups", "Kelola grup"),
+    ("community.members_count_one", "1 anggota"),
     ("community.name_label", "Nama komunitas"),
     ("community.name_required", "Beri nama komunitas terlebih dahulu."),
     ("community.new_subgroup", "Nama subgrup baru"),
+    ("community.no_groups", "Belum ada grup di komunitas ini."),
     (
         "community.no_link_candidates",
         "Tidak ada grup yang tersedia untuk ditautkan. Grup yang Anda kelola sebagai admin dan tidak memiliki komunitas akan muncul di sini.",
@@ -331,6 +336,7 @@ pub const ID: &[(&str, &str)] = &[
         "Ditampilkan bersama di daftar chat",
     ),
     ("community.subtitle", "Komunitas \u{b7} {count} grup"),
+    ("community.subtitle_one", "Komunitas \u{b7} 1 grup"),
     ("community.unlink_confirm", "Putuskan tautan"),
     (
         "community.unlink_failed",
@@ -561,6 +567,9 @@ impl Community {
     /// The header subtitle, "Community, N groups".
     #[must_use]
     pub fn subtitle(&self, locale: Locale) -> String {
+        if self.total_groups() == 1 {
+            return s("community.subtitle_one", locale).to_owned();
+        }
         sf("community.subtitle", locale, "count", &self.total_groups().to_string())
     }
 }
@@ -745,12 +754,34 @@ fn group_kebab_id(id: (&'static str, usize)) -> (&'static str, usize) {
 }
 
 /// The joinable row's member line: the reported count,
-/// or nothing. Never guessed from free text.
+/// or nothing. Never guessed from free text, and a
+/// reported zero is an unresolved count, never a
+/// painted "0 members" under a standing group.
 #[must_use]
 pub fn member_line(group: &GroupRow, locale: Locale) -> Option<String> {
+    match group.member_count {
+        Some(1) => Some(s("community.members_count_one", locale).to_owned()),
+        Some(count) if count > 1 => {
+            Some(sf("community.members_count", locale, "count", &count.to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// A home group row's second line: its preview when one
+/// stands, else the reported member count. The
+/// announcement row in particular never paints as a
+/// bare repeat of the community name in the header
+/// while its member count is known, and a blank preview
+/// never blanks the line.
+fn group_subtitle(group: &GroupRow, locale: Locale) -> Option<String> {
     group
-        .member_count
-        .map(|count| sf("community.members_count", locale, "count", &count.to_string()))
+        .preview
+        .as_deref()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .or_else(|| member_line(group, locale))
 }
 
 // ----------------------------------------------------------------
@@ -1615,7 +1646,10 @@ fn section_label(theme: Theme, label: String) -> Div {
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s4))
         .pb(px(theme.spacing.s1))
-        .text_size(px(15.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
+        .text_size(px(theme.type_scale.dialog_body))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.colors.text_primary.gpui())
         .child(label)
@@ -2651,6 +2685,11 @@ enum HomeItem {
     ArchiveToggle {
         open: bool,
     },
+    /// No announcement, joined, archived or joinable
+    /// group stands: the load state decides whether
+    /// that reads as loading, failed or honestly empty,
+    /// never as a blank page over the exit row.
+    GroupsEmpty(LoadState),
     Member {
         member: MemberRow,
         own_admin: bool,
@@ -2709,12 +2748,19 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
             items.push(HomeItem::Caption(s("community.shown_in_chat_list", locale).to_owned()));
         }
     }
+    if community.announcement.is_none()
+        && active.is_empty()
+        && archived.is_empty()
+        && community.other_groups.is_empty()
+    {
+        items.push(HomeItem::GroupsEmpty(props.load.clone()));
+    }
     if let Some(announcement) = &community.announcement {
         items.push(HomeItem::Group {
             id: ("communities-announcement", 0),
             group: announcement.clone(),
             announcement: true,
-            subtitle: announcement.preview.clone(),
+            subtitle: group_subtitle(announcement, locale),
             trailing: GroupTrailing::Chat,
             action: CommunitiesAction::OpenChat(announcement.id.clone()),
             position: 1,
@@ -2727,6 +2773,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
     let announcement_offset = usize::from(community.announcement.is_some());
     push_group_run(
         &mut items,
+        locale,
         &active,
         admin_view,
         0,
@@ -2740,7 +2787,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
         let open = state.archive_open(&community.id);
         items.push(HomeItem::ArchiveToggle { open });
         if open {
-            push_group_run(&mut items, &archived, admin_view, 1000, 0, archived.len());
+            push_group_run(&mut items, locale, &archived, admin_view, 1000, 0, archived.len());
         }
     }
     // The member and management sections.
@@ -2792,7 +2839,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
                         id: ("communities-candidate", index),
                         group: candidate.clone(),
                         announcement: false,
-                        subtitle: candidate.preview.clone(),
+                        subtitle: group_subtitle(candidate, locale),
                         trailing: GroupTrailing::LinkPill,
                         action: CommunitiesAction::LinkGroup(candidate.id.clone()),
                         position: index + 1,
@@ -2842,6 +2889,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
 /// archive expander's list.
 fn push_group_run(
     items: &mut Vec<HomeItem>,
+    locale: Locale,
     groups: &[&GroupRow],
     admin_view: bool,
     id_base: usize,
@@ -2853,7 +2901,7 @@ fn push_group_run(
             id: ("communities-joined", id_base + index),
             group: (*group).clone(),
             announcement: false,
-            subtitle: group.preview.clone(),
+            subtitle: group_subtitle(group, locale),
             trailing: if admin_view { GroupTrailing::Kebab } else { GroupTrailing::Chat },
             action: CommunitiesAction::OpenChat(group.id.clone()),
             position: position_offset + index + 1,
@@ -2893,6 +2941,7 @@ fn home_item<T: 'static>(
                 )]);
             }
             let block = div()
+                .max_w_full()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s3))
                 .text_size(px(theme.type_scale.body2))
@@ -2917,9 +2966,11 @@ fn home_item<T: 'static>(
         }
         HomeItem::Section(label) => section_label(theme, label.clone()).into_any_element(),
         HomeItem::Caption(text) => div()
+            .max_w_full()
             .px(px(theme.spacing.s4))
             .pb(px(theme.spacing.s1))
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.text_faint.gpui())
             .child(text.clone())
             .into_any_element(),
@@ -2967,6 +3018,11 @@ fn home_item<T: 'static>(
                 ))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.body2))
                         .text_color(colors.text_secondary.gpui())
                         .child(label),
@@ -2979,6 +3035,54 @@ fn home_item<T: 'static>(
                 ));
             node.apply(expander).into_any_element()
         }
+        HomeItem::GroupsEmpty(load) => match load {
+            LoadState::Loading => loading_rows(theme, 3).into_any_element(),
+            LoadState::Failed(message) => div()
+                .px(px(theme.spacing.s6))
+                .py(px(theme.spacing.s5))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .max_w_full()
+                        .text_center()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(message.clone()),
+                )
+                .child(pill_button(
+                    theme,
+                    "communities-home-retry",
+                    s("notice.retry", locale).to_owned(),
+                    true,
+                    false,
+                    false,
+                    CommunitiesAction::RetryLoad,
+                    weak,
+                    on_action,
+                ))
+                .into_any_element(),
+            LoadState::Ready => div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s3))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(icons::element(Icon::Group, icons::SIZE_LARGE, colors.text_faint, false))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(s("community.no_groups", locale).to_owned()),
+                )
+                .into_any_element(),
+        },
         HomeItem::Member { member, own_admin, is_self, position, total } => member_row(
             theme, locale, member, *own_admin, *is_self, *position, *total, weak, on_action,
         )
@@ -2986,7 +3090,11 @@ fn home_item<T: 'static>(
         HomeItem::AndMore(text) => div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s2))
+            .overflow_hidden()
+            .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.text_faint.gpui())
             .child(text.clone())
             .into_any_element(),
@@ -3017,7 +3125,11 @@ fn home_item<T: 'static>(
                         div()
                             .px(px(theme.spacing.s4))
                             .pb(px(theme.spacing.s2))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
                             .text_size(px(theme.type_scale.caption))
+                            .line_height(px(theme.type_scale.leading_caption))
                             .text_color(colors.text_faint.gpui())
                             .child(link.clone()),
                     )
@@ -3025,6 +3137,7 @@ fn home_item<T: 'static>(
                         div()
                             .px(px(theme.spacing.s4))
                             .flex()
+                            .flex_wrap()
                             .gap(px(theme.spacing.s2))
                             .child(pill_button(
                                 theme,
@@ -3089,6 +3202,7 @@ fn home_item<T: 'static>(
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .text_color(colors.text_secondary.gpui())
@@ -3130,6 +3244,7 @@ fn home_item<T: 'static>(
             .px(px(theme.spacing.s4))
             .pt(px(theme.spacing.s5))
             .flex()
+            .flex_wrap()
             .gap(px(theme.spacing.s2))
             .child(pill_button(
                 theme,
@@ -3917,22 +4032,30 @@ fn panel_header<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .flex()
                         .flex_col()
                         .gap(px(theme.spacing.half))
                         .child(
                             div()
+                                .min_w(px(0.0))
                                 .overflow_hidden()
                                 .truncate()
-                                .text_size(px(theme.type_scale.heading))
+                                .whitespace_nowrap()
+                                .text_size(px(theme.type_scale.dialog_title))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(colors.text_primary.gpui())
                                 .child(community.name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(theme.type_scale.caption))
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .truncate()
+                                .whitespace_nowrap()
+                                .text_size(px(theme.type_scale.body2))
+                                .line_height(px(theme.type_scale.leading_body2))
                                 .text_color(colors.text_faint.gpui())
                                 .child(community.subtitle(locale)),
                         ),
@@ -4305,6 +4428,10 @@ mod tests {
         small.groups.truncate(2);
         assert!(!small.has_more_groups());
         assert_eq!(community.subtitle(Locale::Id), "Komunitas \u{b7} 5 grup");
+        let mut one = community.clone();
+        one.groups.truncate(1);
+        one.other_groups.clear();
+        assert_eq!(one.subtitle(Locale::En), "Community \u{b7} 1 group");
     }
 
     #[test]
@@ -4349,8 +4476,19 @@ mod tests {
     fn member_line_never_guesses_a_count() {
         let mut row = group("g", false);
         assert_eq!(member_line(&row, Locale::En).as_deref(), Some("12 members"));
+        row.member_count = Some(1);
+        assert_eq!(member_line(&row, Locale::En).as_deref(), Some("1 member"));
+        row.member_count = Some(0);
+        assert_eq!(member_line(&row, Locale::En), None, "zero is unresolved, never painted");
         row.member_count = None;
         assert_eq!(member_line(&row, Locale::En), None);
+        // A blank preview falls back to the member line
+        // instead of blanking the row's second line.
+        row.preview = Some("  ".to_owned());
+        row.member_count = Some(38);
+        assert_eq!(group_subtitle(&row, Locale::En).as_deref(), Some("38 members"));
+        row.preview = Some("Meetup next month".to_owned());
+        assert_eq!(group_subtitle(&row, Locale::En).as_deref(), Some("Meetup next month"));
     }
 
     #[test]
@@ -4752,19 +4890,22 @@ mod tests {
                     HomeItem::Section(_) => "section",
                     HomeItem::Caption(_) => "caption",
                     HomeItem::ArchiveToggle { .. } => "archive",
+                    HomeItem::GroupsEmpty(LoadState::Ready) => "empty",
+                    HomeItem::GroupsEmpty(_) => "empty-unresolved",
                     HomeItem::Exit => "exit",
                     _ => "other",
                 })
                 .collect::<Vec<_>>()
         };
-        // Nothing resolved yet: no announcement, no joined
-        // or archived group, so no section or caption
-        // stands over an empty run.
+        // No group stands and the load is ready: no
+        // section or caption stands over an empty run,
+        // and the honest empty line stands instead of a
+        // blank page over the exit row.
         let mut empty = community();
         empty.announcement = None;
         empty.groups = Vec::new();
         empty.other_groups = Vec::new();
-        assert_eq!(kinds(&empty), ["exit"]);
+        assert_eq!(kinds(&empty), ["empty", "exit"]);
         // Archived groups alone keep the section and the
         // expander, but archived rows are not shown in
         // the chat list, so the caption stays away.
@@ -4884,6 +5025,7 @@ mod tests {
                     GroupTrailing::None => "group-joinable",
                 },
                 HomeItem::ArchiveToggle { .. } => "archive",
+                HomeItem::GroupsEmpty(_) => "groups-empty",
                 HomeItem::Member { own_admin, .. } => {
                     if *own_admin {
                         "member-admin-view"
