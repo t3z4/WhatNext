@@ -26362,3 +26362,12 @@ guarded seek knob; stray measures now
 rest at the track floor.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 final repair lane
+
+The final review found the voice
+position seconds and the seek knob
+left edge still raw beside their
+guarded siblings; both rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

@@ -489,6 +489,7 @@ pub fn transport_track_width(
 /// clock does not state.
 #[must_use]
 pub fn knob_left(filled_w: f32) -> f32 {
+    let filled_w = if filled_w.is_finite() { filled_w.max(0.0) } else { 0.0 };
     filled_w - KNOB / 2.0
 }
 
