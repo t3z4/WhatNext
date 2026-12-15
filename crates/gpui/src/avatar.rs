@@ -301,8 +301,9 @@ fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
 
 /// An [`ImageSource`] for encoded profile photo bytes, the
 /// shape the backend delivers (`AvatarBytes`, JPEG as
-/// served; the demo photo is PNG). The format is sniffed
-/// from the magic bytes, never assumed from the caller;
+/// served; the generated test fixture is PNG). The format
+/// is sniffed from the magic bytes, never assumed from
+/// the caller;
 /// bytes no known format claims return `None` and the
 /// caller paints the default form, the same honesty a
 /// failed decode gets from the facade's fallback.
@@ -779,7 +780,7 @@ mod tests {
 
     #[test]
     fn photo_source_sniffs_the_encoded_format() {
-        // The demo PNG and a JPEG header both claim a
+        // The fixture PNG and a JPEG header both claim a
         // source; unknown or empty bytes claim none, so
         // the default form paints instead of a broken img.
         assert!(photo_source(crate::model::DEMO_PHOTO_PNG).is_some());

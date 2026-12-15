@@ -3018,9 +3018,12 @@ fn error_line(theme: Theme, error: Option<String>) -> Div {
 }
 
 /// The unread badge on a followed row; muted channels
-/// keep the quiet rung, the chat row's treatment.
+/// wear the grey muted derivation, the chat row's
+/// treatment (`Colors::muted_badge`).
 fn unread_badge(theme: Theme, count: u32, muted: bool) -> Div {
     let colors = theme.colors;
+    let (fill, ink) =
+        if muted { colors.muted_badge() } else { (colors.badge_bg, colors.badge_text) };
     div()
         .min_w(px(20.0))
         .h(px(20.0))
@@ -3029,10 +3032,10 @@ fn unread_badge(theme: Theme, count: u32, muted: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .bg(if muted { colors.bg_search } else { colors.badge_bg }.gpui())
+        .bg(fill.gpui())
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(if muted { colors.text_secondary } else { colors.badge_text }.gpui())
+        .text_color(ink.gpui())
         .child(if count > 99 { "99+".to_owned() } else { count.to_string() })
 }
 

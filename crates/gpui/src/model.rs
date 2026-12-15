@@ -24,7 +24,7 @@ const DEMO_NOW_MINUTES: i64 = 3 * MINUTES_PER_DAY + 18 * 60 + 42;
 /// picture) for tests and the editor shot, so they can
 /// exercise the same encoded-bytes photo path live
 /// `AvatarBytes` answers take. The image is a coarse
-/// cream disc, so it never stands as a demo profile
+/// cream disc, so it never stands in for a profile
 /// photo: a photo-less demo contact paints the native
 /// initials disc through the avatar fallback instead.
 pub const DEMO_PHOTO_PNG: &[u8] = &[
@@ -5083,9 +5083,9 @@ mod tests {
             .find(|message| message.kind == MessageKind::Image)
             .expect("demo dataset carries a photo");
         // No demo bytes ride the media messages: the
-        // profile fixture stretched over a tile was a
-        // coarse cream disc, so the demo photo and video
-        // stand on the placeholder tile instead.
+        // generated fixture stretched over a tile was a
+        // coarse cream disc, so the demo photo message
+        // and video stand on the placeholder tile instead.
         assert!(photo.media_bytes.is_none());
         assert!(photo.paintable_media_bytes().is_none());
         assert!(!photo.view_once);

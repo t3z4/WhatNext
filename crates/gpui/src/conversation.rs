@@ -145,6 +145,12 @@ const RUN_TIGHT: f32 = 2.0;
 const REACTION_CLEARANCE: f32 = 14.0;
 /// The failed-send disc beside an outgoing bubble.
 const FAILED_DISC: f32 = 20.0;
+/// The bubble meta row's status glyph size (ticks and the
+/// pending clock): the icon grid's 16 pt row step, the
+/// egui `META_GLYPH_SIZE` whole, so the ticks read beside
+/// the caption-size meta text instead of sitting at the
+/// 12 pt badge step.
+const META_GLYPH: f32 = icons::SIZE_ROW;
 /// Scroll-to-bottom pill diameter.
 const SCROLL_PILL: f32 = 46.0;
 /// Header presence size, one step under the name.
@@ -5924,7 +5930,7 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
             color
         };
         if let Some(ticks) = ticks {
-            line = line.child(icons::element_resting(ticks, icons::SIZE_BADGE, color));
+            line = line.child(icons::element_resting(ticks, META_GLYPH, color));
         }
     }
     line
@@ -7757,6 +7763,10 @@ mod tests {
 
     #[test]
     fn ticks_follow_native_grammar() {
+        // The bubble ticks stand at the 16 pt meta glyph
+        // step, not the 12 pt badge step.
+        assert_eq!(META_GLYPH, 16.0);
+        assert_eq!(META_GLYPH, icons::SIZE_ROW);
         let theme = Theme::dark();
         assert_eq!(tick_icon(MessageStatus::Sent, theme).0, Some(Icon::Done));
         assert_eq!(tick_icon(MessageStatus::Read, theme).0, Some(Icon::DoneAll));

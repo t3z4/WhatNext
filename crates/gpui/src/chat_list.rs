@@ -3832,17 +3832,33 @@ mod tests {
             .nth(1)
             .and_then(|rest| rest.split("fn show_archived_entry").next())
             .expect("the filter chip row stands in this file");
-        assert!(chips.contains(".flex_none()"), "the chip row never compresses");
+        // The outer row's own chain, not any inner chip's
+        // flex_none: the row seat pairs flex_none with its
+        // top pad and the strip child, in that order.
+        let row_seat = ".flex_none()\n        .pt(px(theme.spacing.s1_5))";
+        let seat_at = chips.find(row_seat).expect("the chip row never compresses");
+        let strip_at =
+            chips.find(".id(\"chat-list-filter-chips\")").expect("the chip strip stands");
+        assert!(seat_at < strip_at, "the uncompressed seat wraps the strip");
         let rows = source
             .split("fn row_list<")
             .nth(1)
             .and_then(|rest| rest.split("fn row_description").next())
             .expect("the row list stands in this file");
-        assert!(rows.contains(".min_h(px(0.0))"), "the list viewport shrinks to its seat");
-        assert!(
-            rows.contains(".pb(px(theme.spacing.s2))"),
-            "the list foot carries its bottom inset"
+        // The viewport chain whole: shrink floor, full
+        // width, top pad and the bottom inset in one seat,
+        // ahead of the scrolling list child it insets.
+        let viewport = concat!(
+            ".min_h(px(0.0))\n",
+            "        .w_full()\n",
+            "        .pt(px(theme.spacing.s1))\n",
+            "        .pb(px(theme.spacing.s2))"
         );
+        let viewport_at = rows
+            .find(viewport)
+            .expect("the list viewport shrinks to its seat with its bottom inset");
+        let list_at = rows.find("list(state.scroll.state()").expect("the row list stands");
+        assert!(viewport_at < list_at, "the inset seat wraps the scrolling list");
     }
 
     #[test]
