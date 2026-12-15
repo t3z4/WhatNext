@@ -2014,7 +2014,7 @@ fn highlighted_run(
         text.push_str(segment);
         if *is_match {
             marks.push((start..text.len(), current == Some(match_index)));
-            match_index += 1;
+            match_index = match_index.saturating_add(1);
         }
     }
     (text, marks)
