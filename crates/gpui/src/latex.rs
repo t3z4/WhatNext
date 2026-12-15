@@ -388,6 +388,11 @@ fn render_math(tex: &str, display: bool, size: f32, color: u32) -> Option<Rc<Ren
 }
 
 fn render_math_uncached(tex: &str, display: bool, size: f32, color: u32) -> Option<Rc<Rendered>> {
+    // A stray size rests as the raw source fallback,
+    // never as a saturated em dimension.
+    if !size.is_finite() || size <= 0.0 || size > 512.0 {
+        return None;
+    }
     MATH_FONT.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
