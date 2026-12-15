@@ -903,18 +903,25 @@ fn move_element(element: &mut OverlayElement, delta: [f32; 2]) {
 /// that long text overflowed and small stickers rattled
 /// in.
 fn element_half_extent(element: &OverlayElement, image_aspect: f32) -> Option<[f32; 2]> {
+    // A half extent never passes the frame:
+    // a stray infinite measure would make
+    // every point hit the element.
+    let bound = |value: f32, floor: f32| {
+        if value.is_finite() { value.max(floor).min(1.0) } else { floor }
+    };
     match element {
         OverlayElement::Stroke { .. } => None,
-        OverlayElement::Text { text, size, .. } => {
-            Some([0.04 + 0.014 * text.chars().count() as f32, size.max(0.04)])
-        }
+        OverlayElement::Text { text, size, .. } => Some([
+            bound(0.04 + 0.014 * text.chars().count() as f32, 0.04),
+            bound(*size, 0.04),
+        ]),
         OverlayElement::Sticker { width, aspect, .. } => Some([
-            (width / 2.0).max(0.05),
+            bound(width / 2.0, 0.05),
             // The sticker's height as a fraction of the
             // image height: its width fraction times its
             // own aspect times the image aspect, the same
             // rectangle the composite stamps.
-            (width / 2.0 * aspect * image_aspect).max(0.05),
+            bound(width / 2.0 * aspect * image_aspect, 0.05),
         ]),
     }
 }
