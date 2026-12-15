@@ -25317,3 +25317,12 @@ directory and report still have no backend contract,
 and status posting stays refused for the linked
 business account. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction.
+
+## Batch 10 surface gaps lane three
+
+Gap registry, calls through business: archived and
+business home pairs stand prepared, calls, search and
+media surfaces have no frozen frame, call media has no
+backend, and business orders and payments still have no
+contract command. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction.
