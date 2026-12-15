@@ -25525,3 +25525,11 @@ Avatar gap: a stray non-finite disc size now rests
 empty instead of painting the initial at NaN size.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 checkpoint 67 repair lane
+
+The checkpoint review found shares summing past
+the whole bar painting past its inset; they now
+scale down together to end on the inset.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
