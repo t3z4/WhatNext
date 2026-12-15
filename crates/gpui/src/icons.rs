@@ -19,6 +19,13 @@
 //!   `crates/ui-kit/src/icons/generated.rs`). Five of the ten
 //!   have a distinct filled file; the other five ship one
 //!   file for both states, exactly as in the egui fonts.
+//!   Provenance note from the batch 10 corpus audit: eight
+//!   stems match the frozen WhatsApp Web icon manifest
+//!   verbatim; `wds-ic-switch-account` and
+//!   `wds-ic-lock-person` carry the same path data as the
+//!   manifest entries `ic-switch-account` (rescaled from
+//!   the 960 grid) and `ic-lock-person`, renamed to the
+//!   packaging stem convention, not redrawn.
 //! * The other 118 glyphs are Material Symbols Rounded
 //!   outlines from `icons_data.rs`, extracted mechanically
 //!   from the bundled subset fonts
