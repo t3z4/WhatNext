@@ -3382,14 +3382,19 @@ fn pick_body<T: 'static>(
 
 /// The group-info body: the photo circle, the subject
 /// field over its baseline rule with the remaining count,
-/// and the standing create error. Nothing else: the picks
-/// are reviewed on the participants page, and Back returns
-/// there with the draft intact.
+/// and the standing create error. A pick that stopped
+/// being addable after advancing paints the same
+/// unavailable notice as the participants page, because
+/// the create disc is absent while it stands and its
+/// absence must not go unexplained. Nothing else: the
+/// picks are reviewed on the participants page, and Back
+/// returns there with the draft intact.
 fn group_info_body<T: 'static>(
     theme: Theme,
     locale: Locale,
     strings: &Strings,
     state: &NewChatState,
+    props: &NewChatProps,
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
 ) -> Div {
@@ -3470,6 +3475,14 @@ fn group_info_body<T: 'static>(
                 ),
             ),
         );
+    if state
+        .group
+        .participants
+        .iter()
+        .any(|id| pick_unavailable(props, id, PickKind::Group))
+    {
+        col = col.child(notice_line(theme, strings.unavailable_picks.to_owned(), true));
+    }
     if let Some(error) = &state.group.error {
         col = col.child(notice_line(theme, error.clone(), true));
     } else if subject.trim().is_empty() {
@@ -4975,7 +4988,9 @@ pub fn render<T: 'static>(
         NewChatPage::GroupParticipants => {
             pick_body(theme, locale, &strings, state, props, PickKind::Group, cx, on_action)
         }
-        NewChatPage::GroupInfo => group_info_body(theme, locale, &strings, state, cx, on_action),
+        NewChatPage::GroupInfo => {
+            group_info_body(theme, locale, &strings, state, props, cx, on_action)
+        }
         NewChatPage::BroadcastLists => {
             broadcast_lists_body(theme, locale, &strings, state, props, cx, on_action)
         }
