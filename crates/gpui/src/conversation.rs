@@ -4968,8 +4968,8 @@ fn document_tile<T: 'static>(
 /// label. The snapshot bytes the message carries paint
 /// cover-cropped into the tile at its fixed measure;
 /// until they resolve, or when no known format claims
-/// them, the tile stands on the pin mark, never an
-/// invented map.
+/// them, the tile stands on the labelled pin
+/// placeholder, never an invented map.
 fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     let colors = theme.colors;
     let message = &row.message;
@@ -4993,10 +4993,10 @@ fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
                         .bg(loading.colors.bg_tile.gpui())
                         .into_any_element()
                 })
-                .with_fallback(move || location_placeholder(fallback).into_any_element())
+                .with_fallback(move || location_placeholder(fallback, locale).into_any_element())
                 .into_any_element()
         }
-        None => location_placeholder(theme).into_any_element(),
+        None => location_placeholder(theme, locale).into_any_element(),
     };
     div()
         .flex()
@@ -5013,24 +5013,42 @@ fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
         )
         .child(
             div()
+                .w(px(MEDIA_W))
+                .px(px(theme.spacing.half))
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .child(label),
         )
 }
 
-/// The pin tile a location stands on until its map
-/// snapshot resolves, at the tile measure.
-fn location_placeholder(theme: Theme) -> Div {
+/// The labelled placeholder a location tile stands on
+/// until its map snapshot resolves: the pin mark over
+/// the plain location label, centred on the theme tile
+/// rung at the tile measure and the media tile radius,
+/// the photo and video placeholder anatomy and the
+/// egui banner fallback. The pin rests in the faint
+/// placeholder ink, never the danger ink a failed
+/// state wears, and no streets are invented under it.
+fn location_placeholder(theme: Theme, locale: Locale) -> Div {
     let colors = theme.colors;
     div()
         .w(px(MEDIA_W))
         .h(px(LOCATION_H))
+        .rounded(px(theme.radius.micro))
         .bg(colors.bg_tile.gpui())
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
-        .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.danger))
+        .gap(px(theme.spacing.s2))
+        .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.text_faint))
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .child(i18n::t("attach.location", locale).to_owned()),
+        )
 }
 
 /// The inner-card fill inside a bubble: the bubble's
