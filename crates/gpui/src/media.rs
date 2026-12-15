@@ -5267,7 +5267,7 @@ pub fn render_viewer<T: 'static>(
     let state = props.state;
     let item = props.item;
     let viewable: Vec<MediaId> = props.strip.iter().map(|entry| entry.id).collect();
-    let position = state.position_in(&viewable).map_or(0, |index| index + 1);
+    let position = state.position_in(&viewable).map(|index| index + 1);
     // The viewer owns the whole surface it stands on: full
     // width and height, flexing inside a row parent and
     // allowed to shrink to it, so header, stage and strip
@@ -5318,7 +5318,7 @@ pub fn render_viewer<T: 'static>(
 
 fn viewer_header<T: 'static>(
     props: &ViewerProps<'_>,
-    position: usize,
+    position: Option<usize>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Div {
@@ -5358,15 +5358,22 @@ fn viewer_header<T: 'static>(
                         .font_weight(FontWeight::MEDIUM)
                         .child(item.sender.clone()),
                 )
-                .child(div().text_size(px(theme.type_scale.caption)).child(i18n::tf(
-                    "viewer.position",
-                    props.locale,
-                    &[
-                        ("date", &item.date_label),
-                        ("position", &position.to_string()),
-                        ("total", &props.strip.len().to_string()),
-                    ],
-                ))),
+                .child(div().text_size(px(theme.type_scale.caption)).child(match position {
+                    // The standing item left the strip (a
+                    // delete settled under the open viewer):
+                    // the date alone stands, never a
+                    // position zero of the remaining total.
+                    Some(position) => i18n::tf(
+                        "viewer.position",
+                        props.locale,
+                        &[
+                            ("date", &item.date_label),
+                            ("position", &position.to_string()),
+                            ("total", &props.strip.len().to_string()),
+                        ],
+                    ),
+                    None => item.date_label.clone(),
+                })),
         )
         // Star, download and forward share the egui top
         // bar's gating: a view-once item carries none of
@@ -5828,6 +5835,23 @@ fn viewer_arrow<T: 'static>(
     }
 }
 
+/// The slice of the thumbnail strip that stands on
+/// stage: every thumb while they fit, else a window of
+/// `capacity` centred on the current item and clamped
+/// to both ends, so the standing thumb is always the
+/// bordered one on screen. The strip used to centre the
+/// whole row and clip both ends symmetrically, which
+/// hid the current thumb entirely once a conversation
+/// carried more media than the surface is wide.
+fn viewer_strip_window(total: usize, current: usize, capacity: usize) -> std::ops::Range<usize> {
+    if total <= capacity || capacity == 0 {
+        return 0..total;
+    }
+    let current = current.min(total - 1);
+    let start = current.saturating_sub(capacity / 2).min(total - capacity);
+    start..start + capacity
+}
+
 fn viewer_strip<T: 'static>(
     props: &ViewerProps<'_>,
     cx: &mut Context<T>,
@@ -5836,8 +5860,15 @@ fn viewer_strip<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let thumb = 56.0;
-    let cells: Vec<AnyElement> = props
+    let capacity =
+        ((props.width - theme.spacing.s4 * 2.0 + GRID_GAP) / (thumb + GRID_GAP)).floor() as usize;
+    let current_index = props
         .strip
+        .iter()
+        .position(|entry| entry.id == props.state.current)
+        .unwrap_or(0);
+    let window = viewer_strip_window(props.strip.len(), current_index, capacity.max(1));
+    let cells: Vec<AnyElement> = props.strip[window]
         .iter()
         .enumerate()
         .map(|(index, entry)| {
@@ -8568,6 +8599,23 @@ mod tests {
         assert!(!rows.contains(&ItemAction::Forward), "channels carry no forward");
         assert!(!rows.contains(&ItemAction::ToggleStar), "channels carry no star");
         assert!(!rows.contains(&ItemAction::Delete), "not mine in a channel");
+    }
+
+    #[test]
+    fn viewer_strip_window_keeps_the_current_thumb_on_stage() {
+        // Everything fits: the whole strip stands.
+        assert_eq!(viewer_strip_window(5, 4, 8), 0..5);
+        // A long strip windows around the current item,
+        // clamped at both ends, current always inside.
+        assert_eq!(viewer_strip_window(40, 0, 8), 0..8);
+        assert_eq!(viewer_strip_window(40, 20, 8), 16..24);
+        assert_eq!(viewer_strip_window(40, 39, 8), 32..40);
+        for current in 0..40 {
+            assert!(viewer_strip_window(40, current, 8).contains(&current));
+        }
+        // Degenerate capacities never hide the strip.
+        assert_eq!(viewer_strip_window(3, 1, 0), 0..3);
+        assert_eq!(viewer_strip_window(0, 0, 8), 0..0);
     }
 
     #[test]

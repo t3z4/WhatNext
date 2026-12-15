@@ -24733,3 +24733,27 @@ framing native capture in light and dark, a real GPU
 window, and Windows and macOS all stand unproven. The
 parity map picker items stand unchecked; this lane
 claims no 1:1 surface.
+
+## Media viewer lane
+
+Audit over base `b7424151`. The viewer's thumbnail
+strip centred the whole row and clipped both ends
+symmetrically, so once a conversation carried more
+media than the surface is wide, stepping to an item
+near either end left its bordered thumb off stage
+entirely and the strip stopped saying where the
+viewer stood. The strip now windows around the
+current item at the capacity the surface width earns,
+clamped to both ends, the standing thumb always on
+screen. The header position line also painted a
+position zero of the remaining total when the
+standing item had left the strip under the open
+viewer; it now paints the date alone rather than a
+count that never stood. No new wording, so the i18n
+pins stand. Still UNVERIFIED: this lane ran no build,
+test, clippy, check or capture by instruction, so the
+new test, the viewer against a same framing native
+capture in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+media items stand unchecked; this lane claims no 1:1
+surface.
