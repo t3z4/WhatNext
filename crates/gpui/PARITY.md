@@ -25667,3 +25667,11 @@ ceiling now saturates instead of overflowing
 when the same issue fires again.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 asset eviction lane
+
+Shell gap: the image eviction counter now
+saturates instead of overflowing when a drain
+evicts past the ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

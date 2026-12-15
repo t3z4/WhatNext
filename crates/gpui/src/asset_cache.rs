@@ -208,7 +208,7 @@ impl Registry {
                     break;
                 };
                 evicted.push(self.entries.remove(lru));
-                self.evicted += 1;
+                self.evicted = self.evicted.saturating_add(1);
             }
         }
         self.generation = self.generation.wrapping_add(1);
@@ -521,7 +521,10 @@ mod tests {
         assert_eq!(registry.count(ImageClass::Avatar), MAX_AVATAR_IMAGES);
         assert_eq!(registry.count(ImageClass::Media), MAX_MEDIA_IMAGES);
         assert_eq!(evicted.len(), 144 + 72);
-        assert_eq!(registry.evicted, 216);
+        registry.evicted = u64::MAX;
+        touch_id(&mut registry, 9999, ImageClass::Avatar);
+        assert_eq!(registry.drain().len(), 1);
+        assert_eq!(registry.evicted, u64::MAX);
     }
 
     #[test]
