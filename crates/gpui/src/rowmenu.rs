@@ -495,7 +495,12 @@ pub fn page_rows(list_top: f32, list_bottom: f32, row_height: f32) -> usize {
     {
         return 1;
     }
-    (((list_bottom - list_top).max(0.0)) / row_height).floor().max(1.0) as usize
+    let rows = ((list_bottom - list_top).max(0.0) / row_height).floor();
+    if rows.is_finite() {
+        rows.max(1.0) as usize
+    } else {
+        1
+    }
 }
 
 /// The checklist rows' checked state read live from the
@@ -1135,5 +1140,6 @@ mod tests {
         assert_eq!(page_rows(168.0, 900.0, 0.0), 1);
         assert_eq!(page_rows(168.0, 900.0, f32::NAN), 1);
         assert_eq!(page_rows(f32::NAN, 900.0, 72.0), 1);
+        assert_eq!(page_rows(0.0, f32::MAX, f32::MIN_POSITIVE), 1);
     }
 }
