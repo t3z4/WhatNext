@@ -18075,6 +18075,7 @@ impl Shell {
                 }
                 _ => search::LoadState::Ready,
             },
+            keep_chats_archived: self.model().settings.keep_chats_archived,
             session_only: !self.backend.search_covers_archive(),
         }
     }

@@ -24545,3 +24545,44 @@ privacy writes, and Windows and macOS all stand
 unproven. The parity map status privacy and mute
 items stand unchecked; this lane claims no 1:1
 surface.
+
+## Archive settings lane
+
+Audit over base `abffa7fa` against the settled egui
+ruling (`crates/app/src/settings/chats.rs`): keep
+chats archived paints no switch in Chat settings or
+the Archived panel, because its home is Settings >
+Chats on the phone; the persisted value loads,
+applies on an incoming message in the live and demo
+paths, and folds back unchanged. Two gaps stood
+against that ruling. The deep settings state still
+flipped the carried value on a stray
+`Toggle(KeepChatsArchived)` action no row emits, and
+the shell would have persisted that flip, settling a
+choice no surface offered and desyncing it from the
+phone; the toggle now joins the backup switches in
+the honest gate, settles nothing, and the shell
+answers with its unavailable line. And both Archived
+explainers (the chat-list destination and the search
+Archived page) always claimed chats stay archived
+when new messages are received, even while the
+standing value moves them back to the chat list.
+Both now paint the line for the standing value
+through one i18n helper, the shell and the shot
+fixtures pass the model value into `SearchProps`
+(whose default stands at the seeded on value, so an
+unsupplied choice never paints the move-back line),
+and both lines still name the phone home. The
+move-back line is one new GPUI-only key in both
+locales (`chats.archived_explainer_unarchive`); the
+tables recount at 1840 central plus 234 module keys,
+2074 in all (592 GPUI-only), value hash
+0xb9ece9be2e5b701c, recomputed from the tables
+themselves. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by
+instruction, so the new tests, the explainer in
+both states against a same framing native capture
+in light and dark, a real GPU window, the live
+incoming-message rule, and Windows and macOS all
+stand unproven. The parity map archive items stand
+unchecked; this lane claims no 1:1 surface.
