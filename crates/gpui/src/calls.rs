@@ -4786,6 +4786,53 @@ fn picker_row<T: 'static>(
 const DIAL_FIELD_RADIUS: f32 = 10.0;
 const DIAL_SUBTITLE_SIZE: f32 = 13.0;
 const DIAL_KEY_SUB_SIZE: f32 = 11.0;
+/// The key glyph seats, the egui keypad's fixed centres:
+/// the main glyph sits 6 above the key centre and the
+/// letter group 14 below it, on every key. A 28 main
+/// leading over a 12 sub leading centres the pair on
+/// those seats, and the sub seat is reserved even where
+/// no letters stand, so `1`, `+` and `0` never ride
+/// higher than the lettered digits beside them.
+const DIAL_KEY_MAIN_LEADING: f32 = 28.0;
+const DIAL_KEY_SUB_LEADING: f32 = 12.0;
+/// One keypad row, the egui row height. Rows stand
+/// contiguous, no gap between them, the egui columns.
+const DIAL_KEY_H: f32 = 64.0;
+
+/// Whether the dialpad confirm may fire: a submittable
+/// number in live mode. In the offline demo the pill
+/// rests disabled and the sheet says why, instead of
+/// painting ready and refusing after the tap.
+fn dial_submit_enabled(live_mode: bool, can_submit: bool) -> bool {
+    live_mode && can_submit
+}
+
+/// Whether the create-link primary may fire: live mode
+/// and no create already in flight.
+fn link_create_enabled(live_mode: bool, busy: bool) -> bool {
+    live_mode && !busy
+}
+
+/// Whether the join-link primary may fire: live mode and
+/// no call already holding the stage.
+fn link_join_enabled(live_mode: bool, call_in_progress: bool) -> bool {
+    live_mode && !call_in_progress
+}
+
+/// The live-only note a link sheet paints without a live
+/// session, in the faint rung under its field or rows:
+/// the unavailable state said plainly in the dialog, the
+/// communities join sheet's rule, never a ready-looking
+/// primary that refuses after the tap.
+fn live_only_note(theme: Theme, locale: Locale) -> Div {
+    div()
+        .pt(px(theme.spacing.s2))
+        .max_w_full()
+        .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
+        .text_color(theme.colors.text_faint.gpui())
+        .child(s("call.live_mode_only", locale).to_owned())
+}
 
 /// The dialpad keys in native order: digit with its letter
 /// group, then plus, zero, backspace.
@@ -4806,10 +4853,13 @@ const DIAL_KEYS: [(&str, &str); 12] = [
 
 /// The call-a-number dialog: the shared dialpad
 /// construction. Number field with the accent outline,
-/// the subtitle, the lookup's reserved state slot so
-/// checking, not-found and error lines never shift the
-/// keys, the keypad, and the call confirm resting
-/// disabled until the number may submit.
+/// its number ellipsizing inside the field instead of
+/// widening it, the subtitle, the lookup's reserved
+/// state slot so checking, not-found and error lines
+/// never shift the keys, the keypad, and the call
+/// confirm resting disabled until the number may submit
+/// in live mode. Without a live session the slot carries
+/// the live-only note and the confirm never arms.
 fn dialpad_sheet<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -4819,23 +4869,61 @@ fn dialpad_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let dial = &props.state.dial;
+    // The lookup's line in its reserved slot, centred and
+    // wrapped to the sheet so a long not-found number or
+    // backend error never paints past the card. Checking
+    // carries its glyph beside the words, the egui
+    // loading row. Without a live session the slot says
+    // so instead of standing empty over a ready pill.
     let state_line: AnyElement = if dial.checking.is_some() {
-        div()
-            .text_size(px(theme.type_scale.caption))
-            .text_color(colors.text_secondary.gpui())
-            .child(s("chats.checking_number", locale).to_owned())
-            .into_any_element()
+        let label = s("chats.checking_number", locale).to_owned();
+        let node = a11y::status(label.clone());
+        node.apply(
+            div()
+                .id("calls-dial-checking")
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element(
+                    Icon::Update,
+                    icons::SIZE_ROW,
+                    colors.text_secondary,
+                    false,
+                ))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(label),
+                ),
+        )
+        .into_any_element()
     } else if let Some(line) = dial.not_found_line(locale) {
         div()
+            .max_w_full()
+            .text_center()
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.text_secondary.gpui())
             .child(line)
             .into_any_element()
     } else if let Some(error) = &dial.error {
         div()
+            .max_w_full()
+            .text_center()
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.danger.gpui())
             .child(error.clone())
+            .into_any_element()
+    } else if !props.live_mode {
+        div()
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_color(colors.text_faint.gpui())
+            .child(s("call.live_mode_only", locale).to_owned())
             .into_any_element()
     } else {
         div().into_any_element()
@@ -4855,6 +4943,7 @@ fn dialpad_sheet<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.dialog_body))
@@ -4876,6 +4965,8 @@ fn dialpad_sheet<T: 'static>(
         .child(
             div().pt(px(theme.spacing.s2)).flex().justify_center().child(
                 div()
+                    .max_w_full()
+                    .text_center()
                     .text_size(px(DIAL_SUBTITLE_SIZE))
                     .text_color(colors.text_secondary.gpui())
                     .child(s("chats.enter_phone_start", locale).to_owned()),
@@ -4883,7 +4974,7 @@ fn dialpad_sheet<T: 'static>(
         )
         .child(
             div()
-                .h(px(20.0))
+                .min_h(px(20.0))
                 .pt(px(theme.spacing.s1))
                 .flex()
                 .items_center()
@@ -4895,7 +4986,7 @@ fn dialpad_sheet<T: 'static>(
             theme,
             "calls-dial-submit",
             s("calls.voice", locale).to_owned(),
-            dial.can_submit(),
+            dial_submit_enabled(props.live_mode, dial.can_submit()),
             true,
             CallsAction::DialSubmit,
             cx,
@@ -4920,7 +5011,7 @@ fn dialpad_keys<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    div().pt(px(theme.spacing.s2)).flex().flex_col().gap(px(theme.spacing.s1)).children(
+    div().pt(px(theme.spacing.s2)).flex().flex_col().children(
         DIAL_KEYS.chunks(3).enumerate().map(|(row_i, keys)| {
             div().flex().children(keys.iter().enumerate().map(|(col_i, (main, sub))| {
                 dial_key(props, row_i * 3 + col_i, main, sub, cx, on_action)
@@ -4953,24 +5044,25 @@ fn dial_key<T: 'static>(
             .child(
                 div()
                     .text_size(px(theme.type_scale.headline1))
-                    .line_height(px(theme.type_scale.leading_title))
+                    .line_height(px(DIAL_KEY_MAIN_LEADING))
                     .text_color(colors.text_primary.gpui())
                     .child(main),
             )
-            .when(!sub.is_empty(), |col| {
-                col.child(
-                    div()
-                        .text_size(px(DIAL_KEY_SUB_SIZE))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(sub),
-                )
-            })
+            .child(
+                div()
+                    .h(px(DIAL_KEY_SUB_LEADING))
+                    .text_size(px(DIAL_KEY_SUB_SIZE))
+                    .line_height(px(DIAL_KEY_SUB_LEADING))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(sub),
+            )
             .into_any_element()
     };
     let key = div()
         .id(("calls-dial-key", index))
         .flex_1()
-        .h(px(64.0))
+        .min_w(px(0.0))
+        .h(px(DIAL_KEY_H))
         .flex()
         .items_center()
         .justify_center()
@@ -4986,7 +5078,10 @@ fn dial_key<T: 'static>(
 
 #[cfg(test)]
 mod dialpad_metrics_tests {
-    use super::{DIAL_FIELD_RADIUS, DIAL_KEY_SUB_SIZE, DIAL_SUBTITLE_SIZE};
+    use super::{
+        DIAL_FIELD_RADIUS, DIAL_KEY_H, DIAL_KEY_MAIN_LEADING, DIAL_KEY_SUB_LEADING,
+        DIAL_KEY_SUB_SIZE, DIAL_SUBTITLE_SIZE,
+    };
     use crate::theme::Theme;
 
     #[test]
@@ -4996,6 +5091,16 @@ mod dialpad_metrics_tests {
         assert_eq!(DIAL_FIELD_RADIUS, 10.0);
         assert_eq!(DIAL_SUBTITLE_SIZE, 13.0);
         assert_eq!(DIAL_KEY_SUB_SIZE, 11.0);
+        assert_eq!(DIAL_KEY_H, 64.0);
+        // The glyph seats: the main and sub leadings
+        // centre the pair on the egui fixed centres, the
+        // main 6 above the key centre and the letters 14
+        // below it, on lettered and unlettered keys alike.
+        assert_eq!(DIAL_KEY_MAIN_LEADING, 28.0);
+        assert_eq!(DIAL_KEY_SUB_LEADING, 12.0);
+        let pair = DIAL_KEY_MAIN_LEADING + DIAL_KEY_SUB_LEADING;
+        assert_eq!(pair / 2.0 - DIAL_KEY_MAIN_LEADING / 2.0, 6.0);
+        assert_eq!(pair / 2.0 - DIAL_KEY_SUB_LEADING / 2.0, 14.0);
         let theme = Theme::dark();
         assert_ne!(DIAL_FIELD_RADIUS, theme.radius.small);
         assert_ne!(DIAL_SUBTITLE_SIZE, theme.type_scale.body2);
@@ -5005,9 +5110,11 @@ mod dialpad_metrics_tests {
 
 /// The create call-link dialog. Before creation: the kind
 /// radios (video at rest), the approval switch, the create
-/// button resting while a create stands in flight. After:
-/// the kind line, the URL, the anyone-with-the-link note,
-/// copy and send-via-WhatsApp.
+/// button resting while a create stands in flight or
+/// without a live session, the live-only note said in the
+/// dialog. After: the kind line, the URL ellipsizing
+/// inside the card, the anyone-with-the-link note, copy
+/// and send-via-WhatsApp.
 fn link_create_sheet<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -5023,6 +5130,9 @@ fn link_create_sheet<T: 'static>(
             .flex_col()
             .child(
                 div()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(
@@ -5040,6 +5150,9 @@ fn link_create_sheet<T: 'static>(
             .child(
                 div()
                     .pt(px(theme.spacing.s2))
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(15.0))
                     .text_color(colors.text_primary.gpui())
                     .child(created.url.clone()),
@@ -5056,8 +5169,10 @@ fn link_create_sheet<T: 'static>(
                 div()
                     .pt(px(theme.spacing.s6))
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
+                    .gap(px(theme.spacing.s2))
                     .child(pill_button(
                         theme,
                         "calls-link-copy",
@@ -5116,6 +5231,9 @@ fn link_create_sheet<T: 'static>(
                     cx,
                     on_action,
                 ));
+            if !props.live_mode {
+                col = col.child(live_only_note(theme, locale));
+            }
             if let Some(error) = &state.link_error {
                 col = col.child(error_line(theme, locale, error));
             }
@@ -5123,7 +5241,7 @@ fn link_create_sheet<T: 'static>(
                 theme,
                 "calls-link-create",
                 s("call.create_link", locale).to_owned(),
-                !state.link_busy,
+                link_create_enabled(props.live_mode, state.link_busy),
                 true,
                 CallsAction::CreateLink,
                 cx,
@@ -5135,11 +5253,14 @@ fn link_create_sheet<T: 'static>(
     sheet(theme, locale, s("call.create_link", locale).to_owned(), body, cx, on_action)
 }
 
-/// The join with a link dialog: the paste field, then as
-/// the preview lands, the creator, the kind, the waiting
-/// note when the host must admit, and Share / Join. A
-/// resolving line stands while the backend checks; an
-/// error paints inside the dialog under the field.
+/// The join with a link dialog: the paste field, its
+/// link ellipsizing between the glyph and the clear
+/// disc, then as the preview lands, the creator, the
+/// kind, the waiting note when the host must admit, and
+/// Share / Join. A resolving line stands while the
+/// backend checks; an error paints inside the dialog
+/// under the field. Without a live session the live-only
+/// note stands under the field and Join never arms.
 fn link_join_sheet<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -5150,13 +5271,36 @@ fn link_join_sheet<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let mut body = div().flex().flex_col().child(link_field(props, cx, on_action));
+    if !props.live_mode {
+        body = body.child(live_only_note(theme, locale));
+    }
     if state.link_busy {
+        let label = s("call.link_resolving", locale).to_owned();
+        let node = a11y::status(label.clone());
         body = body.child(
-            div()
-                .pt(px(theme.spacing.s3))
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(s("call.link_resolving", locale).to_owned()),
+            node.apply(
+                div()
+                    .id("calls-link-resolving")
+                    .pt(px(theme.spacing.s3))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .child(icons::element(
+                        Icon::Update,
+                        icons::SIZE_ROW,
+                        colors.text_secondary,
+                        false,
+                    ))
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(label),
+                    ),
+            ),
         );
     }
     if let Some(error) = &state.link_error {
@@ -5170,22 +5314,29 @@ fn link_join_sheet<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s3))
-                    .child(avatar(theme, &preview.creator, None, 49.0))
+                    .child(div().flex_none().child(avatar(theme, &preview.creator, None, 40.0)))
                     .child(
                         div()
                             .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
                             .flex()
                             .flex_col()
                             .gap(px(theme.spacing.half))
                             .child(
                                 div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .truncate()
                                     .text_size(px(15.0))
-                                    .font_weight(FontWeight::MEDIUM)
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(colors.text_primary.gpui())
                                     .child(preview.creator.clone()),
                             )
                             .child(
                                 div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
                                     .flex()
                                     .items_center()
                                     .gap(px(theme.spacing.s1_5))
@@ -5201,6 +5352,9 @@ fn link_join_sheet<T: 'static>(
                                     ))
                                     .child(
                                         div()
+                                            .min_w(px(0.0))
+                                            .overflow_hidden()
+                                            .truncate()
                                             .text_size(px(theme.type_scale.caption))
                                             .text_color(colors.text_secondary.gpui())
                                             .child(
@@ -5222,7 +5376,9 @@ fn link_join_sheet<T: 'static>(
                 col.child(
                     div()
                         .pt(px(theme.spacing.s2))
+                        .max_w_full()
                         .text_size(px(theme.type_scale.caption))
+                        .line_height(px(theme.type_scale.leading_caption))
                         .text_color(colors.text_secondary.gpui())
                         .child(s("call.link_waiting_note", locale).to_owned()),
                 )
@@ -5231,8 +5387,10 @@ fn link_join_sheet<T: 'static>(
                 div()
                     .pt(px(theme.spacing.s5))
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
+                    .gap(px(theme.spacing.s2))
                     .child(pill_button(
                         theme,
                         "calls-link-share",
@@ -5247,7 +5405,7 @@ fn link_join_sheet<T: 'static>(
                         theme,
                         "calls-link-join",
                         s("call.join_call", locale).to_owned(),
-                        !props.call_in_progress(),
+                        link_join_enabled(props.live_mode, props.call_in_progress()),
                         true,
                         CallsAction::JoinLink,
                         cx,
@@ -5307,10 +5465,15 @@ fn link_field<T: 'static>(
                 .gpui(),
         )
         .cursor_pointer()
-        .child(icons::element(Icon::Link, icons::SIZE_MENU, colors.text_secondary, false))
+        .child(
+            div()
+                .flex_none()
+                .child(icons::element(Icon::Link, icons::SIZE_MENU, colors.text_secondary, false)),
+        )
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body2))
@@ -5366,6 +5529,7 @@ fn link_send_sheet<T: 'static>(
         .gap(px(theme.spacing.s2))
         .child(
             div()
+                .max_w_full()
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.caption))
@@ -7489,5 +7653,59 @@ mod tests {
         assert_eq!(history_avatar_name(Some(&contact("sofia", "")), &e), "");
         e.peer_name = None;
         assert_eq!(history_avatar_name(None, &e), "");
+    }
+
+    #[test]
+    fn dialpad_and_link_primaries_never_arm_without_a_live_session() {
+        // The unavailable state is honest in the sheet:
+        // no primary paints ready in the offline demo,
+        // whatever the number, the busy flag or the stage
+        // say, and each arms only on its live terms.
+        assert!(!dial_submit_enabled(false, true));
+        assert!(!dial_submit_enabled(true, false));
+        assert!(dial_submit_enabled(true, true));
+        assert!(!link_create_enabled(false, false));
+        assert!(!link_create_enabled(true, true));
+        assert!(link_create_enabled(true, false));
+        assert!(!link_join_enabled(false, false));
+        assert!(!link_join_enabled(true, true));
+        assert!(link_join_enabled(true, false));
+    }
+
+    #[test]
+    fn dialpad_and_link_rows_keep_their_shrink_seats() {
+        // The number, the pasted link, the created URL
+        // and the preview name ellipsize inside their
+        // rows instead of pushing the clear disc, the
+        // avatar or the card edge out, and the keypad
+        // rows stand contiguous at the egui height.
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+        };
+        let dialpad = slice("fn dialpad_sheet<", "fn dialpad_keys<");
+        assert!(dialpad.contains(".flex_1()\n                        .min_w(px(0.0))"));
+        assert!(dialpad.contains("dial_submit_enabled(props.live_mode, dial.can_submit())"));
+        assert!(dialpad.contains("call.live_mode_only"), "the slot says why it rests");
+        let keys = slice("fn dialpad_keys<", "fn dial_key<");
+        assert!(!keys.contains(".gap("), "keypad rows stand contiguous");
+        let key = slice("fn dial_key<", "mod dialpad_metrics_tests");
+        assert!(key.contains(".h(px(DIAL_KEY_SUB_LEADING))"), "the sub seat is reserved");
+        assert!(key.contains(".h(px(DIAL_KEY_H))"));
+        let create = slice("fn link_create_sheet<", "fn link_join_sheet<");
+        assert!(create.matches(".truncate()").count() >= 2, "kind and URL ellipsize");
+        assert!(create.contains("link_create_enabled(props.live_mode, state.link_busy)"));
+        assert!(create.contains("live_only_note(theme, locale)"));
+        let join = slice("fn link_join_sheet<", "impl<'a> CallsProps<'a>");
+        assert!(join.contains("avatar(theme, &preview.creator, None, 40.0)"));
+        assert!(join.contains("link_join_enabled(props.live_mode, props.call_in_progress())"));
+        assert!(join.contains("live_only_note(theme, locale)"));
+        let field = slice("fn link_field<", "fn link_send_sheet<");
+        assert!(field.contains(".flex_1()\n                .min_w(px(0.0))"));
+        assert!(field.contains(".flex_none()"), "glyph and clear disc hold their seats");
     }
 }
