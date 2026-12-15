@@ -291,7 +291,11 @@ pub fn row_menu_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f32
     // A stray non-finite read rests at the window margin
     // instead of painting the menu at NaN geometry, and a
     // negative anchor clamps inside like the far edge does.
-    let clean = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
+    // Huge finite reads cap beside the non-finite rest
+    // instead of placing the menu without bound.
+    let clean = |value: f32, fallback: f32| {
+        if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { fallback }
+    };
     let size = (clean(size.0, 0.0).max(0.0), clean(size.1, 0.0).max(0.0));
     let viewport = (
         clean(viewport.0, size.0 + 8.0).max(8.0),
