@@ -24111,3 +24111,49 @@ native capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The parity
 map header and search pill item stands unchecked; this
 lane claims no 1:1 surface.
+## Text bubble tail, stream margin and run gap lane
+
+Audit over base `71edb644` against the settled egui
+stream: the bubble tail already stood in the egui
+`tail_points` geometry whole (base 10 pt inside the
+sender corner on the top edge, tip 7 pt past the side
+edge 1 pt below the top, side point 9 pt down the
+edge, mirrored for incoming), so the tail painting
+stands unchanged. Two measures drifted. The stream
+margin applied the 5.5 percent clamp at every width,
+so a 360 pt phone pane inset bubbles 19.8 pt where
+the egui `side_margin` keeps a fixed 10 pt under
+480 pt; `stream_margin_for_width` now ports that law
+whole, and the bubble and card caps that read the
+margin follow it, with the 7 pt tail still landing
+inside the pane at the phone margin. The run spacing
+rode before each bubble (12 pt opening a run, 2 pt
+inside one) plus a 14 pt clearance under a reacted
+bubble, so a reacted bubble stacked 16 to 26 pt
+before the next bubble and the last bubble kept no
+room above the composer; the space now rides after
+each bubble exactly as the egui stream puts it,
+12 pt closing a sender run or under a reaction pill
+and 2 pt inside a run, through the new
+`last_in_run` row stamp and `bubble_bottom_gap`. The
+rows around the bubbles take the same after-space
+rhythm: 8 pt after a date chip, the encryption
+notice and the unread divider, 12 pt after a notice
+or unsupported row and after an album card, and no
+fixed top pad on system rows, so a date chip stands
+at the previous bubble's after-space and only the
+first chip row carries the stream's 8 pt top step.
+The floating date pill keeps its 12 pt seat under
+the header, and its suppression offset now reads the
+chip row's real top pad. Tests pin the phone margin
+and its 480 pt threshold, the run last stamps and
+after-gaps over the demo stream, and the date chip
+pads. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+tests, the tail, margin and run rhythm against a
+same framing native capture at phone and desktop
+widths in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity
+map conversation item stands unchecked; this lane
+claims no 1:1 surface.
