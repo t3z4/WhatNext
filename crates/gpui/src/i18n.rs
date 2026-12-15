@@ -96,19 +96,28 @@ impl Locale {
         }
     }
 
-    /// The system locale: the POSIX locale variables
-    /// in the egui shell's order first, then the
+    /// The system locale: the session variables first
+    /// (the `LANGUAGE` priority list over the POSIX
+    /// locale variables in the egui shell's order, as
+    /// [`system_locale_from`] resolves them), then the
     /// platform's own statement where those variables
     /// stand unset (the Windows per-user locale name,
     /// the macOS global locale, the Linux system
     /// locale file). `None` when nothing names a
     /// shipped locale.
     pub fn system() -> Option<Locale> {
-        ["LC_ALL", "LC_MESSAGES", "LC_CTYPE", "LANG"]
-            .iter()
-            .filter_map(|var| std::env::var(var).ok())
-            .find_map(|value| Locale::from_code(&value))
-            .or_else(platform_locale)
+        let language = std::env::var("LANGUAGE").ok();
+        let values = [
+            std::env::var("LC_ALL").ok(),
+            std::env::var("LC_MESSAGES").ok(),
+            std::env::var("LC_CTYPE").ok(),
+            std::env::var("LANG").ok(),
+        ];
+        let resolved = system_locale_from(
+            language.as_deref(),
+            values.each_ref().map(|value| value.as_deref()),
+        );
+        resolved.or_else(platform_locale)
     }
 
     /// This locale's table, sorted by key.
@@ -120,21 +129,50 @@ impl Locale {
     }
 }
 
+/// Resolves the session variables to a shipped locale:
+/// `values` in the egui shell's order (`LC_ALL`,
+/// `LC_MESSAGES`, `LC_CTYPE`, `LANG`), with the GNU
+/// `LANGUAGE` priority list over them for message
+/// language, the order gettext and the Linux desktop
+/// apply. The list is colon separated, its first shipped
+/// language wins, and entries naming a language with no
+/// shipped catalog are skipped for the next one, the
+/// same contract as the variables below it. Like
+/// gettext, the list stands ignored while the effective
+/// locale is `C` or `POSIX`, unset included: localization
+/// has to be enabled by a real locale first.
+fn system_locale_from(language: Option<&str>, values: [Option<&str>; 4]) -> Option<Locale> {
+    let effective = [values[0], values[1], values[3]]
+        .into_iter()
+        .flatten()
+        .find(|value| !value.trim().is_empty());
+    let c_locale = matches!(effective.map(str::trim), None | Some("C") | Some("POSIX"));
+    if !c_locale {
+        if let Some(locale) =
+            language.and_then(|list| list.split(':').find_map(Locale::from_code))
+        {
+            return Some(locale);
+        }
+    }
+    values.into_iter().flatten().find_map(Locale::from_code)
+}
+
 /// The locale a `locale.conf` text states, the Linux
 /// system locale behind the session variables. The file
-/// may carry the message and character categories beside
-/// `LANG` (`LC_ALL` may not stand in it), and a category
-/// line overrides `LANG` for its category, so the keys
-/// resolve in the egui shell's variable order minus
-/// `LC_ALL`: `LC_MESSAGES`, then `LC_CTYPE`, then `LANG`.
-/// A key naming a language with no shipped catalog is
-/// skipped, the same contract as the session variables.
-/// Assignments are shell-compatible: comments and empty
-/// lines stand ignored, a value may stand single or
-/// double quoted, and a repeated key's last assignment
-/// wins, as it does when the file is sourced.
+/// may carry the `LANGUAGE` priority list and the
+/// message and character categories beside `LANG`
+/// (`LC_ALL` may not stand in it), and a category line
+/// overrides `LANG` for its category, so the keys
+/// resolve as the session variables do minus `LC_ALL`:
+/// the `LANGUAGE` list, then `LC_MESSAGES`, `LC_CTYPE`
+/// and `LANG`. A key naming a language with no shipped
+/// catalog is skipped, the same contract as the session
+/// variables. Assignments are shell-compatible: comments
+/// and empty lines stand ignored, a value may stand
+/// single or double quoted, and a repeated key's last
+/// assignment wins, as it does when the file is sourced.
 fn locale_from_conf(text: &str) -> Option<Locale> {
-    let mut values: [Option<&str>; 3] = [None; 3];
+    let mut values: [Option<&str>; 4] = [None; 4];
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -144,14 +182,15 @@ fn locale_from_conf(text: &str) -> Option<Locale> {
             continue;
         };
         let slot = match key.trim() {
-            "LC_MESSAGES" => 0,
-            "LC_CTYPE" => 1,
-            "LANG" => 2,
+            "LANGUAGE" => 0,
+            "LC_MESSAGES" => 1,
+            "LC_CTYPE" => 2,
+            "LANG" => 3,
             _ => continue,
         };
         values[slot] = Some(value.trim().trim_matches(['"', '\'']));
     }
-    values.into_iter().flatten().find_map(Locale::from_code)
+    system_locale_from(values[0], [None, values[1], values[2], values[3]])
 }
 
 #[cfg(target_os = "linux")]
@@ -4241,6 +4280,27 @@ mod tests {
         assert_eq!(locale_from_conf("#LANG=id_ID.UTF-8\nLANG=en_US.UTF-8\n"), Some(Locale::En));
         assert_eq!(locale_from_conf("LANG=en_US.UTF-8\nLANG=id_ID.UTF-8\n"), Some(Locale::Id));
         assert_eq!(locale_from_conf("LANG=id_ID.UTF-8\nLANG=en_US.UTF-8\n"), Some(Locale::En));
+        // The LANGUAGE priority list stands over LANG and
+        // LC_ALL for message language, in list order, in
+        // the file and in the session variables alike; a
+        // list naming no shipped language falls through to
+        // the variables under it.
+        assert_eq!(locale_from_conf("LANGUAGE=id_ID:id\nLANG=en_US.UTF-8\n"), Some(Locale::Id));
+        assert_eq!(locale_from_conf("LANGUAGE=\"en:id\"\nLANG=id_ID.UTF-8\n"), Some(Locale::En));
+        assert_eq!(locale_from_conf("LANGUAGE=fr:de\nLANG=id_ID.UTF-8\n"), Some(Locale::Id));
+        assert_eq!(
+            system_locale_from(Some("id:en"), [Some("en_US"), None, None, None]),
+            Some(Locale::Id)
+        );
+        // Like gettext, the list stands ignored while the
+        // effective locale is C or unset, so a file or
+        // session stating LANGUAGE alone names nothing.
+        assert_eq!(locale_from_conf("LANGUAGE=id\nLANG=C\n"), None);
+        assert_eq!(locale_from_conf("LANGUAGE=id\n"), None);
+        assert_eq!(
+            system_locale_from(Some("id"), [Some("POSIX"), None, None, Some("en_US")]),
+            Some(Locale::En)
+        );
         assert_eq!(Locale::from_code("C.UTF-8"), None);
         assert_eq!(Locale::from_code(""), None);
         for locale in Locale::ALL {
