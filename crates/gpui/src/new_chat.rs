@@ -3088,7 +3088,7 @@ fn contact_list<T: 'static>(
         for contact in rows {
             let flat = highlight_offset.saturating_add(position);
             list = list.child(row(contact, flat == highlight, position.saturating_add(1), size, cx));
-            position += 1;
+            position = position.saturating_add(1);
         }
     }
     div().flex_1().flex().flex_col().child(list)
@@ -3251,7 +3251,7 @@ fn picker_body<T: 'static>(
                 cx,
                 on_action,
             ));
-            position += 1;
+            position = position.saturating_add(1);
         }
     }
     col
