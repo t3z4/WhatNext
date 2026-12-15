@@ -117,7 +117,7 @@ use std::rc::Rc;
 
 use gpui::{
     div, img, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, ImageSource,
-    ObjectFit, Stateful, StyledImage,
+    ObjectFit, Stateful, StyledImage, StyledText,
 };
 
 use crate::a11y;
@@ -2436,7 +2436,9 @@ fn verified_badge(theme: Theme) -> AnyElement {
 }
 
 /// A channel name with its verified badge, truncating as
-/// one line.
+/// one line. The name never wraps: a long channel name
+/// ellipsizes on this one line, the native row, with the
+/// badge past the name ink.
 fn name_line(theme: Theme, entry: &ChannelEntry, size: f32, weight: FontWeight) -> Div {
     div()
         .flex()
@@ -2444,8 +2446,10 @@ fn name_line(theme: Theme, entry: &ChannelEntry, size: f32, weight: FontWeight) 
         .gap(px(theme.spacing.s1_5))
         .child(
             div()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(size))
                 .font_weight(weight)
                 .text_color(theme.colors.text_primary.gpui())
@@ -4057,10 +4061,27 @@ fn channel_header<T: 'static>(
         ))
 }
 
+/// The label inside one reaction pill: the emoji and
+/// its count. The bare heart some clients send
+/// (U+2764) paints in its emoji-presentation form
+/// (U+2764 U+FE0F), the conversation tally rule,
+/// because the bare form asks the text face for a
+/// glyph it may not carry and paints tofu in the pill.
+fn reaction_pill_label(emoji: &str, count: u32) -> String {
+    let glyph = if emoji == "\u{2764}" { "\u{2764}\u{fe0f}" } else { emoji };
+    format!("{glyph} {count}")
+}
+
 /// One reaction pill under a post: the emoji and its
 /// count, pressed while this account's reaction stands.
 /// A tap opens the picker; picking the standing reaction
-/// clears it in the caller.
+/// clears it in the caller. The label paints as a
+/// styled text run, the conversation pill pattern, and
+/// the pill carries the emoji font fallbacks on its
+/// own text style, the shell root pattern: a plain
+/// string child under a surface that never inherited
+/// the root fallbacks shapes the emoji against the
+/// text face alone and paints tofu.
 fn reaction_pill<T: 'static>(
     theme: Theme,
     post: &Post,
@@ -4072,11 +4093,10 @@ fn reaction_pill<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let mine = post.my_reaction.as_deref() == Some(emoji);
-    let label = format!("{emoji} {count}");
+    let label = reaction_pill_label(emoji, count);
     let node = a11y::toggle_button(label.clone(), mine);
     let post_id = post.id.clone();
-    let pill = div()
-        .id(("channels-reaction", index))
+    let mut pill = div()
         .min_h(px(28.0))
         .px(px(theme.spacing.s2_5))
         .rounded_full()
@@ -4090,10 +4110,13 @@ fn reaction_pill<T: 'static>(
         .text_color(colors.text_primary.gpui())
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(label)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
+        .child(StyledText::new(label));
+    pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
+    let pill = pill.id(("channels-reaction", index)).on_click(cx.listener(
+        move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::ReactionPicker(post_id.clone()), cx);
-        }));
+        },
+    ));
     node.apply(pill)
 }
 
@@ -6500,6 +6523,63 @@ mod tests {
         assert_eq!(node.label.as_deref(), Some("Mute notifications"));
         let node = a11y::radio("Spam", true, 1, ReportReason::ALL.len());
         assert_eq!(node.label.as_deref(), Some("Spam"));
+    }
+
+    #[test]
+    fn reaction_pill_label_folds_the_bare_heart() {
+        // The bare heart paints in emoji presentation,
+        // its variation-selector form stands as sent,
+        // and any other emoji keeps its count beside it,
+        // so the pill never shapes a bare text glyph
+        // against the text face.
+        assert_eq!(reaction_pill_label("\u{2764}", 2), "\u{2764}\u{fe0f} 2");
+        assert_eq!(reaction_pill_label("\u{2764}\u{fe0f}", 1), "\u{2764}\u{fe0f} 1");
+        assert_eq!(reaction_pill_label("\u{1f44d}", 3), "\u{1f44d} 3");
+    }
+
+    #[test]
+    fn reaction_pill_paints_a_styled_run_with_emoji_fallbacks() {
+        // The pill label is a styled text run and the
+        // pill carries the emoji font fallbacks on its
+        // own text style, the conversation pill pattern,
+        // never a plain string child.
+        let source = include_str!(concat!("channels", ".rs"));
+        let pill = source
+            .split("fn reaction_pill<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn poll_block").next())
+            .expect("the reaction pill stands in this file");
+        assert!(
+            pill.contains(".child(StyledText::new(label))"),
+            "the label paints as a styled text run"
+        );
+        assert!(
+            pill.contains(
+                "pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks())"
+            ),
+            "the pill carries the emoji font fallbacks"
+        );
+    }
+
+    #[test]
+    fn channel_name_ellipsizes_on_one_line() {
+        // A long channel name never wraps to a second
+        // line: the name seat carries the one-line
+        // ellipsis pattern whole, ahead of the badge.
+        let source = include_str!(concat!("channels", ".rs"));
+        let line = source
+            .split("fn name_line(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn search_field").next())
+            .expect("the channel name line stands in this file");
+        let nowrap_at = line.find(".whitespace_nowrap()").expect("the name never wraps");
+        let name_at = line.find(".child(entry.name.clone())").expect("the name text stands");
+        assert!(nowrap_at < name_at, "nowrap stands on the name seat");
+        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
+            "the name seat carries the one-line ellipsis pattern whole"
+        );
     }
 
     #[test]
