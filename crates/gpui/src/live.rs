@@ -25917,9 +25917,7 @@ mod tests {
                     chat_jid: DM.to_owned(),
                     message: "contact info refused".to_owned(),
                 },
-                WireEvent::OwnProfileSaveFailed {
-                    message: "profile save refused".to_owned(),
-                },
+                WireEvent::OwnProfileSaveFailed { message: "profile save refused".to_owned() },
                 WireEvent::LabelsRebuildFailed { message: "rebuild refused".to_owned() },
             ]
         };
@@ -25989,9 +25987,7 @@ mod tests {
             chat_id: relinked_chat,
             message: "delete refused".to_owned(),
         }));
-        assert!(
-            events.contains(&PortEvent::StatusPostFailed("status post refused".to_owned()))
-        );
+        assert!(events.contains(&PortEvent::StatusPostFailed("status post refused".to_owned())));
         assert!(events.contains(&PortEvent::CallLinkFailed("call link refused".to_owned())));
         assert!(events.iter().any(|event| matches!(
             event,
