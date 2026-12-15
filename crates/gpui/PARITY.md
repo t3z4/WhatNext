@@ -27162,3 +27162,11 @@ stood non-finite beside the guarded
 arc; it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 conversation system row lane
+
+Conversation gap: stray system row
+measures stood non-finite beside the
+guarded bubbles; they now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
