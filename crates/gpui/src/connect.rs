@@ -19,7 +19,8 @@
 //!   page inside a dark app, exactly as the egui palette does.
 //! * phone mode: the centred 400 pt form column, country pill
 //!   and number pill both 52 pt tall at radius 26, the green
-//!   pill Next button, then the eight 52 pt code tiles in two
+//!   pill Next button resting disabled until a digit stands
+//!   in the number field, then the eight 52 pt code tiles in two
 //!   rows of four. No caption under the tiles and no expiry
 //!   countdown, the native panel's rule.
 //! * passkey gate: `connect_passkey.rs`. The gate owns the
@@ -1253,13 +1254,15 @@ pub fn connect_focus_stops(
                     strings.enter_phone_number,
                     ConnectAction::FocusPhoneNumber,
                 );
-                focus_stop(
-                    &mut stops,
-                    group,
-                    "connect-next",
-                    strings.get_pairing_code,
-                    ConnectAction::RequestPairCode,
-                );
+                if pair_code_request_enabled(view.phone) {
+                    focus_stop(
+                        &mut stops,
+                        group,
+                        "connect-next",
+                        strings.get_pairing_code,
+                        ConnectAction::RequestPairCode,
+                    );
+                }
             }
             focus_stop(
                 &mut stops,
@@ -1751,7 +1754,15 @@ fn primary_pill<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     let fill = if enabled { pal.button_green } else { pal.button_green.mix(pal.card, 0.55) };
-    let button = pressable(id, a11y::button(label).with_disabled(!enabled), action, cx, on_action)
+    // A disabled pill paints and announces itself disabled
+    // but never dispatches: the native button is inert, not
+    // a live click target in a faded fill.
+    let base = if enabled {
+        pressable(id, a11y::button(label), action, cx, on_action)
+    } else {
+        a11y::button(label).with_disabled(true).apply(div().id(id))
+    };
+    let button = base
         .h(px(40.0))
         .px(px(28.0))
         .flex()
@@ -2577,6 +2588,19 @@ fn code_tiles_panel(
     column
 }
 
+/// Whether the pairing-code request can fire. The digit
+/// threshold is the egui dispatch rule: the egui connect
+/// panel requests a code only when the national number
+/// holds an ASCII digit. Painting Next disabled below
+/// that threshold, and resting silent there on click and
+/// Enter alike, is this lane's reading of the native
+/// page and stands UNVERIFIED against a frozen
+/// reference; see PARITY.md. Validity of the full number
+/// is the request path's own check.
+pub(crate) fn pair_code_request_enabled(form: &PhoneForm) -> bool {
+    form.national_number.bytes().any(|byte| byte.is_ascii_digit())
+}
+
 /// The phone form: heading, instruction, country pill, number
 /// pill with its fixed dial prefix, and the green Next pill.
 /// The editors live with the caller; fields paint the value
@@ -2624,7 +2648,7 @@ fn phone_form<T: 'static>(
             pal,
             "connect-next",
             strings.get_pairing_code,
-            true,
+            pair_code_request_enabled(form),
             ConnectAction::RequestPairCode,
             cx,
             on_action,
@@ -4900,7 +4924,11 @@ mod tests {
         // selector, its search field, the number field
         // and Next, in painted order.
         let code = ConnectState { pair_mode: PairMode::Code, ..ConnectState::default() };
-        let picker = PhoneForm { picker_open: true, ..PhoneForm::default() };
+        let picker = PhoneForm {
+            picker_open: true,
+            national_number: "812 3456 7890".to_owned(),
+            ..PhoneForm::default()
+        };
         assert_eq!(
             ids(&connect_focus_stops(&view(&code, &picker, &ceremony), &strings)),
             [
@@ -4913,6 +4941,24 @@ mod tests {
                 "connect-terms",
                 "connect-demo",
             ]
+        );
+        // With no digit typed Next rests disabled and
+        // leaves the Tab order entirely; one digit, the
+        // egui dispatch threshold, enables it again.
+        assert!(!pair_code_request_enabled(&phone));
+        assert!(!pair_code_request_enabled(&PhoneForm {
+            national_number: " - ".to_owned(),
+            ..PhoneForm::default()
+        }));
+        assert!(pair_code_request_enabled(&PhoneForm {
+            national_number: "8".to_owned(),
+            ..PhoneForm::default()
+        }));
+        assert!(pair_code_request_enabled(&picker));
+        assert!(
+            !ids(&connect_focus_stops(&view(&code, &phone, &ceremony), &strings))
+                .iter()
+                .any(|id| id == "connect-next")
         );
         // A start failure leads with its recovery pair
         // and the switcher stands in the brand bar.

@@ -23469,14 +23469,17 @@ impl Shell {
                     cx.notify();
                     return;
                 }
-                let national: String =
-                    self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
-                if national.is_empty() {
-                    self.settle_connect_text_target();
-                    let strings = self.connect_strings();
-                    self.toast(ToastKind::Info, strings.enter_number_first, None, cx);
+                if !connect::pair_code_request_enabled(&self.phone_form) {
+                    // Enter in the number field dispatches
+                    // here directly, past the disabled Next
+                    // pill, so the zero-digit rest holds in
+                    // the handler too: no request and no
+                    // toast, and the keyboard stays in the
+                    // field with its focus stop untouched.
                     return;
                 }
+                let national: String =
+                    self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
                 let phone = core::countries::compose_number(&self.phone_form.dial_code, &national);
                 match self.backend.request_pair_code(&phone) {
                     Ok(()) => {

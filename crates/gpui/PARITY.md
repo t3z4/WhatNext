@@ -23666,3 +23666,35 @@ gate reran whole. Still UNVERIFIED: this seam against
 a live account, a real GPU window, and Windows and
 macOS. The parity map composer item stands
 unchecked; this lane claims no 1:1 surface.
+## Connect pairing lane: phone Next rests disabled until a digit stands
+
+The phone pairing form painted its Next pill enabled over
+an empty number field, and a disabled primary pill still
+dispatched its action on click in a faded fill, so the
+empty form requested a code and answered with a toast.
+Next now rests disabled, inert and out of the Tab order
+until a digit stands in the number field, enabled from
+the first digit with full-number validity left to the
+request path. The digit threshold itself is the egui
+dispatch rule: the egui connect panel in
+crates/app/src/connect.rs requests a code only when the
+national number holds an ASCII digit. What no reference
+in this repo establishes is the native resting state: no
+frozen capture cited here shows Next disabled below one
+digit, enabled from the first digit, or silent there,
+and egui in fact keeps its button enabled and answers a
+zero-digit click with the enter_number_first notice. The
+disabled and silent reading therefore stands UNVERIFIED
+as a native claim, not parity evidence. Enter in the
+number field dispatches RequestPairCode directly, past
+the disabled pill, so the handler guards the same
+predicate: at zero digits it returns silent, with no
+request, no toast, and the keyboard and focus stop left
+standing in the field. The disabled pill rule is shared,
+so the passkey confirm pill is inert while it cannot
+confirm too. One focus test locks the empty,
+punctuation-only, single-digit and typed states. No gate
+ran in this lane by instruction, so the change stands
+UNVERIFIED: no build, test, clippy or capture evidence,
+and no live pairing proof. The connect item stands
+unchecked; this lane claims no 1:1 surface.
