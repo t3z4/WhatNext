@@ -724,7 +724,12 @@ impl Poll {
     /// Total votes across the options.
     #[must_use]
     pub fn total_votes(&self) -> u32 {
-        self.options.iter().map(|option| option.votes).sum()
+        // Saturate like the percent math beside it: each
+        // count may stand at the wire maximum, so a plain
+        // sum overflows on a large channel poll.
+        self.options
+            .iter()
+            .fold(0_u32, |total, option| total.saturating_add(option.votes))
     }
 
     /// One option's share of the vote, whole percent
