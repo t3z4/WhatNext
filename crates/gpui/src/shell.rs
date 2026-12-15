@@ -24444,6 +24444,12 @@ impl Shell {
         // The send disc blurs a caption re-armed
         // beside the bar, the funnel rule.
         self.leave_caption_edit("composer");
+        // Both halves must stand before either is taken:
+        // taking the state alone would drop the take and
+        // leave the peer recording state standing.
+        if self.recording.is_none() || self.recorder.is_none() {
+            return;
+        }
         let Some(state) = self.recording.take() else { return };
         let Some(recorder) = self.recorder.take() else { return };
         self.recording_press_at = None;

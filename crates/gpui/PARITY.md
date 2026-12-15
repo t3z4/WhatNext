@@ -24805,3 +24805,15 @@ mention token. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction, and no
 numeric diff against the frozen reference stands,
 so the parity map mention item stays unchecked.
+
+## Batch 7 voice recording lane
+
+Finishing a voice take now checks both halves of
+the recording, the gesture state and the capture,
+before taking either. A finish with only one half
+standing no longer drops the take while leaving the
+peer recording state on. Still UNVERIFIED: no
+build, test, clippy, check or capture ran by
+instruction, and the microphone path stands
+unproven on a device, so the parity map recording
+item stays unchecked.
