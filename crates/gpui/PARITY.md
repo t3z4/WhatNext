@@ -26353,3 +26353,12 @@ as NaN progress beside the guarded
 sample; progress now rests at zero.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 transport width lane
+
+Video gap: an infinite bar width gave
+an infinite seek track beside the
+guarded seek knob; stray measures now
+rest at the track floor.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
