@@ -26426,3 +26426,12 @@ guarded line bounds; offsets now rest
 on the nearest boundary first.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 composer utf16 lane
+
+Composer gap: a mid-character byte
+offset panicked the UTF-16 count
+beside the guarded word bounds; it
+now rests on the boundary first.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
