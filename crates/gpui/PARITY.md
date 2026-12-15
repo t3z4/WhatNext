@@ -23969,3 +23969,38 @@ native capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The parity
 map items stand unchecked; this lane claims no 1:1
 surface.
+## I18n LANGUAGE priority list lane
+
+Audit over base `a308e8ff`, i18n only. The system locale
+resolution read the POSIX variables and the
+`locale.conf` categories but never the GNU `LANGUAGE`
+priority list, a documented `locale.conf` key and the
+variable Linux desktops set beside `LANG` to state the
+message language order. A session or file stating
+`LANGUAGE=id_ID:id` over an English `LANG` therefore
+painted English where gettext applications paint
+Indonesian, and the reverse list order was lost the
+same way. The session variables and the file now
+resolve through one path: the colon separated list
+stands over `LC_ALL`, `LC_MESSAGES`, `LC_CTYPE` and
+`LANG` for message language, its first shipped
+language wins, entries naming an unshipped language
+skip to the next one like the variables under the
+list, and a list naming no shipped language falls
+through to those variables. Like gettext, the list
+stands ignored while the effective locale is `C` or
+`POSIX`, unset included, so `LANGUAGE` alone names
+nothing. The extended locale test locks the list over
+`LANG` both ways round, the quoted list value, the
+unshipped fallthrough, the list over `LC_ALL`, and the
+`C`, unset and `POSIX` refusals. No catalog row or
+lookup site was added and no wording changed, so the
+i18n pins stand at 3102 checked and 7398 dotted, 1831
+central keys and 576 GPUI-only. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or capture
+by instruction, so the extended test, a real Linux
+desktop session stating `LANGUAGE` over `LANG`, the
+per-user `~/.config/locale.conf` override, a real GPU
+window, and Windows and macOS all stand unproven. The
+parity map i18n item stands unchecked; this lane
+claims no 1:1 surface.
