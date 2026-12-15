@@ -573,7 +573,7 @@ impl Cart {
             if line.quantity >= MAX_CART_QUANTITY {
                 return false;
             }
-            line.quantity += 1;
+            line.quantity = line.quantity.saturating_add(1);
             return true;
         }
         self.items.push(CartItem { product, quantity: 1 });
