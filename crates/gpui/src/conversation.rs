@@ -274,7 +274,7 @@ pub fn card_width_for_pane(fixed: f32, pane_width: f32, extra: f32) -> f32 {
     // A stray non-finite measure rests at the
     // fixed card or no extra furniture instead
     // of handing layout a NaN width.
-    let fixed = if fixed.is_finite() { fixed.max(0.0) } else { 0.0 };
+    let fixed = if fixed.is_finite() { fixed.clamp(0.0, 16_384.0) } else { 0.0 };
     if !pane_width.is_finite() || pane_width <= 0.0 {
         return fixed;
     }
