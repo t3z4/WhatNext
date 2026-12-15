@@ -25778,3 +25778,12 @@ tick; eviction, replacement and insert
 accounting now saturate at both ends.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 diagnostics lane
+
+Platform gap: resident memory and
+file family size reads now saturate
+instead of overflowing at their
+ceilings.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
