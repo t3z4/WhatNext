@@ -25586,3 +25586,11 @@ ceiling now saturates instead of overflowing when
 the answer joins that bucket.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 cart unit count lane
+
+Business gap: the cart badge total now saturates
+instead of overflowing when standing line
+quantities sum past the ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
