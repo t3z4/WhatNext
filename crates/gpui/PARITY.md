@@ -23390,3 +23390,35 @@ failed, the two new tests among them, with
 against a live account, a real GPU window, and
 Windows and macOS. The parity map items stand
 unchecked; this lane claims no 1:1 surface.
+
+## Stray latch integration gate
+
+The reaction single-guard, starred and page latch,
+storage and photo latch, presence and broadcast
+latch, search and archive latch, poll-first legs
+and pre-first-Connected archive and storage legs
+merged in that order on base `a3a527cf`, with an
+i18n repin for the archive filename literal count
+at the integration head `d2aa1a79`. One independent
+critic read the whole integration diff and passed
+it with no blocking finding: the log-out latch
+does not block bootstrap or pre-first-Connected
+reads, no stray read mints chat or message ids,
+pending reaction and status settlement stays
+single, and the poll-first legs fail when their
+poll is removed. Non-blocking debt recorded: the
+`&self` search, starred, broadcast and
+search-failure reads cannot poll, so a queued
+LoggedOut settles on the next poll; presence,
+typing and broadcast before the first Connected
+have no direct test yet. Full gate once on the
+Upstash box `fair-mongrel-33026` (folk-upstash-53)
+at `d2aa1a79`: fmt exit 0, clippy default and
+headless-shots exit 0, test 1284 default and 1343
+headless-shots passed with 0 failed, capture 310
+PNG with `missing_tiles=0` on 310 of 310 shots,
+and `cargo check --features whatsapp` exit 0.
+Still UNVERIFIED: this seam against a live
+account, a real GPU window, and Windows and
+macOS. The parity map items stand unchecked;
+this integration claims no 1:1 surface.
