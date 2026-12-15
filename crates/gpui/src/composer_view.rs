@@ -2429,12 +2429,12 @@ impl ComposerView {
         .apply(div().id("composer-field"))
         .relative()
         .flex_1()
-        // The standing height is the grown height, one
-        // leading per line to the five-line cap, so the
-        // pill, the popup anchor above it and the send
-        // seat beside it all read the same measure; past
-        // the cap the draft scrolls inside the pill.
-        .h(px(composer_field_height(theme, self.state.line_count())))
+        // The floor is the logical line height and the
+        // cap is five lines, so a long draft that wraps
+        // grows the pill like native while past five
+        // visual lines the draft scrolls inside it.
+        .min_h(px(composer_field_height(theme, self.state.line_count())))
+        .max_h(px(composer_field_height(theme, COMPOSER_MAX_LINES)))
         .overflow_y_scroll()
         .rounded(px(theme.radius.sheet))
         .bg(colors.bg_panel_alt.gpui())
