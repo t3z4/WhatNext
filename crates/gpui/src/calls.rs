@@ -741,7 +741,7 @@ pub fn group_calls(entries: &[HistoryEntry]) -> Vec<GroupedRow> {
                     && last.entry.direction == entry.direction
                     && last.entry.missed == entry.missed =>
             {
-                last.count += 1;
+                last.count = last.count.saturating_add(1);
             }
             _ => rows.push(GroupedRow { entry: entry.clone(), count: 1 }),
         }
