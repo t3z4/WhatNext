@@ -25651,3 +25651,11 @@ read still overflowing on a stray restored
 rotation count; it now reads inside four turns.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 demo id lane
+
+Backend gap: a demo label or quick reply id at
+the ceiling now wraps instead of overflowing the
+mint counter.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
