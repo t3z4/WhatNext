@@ -2871,8 +2871,7 @@ impl DemoModel {
         self.chats
             .iter()
             .filter(|chat| !chat.archived && !chat.muted && !chat.locked && !chat.is_channel())
-            .map(|chat| chat.unread_count)
-            .sum()
+            .fold(0_u32, |total, chat| total.saturating_add(chat.unread_count))
     }
 
     /// Chats the Archived destination lists, counted by
@@ -4849,6 +4848,15 @@ mod tests {
         // gate instead of leaking onto the rail badge.
         assert!(model.set_locked(ChatId(2), true));
         assert_eq!(model.unread_badge_count(), 3);
+        // Wire-maximum counts saturate the badge
+        // instead of overflowing the sum.
+        for chat in model.chats.iter_mut() {
+            chat.archived = false;
+            chat.muted = false;
+            chat.locked = false;
+            chat.unread_count = u32::MAX;
+        }
+        assert_eq!(model.unread_badge_count(), u32::MAX);
     }
 
     #[test]
