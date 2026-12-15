@@ -25768,3 +25768,13 @@ counts now saturate instead of
 overflowing at their ceilings.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 checkpoint 67 repair lane
+
+The checkpoint review found the rich
+text cache byte total still subtracting
+and adding raw beside the saturated
+tick; eviction, replacement and insert
+accounting now saturate at both ends.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
