@@ -3679,6 +3679,9 @@ fn price_line(theme: Theme, locale: Locale, product: &Product, own: bool) -> Div
 /// land. No image keeps the neutral storefront tile: never
 /// a fake photo.
 fn product_image(theme: Theme, product: &Product, size: f32) -> AnyElement {
+    // A stray image size rests finite instead of
+    // painting the product seat without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     match &product.image {
         Some(source) => {
