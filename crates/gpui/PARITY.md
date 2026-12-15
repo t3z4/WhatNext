@@ -27004,3 +27004,12 @@ beside the guarded chrome heights;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 checkpoint 67 repair lane
+
+The checkpoint review found the
+EXIF readers still wrapping their
+byte offsets beside the checked
+entry walk; they now rest checked.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
