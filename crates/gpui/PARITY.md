@@ -25683,3 +25683,11 @@ now saturate instead of overflowing at their
 ceilings.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 final repair lane
+
+The final review found the demo invite generation
+still overflowing at its ceiling in the community
+and group reads; both now saturate.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
