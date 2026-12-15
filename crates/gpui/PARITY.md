@@ -24232,3 +24232,39 @@ widths in light and dark, a real GPU window, and
 Windows and macOS all stand unproven. The parity
 map conversation item stands unchecked; this lane
 claims no 1:1 surface.
+## Chat list row menu and kebab lane
+
+Audit over base `71edb644` against the settled egui
+construction (chatlist row menu, kebab and select, the
+native order the owner measured): the row menu already
+stood native row for row, every pick settling through
+the backend port, the mute flyout, the label checklist
+or a dispatching confirm, but the kebab still carried
+the named batch 28 deviation, five shell rows (Media,
+Shortcuts, Settings, Linked devices, About) between
+Select chats and the separator, and the row menu
+offered Block on the account's own self chat, a pick
+with no wire backing behind it. `rowmenu.rs` now emits
+the native kebab alone: New group, Starred, Labels and
+Business tools only for a known business account,
+Select chats, the one separator, and Log out closing
+the menu; the retired shell rows keep only their enum
+seats for the shell pick match and are never emitted,
+their destinations keeping their native doors elsewhere
+(Settings on the rail, About and Shortcuts inside
+Settings, media inside each chat's info). The self
+chat carries the native rows minus Block. Every row
+either menu emits now names its backing (port dispatch,
+flyout, checklist, dispatching confirm, navigation, or
+the selection mode), and tests pin the exact native
+sets, the one separator above Log out, the self chat
+set, and that no emitted row stands retired or
+unpickable, so no menu row answers with a bare toast.
+No new UI wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy, check
+or capture by instruction, so the new tests, both menus
+against a same framing native capture in light and
+dark, a real GPU window, the live wire behind each
+pick, and Windows and macOS all stand unproven. The
+parity map row menu and kebab item stands unchecked;
+this lane claims no 1:1 surface.
