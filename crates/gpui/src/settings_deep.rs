@@ -3003,7 +3003,7 @@ fn shortcut_column_count(width: f32) -> usize {
 
 /// One key cap's width for `part`, the egui chip formula.
 fn shortcut_chip_width(part: &str) -> f32 {
-    14.0 + part.chars().count() as f32 * 7.0
+    (14.0 + part.chars().count().min(128) as f32 * 7.0).min(910.0)
 }
 
 /// The full width of a chord's key caps, gaps included.
