@@ -26116,3 +26116,12 @@ and brush geometry; it now rests at
 the frame start.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 video duration lane
+
+Status gap: the MP4 duration rounding
+add overflowed on a hostile 64-bit
+duration near the ceiling; it now
+saturates before dividing by timescale.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

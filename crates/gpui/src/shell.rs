@@ -2610,7 +2610,10 @@ fn status_video_seconds(bytes: &[u8]) -> u32 {
     if timescale == 0 {
         return 0;
     }
-    u32::try_from((duration + timescale / 2) / timescale).unwrap_or(u32::MAX)
+    // The rounding half saturates: a hostile
+    // 64-bit duration near the ceiling would
+    // overflow the plain add before dividing.
+    u32::try_from(duration.saturating_add(timescale / 2) / timescale).unwrap_or(u32::MAX)
 }
 
 // ---------------------------------------------------------------------------
