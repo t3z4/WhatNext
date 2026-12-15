@@ -481,7 +481,7 @@ impl MediaCounts {
     /// The total the entry row prints.
     #[must_use]
     pub const fn total(self) -> usize {
-        self.media + self.links + self.docs
+        self.media.saturating_add(self.links).saturating_add(self.docs)
     }
 
     /// The count behind one gallery tab.
