@@ -9412,6 +9412,9 @@ fn icon_seat(theme: Theme, mark: RowMark) -> Div {
 /// keeps the empty seat rather than improvising a
 /// glyph, the egui decode-failure rule.
 fn adaptive_mark(theme: Theme, light: &[u8], dark: &[u8], size: f32) -> AnyElement {
+    // A stray mark size rests finite instead of
+    // painting the seat without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let bytes = if theme.scheme == Scheme::Light { light } else { dark };
     match crate::avatar::photo_source(bytes) {
         Some(source) => img(source)
