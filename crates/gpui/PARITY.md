@@ -27170,3 +27170,11 @@ measures stood non-finite beside the
 guarded bubbles; they now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 final repair lane
+
+Final review: huge finite mute flyout
+measures stood beside the capped row
+menu; they now rest capped.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
