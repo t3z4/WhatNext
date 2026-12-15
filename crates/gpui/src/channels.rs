@@ -2441,6 +2441,7 @@ fn verified_badge(theme: Theme) -> AnyElement {
 /// badge past the name ink.
 fn name_line(theme: Theme, entry: &ChannelEntry, size: f32, weight: FontWeight) -> Div {
     div()
+        .min_w(px(0.0))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s1_5))
@@ -3027,6 +3028,7 @@ fn unread_badge(theme: Theme, count: u32, muted: bool) -> Div {
     div()
         .min_w(px(20.0))
         .h(px(20.0))
+        .flex_none()
         .px(px(theme.spacing.s1_5))
         .rounded_full()
         .flex()
@@ -3163,11 +3165,15 @@ pub fn render<T: 'static>(
 // Followed panel
 // ----------------------------------------------------------------
 
-/// One followed row: avatar, name with its verified
-/// badge, the last update preview, and the trailing time
-/// over the unread badge and mute bell, the shared chat
-/// row's anatomy. The row click opens the channel; the
-/// trailing menu control opens its context menu, the
+/// One followed row: avatar, then the shared chat row's
+/// two lines, the name with its verified badge beside
+/// the time and mute bell, the last update preview
+/// beside the unread badge at the right edge. The name
+/// and preview truncate into the width their line's
+/// trailing cluster leaves, so a long name ellipsizes
+/// instead of pushing the time out of the row. The
+/// row click opens the channel; the trailing menu
+/// control opens its context menu, the
 /// pointer twin of the egui right-click menu.
 #[allow(clippy::too_many_arguments)]
 fn followed_row<T: 'static>(
@@ -3205,57 +3211,71 @@ fn followed_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
-                .child(name_line(theme, entry, theme.type_scale.body, FontWeight::MEDIUM))
                 .child(
                     div()
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(if entry.last_post.is_empty() {
-                            followers_text(entry.followers, locale)
-                        } else {
-                            entry.last_post.clone()
-                        }),
-                ),
-        )
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(theme.spacing.s1_5))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(
-                            if entry.unread > 0 && !entry.muted {
-                                colors.accent
-                            } else {
-                                colors.text_faint
-                            }
-                            .gpui(),
-                        )
-                        .child(entry.last_time_label.clone()),
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s2))
+                        .child(div().flex_1().min_w(px(0.0)).flex().child(name_line(
+                            theme,
+                            entry,
+                            theme.type_scale.body,
+                            FontWeight::MEDIUM,
+                        )))
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(theme.spacing.s2))
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(theme.type_scale.caption))
+                                        .text_color(
+                                            if entry.unread > 0 && !entry.muted {
+                                                colors.accent
+                                            } else {
+                                                colors.text_faint
+                                            }
+                                            .gpui(),
+                                        )
+                                        .child(entry.last_time_label.clone()),
+                                )
+                                .when(entry.muted, |line| {
+                                    line.child(icons::element(
+                                        Icon::BellOff,
+                                        icons::SIZE_ROW,
+                                        colors.text_faint,
+                                        false,
+                                    ))
+                                }),
+                        ),
                 )
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(theme.spacing.s1_5))
-                        .when(entry.muted, |line| {
-                            line.child(icons::element(
-                                Icon::BellOff,
-                                icons::SIZE_BADGE,
-                                colors.text_faint,
-                                false,
-                            ))
-                        })
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .truncate()
+                                .text_size(px(theme.type_scale.body2))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(if entry.last_post.is_empty() {
+                                    followers_text(entry.followers, locale)
+                                } else {
+                                    entry.last_post.clone()
+                                }),
+                        )
                         .when(entry.unread > 0, |line| {
                             line.child(unread_badge(theme, entry.unread, entry.muted))
                         }),
@@ -6582,6 +6602,37 @@ mod tests {
         assert!(
             compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
             "the name seat carries the one-line ellipsis pattern whole"
+        );
+    }
+
+    #[test]
+    fn followed_row_keeps_the_chat_row_anatomy() {
+        // The shared chat row's lines whole: the time and
+        // mute bell ride the name line, the unread badge
+        // the preview line's right edge, and both text
+        // seats shrink so the name and preview ellipsize
+        // into the width the trailing cluster leaves.
+        let source = include_str!(concat!("channels", ".rs"));
+        let row = source
+            .split("fn followed_row<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn followed_body<").next())
+            .expect("the followed row stands in this file");
+        let compact: String = row.chars().filter(|c| !c.is_whitespace()).collect();
+        let name_at = compact.find("name_line(").expect("the name line stands");
+        let time_at = compact.find("entry.last_time_label.clone()").expect("the time stands");
+        let bell_at = compact.find("Icon::BellOff").expect("the mute bell stands");
+        let preview_at = compact.find("entry.last_post.clone()").expect("the preview stands");
+        let badge_at = compact.find("unread_badge(theme").expect("the unread badge stands");
+        assert!(name_at < time_at && time_at < bell_at, "time and bell ride the name line");
+        assert!(bell_at < preview_at && preview_at < badge_at, "badge rides the preview line");
+        assert!(
+            compact.contains(".flex_1().min_w(px(0.0)).flex().child(name_line("),
+            "the name seat shrinks ahead of the time cluster"
+        );
+        assert!(
+            !compact.contains(".items_center().gap(px(theme.spacing.s1_5)).child(div().text_size"),
+            "no centred trailing column stands beside the text"
         );
     }
 
