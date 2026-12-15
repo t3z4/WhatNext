@@ -1063,7 +1063,7 @@ pub const QUICK_REACTIONS: [&str; 6] =
 
 fn adjust_tally(out: &mut Vec<(String, u32)>, emoji: &str, delta: i64) {
     if let Some(entry) = out.iter_mut().find(|(e, _)| e == emoji) {
-        entry.1 = (i64::from(entry.1) + delta).clamp(0, i64::from(u32::MAX)) as u32;
+        entry.1 = i64::from(entry.1).saturating_add(delta).clamp(0, i64::from(u32::MAX)) as u32;
     } else if delta > 0 {
         out.push((emoji.to_owned(), delta.min(i64::from(u32::MAX)) as u32));
     }

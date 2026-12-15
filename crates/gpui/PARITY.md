@@ -25858,3 +25858,13 @@ the u32 ceiling like the standing
 entry path instead of truncating.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 15 checkpoint 33 repair lane
+
+The checkpoint review found the
+standing tally add still overflowing
+before its clamp and the harness
+summary counts raw beside the
+saturated frame total; all saturate.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
