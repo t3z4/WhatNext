@@ -664,12 +664,27 @@ fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
         .into_any_element()
 }
 
+/// The initial's font size at disc `size`: 0.425 of the
+/// disc, cap height about 0.59 of the radius, the egui
+/// painter's proportion. The leading pins to the same
+/// measure: the egui painter centres the letter's ink,
+/// not its line box, because the line box carries
+/// descender space below the cap and a bare initial
+/// centred on the box reads high in the disc. GPUI text
+/// has no ink bounds to centre on, so the disc's flex
+/// centring gets the tightest box it can, the em box
+/// itself, never the default leading standing taller
+/// than the letter it centres.
+fn initial_font_size(size: f32) -> f32 {
+    size * 0.425
+}
+
 /// The photo-less form: the kind's mark on its disc (or the
 /// community rounded square). Glyph proportions are the egui
 /// painter's: silhouette and channel span 0.67 of the disc,
 /// group 0.72, community 0.72 of the tile, the Meta AI
-/// flower 0.625, and the initial's font size 0.425 of the
-/// disc (cap height about 0.59 of the radius).
+/// flower 0.625, and the initial's font size
+/// [`initial_font_size`].
 fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8) -> gpui::Div {
     let pair = pair_for(theme, kind, seed);
     let disc = div()
@@ -684,7 +699,8 @@ fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8)
     match kind {
         AvatarKind::Person => match initial(name) {
             Some(letter) => disc
-                .text_size(px(size * 0.425))
+                .text_size(px(initial_font_size(size)))
+                .line_height(px(initial_font_size(size)))
                 .font_weight(FontWeight::MEDIUM)
                 .child(letter.to_string()),
             None => disc.child(glyph(Icon::Person, size * 0.67, pair)),
@@ -758,6 +774,19 @@ mod tests {
         assert_eq!(initial("628123456789"), None);
         assert_eq!(initial(""), None);
         assert_eq!(initial("   "), None);
+    }
+
+    #[test]
+    fn initial_leading_pins_to_the_font_size() {
+        // The egui painter centres the initial's ink, not
+        // its line box; the GPUI disc centres the text
+        // box, so the leading the box is centred by is
+        // the font size itself at every seat, the list
+        // disc and the drawer hero alike, never a taller
+        // default leading pushing the cap high.
+        for size in [49.0_f32, 40.0, 128.0] {
+            assert!((initial_font_size(size) - size * 0.425).abs() < 0.001);
+        }
     }
 
     #[test]

@@ -23924,3 +23924,27 @@ test, a real crash file through a real export, a real
 GPU window, and Windows and macOS all stand unproven.
 The parity map items stand unchecked; this lane claims
 no 1:1 surface.
+
+## Avatar initial centring lane
+
+Audit over base `a308e8ff`, avatar facade only. The
+photo-less person initial carried the egui font
+proportion (0.425 of the disc, medium weight) but not
+the egui centring rule: the settled painter centres
+the letter's ink, not its line box, because the line
+box carries descender space below the cap and a bare
+initial centred on the box reads high in the disc.
+The GPUI disc flex-centred the text box at the
+default leading, taller than the letter it centres.
+GPUI text exposes no ink bounds to centre on, so the
+initial now pins its leading to its font size and
+the disc centres the em box itself, the tightest box
+available; a test pins the proportion at the list
+seat and off it. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: this lane ran no build,
+test, clippy, check or capture by instruction, so
+the new test, the initial against a same framing
+native capture in light and dark, a real GPU window,
+and Windows and macOS all stand unproven. The parity
+map items stand unchecked; this lane claims no 1:1
+surface.
