@@ -206,7 +206,13 @@ pub fn message_info_card_width(window_width: f32) -> f32 {
 /// floored at zero.
 #[must_use]
 pub fn message_info_scroll_max_height(window_height: f32) -> f32 {
-    300.0_f32.min((window_height - 180.0).max(0.0))
+    // A stray window height rests at the preference
+    // instead of collapsing the scroll region.
+    if window_height.is_finite() {
+        300.0_f32.min((window_height.clamp(0.0, 16_384.0) - 180.0).max(0.0))
+    } else {
+        300.0
+    }
 }
 
 /// The standing multi-selection: its chat, the picked
