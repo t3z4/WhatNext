@@ -25126,3 +25126,13 @@ build, test, clippy, check or capture ran by
 instruction, and no numeric diff against the
 frozen reference stands, so the parity map
 conversation item stays unchecked.
+
+## Batch 9 checkpoint repair lane
+
+The first review found the stray rests too
+blunt: an unbounded stage keeps the capped
+disc gap, an unbounded album cap keeps the
+available width, and a negative snippet height
+rests on the chevron seat. Still UNVERIFIED:
+no build, test, clippy, check or capture ran
+by instruction.

@@ -308,8 +308,11 @@ pub fn bubble_max_width(pane_width: f32, extra: f32, channel_post: bool) -> f32 
 /// with the window like a text bubble.
 #[must_use]
 pub fn album_grid(avail_w: f32, cap: f32) -> (f32, f32, f32) {
-    if !avail_w.is_finite() || !cap.is_finite() || avail_w <= 0.0 || cap <= 0.0 {
+    if avail_w.is_nan() || cap.is_nan() || avail_w <= 0.0 || cap <= 0.0 {
         return (0.0, 0.0, 0.0);
+    }
+    if avail_w == f32::INFINITY && cap == f32::INFINITY {
+        return (ALBUM_TILE_W, ALBUM_TILE_H, ALBUM_TILE_W * 2.0 + ALBUM_GAP);
     }
     let full_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
     let grid_w = if cap > MAX_BUBBLE_W { cap.min(avail_w) } else { full_w.min(cap) }.max(0.0);
@@ -6537,7 +6540,8 @@ mod tests {
         // widths and shrinks with a narrow stream.
         assert_eq!(album_grid(900.0, 620.0), (166.0, 124.0, 334.0));
         assert_eq!(album_grid(f32::NAN, 620.0), (0.0, 0.0, 0.0));
-        assert_eq!(album_grid(900.0, f32::INFINITY), (0.0, 0.0, 0.0));
+        assert_eq!(album_grid(900.0, f32::INFINITY), (448.0, 448.0 * 124.0 / 166.0, 900.0));
+        assert_eq!(album_grid(f32::INFINITY, f32::INFINITY), (166.0, 124.0, 334.0));
         let (tile_w, tile_h, grid_w) = album_grid(300.0, 216.0);
         assert_eq!(grid_w, 216.0);
         assert!((tile_h - tile_w * 124.0 / 166.0).abs() < 0.01);
