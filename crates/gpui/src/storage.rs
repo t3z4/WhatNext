@@ -581,7 +581,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let roots = StorageRoots { data_dir: root.clone(), slot_dir: root.join("accounts/gpui") };
         assert_eq!(roots.measure(), StorageReport::default());
-        let huge = StorageReport { chats_bytes: u64::MAX, downloads_bytes: 1, ..Default::default() };
+        let huge =
+            StorageReport { chats_bytes: u64::MAX, downloads_bytes: 1, ..Default::default() };
         assert_eq!(huge.total(), u64::MAX, "the total saturates, never wraps");
         assert_eq!(roots.clear(StorageClear::Downloads), ClearOutcome::default());
         assert_eq!(roots.clear_chat_media("62812"), 0);

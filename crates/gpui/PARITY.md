@@ -24838,3 +24838,11 @@ test, clippy, check or capture ran by instruction,
 and no numeric diff against the frozen reference
 stands, so the parity map storage item stays
 unchecked.
+
+## Batch 7 checkpoint repair lane
+
+The checkpoint review of the mention, voice,
+invite and storage lanes found one formatting seam
+in the new storage test and wrapped it to the
+crate measure. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction.
