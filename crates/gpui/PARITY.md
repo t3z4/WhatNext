@@ -25047,3 +25047,13 @@ now saturates. Clear counts and bytes hold at
 the ceiling the same way. Still UNVERIFIED: no
 build, test, clippy, check or capture ran by
 instruction.
+
+## Batch 8 new chat lane
+
+Composing an international number now rechecks
+the national minimum after the trunk zero drops,
+so a stub never composes into a number lookup.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran by instruction, and no live lookup
+stands proven, so the parity map new chat item
+stays unchecked.
