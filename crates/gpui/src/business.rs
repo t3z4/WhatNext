@@ -1375,7 +1375,14 @@ pub struct Label {
 /// order stays stable across frames (the egui rule).
 pub fn sort_labels_by_name(labels: &mut [Label]) {
     labels.sort_by(|a, b| {
-        a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        // The sort reads the trimmed name the editor
+        // validates, so a padded label sits with its
+        // letter instead of before every other name.
+        a.name
+            .trim()
+            .to_lowercase()
+            .cmp(&b.name.trim().to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
     });
 }
 
