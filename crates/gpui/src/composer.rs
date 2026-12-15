@@ -1519,11 +1519,14 @@ fn snap_boundary(text: &str, offset: usize) -> usize {
 // ---------------------------------------------------------------------------
 
 fn line_start(text: &str, offset: usize) -> usize {
-    text[..offset.min(text.len())].rfind('\n').map_or(0, |index| index + 1)
+    // A stray mid-character offset rests on the
+    // boundary before it instead of panicking.
+    let offset = snap_boundary_down(text, offset);
+    text[..offset].rfind('\n').map_or(0, |index| index + 1)
 }
 
 fn line_end(text: &str, offset: usize) -> usize {
-    let offset = offset.min(text.len());
+    let offset = snap_boundary_down(text, offset);
     text[offset..].find('\n').map_or(text.len(), |index| offset + index)
 }
 
