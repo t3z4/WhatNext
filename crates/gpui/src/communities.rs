@@ -1778,11 +1778,32 @@ enum GroupTrailing {
     None,
 }
 
-/// One group row: avatar or announcement tile, title,
-/// preview or member line, and the trailing slot. The
-/// whole row takes the tap except where a kebab stands;
-/// there the open target stops short of it so the two
-/// never compete, the egui construction.
+/// The unread badge height and minimum width, the chat
+/// row's `BADGE_H`; the mention circle stands at the
+/// same height, its circle form.
+const BADGE_H: f32 = 20.0;
+
+/// The unread pill's count form, the shared badge
+/// formatter the chat list reads: exact below a
+/// thousand, then the floored `K+` or `M+` form, never
+/// the raw count widening the pill without bound.
+fn unread_label(count: u32) -> String {
+    crate::platform::format_count(u64::from(count))
+}
+
+/// One group row: avatar or announcement tile, then the
+/// shared chat row's two lines. A chat row carries the
+/// title beside the time and mute bell, and the preview
+/// or member line beside the pin, the mention circle
+/// and the unread pill at the right edge, so each line
+/// truncates into the width its own trailing cluster
+/// leaves instead of both lines truncating against one
+/// stacked trailing column. A managed or joinable row
+/// keeps the plain title over preview, its kebab or
+/// Link pill at the right edge, the egui construction.
+/// The whole row takes the tap except where a kebab
+/// stands; there the open target stops short of it so
+/// the two never compete.
 #[allow(clippy::too_many_arguments)]
 fn group_row<T: 'static>(
     theme: Theme,
@@ -1831,31 +1852,146 @@ fn group_row<T: 'static>(
             AVATAR,
         )
     };
+    let subtitle = subtitle.filter(|line| !line.is_empty());
+    let title = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
+        .text_size(px(theme.type_scale.body))
+        .line_height(px(theme.type_scale.leading_body))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.text_primary.gpui())
+        .child(group.title.clone());
+    let preview = subtitle.map(|line| {
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .truncate()
+            .whitespace_nowrap()
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(line)
+    });
     let mut text = div()
         .flex_1()
         .min_w(px(0.0))
         .overflow_hidden()
         .flex()
         .flex_col()
-        .gap(px(theme.spacing.half))
-        .child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.text_primary.gpui())
-                .child(group.title.clone()),
-        );
-    if let Some(line) = subtitle.filter(|line| !line.is_empty()) {
-        text = text.child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(line),
-        );
+        .gap(px(theme.spacing.half));
+    if trailing == GroupTrailing::Chat {
+        // Title line: the title ellipsizes into the width
+        // the time and mute bell leave, the chat row's
+        // own cluster at the right edge.
+        let mut title_line = div().flex().items_center().gap(px(theme.spacing.s2)).child(title);
+        if !group.time.is_empty() || group.muted {
+            let mut cluster = div().flex_none().flex().items_center().gap(px(theme.spacing.s2));
+            if !group.time.is_empty() {
+                cluster = cluster.child(
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(
+                            if group.unread > 0 && !group.muted {
+                                colors.accent
+                            } else {
+                                colors.text_faint
+                            }
+                            .gpui(),
+                        )
+                        .child(group.time.clone()),
+                );
+            }
+            if group.muted {
+                cluster = cluster.child(icons::element(
+                    Icon::BellOff,
+                    icons::SIZE_ROW,
+                    colors.text_faint,
+                    false,
+                ));
+            }
+            title_line = title_line.child(cluster);
+        }
+        text = text.child(title_line);
+        // Preview line: the preview ellipsizes into the
+        // width the pin, mention circle and unread pill
+        // leave. The line stands while marks stand even
+        // with no preview, so the pill keeps its seat
+        // under the time instead of rising beside the
+        // title.
+        let has_marks = group.pinned || group.mentions > 0 || group.unread > 0;
+        if preview.is_some() || has_marks {
+            let mut line = div().flex().items_center().gap(px(theme.spacing.s1_5));
+            line = match preview {
+                Some(preview) => line.child(preview),
+                None => line.child(div().flex_1()),
+            };
+            if group.pinned {
+                line = line.child(icons::element(
+                    Icon::Pin,
+                    icons::SIZE_BADGE,
+                    colors.text_faint,
+                    false,
+                ));
+            }
+            if group.mentions > 0 {
+                // The mention circle, the badge component's
+                // circle form in the badge fill and ink
+                // even on a muted group, the chat row's
+                // treatment; never a bare accent at-sign.
+                line = line.child(
+                    div()
+                        .size(px(BADGE_H))
+                        .flex_none()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(colors.badge_bg.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.badge_text.gpui())
+                        .child("@"),
+                );
+            }
+            if group.unread > 0 {
+                // Muted groups wear the grey muted
+                // derivation, the chat row's treatment
+                // (`Colors::muted_badge`).
+                let (fill, ink) = if group.muted {
+                    colors.muted_badge()
+                } else {
+                    (colors.badge_bg, colors.badge_text)
+                };
+                line = line.child(
+                    div()
+                        .min_w(px(BADGE_H))
+                        .h(px(BADGE_H))
+                        .flex_none()
+                        .px(px(theme.spacing.s1_5))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(fill.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ink.gpui())
+                        .child(unread_label(group.unread)),
+                );
+            }
+            text = text.child(line);
+        }
+    } else {
+        text = text.child(title);
+        if let Some(preview) = preview {
+            text = text.child(preview);
+        }
     }
     let mut row = div()
         .id(id)
@@ -1869,78 +2005,9 @@ fn group_row<T: 'static>(
         .child(leading)
         .child(text);
     match trailing {
-        GroupTrailing::Chat => {
-            let mut side =
-                div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.s1));
-            if !group.time.is_empty() {
-                side = side.child(
-                    div()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(
-                            if group.unread > 0 && !group.muted {
-                                colors.accent
-                            } else {
-                                colors.text_faint
-                            }
-                            .gpui(),
-                        )
-                        .child(group.time.clone()),
-                );
-            }
-            let mut marks = div().flex().items_center().gap(px(theme.spacing.s1));
-            if group.pinned {
-                marks = marks.child(icons::element(
-                    Icon::Pin,
-                    icons::SIZE_ROW,
-                    colors.text_faint,
-                    false,
-                ));
-            }
-            if group.muted {
-                marks = marks.child(icons::element(
-                    Icon::BellOff,
-                    icons::SIZE_ROW,
-                    colors.text_faint,
-                    false,
-                ));
-            }
-            if group.mentions > 0 {
-                marks = marks.child(
-                    div()
-                        .text_size(px(theme.type_scale.body2))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.accent.gpui())
-                        .child("@"),
-                );
-            }
-            if group.unread > 0 {
-                // Muted groups wear the grey muted
-                // derivation, the chat row's treatment
-                // (`Colors::muted_badge`).
-                let (fill, ink) = if group.muted {
-                    colors.muted_badge()
-                } else {
-                    (colors.badge_bg, colors.badge_text)
-                };
-                marks = marks.child(
-                    div()
-                        .min_w(px(20.0))
-                        .h(px(20.0))
-                        .px(px(theme.spacing.s1_5))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .bg(fill.gpui())
-                        .text_size(px(theme.type_scale.caption))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ink.gpui())
-                        .child(group.unread.to_string()),
-                );
-            }
-            side = side.child(marks);
-            row = row.child(side);
-        }
+        // The chat row's marks ride its two lines above;
+        // no trailing column stands beside them.
+        GroupTrailing::Chat => {}
         GroupTrailing::LinkPill => {
             // A quiet tinted outline pill, never a filled
             // button sitting inside a list row. The pill
@@ -2053,7 +2120,9 @@ fn member_row<T: 'static>(
             .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text_primary.gpui())
             .child(name),
@@ -2068,6 +2137,7 @@ fn member_row<T: 'static>(
                 .max_w(px(140.0))
                 .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.accent.gpui())
                 .child(label),
@@ -2098,12 +2168,21 @@ fn member_row<T: 'static>(
                     .bg(colors.accent.gpui())
                     .flex()
                     .items_center()
+                    .whitespace_nowrap()
                     .text_size(px(MEMBER_ADMIN_PILL_TEXT))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(colors.on_accent.gpui())
                     .child(s("profile.group_admin", locale).to_owned()),
+                // The number truncates inside its own cap
+                // instead of driving the name out of the
+                // row or pushing the admin pill and kebab
+                // past the panel edge.
                 MemberTrailing::Number(number) => div()
                     .flex_none()
+                    .max_w(px(140.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_faint.gpui())
                     .child(number),
@@ -2168,7 +2247,12 @@ fn new_community_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
                 .child(label),
@@ -2235,7 +2319,9 @@ fn overview_community<T: 'static>(
                 .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
                 .child(community.name.clone()),
@@ -2339,9 +2425,13 @@ fn overview_community<T: 'static>(
 }
 
 /// The overview empty state: glyph tile, heading,
-/// paragraph and the examples link, centered. Native
-/// shows no create row in this state; creation lives in
-/// the New chat page, as it does here.
+/// paragraph and the examples link, centered. Heading
+/// and paragraph wrap to the panel and centre every
+/// line, the native empty block's shape; centring the
+/// text box alone would leave a wrapped second line
+/// reading from the left edge. Native shows no create
+/// row in this state; creation lives in the New chat
+/// page, as it does here.
 fn overview_empty<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
@@ -2377,6 +2467,8 @@ fn overview_empty<T: 'static>(
         .child(community_tile(theme, "", None, 96.0))
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
@@ -2384,6 +2476,8 @@ fn overview_empty<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
@@ -2418,6 +2512,8 @@ fn overview_body<T: 'static>(
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
+                        .max_w_full()
+                        .text_center()
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
                         .text_color(colors.text_secondary.gpui())
@@ -4117,6 +4213,59 @@ mod tests {
         assert_eq!(see_all_text_inset(theme), 77.0);
         assert_eq!(see_all_text_inset(theme), theme.spacing.s4 + AVATAR + theme.spacing.s3);
         assert_eq!(SEE_ALL_ROW_H, 36.0);
+    }
+
+    #[test]
+    fn group_row_paints_the_native_chat_row_lines() {
+        // The announcement and preview rows are shared
+        // chat rows: time and mute bell share the title
+        // line, pin, mention circle and unread pill share
+        // the preview line, and each text line truncates
+        // into its own cluster's width. The old stacked
+        // trailing column truncated both lines against
+        // the widest cluster and painted a bare accent
+        // at-sign and the raw unread count.
+        let source = include_str!(concat!("communities", ".rs"));
+        let row = source
+            .split("fn group_row<")
+            .nth(1)
+            .and_then(|rest| rest.split("const MEMBER_ADMIN_PILL_H").next())
+            .expect("the group row stands in this file");
+        assert!(row.contains("unread_label(group.unread)"), "pill reads the shared count form");
+        assert!(!row.contains("group.unread.to_string()"), "never the raw count");
+        assert!(row.contains("colors.badge_bg"), "mention circle wears the badge fill");
+        assert!(
+            row.contains("Icon::Pin,\n                    icons::SIZE_BADGE"),
+            "pin at badge size"
+        );
+        assert_eq!(row.matches(".truncate()").count(), 2, "title and preview ellipsize");
+        assert!(!row.contains(".items_end()"), "no stacked trailing column");
+        assert_eq!(BADGE_H, 20.0, "the chat row badge height");
+        assert_eq!(unread_label(7), "7");
+        assert_eq!(unread_label(999), "999");
+        assert_eq!(unread_label(1_000), "1K+");
+    }
+
+    #[test]
+    fn empty_and_failed_lines_wrap_centred() {
+        // The native empty paragraph centres line by
+        // line; centring the box alone leaves wrapped
+        // lines reading from the left edge. The failed
+        // message above its retry follows the same shape.
+        let source = include_str!(concat!("communities", ".rs"));
+        let empty = source
+            .split("fn overview_empty<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_body<").next())
+            .expect("the empty state stands in this file");
+        assert_eq!(empty.matches(".max_w_full()").count(), 2, "heading and paragraph wrap");
+        assert_eq!(empty.matches(".text_center()").count(), 2, "both centre every line");
+        let body = source
+            .split("fn overview_body<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_snapshot").next())
+            .expect("the overview body stands in this file");
+        assert_eq!(body.matches(".text_center()").count(), 1, "the failed message centres");
     }
 
     #[test]
