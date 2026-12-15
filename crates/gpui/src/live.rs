@@ -25093,11 +25093,7 @@ mod tests {
         live.apply_wire_event(WireEvent::SyncCompleted);
         assert_eq!(
             live.drain_events(),
-            vec![
-                PortEvent::SyncProgress,
-                PortEvent::SyncInterrupted,
-                PortEvent::SyncCompleted,
-            ],
+            vec![PortEvent::SyncProgress, PortEvent::SyncInterrupted, PortEvent::SyncCompleted],
             "the connected reports announce whole"
         );
         assert!(live.link_previews_synced_once, "the connected completion latches");
@@ -25111,10 +25107,7 @@ mod tests {
         live.apply_wire_event(WireEvent::SyncInterrupted);
         live.apply_wire_event(WireEvent::SyncCompleted);
         assert!(live.drain_events().is_empty(), "stray sync reports announce nothing");
-        assert!(
-            !live.link_previews_synced_once,
-            "the stray completion latches nothing"
-        );
+        assert!(!live.link_previews_synced_once, "the stray completion latches nothing");
         assert!(live.ids().chats.is_empty(), "stray sync reports intern nothing");
         // The relink reports announce whole again,
         // exactly as if the strays never landed,
@@ -25127,11 +25120,7 @@ mod tests {
         live.apply_wire_event(WireEvent::SyncCompleted);
         assert_eq!(
             live.drain_events(),
-            vec![
-                PortEvent::SyncProgress,
-                PortEvent::SyncInterrupted,
-                PortEvent::SyncCompleted,
-            ],
+            vec![PortEvent::SyncProgress, PortEvent::SyncInterrupted, PortEvent::SyncCompleted],
             "the relinked reports announce whole"
         );
         assert!(live.link_previews_synced_once, "the relinked completion latches");
