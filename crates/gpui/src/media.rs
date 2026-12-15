@@ -6818,7 +6818,13 @@ fn gif_body<T: 'static>(
         };
         return empty_state(theme, Icon::Play, title, body);
     }
-    let cell_w = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP) / GIF_COLS as f32;
+    // A stray pane width rests at an empty cell
+    // instead of painting a negative or non-finite grid.
+    let cell_w = if props.width.is_finite() {
+        ((props.width - theme.spacing.s4 * 2.0 - GRID_GAP) / GIF_COLS as f32).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
     let cell_h = cell_w * 0.66;
     let rows: Vec<AnyElement> = visible
         .chunks(GIF_COLS)

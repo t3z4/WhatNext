@@ -26667,3 +26667,12 @@ beside the guarded emoji cell; it now
 rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 21 media gif cell lane
+
+Media gap: a stray pane width painted
+a negative or non-finite gif cell
+beside the guarded sticker cell; it
+now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
