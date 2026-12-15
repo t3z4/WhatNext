@@ -9,7 +9,10 @@
 //! groups, calls, blocked contacts, locked chats, the default
 //! disappearing timer), Chats (theme, chat doodle, spell
 //! check, replace text with emoji, enter to send, autoplay
-//! animated images), Notifications, Storage and data, and
+//! animated images), Notifications, Linked devices (the
+//! device status list and this device's log out, the
+//! native page a linked device can answer; other devices
+//! stay managed from the phone), Storage and data, and
 //! Help and feedback. The root panel head is the egui
 //! one whole: the account name as its title, the search
 //! field under it, and the thought bubble over the own
@@ -239,6 +242,10 @@ pub enum SettingsPage {
     Wallpaper,
     /// Notifications page.
     Notifications,
+    /// Linked devices page: the device status list,
+    /// drilled from its root row, the native Settings
+    /// door for this linked device.
+    LinkedDevices,
     /// One notification category drilled inside
     /// Notifications, the egui category page.
     NotificationCategory(NotifyCategory),
@@ -276,6 +283,7 @@ impl SettingsPage {
             Self::Chats => "Chat",
             Self::Wallpaper => "Chat wallpaper",
             Self::Notifications => "Notifications",
+            Self::LinkedDevices => "Linked devices",
             Self::NotificationCategory(kind) => kind.title(),
             Self::Storage => "Storage and data",
             Self::ManageStorage => "Manage storage",
@@ -301,6 +309,7 @@ impl SettingsPage {
             Self::Chats => "chats_page.title",
             Self::Wallpaper => "chats_page.wallpaper",
             Self::Notifications => "settings.notifications",
+            Self::LinkedDevices => "connect.linked_devices",
             Self::NotificationCategory(kind) => kind.title_key(),
             Self::Storage => "settings.storage_data",
             Self::ManageStorage => "settings.manage_storage",
@@ -2271,6 +2280,7 @@ impl SettingsDeepState {
             | SettingsAction::BlockContact
             | SettingsAction::UnblockContact(_)
             | SettingsAction::OpenLockedChat(_)
+            | SettingsAction::LogOutLinkedDevice(_)
             | SettingsAction::PickWallpaperPhoto
             | SettingsAction::BackUpNow
             | SettingsAction::ExportChat
@@ -2416,6 +2426,12 @@ pub enum SettingsAction {
     /// the caller's locked slice (authentication is the
     /// caller's).
     OpenLockedChat(usize),
+    /// Linked devices page: log out the row at this index
+    /// into the caller's device slice. The caller confirms
+    /// first, the native tap-then-log-out step, and only
+    /// this device's row carries a log out the backend can
+    /// run; no other device is unlinked from here.
+    LogOutLinkedDevice(usize),
     /// Default disappearing timer picked.
     SetDefaultTimer(TimerChoice),
     /// Theme dialog OK: the staged choice commits.
@@ -2555,6 +2571,21 @@ pub struct PersonRow<'a> {
     /// Display name.
     pub name: &'a str,
     /// About or phone line under the name.
+    pub subtitle: &'a str,
+}
+
+/// One linked device row the caller resolved (the native
+/// device status list): the device name over its activity
+/// line. Only this device's row stands today, because a
+/// linked device cannot read the account's other devices;
+/// the slice keeps the native list shape for the day the
+/// backend can answer it, and no row is ever invented.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkedDeviceRow<'a> {
+    /// Device name, as the phone's list names it.
+    pub name: &'a str,
+    /// Activity line under the name (this device, active
+    /// now, last active), caller formatted.
     pub subtitle: &'a str,
 }
 
@@ -2707,6 +2738,12 @@ pub struct SettingsDeepProps<'a> {
     pub blocked: &'a [PersonRow<'a>],
     /// Locked chats, caller order.
     pub locked_chats: &'a [PersonRow<'a>],
+    /// Linked devices, caller order. `None` while the
+    /// session state has not landed yet, so the page
+    /// paints its loading line; `Some` empty is the
+    /// native empty state (demo, or no link standing),
+    /// never a fabricated device.
+    pub linked_devices: Option<&'a [LinkedDeviceRow<'a>]>,
     /// Contacts the privacy list picker offers, caller
     /// order, checked state resolved by the caller.
     pub privacy_contacts: &'a [PrivacyContact<'a>],
@@ -2789,6 +2826,7 @@ impl<'a> SettingsDeepProps<'a> {
             phone: None,
             blocked: &[],
             locked_chats: &[],
+            linked_devices: None,
             privacy_contacts: &[],
             audience_list_count: 0,
             status_share_facebook: false,
@@ -3200,6 +3238,7 @@ pub fn render<T: 'static>(
         SettingsPage::Chats => chats_body(props, cx, on_action).into_any_element(),
         SettingsPage::Wallpaper => wallpaper_body(props, cx, on_action).into_any_element(),
         SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
+        SettingsPage::LinkedDevices => linked_devices_body(props, cx, on_action).into_any_element(),
         SettingsPage::NotificationCategory(kind) => {
             notification_category_body(props, kind, cx, on_action).into_any_element()
         }
@@ -3440,8 +3479,8 @@ struct RootEntry {
 
 /// The root rows in the egui panel order, whole: Profile,
 /// Privacy, Chats, Notifications, Keyboard shortcuts,
-/// Advanced and Help and feedback, one flat list with no
-/// section label. Storage and data, Custom theme and App
+/// Linked devices, Advanced and Help and feedback, one
+/// flat list with no section label. Storage and data, Custom theme and App
 /// lock carry no root row here, exactly as the egui panel
 /// carries none: Storage drills from Chats, and Custom
 /// theme and App lock from the head of Advanced, so every
@@ -3490,6 +3529,14 @@ const ROOT_ROWS: &[RootEntry] = &[
         title: "Keyboard shortcuts",
         subtitle_key: "settings.panel_shortcuts_sub",
         subtitle: "Quick actions",
+    },
+    RootEntry {
+        action: SettingsAction::OpenPage(SettingsPage::LinkedDevices),
+        icon: Icon::Link,
+        title_key: "connect.linked_devices",
+        title: "Linked devices",
+        subtitle_key: "settings.panel_linked_sub",
+        subtitle: "This device, log out",
     },
     RootEntry {
         action: SettingsAction::OpenPage(SettingsPage::Advanced),
@@ -3907,6 +3954,7 @@ fn root_row<T: 'static>(
         SettingsAction::OpenPage(SettingsPage::Chats) => "settings-root-chats",
         SettingsAction::OpenPage(SettingsPage::Notifications) => "settings-root-notifications",
         SettingsAction::OpenShortcutsDialog => "settings-root-shortcuts",
+        SettingsAction::OpenPage(SettingsPage::LinkedDevices) => "settings-root-linked-devices",
         SettingsAction::OpenPage(SettingsPage::Advanced) => "settings-root-advanced",
         SettingsAction::OpenPage(SettingsPage::Help) => "settings-root-help",
         _ => "settings-root-row",
@@ -5843,6 +5891,132 @@ fn locked_body<T: 'static>(
         }
     }
     div().flex().flex_col().children(children)
+}
+
+/// The linked devices page, the native device status
+/// list in panel anatomy: the section line, then one row
+/// per device the caller resolved, its name over the
+/// activity line and the log out pill at the right edge,
+/// the tap the caller confirms before anything unlinks.
+/// While the session state has not landed the loading
+/// line stands, and an empty list paints the native
+/// empty state; neither invents a device. The closing
+/// note names where the other devices live, because a
+/// linked device cannot list or unlink them: that list
+/// is the phone's, exactly as native rules it.
+fn linked_devices_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = vec![section_label(
+        theme,
+        label("settings.linked_device_status", "Device status", props.locale),
+    )
+    .into_any_element()];
+    match props.linked_devices {
+        None => children.push(
+            empty_state(
+                theme,
+                label("settings.linked_loading", "Loading linked devices\u{2026}", props.locale),
+                "",
+            )
+            .into_any_element(),
+        ),
+        Some([]) => children.push(
+            empty_state(
+                theme,
+                label("settings.linked_none", "No linked devices", props.locale),
+                label(
+                    "settings.linked_none_caption",
+                    "Devices you link will appear here.",
+                    props.locale,
+                ),
+            )
+            .into_any_element(),
+        ),
+        Some(devices) => {
+            for (index, device) in devices.iter().enumerate() {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(linked_device_row(props, index, device, cx, on_action));
+            }
+        }
+    }
+    children.push(
+        prose(
+            theme,
+            label(
+                "settings.linked_other_note",
+                "Other linked devices are managed from WhatsApp on your phone.",
+                props.locale,
+            ),
+        )
+        .into_any_element(),
+    );
+    div().flex().flex_col().children(children)
+}
+
+/// One device status row: the link glyph on the shared
+/// icon axis, the device name over its activity line,
+/// and the log out pill at the right edge. A button
+/// like every other settings row, named for the action
+/// it runs, so the registry stop and the accessible
+/// name say log out, not only the device.
+fn linked_device_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    index: usize,
+    device: &LinkedDeviceRow<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let action = SettingsAction::LogOutLinkedDevice(index);
+    let log_out = label("account.log_out", "Log out", props.locale);
+    let key = RowId::Indexed("settings-linked-device", index).key();
+    register_focus_stop(SettingsFocusStop {
+        id: key.clone(),
+        label: format!("{}: {log_out}", device.name),
+        action,
+        segment: None,
+    });
+    let focused = props.focused_stop == Some(key.as_str());
+    let mut node = a11y::button(format!("{}: {log_out}", device.name));
+    if !device.subtitle.is_empty() {
+        node = node.with_description(device.subtitle.to_owned());
+    }
+    node.apply(
+        div()
+            .id(("settings-linked-device", index))
+            .min_h(px(ROW_MIN_H))
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s1_5))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s3))
+            .cursor_pointer()
+            .when(focused, |el| {
+                el.bg(theme.colors.bg_search.gpui())
+                    .border_1()
+                    .border_color(theme.colors.focus_ring.gpui())
+            })
+            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+            .child(icon_seat(theme, Icon::Link.into()))
+            .child(text_block(theme, device.name.to_string(), device.subtitle.to_string()))
+            .child(row_button(theme, log_out, false)),
+    )
+    .on_click(cx.listener(move |this, _event, _window, cx| {
+        on_action(this, action, cx);
+    }))
+    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+        if row_key_activates(event.keystroke.key.as_str()) {
+            cx.stop_propagation();
+            on_action(this, action, cx);
+        }
+    }))
+    .into_any_element()
 }
 
 fn timer_body<T: 'static>(
@@ -9316,8 +9490,9 @@ mod tests {
         }
         // The root rows stand in the egui panel order
         // whole, one flat list: no Account, Storage,
-        // Custom theme or App lock row, and Advanced
-        // between Keyboard shortcuts and Help. Profile
+        // Custom theme or App lock row, Linked devices
+        // closing the WhatsApp rows, and Advanced
+        // between it and Help. Profile
         // and Keyboard shortcuts open their surfaces
         // directly, the egui rows with no page behind
         // them; no shortcuts page stands to drill into.
@@ -9331,6 +9506,7 @@ mod tests {
                 SettingsAction::OpenPage(SettingsPage::Chats),
                 SettingsAction::OpenPage(SettingsPage::Notifications),
                 SettingsAction::OpenShortcutsDialog,
+                SettingsAction::OpenPage(SettingsPage::LinkedDevices),
                 SettingsAction::OpenPage(SettingsPage::Advanced),
                 SettingsAction::OpenPage(SettingsPage::Help),
             ]
@@ -9341,6 +9517,32 @@ mod tests {
         let mut state = SettingsDeepState::default();
         assert!(!state.apply(SettingsAction::OpenShortcutsDialog));
         assert_eq!(state.page, SettingsPage::Root);
+    }
+
+    #[test]
+    fn linked_devices_page_drills_and_log_out_stays_with_the_caller() {
+        assert_eq!(SettingsPage::LinkedDevices.parent(), Some(SettingsPage::Root));
+        assert_eq!(SettingsPage::LinkedDevices.title(), "Linked devices");
+        assert_eq!(SettingsPage::LinkedDevices.title_key(), "connect.linked_devices");
+        assert!(!SettingsPage::LinkedDevices.is_whatnext());
+        // The log out tap settles nothing here: the
+        // caller confirms and runs the backend log out,
+        // so the standing page never moves behind it.
+        let mut state =
+            SettingsDeepState { page: SettingsPage::LinkedDevices, ..Default::default() };
+        assert!(!state.apply(SettingsAction::LogOutLinkedDevice(0)));
+        assert_eq!(state.page, SettingsPage::LinkedDevices);
+        // Loading, empty and the standing list are the
+        // three paints, named in the body whole: no
+        // device row stands behind the first two.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn linked_devices_body").expect("linked devices body");
+        let end = start + src[start..].find("fn linked_device_row").expect("device row");
+        let body = &src[start..end];
+        for paint in ["settings.linked_loading", "settings.linked_none", "linked_device_row"] {
+            assert!(body.contains(paint), "{paint} stands on the page");
+        }
+        assert!(body.contains("settings.linked_other_note"), "the phone note closes the page");
     }
 
     #[test]
@@ -10392,7 +10594,7 @@ mod tests {
         assert!(root_entry_matches(privacy, "privacy blocked", Locale::En));
         assert!(!root_entry_matches(privacy, "privacy wallpaper", Locale::En));
         assert!(!root_entry_matches(privacy, "renderer", Locale::En));
-        assert!(root_entry_matches(&ROOT_ROWS[5], "renderer", Locale::En));
+        assert!(root_entry_matches(&ROOT_ROWS[6], "renderer", Locale::En));
         assert!(root_entry_matches(privacy, "privasi diblokir", Locale::Id));
         // Spaces alone filter nothing: the account block
         // stands, the egui trim rule.
@@ -10426,6 +10628,7 @@ mod tests {
             SettingsPage::Chats,
             SettingsPage::Wallpaper,
             SettingsPage::Notifications,
+            SettingsPage::LinkedDevices,
             SettingsPage::Storage,
             SettingsPage::ManageStorage,
             SettingsPage::Help,
