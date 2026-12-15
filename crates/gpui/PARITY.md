@@ -26300,3 +26300,12 @@ composite geometry; a stray size now
 rests empty there too.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 dial center lane
+
+App lock gap: the dial key centre
+took its centre and radius raw beside
+the guarded diameter; stray reads now
+rest at the origin.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
