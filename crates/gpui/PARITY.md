@@ -25006,3 +25006,13 @@ send carries. Still UNVERIFIED: no build, test,
 clippy, check or capture ran by instruction, and
 no live voice send stands proven end to end, so
 the parity map voice item stays unchecked.
+
+## Batch 8 accessibility lane
+
+An accessibility position now rests inside its
+set: a stray zero or past-the-end place announces
+as the nearest real place instead of a place the
+set does not hold. Still UNVERIFIED: no build,
+test, clippy, check or capture ran by instruction,
+and no screen reader stands proven, so the parity
+map accessibility item stays unchecked.

@@ -321,7 +321,12 @@ impl A11y {
     /// Set the position within its set: `position` is one-based.
     #[must_use]
     pub fn with_position(mut self, position: usize, size: usize) -> Self {
-        self.position_in_set = Some(position);
+        // The announcement is one-based inside its set:
+        // a stray zero or past-the-end position rests
+        // at the nearest real place instead of reading
+        // as a place the set does not hold.
+        let size = size.max(1);
+        self.position_in_set = Some(position.clamp(1, size));
         self.size_of_set = Some(size);
         self
     }
@@ -1840,6 +1845,10 @@ mod tests {
         assert_eq!(node.selected, Some(true));
         assert_eq!(node.position_in_set, Some(1));
         assert_eq!(node.size_of_set, Some(4));
+        assert!(node.validate().is_empty());
+        let node = tab("Chats", true, 0, 0);
+        assert_eq!(node.position_in_set, Some(1));
+        assert_eq!(node.size_of_set, Some(1));
         assert!(node.validate().is_empty());
 
         let node = checkbox("Select all", TriState::Mixed);
