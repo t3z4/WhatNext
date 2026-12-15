@@ -5345,7 +5345,7 @@ fn orders_body<T: 'static>(
         if !query.is_empty() && !order.peer_name.to_lowercase().contains(&query) {
             continue;
         }
-        rows += 1;
+        rows = rows.saturating_add(1);
         let order = order.clone();
         items.push(item(move |weak| {
             order_row(theme, locale, index, &order, weak, on_action).into_any_element()
