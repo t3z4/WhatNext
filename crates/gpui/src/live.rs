@@ -5565,6 +5565,18 @@ impl LiveBackend {
                     self.apply_receipt(&chat_jid, &message_ids, kind, at, actor.as_deref());
                 }
             }
+            // A stray reaction report behind the
+            // `LoggedOut` names the ended account: the
+            // update would move the chat or status tally
+            // and file it into the archive the next
+            // session seeds from, and the failure would
+            // spend the pending write, roll the tally
+            // back through the same archive and announce
+            // a refusal no surface in this session can
+            // hold, so the whole family drops, the stray
+            // star rule below.
+            WireEvent::ReactionUpdate { .. } | WireEvent::ReactionFailed { .. }
+                if self.logged_out => {}
             WireEvent::ReactionUpdate { chat_jid, message_id, actor, emoji } => {
                 if chat_jid == STATUS_BROADCAST_JID {
                     // A reaction addressed to the broadcast
@@ -25547,6 +25559,261 @@ mod tests {
             "the relinked chat pin settles its archive row"
         );
         assert!(live.chat(relinked_chat).unwrap().pinned, "the relinked chat pin stands");
+    }
+
+    /// A stray reaction update or failure behind the
+    /// log-out latch names the ended account: with the
+    /// mirror still standing it would move the tally,
+    /// spend the pending write, file the tally into
+    /// the archive the next session seeds from and
+    /// announce a refusal no surface in the reset
+    /// session can hold, the chat and status legs
+    /// alike. The whole family drops; the same reports
+    /// after the relink settle whole.
+    #[test]
+    fn stray_reaction_reports_logged_out_touch_no_tally_or_archive_and_relink_settles() {
+        let reaction_writes = Arc::new(Mutex::new(Vec::new()));
+        let reaction_sink = reaction_writes.clone();
+        let access = ArchiveAccess {
+            save_message_reactions: Arc::new(move |chat_jid, message_id, reactions, mine| {
+                reaction_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    reactions.to_vec(),
+                    mine.map(str::to_owned),
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        live.apply_wire_event(WireEvent::StatusReceived {
+            status: Box::new(LiveStatus {
+                id: "st1".to_owned(),
+                author_jid: DM.to_owned(),
+                author_name: Some("Sarah Miller".to_owned()),
+                body: "Morning".to_owned(),
+                timestamp: 1_700_000_500,
+                from_me: false,
+                kind: LiveMessageKind::Media {
+                    media: MediaKind::Photo,
+                    caption: "Morning".to_owned(),
+                    seconds: 0,
+                    size_bytes: 4,
+                },
+                background_argb: None,
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            }),
+        });
+        let status_id = live.statuses()[0].id;
+        // My chat and status reactions stand optimistic
+        // and pending, the writes a stray settlement
+        // would spend or roll back.
+        live.set_message_reaction(message_id, Some("\u{2764}")).unwrap();
+        live.set_status_reaction(status_id, Some('\u{2764}')).unwrap();
+        live.drain_events();
+        let archive_standing = reaction_writes.lock().unwrap().len();
+        let key = (DM.to_owned(), "m1".to_owned());
+        let reports = || {
+            vec![
+                WireEvent::ReactionUpdate {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    actor: "other@s.whatsapp.net".to_owned(),
+                    emoji: "\u{1f44d}".to_owned(),
+                },
+                WireEvent::ReactionUpdate {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    actor: "Me".to_owned(),
+                    emoji: "\u{1f602}".to_owned(),
+                },
+                WireEvent::ReactionUpdate {
+                    chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                    message_id: "st1".to_owned(),
+                    actor: "other@s.whatsapp.net".to_owned(),
+                    emoji: "\u{1f525}".to_owned(),
+                },
+                WireEvent::ReactionUpdate {
+                    chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                    message_id: "st1".to_owned(),
+                    actor: "Me".to_owned(),
+                    emoji: String::new(),
+                },
+                WireEvent::ReactionFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "reaction refused".to_owned(),
+                },
+                WireEvent::ReactionFailed {
+                    chat_jid: STATUS_BROADCAST_JID.to_owned(),
+                    message_id: "st1".to_owned(),
+                    message: "status reaction refused".to_owned(),
+                },
+            ]
+        };
+        // The latch stands with the mirror behind it:
+        // the strays move no tally, spend no pending
+        // write, write no archive row and announce
+        // nothing.
+        live.logged_out = true;
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        assert!(live.drain_events().is_empty(), "stray reaction reports announce nothing");
+        assert_eq!(
+            reaction_writes.lock().unwrap().len(),
+            archive_standing,
+            "stray reaction reports write no archive tally"
+        );
+        let message = &live.messages[&key];
+        assert_eq!(message.reactions, vec![("\u{2764}".to_owned(), 1)], "the tally stands");
+        assert_eq!(message.my_reaction.as_deref(), Some("\u{2764}"), "my standing stands");
+        assert_eq!(
+            live.pending_reactions[&key].front(),
+            Some(&(None, Some("\u{2764}".to_owned()))),
+            "the pending chat write stands unspent"
+        );
+        assert!(
+            live.message_meta[&key].reaction_actors.is_empty(),
+            "no stray actor files into the per-actor map"
+        );
+        let status = &live.statuses["st1"];
+        assert!(status.status.reactions.is_empty(), "the status tally stands");
+        assert_eq!(status.status.my_reaction, Some('\u{2764}'), "my status heart stands");
+        assert!(status.reaction_actors.is_empty(), "no stray status actor files");
+        assert_eq!(
+            live.pending_status_reactions.get("st1"),
+            Some(&None),
+            "the pending status write stands unspent"
+        );
+        assert!(live.last_error.is_none(), "the stray failures file no error");
+        // The same reports after the relink settle
+        // whole, exactly as if the strays never landed:
+        // the peer tally lands, my failure rolls my
+        // heart back out of it, the status tally lands
+        // and its failure restores the confirmed heart.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: "other@s.whatsapp.net".to_owned(),
+            emoji: "\u{1f44d}".to_owned(),
+        });
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::MessageReactionChanged {
+                chat_id,
+                message_id,
+                reaction: Some("\u{2764}".to_owned()),
+            }],
+            "the relinked peer reaction announces under the standing ids"
+        );
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            message: "reaction refused".to_owned(),
+        });
+        assert_eq!(
+            live.drain_events(),
+            vec![
+                PortEvent::MessageReactionChanged { chat_id, message_id, reaction: None },
+                PortEvent::ActionFailed("reaction refused".to_owned()),
+            ],
+            "the relinked failure rolls back and announces"
+        );
+        let message = &live.messages[&key];
+        assert_eq!(message.reactions, vec![("\u{1f44d}".to_owned(), 1)]);
+        assert_eq!(message.my_reaction, None);
+        assert_eq!(
+            reaction_writes.lock().unwrap()[archive_standing..],
+            [
+                (
+                    DM.to_owned(),
+                    "m1".to_owned(),
+                    vec![("\u{2764}".to_owned(), 1), ("\u{1f44d}".to_owned(), 1)],
+                    Some("\u{2764}".to_owned()),
+                ),
+                (DM.to_owned(), "m1".to_owned(), vec![("\u{1f44d}".to_owned(), 1)], None,),
+            ],
+            "the relinked reports settle their archive tally"
+        );
+        live.apply_wire_event(WireEvent::ReactionUpdate {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "st1".to_owned(),
+            actor: "other@s.whatsapp.net".to_owned(),
+            emoji: "\u{1f525}".to_owned(),
+        });
+        assert!(
+            live.drain_events().iter().any(|event| matches!(event, PortEvent::StatusChanged(_))),
+            "the relinked status tally announces"
+        );
+        assert_eq!(live.statuses["st1"].status.reactions, vec![("\u{1f525}".to_owned(), 1)]);
+        live.apply_wire_event(WireEvent::ReactionFailed {
+            chat_jid: STATUS_BROADCAST_JID.to_owned(),
+            message_id: "st1".to_owned(),
+            message: "status reaction refused".to_owned(),
+        });
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::StatusReactionChanged { status_id, reaction: None }],
+            "the relinked status failure restores the confirmed heart"
+        );
+        assert_eq!(live.statuses["st1"].status.my_reaction, None);
+        assert!(live.pending_status_reactions.is_empty(), "the status write settles");
+        assert_eq!(live.last_error(), Some("status reaction refused"));
+        // Behind a real log-out reset the same strays
+        // drop whole too, with no mirror left to name,
+        // and the relink message takes the very next id
+        // in sequence, exactly as if they never landed.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let standing_error = live.last_error().map(str::to_owned);
+        let archive_standing = reaction_writes.lock().unwrap().len();
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        assert!(live.drain_events().is_empty(), "strays behind the reset announce nothing");
+        assert_eq!(
+            reaction_writes.lock().unwrap().len(),
+            archive_standing,
+            "no archive tally settles behind the reset"
+        );
+        assert_eq!(live.last_error().map(str::to_owned), standing_error, "no stray error stands");
+        assert!(live.ids().chats.is_empty(), "strays behind the reset intern no chat");
+        assert!(live.ids().messages.is_empty(), "strays behind the reset intern no message");
+        assert!(live.ids().statuses.is_empty(), "strays behind the reset intern no status");
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_800,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "back again",
+            1_700_000_800,
+            false,
+        )));
+        let relinked_chat = live.chat_id_for_jid(DM).unwrap();
+        assert_eq!(
+            live.messages(relinked_chat).unwrap()[0].id,
+            MessageId(message_id.0 + 1),
+            "the id sequence skips nothing for the strays"
+        );
     }
 
     #[test]
