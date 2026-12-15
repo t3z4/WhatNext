@@ -478,7 +478,7 @@ pub fn transport_track_width(
 ) -> f32 {
     // Stray non-finite measures rest empty
     // instead of an infinite seek track.
-    let clean = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 };
     let clock_w = clock.chars().count() as f32 * clean(caption) * 0.62 + clean(clock_pad);
     let mute_w = if muted { SLOT } else { 0.0 };
     (clean(width) - SEEK_LEFT - clock_w - mute_w - SLOT).max(40.0)
