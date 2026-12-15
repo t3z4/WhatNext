@@ -27784,3 +27784,9 @@ clippy, check or capture ran.
 Huge finite or stray connect qr row module index measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 31 desktop host poll wait step lane
+
+Huge finite or stray desktop host poll wait step measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

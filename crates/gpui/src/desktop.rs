@@ -644,7 +644,7 @@ fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
             let mut waited = std::time::Duration::ZERO;
             while waited < HOST_POLL && !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
-                waited += std::time::Duration::from_millis(50);
+                waited = waited.saturating_add(std::time::Duration::from_millis(50));
             }
         }
     });
