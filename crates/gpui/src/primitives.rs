@@ -2021,6 +2021,7 @@ where
     F: Fn(&mut T, f32, &mut Context<T>) + Clone + 'static,
 {
     let colors = theme.colors;
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
     let track_width = (width - 20.0).max(0.0);
     let filled = track_width * state.fraction();
     let bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));

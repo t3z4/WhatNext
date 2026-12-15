@@ -27334,3 +27334,9 @@ clippy, check or capture ran.
 Huge finite conversation extra furniture measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 26 primitives slider width lane
+
+Huge finite primitives slider width measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
