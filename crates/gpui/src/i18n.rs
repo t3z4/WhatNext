@@ -8283,8 +8283,9 @@ mod tests {
         }
 
         fn bind(&mut self, name: String, bound: Bound) {
-            self.env_version += 1;
-            *self.name_versions.entry(name.clone()).or_default() += 1;
+            self.env_version = self.env_version.saturating_add(1);
+            let version = self.name_versions.entry(name.clone()).or_default();
+            *version = version.saturating_add(1);
             if let Some(frame) = self.env.last_mut() {
                 frame.insert(name, bound);
             }
@@ -11884,8 +11885,9 @@ mod tests {
         /// Update the frame holding `name`, else bind in
         /// the current frame.
         fn update_bound(&mut self, name: &str, update: impl FnOnce(&mut Bound)) {
-            self.env_version += 1;
-            *self.name_versions.entry(name.to_owned()).or_default() += 1;
+            self.env_version = self.env_version.saturating_add(1);
+            let version = self.name_versions.entry(name.to_owned()).or_default();
+            *version = version.saturating_add(1);
             let floor = self.barriers.last().copied().unwrap_or(0);
             for frame in self.env[floor..].iter_mut().rev() {
                 if let Some(bound) = frame.get_mut(name) {
