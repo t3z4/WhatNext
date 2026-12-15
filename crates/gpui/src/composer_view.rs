@@ -11,7 +11,10 @@
 //! the Advanced render scale and the locale current with
 //! [`ComposerView::set_scheme`],
 //! [`ComposerView::set_render_scale`] and
-//! [`ComposerView::set_locale`].
+//! [`ComposerView::set_locale`], and reports the cover
+//! and the standing attach menu with
+//! [`ComposerView::set_covered`] and
+//! [`ComposerView::set_attach_open`] each render.
 //!
 //! API basis, read before writing: docs.rs/gpui-ce (the crate
 //! `Cargo.toml` pins as `gpui = { package = "gpui-ce", version =
@@ -385,7 +388,11 @@ pub enum ComposerEvent {
     /// for. The composer is already cleared when this
     /// arrives.
     Send { text: String, mentions: Vec<String> },
-    /// Attach button. The owner opens the picker and stages files.
+    /// Attach button. A toggle request, the native and
+    /// egui rule: the owner opens its attach menu while
+    /// the menu stands shut and dismisses it while it
+    /// stands open, the same door the Alt+A shortcut
+    /// answers through. Picks stage files from there.
     AttachRequested,
     /// Mic press began, shown only while there is
     /// nothing to send: the native press-and-hold
@@ -452,6 +459,36 @@ pub fn enter_action(enter_to_send: bool, popup_open: bool) -> EnterAction {
         EnterAction::Send
     } else {
         EnterAction::NewLine
+    }
+}
+
+/// What one press of the attach button does. The menu
+/// itself is the owner's surface, so the press only
+/// ever asks; the one thing the composer settles
+/// itself is the emoji picker standing beside it,
+/// because the two composer popovers are mutually
+/// exclusive by state, the egui
+/// `close_composer_surfaces` rule: at most one of
+/// them stands open, so two panels never stack over
+/// the stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachPress {
+    /// A layer covers the composer: the press holds
+    /// and nothing moves behind the backdrop.
+    Held,
+    /// Ask the owner to toggle its menu. `close_emoji`
+    /// stands only on an opening press over a standing
+    /// emoji picker; a dismissing press leaves the
+    /// picker exactly as it stands.
+    Request { close_emoji: bool },
+}
+
+#[must_use]
+pub fn attach_press(covered: bool, attach_open: bool, emoji_open: bool) -> AttachPress {
+    if covered {
+        AttachPress::Held
+    } else {
+        AttachPress::Request { close_emoji: !attach_open && emoji_open }
     }
 }
 
@@ -734,6 +771,18 @@ pub struct ComposerView {
     mention_dismissed: Option<String>,
     formatting_visible: bool,
     emoji_open: bool,
+    /// The owner's attach menu stands open, fed back
+    /// with [`ComposerView::set_attach_open`] each
+    /// render. The menu is the owner's surface and
+    /// closes through doors the composer never sees
+    /// (Escape, a pick, navigation), so the composer
+    /// never flips this itself: a local flip would
+    /// paint the button active over a menu already
+    /// gone, or resting over one still standing. It
+    /// drives the button's active paint, its expanded
+    /// accessibility state, and whether a press asks
+    /// to open or to dismiss.
+    attach_open: bool,
     /// Settings > Chats > Enter to send. On (the native
     /// default) Enter sends and Shift Enter breaks the
     /// line; off, Enter breaks the line and only the
@@ -795,6 +844,7 @@ impl ComposerView {
             quick_reply_dismissed: None,
             formatting_visible: false,
             emoji_open: false,
+            attach_open: false,
             enter_to_send: true,
             covered: false,
             replace_emoticons: true,
@@ -862,6 +912,20 @@ impl ComposerView {
     pub fn set_covered(&mut self, covered: bool, cx: &mut Context<Self>) {
         if self.covered != covered {
             self.covered = covered;
+            cx.notify();
+        }
+    }
+
+    /// Report whether the owner's attach menu stands
+    /// open. The shell calls this each render beside
+    /// [`ComposerView::set_covered`]; only a change
+    /// repaints, so a steady frame stays quiet. Until
+    /// the shell feeds it, the button rests shut and
+    /// every press reads as an opening press, the
+    /// standing behaviour, never a false active paint.
+    pub fn set_attach_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.attach_open != open {
+            self.attach_open = open;
             cx.notify();
         }
     }
@@ -1010,6 +1074,10 @@ impl ComposerView {
 
     pub fn emoji_open(&self) -> bool {
         self.emoji_open
+    }
+
+    pub fn attach_open(&self) -> bool {
+        self.attach_open
     }
 
     // -- popup state ---------------------------------------------------------
@@ -2040,6 +2108,19 @@ fn utf16_offset_to_byte(text: &str, utf16_offset: usize) -> usize {
 // Render
 // ---------------------------------------------------------------------------
 
+/// How a composer icon button reports itself: the
+/// emoji button stays pressed while its picker
+/// stands, the attach button expands and collapses
+/// the owner's menu. A selected state on either
+/// would be invalid accessibility state, and the
+/// attach button standing as a plain button hid the
+/// one fact its press changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IconButtonKind {
+    Toggle,
+    Disclosure,
+}
+
 impl ComposerView {
     fn icon_button(
         &self,
@@ -2048,12 +2129,19 @@ impl ComposerView {
         icon: Icon,
         label: &'static str,
         active: bool,
-        toggles: bool,
+        kind: IconButtonKind,
+        shortcut: &'static str,
     ) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
-        // Only the emoji button is a toggle; a selected state
-        // on a plain button is invalid accessibility state.
-        let node = if toggles { a11y::toggle_button(label, active) } else { a11y::button(label) };
+        // Both doors name the keyboard door that
+        // answers the same press, the shortcut table's
+        // own words, so the announced shortcut and the
+        // bound chord never drift apart unnoticed.
+        let node = match kind {
+            IconButtonKind::Toggle => a11y::toggle_button(label, active),
+            IconButtonKind::Disclosure => a11y::disclosure_button(label, active),
+        }
+        .with_keyshortcuts(shortcut);
         node.apply(div().id(id))
             .size(px(theme.layout.composer))
             .flex_none()
@@ -2630,7 +2718,8 @@ impl Render for ComposerView {
                             Icon::Smile,
                             i18n::t("emoji.tab", self.locale),
                             self.emoji_open,
-                            true,
+                            IconButtonKind::Toggle,
+                            "Ctrl+Alt+E",
                         )
                         .on_click(cx.listener(
                             |this, _event, _window, cx| {
@@ -2653,13 +2742,36 @@ impl Render for ComposerView {
                             "composer-attach",
                             Icon::Plus,
                             i18n::t("composer.attach_label", self.locale),
-                            false,
-                            false,
+                            self.attach_open,
+                            IconButtonKind::Disclosure,
+                            "Alt+A",
                         )
                         .on_click(cx.listener(
                             |this, _event, _window, cx| {
-                                if !this.covered {
-                                    cx.emit(ComposerEvent::AttachRequested);
+                                // Covered, the press holds
+                                // whole: neither popover
+                                // moves behind a backdrop.
+                                // An opening press closes
+                                // the emoji picker first,
+                                // the mutual exclusion the
+                                // egui surfaces keep by
+                                // state, so the menu never
+                                // stacks over the picker;
+                                // the local flag and the
+                                // owner's panel close
+                                // together, never one
+                                // without the other.
+                                match attach_press(this.covered, this.attach_open, this.emoji_open)
+                                {
+                                    AttachPress::Held => {}
+                                    AttachPress::Request { close_emoji } => {
+                                        if close_emoji {
+                                            this.emoji_open = false;
+                                            cx.emit(ComposerEvent::EmojiToggled(false));
+                                        }
+                                        cx.emit(ComposerEvent::AttachRequested);
+                                        cx.notify();
+                                    }
                                 }
                             },
                         )),
@@ -2687,6 +2799,27 @@ mod tests {
         assert_eq!(enter_action(false, false), EnterAction::NewLine);
         assert_eq!(enter_action(true, true), EnterAction::CompletePopup);
         assert_eq!(enter_action(false, true), EnterAction::CompletePopup);
+    }
+
+    #[test]
+    fn attach_press_holds_covered_and_keeps_the_popovers_exclusive() {
+        // Covered, every press holds, whatever stands
+        // open behind the backdrop.
+        for attach_open in [false, true] {
+            for emoji_open in [false, true] {
+                assert_eq!(attach_press(true, attach_open, emoji_open), AttachPress::Held);
+            }
+        }
+        // An opening press over a standing emoji
+        // picker closes the picker first; over no
+        // picker it asks plainly.
+        assert_eq!(attach_press(false, false, true), AttachPress::Request { close_emoji: true });
+        assert_eq!(attach_press(false, false, false), AttachPress::Request { close_emoji: false });
+        // A dismissing press never touches the picker,
+        // standing or not: toggling the menu shut is
+        // not an opening of anything.
+        assert_eq!(attach_press(false, true, true), AttachPress::Request { close_emoji: false });
+        assert_eq!(attach_press(false, true, false), AttachPress::Request { close_emoji: false });
     }
 
     #[test]
