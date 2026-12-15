@@ -949,7 +949,10 @@ impl QrMatrix {
     /// Whether the matrix is a paintable square.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        self.width > 0 && self.modules.len() == self.width * self.width
+        // Checked square: a stray huge width must read
+        // invalid, never wrap onto the module count.
+        self.width > 0
+            && self.width.checked_mul(self.width) == Some(self.modules.len())
     }
 
     /// The backend encoder's matrix, converted: the
