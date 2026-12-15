@@ -26407,3 +26407,13 @@ guarded caret snaps; offsets now rest
 on the nearest boundary first.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 checkpoint 33 repair lane
+
+The checkpoint review found the
+in-chat search step still adding a
+stray extreme delta raw beside the
+guarded highlight steps; it now
+saturates before clamping.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
