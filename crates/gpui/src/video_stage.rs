@@ -633,7 +633,7 @@ where
     // A non-finite duration or position rests
     // at zero: infinity over infinity handed
     // the seek fill a NaN fraction.
-    let duration = if state.duration_secs.is_finite() { state.duration_secs.max(0.0) } else { 0.0 };
+    let duration = if state.duration_secs.is_finite() { state.duration_secs.clamp(0.0, 16_777_216.0) } else { 0.0 };
     let position = if state.position_secs.is_finite() {
         state.position_secs.clamp(0.0, duration)
     } else {
