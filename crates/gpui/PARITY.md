@@ -24782,3 +24782,14 @@ capture in light and dark, a real GPU window, and
 Windows and macOS all stand unproven. The parity map
 profile items stand unchecked; this lane claims no
 1:1 surface.
+
+## Batch 6 checkpoint repair lane
+
+The checkpoint review of the search, picker, viewer
+and profile lanes found one seam the picker lane left
+behind: a standing sticker query searches every pack,
+but the pack row still painted the open pack selected
+over results from packs it does not own. No pack chip
+stands selected while a query stands; clearing it
+re-seats the open pack. Still UNVERIFIED: no build,
+test, clippy, check or capture ran by instruction.
