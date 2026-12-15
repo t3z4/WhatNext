@@ -133,7 +133,7 @@ store = { path = "../store", optional = true }
 # crate carries. tz-rs supplies the zone type tzdb's
 # lookups return; tzdb does not re-export it.
 tzdb = "0.6"
-tz-rs = "0.6"
+tz-rs = "0.7"
 # The location picker's place search, the same pair the
 # egui app carries for its Nominatim query: ureq with
 # only the rustls stack, serde_json for the answer.
