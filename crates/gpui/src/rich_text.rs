@@ -1378,9 +1378,9 @@ fn trim_link_tail(atoms: &[Atom], start: usize, floor: usize, mut end: usize) ->
         if let Some(c) = atom_char(atoms, index) {
             for (slot, &(open, close)) in pairs.iter().enumerate() {
                 if c == open {
-                    counts[slot].0 += 1;
+                    counts[slot].0 = counts[slot].0.saturating_add(1);
                 } else if c == close {
-                    counts[slot].1 += 1;
+                    counts[slot].1 = counts[slot].1.saturating_add(1);
                 }
             }
         }
