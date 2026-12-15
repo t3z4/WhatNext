@@ -2224,7 +2224,7 @@ impl SettingsDeepState {
             }
             SettingsAction::PinDigit(_) => {
                 if self.app_lock_stage != AppLockStage::Idle && self.pin_len < PIN_MAX_DIGITS {
-                    self.pin_len += 1;
+                    self.pin_len = self.pin_len.saturating_add(1);
                 }
                 true
             }
