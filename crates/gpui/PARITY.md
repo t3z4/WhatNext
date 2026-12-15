@@ -23247,3 +23247,36 @@ passed each. Still UNVERIFIED: this seam against a
 live account, a real GPU window, and Windows and
 macOS. The parity map items stand unchecked; this
 lane claims no 1:1 surface.
+## Stray presence, typing and broadcast reads after log out
+
+A stray presence or typing report behind the
+log-out latch drops whole: the reset dropped the
+ended account's roster, but a bootstrap chat
+upsert re-files a row behind the latch ahead of
+the relink, and the stray marked that row online
+or typing and announced it under the next
+session. The presence legs dispatch nothing
+behind the latch either: a watch marker still
+standing drops with its presence line and no
+unsubscribe leaves for the ended account, and
+the own presence marker drops, so the relink
+earns both afresh. The broadcast list read
+answers empty behind the latch, the starred
+read's rule, instead of surfacing a bootstrap
+broadcast row before the next Connected owns it;
+the broadcast writes already refused always.
+The same reports before the first Connected
+still stand as bootstrap, and after the relink
+the whole family lands and sends again. One
+test failed on the base at the stray presence
+assert and now locks the family. Lane gate once
+on the Upstash box more-gorilla-09613
+(folk-upstash-49) at 175016d3: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit
+0, and `cargo test -p gpui-app` 1277 passed and
+0 failed, the new test among them. Still
+UNVERIFIED: this seam against a live account, a
+real GPU window, and Windows and macOS. The
+parity map items stand unchecked; this lane
+claims no 1:1 surface.
