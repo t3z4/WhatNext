@@ -1965,7 +1965,9 @@ fn parent_line(theme: Theme, row: &RowData, parent: &ParentData) -> Div {
 /// verified badge is the 14 pt WDS check disc in the
 /// badge fill, 6 pt past the title ink, and the title
 /// truncates into the width the badge and the trailing
-/// cluster leave, the egui row geometry. On a parent-line
+/// cluster leave, the egui row geometry. The title
+/// never wraps: a long group or chat name ellipsizes
+/// on this one line, the native row. On a parent-line
 /// row the timestamp stands on the parent line instead
 /// and the badge stack takes this line's right edge.
 fn title_line(theme: Theme, row: &RowData, query: &str) -> Div {
@@ -1985,6 +1987,7 @@ fn title_line(theme: Theme, row: &RowData, query: &str) -> Div {
                         .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.body))
                         .line_height(px(theme.type_scale.leading_body))
                         .font_weight(FontWeight::MEDIUM)
@@ -3515,5 +3518,29 @@ mod tests {
         let scroll_at = strip.find(".overflow_x_scroll()").expect("scroll stands");
         let chevron_at = strip.rfind(".child(chevron)").expect("chevron stands");
         assert!(scroll_at < chevron_at, "the chevron rides outside the strip");
+    }
+
+    #[test]
+    fn row_title_ellipsizes_on_one_line() {
+        // A long group or chat title never wraps to a
+        // second line in the row: the title seat carries
+        // the one-line ellipsis pattern whole, and the
+        // verified badge still stands past the title ink.
+        let source = include_str!(concat!("chat_list", ".rs"));
+        let line = source
+            .split("fn title_line(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn snippet_line").next())
+            .expect("the row title line stands in this file");
+        let nowrap_at = line.find(".whitespace_nowrap()").expect("the title never wraps");
+        let title_at = line
+            .find(".child(highlighted_text(theme, &row.name, query))")
+            .expect("the title text stands");
+        assert!(nowrap_at < title_at, "nowrap stands on the title seat");
+        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
+            "the title seat carries the one-line ellipsis pattern whole"
+        );
     }
 }

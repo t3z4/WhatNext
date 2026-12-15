@@ -1824,7 +1824,8 @@ fn identity_weak<T: 'static>(
         // the 16 pt check disc in the badge fill one item
         // gap past the name, and the name truncates into
         // the width the badge leaves instead of painting
-        // past the drawer edges.
+        // past the drawer edges. The name never wraps: a
+        // long group or chat title ellipsizes on one line.
         .child(
             div()
                 .pt(px(theme.spacing.s2))
@@ -1835,7 +1836,9 @@ fn identity_weak<T: 'static>(
                 .child(
                     div()
                         .min_w(px(0.0))
+                        .overflow_hidden()
                         .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.heading))
                         .child(title),
                 )
@@ -4845,6 +4848,27 @@ mod tests {
             chat.verified = false;
             assert!(!identity_badge_stands(&chat), "an unverified {kind:?} paints no badge");
         }
+    }
+
+    #[test]
+    fn identity_title_ellipsizes_on_one_line() {
+        // A long group or chat title never wraps to a
+        // second line over the drawer: the identity seat
+        // carries the one-line ellipsis pattern whole.
+        let source = include_str!(concat!("info_dock", ".rs"));
+        let identity = source
+            .split("fn identity_weak<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn action_circle_weak").next())
+            .expect("the identity block stands in this file");
+        let nowrap_at = identity.find(".whitespace_nowrap()").expect("the title never wraps");
+        let title_at = identity.find(".child(title),").expect("the title text stands");
+        assert!(nowrap_at < title_at, "nowrap stands on the title seat");
+        let compact: String = identity.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
+            "the title seat carries the one-line ellipsis pattern whole"
+        );
     }
 
     #[test]
