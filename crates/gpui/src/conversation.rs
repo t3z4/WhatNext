@@ -2390,6 +2390,9 @@ fn header<T: 'static>(
             }))
     });
 
+    // The title never wraps: a long group or chat name
+    // ellipsizes on the header's one title line, the
+    // native header, with the badge past the title ink.
     let title = crate::chat_list::display_title(chat, own_profile_name, locale);
     let identity = a11y::button(title.clone())
         .with_description(presence.clone())
@@ -2419,6 +2422,7 @@ fn header<T: 'static>(
                                         .min_w(px(0.0))
                                         .overflow_hidden()
                                         .truncate()
+                                        .whitespace_nowrap()
                                         .text_color(colors.text_primary.gpui())
                                         .text_size(px(HEADER_TITLE_SIZE))
                                         .font_weight(FontWeight::MEDIUM)
@@ -6672,6 +6676,28 @@ mod tests {
             chat.verified = false;
             assert!(!header_badge_stands(&chat), "{kind:?} unbadges");
         }
+    }
+
+    #[test]
+    fn header_title_ellipsizes_on_one_line() {
+        // A long group or chat title never wraps to a
+        // second line in the header: the title seat
+        // carries the one-line ellipsis pattern whole,
+        // ahead of the presence line below it.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let header = source
+            .split("fn header<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn avatar(").next())
+            .expect("the conversation header stands in this file");
+        let nowrap_at = header.find(".whitespace_nowrap()").expect("the title never wraps");
+        let title_at = header.find(".child(title),").expect("the title text stands");
+        assert!(nowrap_at < title_at, "nowrap stands on the title seat");
+        let compact: String = header.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
+            "the title seat carries the one-line ellipsis pattern whole"
+        );
     }
 
     #[test]
