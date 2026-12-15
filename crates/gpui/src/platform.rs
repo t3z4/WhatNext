@@ -388,7 +388,7 @@ pub fn drawer_layout(zone_width: f32, mode: LayoutMode, open: bool) -> DrawerPla
         return DrawerPlacement::Closed;
     }
     if mode.is_single_pane() {
-        return DrawerPlacement::FullScreen { width: zone_width };
+        return DrawerPlacement::FullScreen { width: zone_width.min(16_384.0) };
     }
     let width = (zone_width * DRAWER_ZONE_SHARE).min(DRAWER_WIDTH);
     if drawer_overlays(zone_width) {
