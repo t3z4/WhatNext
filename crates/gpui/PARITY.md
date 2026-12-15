@@ -27040,3 +27040,12 @@ the guarded brush scan; it now
 rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 communities child lane
+
+Communities gap: a huge list index
+overflowed the child row id
+beside the guarded child width;
+it now saturates.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

@@ -2512,7 +2512,7 @@ fn overview_community<T: 'static>(
         children = children.child(group_row(
             theme,
             locale,
-            ("communities-child", index * 100 + position),
+            ("communities-child", index.saturating_mul(100).saturating_add(position)),
             announcement,
             true,
             announcement.preview.clone(),
@@ -2529,7 +2529,7 @@ fn overview_community<T: 'static>(
         children = children.child(group_row(
             theme,
             locale,
-            ("communities-child", index * 100 + position),
+            ("communities-child", index.saturating_mul(100).saturating_add(position)),
             group,
             false,
             group.preview.clone(),
