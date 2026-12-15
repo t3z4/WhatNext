@@ -6887,7 +6887,7 @@ fn notification_category_body<T: 'static>(
 /// claims no gap; three zero shares stand nothing, and
 /// the caller paints the empty track instead.
 fn storage_bar_widths(shares: [f32; 3], bar_width: f32, gap: f32) -> [f32; 3] {
-    let clean = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 };
     let shares = shares.map(clean);
     // Huge finite shares normalize by their peak first,
     // so their sum cannot overflow to infinity and

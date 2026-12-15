@@ -27214,3 +27214,9 @@ clippy, check or capture ran.
 Huge finite primitives slider range measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 25 settings storage bar lane
+
+Huge finite settings storage bar measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
