@@ -252,7 +252,7 @@ pub fn seeded_state(
     size: f32,
     seed: u8,
 ) -> AnyElement {
-    let size = if size.is_finite() && size > 0.0 { size } else { theme.layout.avatar_list };
+    let size = if size.is_finite() && size > 0.0 { size.min(16_384.0) } else { theme.layout.avatar_list };
     match paint_of(photo) {
         Paint::Photo(source) => {
             crate::asset_cache::touch(source, crate::asset_cache::ImageClass::Avatar);

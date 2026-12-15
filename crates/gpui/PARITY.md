@@ -27268,3 +27268,9 @@ clippy, check or capture ran.
 Checkpoint 100 and final review: huge finite staged chip widths stood beside the capped card and clamp origin measures; they now rest capped.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 26 avatar seeded size lane
+
+Huge finite avatar seeded size measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
