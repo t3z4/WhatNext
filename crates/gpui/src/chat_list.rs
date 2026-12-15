@@ -99,6 +99,10 @@ pub const PARENT_ROW_H: f32 = ROW_H + 17.0;
 /// Archived entry row height: one line, no snippet slot
 /// (ui-kit `ENTRY_ROW_H`).
 pub const ENTRY_ROW_H: f32 = 44.0;
+/// Gap the Archived entry label keeps from its count: the
+/// egui entry row ellipsizes the label 8 pt short of the
+/// count, so a long localized name never paints under it.
+const ENTRY_LABEL_COUNT_GAP: f32 = 8.0;
 /// Filter chip height (ui-kit `CHIP_HEIGHT`).
 pub const CHIP_H: f32 = 28.0;
 /// Unread badge height and minimum width (ui-kit `BADGE_HEIGHT`).
@@ -1170,6 +1174,7 @@ fn archived_entry<T: 'static>(
                 )
                 .child(
                     div()
+                        .ml(px(ENTRY_LABEL_COUNT_GAP))
                         .pr(px(theme.spacing.s1_5))
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_faint.gpui())
@@ -2475,12 +2480,20 @@ enum EmptyKind {
 }
 
 fn empty_kind(model: &DemoModel) -> EmptyKind {
-    if model.filter() == ChatFilter::Archived {
-        EmptyKind::Archived
-    } else if !model.search_query().is_empty() {
+    // A narrowing names itself ahead of the destination
+    // it narrows, the egui empty discipline: a query or a
+    // label standing over Archived hides rows the
+    // destination still holds, so the empty state names
+    // the narrowing and offers its way out instead of
+    // claiming no archived chats stand, in a panel whose
+    // header carries no search pill or chip row to clear
+    // the narrowing from.
+    if !model.search_query().is_empty() {
         EmptyKind::Search(model.search_query().to_owned())
     } else if let Some(label) = model.label_filter_label() {
         EmptyKind::Label(label.name.clone())
+    } else if model.filter() == ChatFilter::Archived {
+        EmptyKind::Archived
     } else if model.chats().is_empty() {
         EmptyKind::Roster
     } else {
@@ -2589,9 +2602,11 @@ fn empty_copy(kind: &EmptyKind, locale: Locale) -> (String, Option<&'static str>
 /// that left. `None` while rows stand, while the roster
 /// is still loading (the spinner paints no link, so the
 /// registry and the keyboard must not name one), in the
-/// Archived destination, and on the plain All list with
-/// every chat archived, where the entry row above is
-/// the way out.
+/// unnarrowed Archived destination, and on the plain All
+/// list with every chat archived, where the entry row
+/// above is the way out. A query or label narrowing
+/// Archived keeps its own link, the one door out of a
+/// narrowing the destination header cannot clear.
 #[must_use]
 pub fn empty_link(
     model: &DemoModel,
@@ -3401,6 +3416,30 @@ mod tests {
         model.clear_search();
         model.set_filter(ChatFilter::Archived);
         assert_eq!(empty_kind(&model), EmptyKind::Archived);
+        // A narrowing over Archived names itself, not the
+        // destination: the demo archived chat still stands
+        // behind the query, so "No archived chats" would
+        // lie and no pill or chip in the destination
+        // header could clear the query. The empty link is
+        // the way out.
+        model.set_search_query("no such text");
+        assert!(model.visible_chats().is_empty());
+        assert_eq!(empty_kind(&model), EmptyKind::Search("no such text".to_owned()));
+        assert_eq!(
+            empty_link(&model, Locale::En, false),
+            Some(("Clear search".to_owned(), ChatListAction::ClearSearch))
+        );
+        model.clear_search();
+        // A label narrowing Archived names itself the
+        // same way, with the label link as its way out.
+        model.set_label_filter(Some("demo-label-work".to_owned()));
+        assert!(model.visible_chats().is_empty());
+        assert_eq!(empty_kind(&model), EmptyKind::Label("Work".to_owned()));
+        assert_eq!(
+            empty_link(&model, Locale::En, false).map(|(_, action)| action),
+            Some(ChatListAction::ClearLabelFilter)
+        );
+        model.set_label_filter(None);
         model.set_filter(ChatFilter::Favorites);
         assert_eq!(empty_kind(&model), EmptyKind::Filter(ChatFilter::Favorites));
     }
