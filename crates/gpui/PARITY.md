@@ -27538,3 +27538,9 @@ clippy, check or capture ran.
 Huge finite or stray shell pane window width measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 29 latex dimension ratio lane
+
+Huge finite or stray latex dimension ratio measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
