@@ -26273,3 +26273,12 @@ above its floor; a non-finite width
 now rests at the floor.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 18 checkpoint 33 repair lane
+
+The checkpoint review found the span
+and item offsets beside the saturated
+body walk still adding raw; both now
+saturate with the walk.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

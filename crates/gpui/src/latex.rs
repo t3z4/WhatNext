@@ -519,7 +519,10 @@ fn flow_segments(
     for (segment, range) in segment_ranged(line) {
         match segment {
             Segment::Text(text) => {
-                let local = spans_in(spans, offset + range.start..offset + range.end);
+                let local = spans_in(
+                    spans,
+                    offset.saturating_add(range.start)..offset.saturating_add(range.end),
+                );
                 for run in rich_text::parse_inline(&text, &local) {
                     push_words(flow, &run);
                 }
@@ -566,7 +569,13 @@ fn plan(body: &str, spans: &[MentionSpan]) -> Option<Vec<Row>> {
             }
             BlockLine::Item(marker, item, item_offset) => {
                 let mut flow = vec![Atom::Marker(marker)];
-                flow_segments(&mut rows, &mut flow, item, line_offset + item_offset, spans);
+                flow_segments(
+                    &mut rows,
+                    &mut flow,
+                    item,
+                    line_offset.saturating_add(item_offset),
+                    spans,
+                );
                 if !flow.is_empty() {
                     rows.push(Row::Flow(flow));
                 }
