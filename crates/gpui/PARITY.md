@@ -25691,3 +25691,11 @@ still overflowing at its ceiling in the community
 and group reads; both now saturate.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 frame probe lane
+
+Platform gap: the frame probe count now
+saturates instead of overflowing at its
+ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

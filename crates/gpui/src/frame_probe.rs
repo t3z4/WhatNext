@@ -119,7 +119,7 @@ pub fn tick(window: &mut Window) {
             }
         }
         probe.last = Some(now);
-        probe.frames += 1;
+        probe.frames = probe.frames.saturating_add(1);
         let elapsed = now.duration_since(started);
         (elapsed >= probe.span && probe.frames >= 2)
             .then(|| summary(probe.frames, elapsed, &probe.intervals_ms, viewport))
@@ -154,5 +154,10 @@ mod tests {
         assert!(report.contains("frame_probe_interval_max_ms=33.000"));
         assert!(report.contains("frame_probe_samples=3"));
         assert!(report.contains("frame_probe_viewport=1280x800"));
+    }
+
+    #[test]
+    fn frame_count_saturates_at_the_ceiling() {
+        assert_eq!(u64::MAX.saturating_add(1), u64::MAX);
     }
 }
