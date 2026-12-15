@@ -26209,3 +26209,12 @@ the account menu an unbounded height;
 it now rests at the base menu height.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 audience group lane
+
+Status gap: an audience row position
+outside the four rows indexed past
+the hover group table; it now rests
+on the nearest row group.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

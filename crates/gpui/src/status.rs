@@ -174,7 +174,10 @@ const AUDIENCE_ROW_GROUPS: [&str; 4] = [
 /// The row and its disc both take the group from here, so
 /// the disc can only ever brighten with its own row.
 fn audience_row_group(position: usize) -> &'static str {
-    AUDIENCE_ROW_GROUPS[position - 1]
+    // A stray position outside the four rows
+    // rests on the nearest row group instead
+    // of indexing past the table.
+    AUDIENCE_ROW_GROUPS[position.clamp(1, AUDIENCE_ROW_GROUPS.len()) - 1]
 }
 
 /// Picker contact row height.
