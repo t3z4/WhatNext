@@ -1582,7 +1582,11 @@ pub enum DialogAction {
 /// 24 pt padding, 20 pt title, 15 pt body, the quiet
 /// Cancel at the left and the confirming action at the
 /// right in the accent (danger only when the action
-/// itself is destructive), the egui modal anatomy. A
+/// itself is destructive), the egui modal anatomy: both
+/// actions stand as the native 40 pt pill, the quiet
+/// Cancel washing to the search rung's hover step and
+/// the confirming fill stepping its own hover tone, so
+/// the pointer never rests on a dead dialog button. A
 /// backdrop click cancels; the trapped focus index
 /// paints its ring on the control Enter will run, so
 /// the trap is never invisible. Fills its parent; the
@@ -1735,9 +1739,15 @@ pub fn dialog_with_checkbox<T: 'static>(
                             a11y::button(cancel_label.to_owned()).apply(
                                 div()
                                     .id("dialog-cancel")
+                                    .h(px(40.0))
                                     .px(px(theme.spacing.s4))
-                                    .py(px(theme.spacing.s2))
-                                    .rounded(px(theme.radius.button_medium))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(move |style| {
+                                        style.bg(colors.bg_search.hover_step().gpui())
+                                    })
                                     .border_2()
                                     .border_color(
                                         if focus_index == 0 {
@@ -1760,9 +1770,13 @@ pub fn dialog_with_checkbox<T: 'static>(
                             a11y::default_button(confirm_label.to_owned()).apply(
                                 div()
                                     .id("dialog-confirm")
+                                    .h(px(40.0))
                                     .px(px(theme.spacing.s4))
-                                    .py(px(theme.spacing.s2))
-                                    .rounded(px(theme.radius.button_medium))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(move |style| style.bg(confirm_bg.hover_step().gpui()))
                                     .border_2()
                                     .border_color(
                                         if focus_index == confirm_focus {
