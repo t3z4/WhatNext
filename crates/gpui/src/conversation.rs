@@ -2914,6 +2914,9 @@ fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
 /// `unread_divider_row` whole: a 28 pt row, the line through
 /// its centre behind the pill.
 fn unread_divider_row(theme: Theme, margin: f32, count: u32, locale: Locale) -> Div {
+    // A stray margin rests finite beside the guarded
+    // system row instead of padding without bound.
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     let label = a11y::unread_badge_label(count, locale).unwrap_or_default();
     let hairline = || div().flex_1().h(px(1.0)).bg(colors.border.gpui());
@@ -3071,6 +3074,9 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
 
 /// Typing indicator: an incoming bubble carrying three dots.
 fn typing_row(theme: Theme, margin: f32) -> Div {
+    // A stray margin rests finite beside the guarded
+    // system row instead of padding without bound.
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     div().w_full().flex().px(px(margin)).pb(px(theme.spacing.s4)).child(
         div()
