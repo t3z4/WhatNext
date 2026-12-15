@@ -4157,9 +4157,10 @@ pub trait BackendPort {
     /// landed, or failed fetch is skipped, never re-asked
     /// per paint (the egui `ensure_photo_fetch` rule), and
     /// view-once photos are never fetched at all. The
-    /// demo backend carries its labelled demo bytes in
-    /// the model already, so the default is a no-op; the
-    /// live adapter sends the wire `FetchPhoto` per
+    /// demo backend carries no media bytes, so its
+    /// tiles stand on the placeholder and the default
+    /// is a no-op; the live adapter sends the wire
+    /// `FetchPhoto` per
     /// message, never a bulk history fetch.
     fn request_photo_bytes(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
         Ok(())
@@ -4181,9 +4182,8 @@ pub trait BackendPort {
     /// is about to paint. Fetch-once per message, the
     /// egui `ensure_poster_fetch` rule; the answer
     /// lands as the message's poster bytes. View-once
-    /// video never asks. The demo backend's posters
-    /// ride the model already, so the default is a
-    /// no-op.
+    /// video never asks. The demo backend carries no
+    /// posters, so the default is a no-op.
     fn request_video_posters(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
         Ok(())
     }
@@ -7445,27 +7445,24 @@ mod tests {
     }
 
     #[test]
-    fn demo_photo_bytes_ride_the_port_and_fetch_is_a_no_op() {
+    fn demo_media_stands_on_the_placeholder_and_fetch_is_a_no_op() {
         let mut backend = DemoBackend::demo();
         let messages = backend.messages(ChatId(1)).unwrap();
         let photo = messages
             .iter()
             .find(|message| message.kind == crate::model::MessageKind::Image)
             .expect("demo dataset carries a photo");
-        // The labelled demo bytes are already on the
-        // message, so asking for full bytes changes
-        // nothing and queues nothing.
-        assert_eq!(
-            photo.paintable_media_bytes().map(|bytes| &bytes[..]),
-            Some(crate::model::DEMO_PHOTO_PNG)
-        );
+        // No demo bytes stand on the message, so the
+        // tile paints the placeholder, and asking for
+        // full bytes changes nothing and queues nothing.
+        assert!(photo.paintable_media_bytes().is_none());
         backend.drain_events();
         backend.request_photo_bytes(&[photo.id]).unwrap();
         backend.retry_photo_bytes(&[photo.id]).unwrap();
         assert!(backend.drain_events().is_empty());
         let after = backend.messages(ChatId(1)).unwrap();
         let after = after.iter().find(|message| message.id == photo.id).unwrap();
-        assert_eq!(after.media_bytes, photo.media_bytes, "demo bytes stand");
+        assert_eq!(after.media_bytes, photo.media_bytes, "placeholder stands");
         // fetch_video refuses a photo by kind, and the
         // demo video fixture by test mode, queueing
         // nothing either way.

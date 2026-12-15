@@ -4196,12 +4196,15 @@ fn media_body<T: 'static>(
 
 /// The labelled placeholder a photo tile stands on until
 /// pixels resolve: the vector image mark over a plain
-/// "Photo" label, centred at the tile measure.
+/// "Photo" label, centred on the theme tile rung at the
+/// tile measure and the media tile radius, the
+/// `tile_placeholder` anatomy from the media gallery.
 fn photo_placeholder(theme: Theme) -> Div {
     let colors = theme.colors;
     div()
         .w(px(MEDIA_W))
         .h(px(MEDIA_H))
+        .rounded(px(theme.radius.micro))
         .bg(colors.bg_tile.gpui())
         .flex()
         .flex_col()
@@ -4431,12 +4434,14 @@ fn video_body<T: 'static>(
 
 /// The labelled placeholder a video tile stands on
 /// until its poster resolves: the video mark over
-/// the plain label, the photo tile's rung.
+/// the plain label, centred on the photo tile's rung
+/// at the media tile radius.
 fn video_placeholder(theme: Theme, locale: Locale, tile_w: f32) -> Div {
     let colors = theme.colors;
     div()
         .w(px(tile_w))
         .h(px(MEDIA_H))
+        .rounded(px(theme.radius.micro))
         .bg(colors.bg_tile.gpui())
         .flex()
         .flex_col()
@@ -7380,21 +7385,16 @@ mod tests {
     }
 
     #[test]
-    fn rows_carry_the_model_bytes_without_a_lookup() {
+    fn demo_media_rows_stand_on_the_placeholder_tile() {
         let (_model, rows) = demo_rows();
         for row in &rows {
             if let ConversationRow::Message(row) = row {
-                if matches!(row.message.kind, MessageKind::Image | MessageKind::Video) {
-                    // The demo photo's and video poster's
-                    // labelled bytes ride the row straight
-                    // from the model, and the shared
-                    // sniffer claims them.
-                    let bytes = row.photo.as_deref().expect("image row carries model bytes");
-                    assert_eq!(bytes, crate::model::DEMO_PHOTO_PNG);
-                    assert!(crate::avatar::photo_source(bytes).is_some());
-                } else {
-                    assert!(row.photo.is_none(), "only tile kinds take bytes");
-                }
+                // No demo bytes ride any row: the demo
+                // photo and video paint the placeholder
+                // tile, never the stretched profile
+                // fixture, and only a live fetch landing
+                // bytes on the message changes that.
+                assert!(row.photo.is_none(), "demo rows carry no media bytes");
             }
         }
         // The shown-row fetch asks about exactly the
@@ -7421,9 +7421,10 @@ mod tests {
                 if row.message.kind == MessageKind::Image {
                     assert_eq!(row.photo.as_deref(), Some(&full[..]));
                 } else if row.message.kind == MessageKind::Video {
-                    // The poster stands: the photo override
-                    // never replaces a video's frame.
-                    assert_eq!(row.photo.as_deref(), Some(crate::model::DEMO_PHOTO_PNG));
+                    // The photo override never replaces a
+                    // video's poster: the demo video keeps
+                    // standing on its placeholder tile.
+                    assert!(row.photo.is_none());
                 } else {
                     assert!(row.photo.is_none(), "only image rows take the override");
                 }

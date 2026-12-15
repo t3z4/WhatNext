@@ -1828,11 +1828,10 @@ mod driver {
                     // its caption and overflow, an outgoing
                     // link preview card, and the official
                     // notice rows in their tones. Shot
-                    // evidence only, labelled demo bytes in
-                    // the fields the live adapter fills.
+                    // evidence only; the album items carry
+                    // no bytes, so their tiles stand on
+                    // the placeholder like the demo media.
                     let template = model.messages_for(chat.id).first().map(|m| (*m).clone());
-                    let demo_bytes =
-                        model.messages_for(chat.id).iter().find_map(|m| m.media_bytes.clone());
                     let messages: Vec<crate::model::Message> = match template {
                         Some(template) => {
                             let base = template.sent_at;
@@ -1873,7 +1872,6 @@ mod driver {
                                         },
                                         if index == 1 { "from the trip" } else { "" },
                                     );
-                                    item.media_bytes = demo_bytes.clone();
                                     item
                                 })
                                 .collect();
@@ -1893,7 +1891,7 @@ mod driver {
                                 description: "The complete guide to the old town and the harbor, with every lane, market, ferry landing and lookout named in walking order for a full day on foot."
                                     .to_owned(),
                                 url: "https://example.com/city-guide".to_owned(),
-                                thumbnail: demo_bytes.clone(),
+                                thumbnail: None,
                             });
                             album.push(link);
                             for (offset, (notice, body)) in [
