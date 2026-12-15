@@ -14186,15 +14186,17 @@ impl BackendPort for LiveBackend {
 
     fn set_presence_watch(&mut self, chat_id: Option<ChatId>) -> BackendResult<()> {
         self.poll();
-        if self.logged_out {
-            // Behind the log-out latch no session
+        if self.logged_out || !self.connected {
+            // Behind the log-out latch, and before
+            // the first `Connected` alike, no session
             // stands to subscribe on, the ensure
-            // funnels' silent no-op: a watch marker
-            // still standing drops with its presence
-            // line and no unsubscribe leaves for the
-            // ended account, so the relink earns the
-            // watch afresh instead of deduping
-            // against a subscription the new link
+            // funnels' silent no-op and the own
+            // presence rule: a watch marker still
+            // standing drops with its presence line
+            // and no unsubscribe leaves for a session
+            // that never stood or already ended, so
+            // the link earns the watch afresh instead
+            // of deduping against a subscription it
             // never received.
             if let Some(old) = self.presence_watch.take() {
                 if let Some(entry) = self.chats.get_mut(&old) {
@@ -39155,6 +39157,92 @@ mod tests {
             message: "mute refused".to_owned(),
         });
         assert!(!live.channels()[0].muted, "channel mute restored");
+    }
+
+    /// Before the first Connected no log-out latch
+    /// stands, so presence and typing reports land
+    /// whole on the bootstrap rows and the broadcast
+    /// seed reads whole, the restart rule. The send
+    /// legs still stand down without a session: own
+    /// presence and a fresh watch dispatch nothing,
+    /// and a watch marker manufactured before the
+    /// link drops silently with its presence line,
+    /// no unsubscribe leaving for a session that
+    /// never stood, so the first Connected earns
+    /// both sends afresh instead of deduping.
+    #[test]
+    fn presence_typing_and_broadcast_before_the_first_connected_land_and_watch_stands_down() {
+        let (mut live, cmd_rx) = manual();
+        assert!(live.account.is_none(), "no Connected ever landed");
+        assert!(!live.connected, "no session stands");
+        assert!(!live.logged_out, "no log-out latch stands");
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            "1234567890@broadcast",
+            "Family list",
+            LiveChatKind::Broadcast,
+            1_700_000_300,
+        )));
+        live.drain_events();
+        let chat_id = live.chats[DM].chat.id;
+
+        live.apply_wire_event(WireEvent::PresenceReceived {
+            chat_jid: DM.to_owned(),
+            online: true,
+            last_seen: None,
+        });
+        live.apply_wire_event(WireEvent::TypingReceived { chat_jid: DM.to_owned(), typing: true });
+        let row = &live.chats[DM].chat;
+        assert_eq!(row.subtitle, "online", "the bootstrap presence lands");
+        assert!(row.typing, "the bootstrap typing lands");
+        assert_eq!(live.drain_events().len(), 2, "both reports announce their upsert");
+        let lists = live.broadcast_lists();
+        assert_eq!(lists.len(), 1, "the broadcast seed reads before the link");
+        assert_eq!(lists[0].name, "Family list");
+
+        live.set_own_presence(true).unwrap();
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "no presence command leaves without a session");
+        assert_eq!(live.own_presence_sent, None, "the own presence marker drops");
+        assert_eq!(live.presence_watch, None, "no watch arms without a session");
+
+        // A watch marker standing before the link
+        // could only be manufactured: it drops
+        // silently with its presence line and no
+        // unsubscribe leaves.
+        live.presence_watch = Some(DM.to_owned());
+        live.set_presence_watch(None).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "no unsubscribe leaves without a session");
+        assert_eq!(live.presence_watch, None, "the manufactured watch marker drops");
+        assert_eq!(live.chats[DM].chat.subtitle, "", "its presence line drops with it");
+
+        // The first Connected earns the whole family
+        // afresh: presence lands again and both sends
+        // leave instead of deduping against markers
+        // the link never received.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        live.apply_wire_event(WireEvent::PresenceReceived {
+            chat_jid: DM.to_owned(),
+            online: true,
+            last_seen: None,
+        });
+        assert_eq!(live.chats[DM].chat.subtitle, "online", "the linked presence lands");
+        assert_eq!(live.broadcast_lists().len(), 1, "the linked list still reads whole");
+        live.set_own_presence(true).unwrap();
+        live.set_presence_watch(Some(chat_id)).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::SetOwnPresence { available: true })));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPresenceSubscription { ref chat_jid, subscribed: true })
+                if chat_jid == DM
+        ));
+        assert!(cmd_rx.try_recv().is_err());
     }
 
     #[test]
