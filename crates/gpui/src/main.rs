@@ -131,7 +131,7 @@ fn bench() {
     let mut cloned = 0usize;
     for _ in 0..100 {
         let snapshot: std::rc::Rc<[gpui_app::channels::ChannelEntry]> = entries.to_vec().into();
-        cloned += snapshot.len();
+        cloned = cloned.saturating_add(snapshot.len());
     }
     println!(
         "channel_snapshot_clone_100x10000_ms={:.3} cloned={cloned}",
@@ -151,7 +151,7 @@ fn bench() {
             }
             flat.push(name.clone());
         }
-        items += std::hint::black_box(flat.len());
+        items = items.saturating_add(std::hint::black_box(flat.len()));
     }
     println!(
         "mixed_flatten_100x10000_ms={:.3} items={items}",
@@ -165,7 +165,7 @@ fn bench() {
     for step in 0..10_000usize {
         let first = step % (chats.len() - 20);
         let window: Vec<String> = chats[first..first + 20].to_vec();
-        window_rows += std::hint::black_box(window.len());
+        window_rows = window_rows.saturating_add(std::hint::black_box(window.len()));
     }
     println!(
         "window_clone_10000x20_ms={:.3} rows={window_rows}",

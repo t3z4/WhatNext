@@ -27790,3 +27790,9 @@ clippy, check or capture ran.
 Huge finite or stray desktop host poll wait step measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 31 bench row counters lane
+
+Huge finite or stray bench row counters measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
