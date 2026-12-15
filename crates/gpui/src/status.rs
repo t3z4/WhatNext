@@ -2059,7 +2059,7 @@ impl StatusState {
             return ViewerTick::Playing;
         }
         if dt_secs.is_finite() && dt_secs > 0.0 {
-            viewer.elapsed_secs += dt_secs;
+            viewer.elapsed_secs += dt_secs.min(16_777_216.0);
         }
         if viewer.elapsed_secs < item_seconds.max(0.0) {
             return ViewerTick::Playing;
