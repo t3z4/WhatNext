@@ -25699,3 +25699,11 @@ saturates instead of overflowing at its
 ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 channel save lane
+
+Channels gap: the edit save dispatch
+sequence now saturates instead of
+overflowing at its ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.

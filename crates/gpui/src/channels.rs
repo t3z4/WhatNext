@@ -1562,7 +1562,7 @@ impl EditDraft {
     /// or another's, cannot settle it.
     pub fn begin_save(&mut self) {
         let seq = self.next_save_seq;
-        self.next_save_seq += 1;
+        self.next_save_seq = self.next_save_seq.saturating_add(1);
         self.pending_saves.push(PendingEditSave {
             seq,
             channel: self.seeded_for.clone(),
@@ -5958,6 +5958,15 @@ pub fn render_sheet<T: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_sequence_saturates_at_the_ceiling() {
+        let mut draft = EditDraft::default();
+        draft.next_save_seq = u64::MAX;
+        draft.begin_save();
+        assert_eq!(draft.next_save_seq, u64::MAX);
+        assert_eq!(draft.saving_seq, Some(u64::MAX));
+    }
 
     fn entry(id: &str, name: &str, role: Role) -> ChannelEntry {
         ChannelEntry {
