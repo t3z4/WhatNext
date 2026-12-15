@@ -422,13 +422,16 @@ pub fn overlay_lines(
     queued: usize,
 ) -> [String; 3] {
     let (fps, p95) = frame_stats(frames);
+    // The count names the measured frames the stats
+    // stand on, never the raw ring length.
+    let measured =
+        frames.iter().filter(|frame| frame.is_finite() && **frame > 0.0).count();
     [
-        if frames.is_empty() {
+        if measured == 0 {
             "frame: no frames measured yet".to_owned()
         } else {
             format!(
-                "frame p95 {p95:.1} ms \u{b7} {fps:.0} fps over {} frames \u{b7} budget 16.7 ms",
-                frames.len()
+                "frame p95 {p95:.1} ms \u{b7} {fps:.0} fps over {measured} frames \u{b7} budget 16.7 ms"
             )
         },
         format!(
@@ -703,6 +706,10 @@ mod tests {
         assert_eq!(frame_stats(&[]), (0.0, 0.0));
         assert_eq!(frame_stats(&[f32::NAN, f32::INFINITY, -1.0, 0.0]), (0.0, 0.0));
         assert_eq!(frame_stats(&[10.0, f32::NAN]), (100.0, 10.0));
+        assert_eq!(
+            overlay_lines(&[f32::NAN], None, None, 0.0, 0)[0],
+            "frame: no frames measured yet"
+        );
         // The VmRSS parse reads kB into bytes and refuses
         // a status text without the line.
         assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));

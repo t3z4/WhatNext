@@ -24986,3 +24986,13 @@ only. Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction, and emoji
 painting on a device stands unproven, so the
 parity map emoji item stays unchecked.
+
+## Batch 8 checkpoint repair lane
+
+The checkpoint review of the cache, message info,
+diagnostics and emoji lanes found the overlay
+still counting raw ring entries the frame stats
+no longer stand on. The overlay now names the
+measured frame count, and a ring with no measured
+frame says so. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction.
