@@ -92,9 +92,10 @@
 //! facade paths (the Meta AI flower through its gradient
 //! painter); the panel
 //! and drawer modules paint at their fixed native widths
-//! (440 / 408 pt), so in a narrower single-pane window or a
-//! share-capped push drawer this shell clips them with
-//! `overflow_hidden` rather than reflowing their internals;
+//! (440 / 408 pt) on wide windows; in a narrower single-pane
+//! window the shell hands each panel surface the painted
+//! width, capped at the native measure, so its internals
+//! reflow to the surface instead of clipping;
 //! actions with no backing transition yet say so in a
 //! toast, or settle through the owning module's failure
 //! note where it has one, instead of pretending to work.
@@ -28139,7 +28140,7 @@ impl Shell {
                     catalog_edit: &catalog_edit,
                     automatic_messages: &automatic_messages,
                     now: Some(self.business_now(&profile)),
-                    width: business::WIDTH,
+                    width: business::WIDTH.min(paint_width),
                     locale: self.locale,
                 };
                 business::render(&props, cx, Self::on_business_action).into_any_element()
@@ -28149,7 +28150,7 @@ impl Shell {
                 let items = self.media_items();
                 let playback = self.conv_video_playback();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
-                props.width = width.unwrap_or(440.0);
+                props.width = paint_width.min(440.0);
                 props.playback = playback.as_ref();
                 props.locale = self.locale;
                 media::render_gallery(&props, cx, Self::on_media_action)
@@ -28175,7 +28176,7 @@ impl Shell {
                         state: &self.location_state,
                         places: &self.place_results,
                         map: None,
-                        width: width.unwrap_or(440.0),
+                        width: paint_width.min(440.0),
                         locale: self.locale,
                     };
                     media::render_location(&props, cx, Self::on_media_action)
