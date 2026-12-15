@@ -25306,3 +25306,14 @@ have no frozen frame at all. Bubble, media, voice, pill
 heights, device IME and emoji color stay unproven.
 Still UNVERIFIED: no build, test, clippy, check or
 capture ran by instruction.
+
+## Batch 10 surface gaps lane two
+
+Gap registry, drawer through communities: settings,
+profile and communities pairs stand prepared against
+mobile dark frames with content masks, while drawer,
+status and channels have no frozen frame. Channel
+directory and report still have no backend contract,
+and status posting stays refused for the linked
+business account. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction.
