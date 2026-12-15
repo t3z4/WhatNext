@@ -24867,3 +24867,14 @@ never starts in plain text. Still UNVERIFIED: no
 build, test, clippy, check or capture ran by
 instruction, and OS authentication stands unwired,
 so the parity map app lock item stays unchecked.
+
+## Batch 7 report channel lane
+
+A channel report in flight now stands as sent:
+its reason and also-block switch no longer move
+while the submit is pending, so the painted draft
+cannot drift from the report that left. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran by instruction, and no backend report
+contract stands proven, so the parity map report
+item stays unchecked.

@@ -2118,12 +2118,18 @@ impl ChannelsState {
                 false
             }
             ChannelsAction::ReportPickReason(reason) => {
-                self.report.reason = Some(reason);
-                self.report.error = None;
+                // A report in flight stands as sent: its
+                // reason and block switch no longer move.
+                if !self.report.pending {
+                    self.report.reason = Some(reason);
+                    self.report.error = None;
+                }
                 true
             }
             ChannelsAction::ReportToggleBlock => {
-                self.report.also_block = !self.report.also_block;
+                if !self.report.pending {
+                    self.report.also_block = !self.report.also_block;
+                }
                 true
             }
             ChannelsAction::ReportSubmit => {
