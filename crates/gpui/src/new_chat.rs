@@ -2182,14 +2182,19 @@ impl NewChatState {
             NavKey::Down | NavKey::PageDown => {
                 if !rows.is_empty() {
                     let step = if key == NavKey::PageDown { 10 } else { 1 };
-                    self.highlight = (self.highlight + step) % rows.len();
+                    // A stale highlight wraps from inside
+                    // the list instead of overflowing.
+                    self.highlight =
+                        (self.highlight % rows.len() + step) % rows.len();
                 }
                 None
             }
             NavKey::Up | NavKey::PageUp => {
                 if !rows.is_empty() {
                     let step = if key == NavKey::PageUp { 10 } else { 1 };
-                    self.highlight = (self.highlight + rows.len() - step % rows.len()) % rows.len();
+                    self.highlight = (self.highlight % rows.len() + rows.len()
+                        - step % rows.len())
+                        % rows.len();
                 }
                 None
             }
