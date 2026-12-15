@@ -26069,3 +26069,12 @@ the crop origin inside the frame when
 rounding lands on the far edge.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 photo brush lane
+
+Media gap: pen stroke rasterizing now
+bounds its stamp steps, so a stray
+non-finite point or extreme span cannot
+turn one stroke into an endless run.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
