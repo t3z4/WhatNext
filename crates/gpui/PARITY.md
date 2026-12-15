@@ -25990,3 +25990,11 @@ now saturates like the model badge, so
 wire-maximum counts cannot overflow it.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 16 poll total lane
+
+Conversation gap: the poll vote total
+now saturates in u64, so a standing
+option list cannot overflow the sum.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

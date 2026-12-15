@@ -493,7 +493,9 @@ impl PollMessage {
     /// own, so a plain u32 sum could overflow.
     #[must_use]
     pub fn total_votes(&self) -> u64 {
-        self.options.iter().map(|(_, votes)| u64::from(*votes)).sum()
+        self.options
+            .iter()
+            .fold(0_u64, |total, (_, votes)| total.saturating_add(u64::from(*votes)))
     }
 
     /// Whether a quiz's correct answer is revealed to
