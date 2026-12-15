@@ -25812,3 +25812,13 @@ position now saturates instead of
 overflowing at its ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 final repair lane
+
+The final review found the live contact
+removal, label id and quick reply
+counters still overflowing at their
+ceilings beside the saturated id mints;
+all three now saturate.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
