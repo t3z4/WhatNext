@@ -2977,7 +2977,7 @@ fn notice_card(theme: Theme, kind: NoticeKind, body: &str, room: StreamRoom) -> 
         }
     };
     let max_w = if room.pane_width.is_finite() && room.pane_width > 0.0 {
-        ((room.pane_width - 2.0 * room.margin) * 0.92).max(0.0)
+        ((room.pane_width - 2.0 * room.margin) * 0.92).clamp(0.0, 16_384.0)
     } else {
         560.0
     };
