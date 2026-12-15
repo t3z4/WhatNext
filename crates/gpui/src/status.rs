@@ -2635,7 +2635,10 @@ fn section_label(theme: Theme, text: String) -> Div {
 }
 
 /// The feed's honest empty state: status glyph, title,
-/// caption. No invented contacts, ever.
+/// caption. No invented contacts, ever. Title and caption
+/// wrap to the panel and centre every line, the native
+/// empty label's shape: centring the text box alone would
+/// leave a wrapped second line reading from the left edge.
 fn empty_state(theme: Theme, locale: Locale) -> Div {
     div()
         .w_full()
@@ -2648,6 +2651,8 @@ fn empty_state(theme: Theme, locale: Locale) -> Div {
         .child(icons::element(Icon::Status, icons::SIZE_DISPLAY, theme.colors.text_faint, false))
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.colors.text_primary.gpui())
@@ -2655,8 +2660,8 @@ fn empty_state(theme: Theme, locale: Locale) -> Div {
         )
         .child(
             div()
-                .flex()
-                .justify_center()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(theme.colors.text_secondary.gpui())
@@ -6567,6 +6572,24 @@ mod tests {
             .and_then(|rest| rest.split("let subline").next())
             .expect("the disc stands in the row");
         assert!(!disc.contains(".hover("), "the disc carries no hover of its own");
+    }
+
+    #[test]
+    fn empty_state_lines_wrap_centred() {
+        // The native empty label wraps to the surface and
+        // centres every line. Both lines here carry that
+        // shape themselves: a flex row centring the caption
+        // box would leave its wrapped second line at the
+        // left edge while the first line reads centred.
+        let source = include_str!(concat!("status", ".rs"));
+        let empty = source
+            .split("fn empty_state(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn loading_rows").next())
+            .expect("the empty state stands in this file");
+        assert_eq!(empty.matches(".max_w_full()").count(), 2, "both lines wrap to the panel");
+        assert_eq!(empty.matches(".text_center()").count(), 2, "both lines centre every line");
+        assert!(!empty.contains(".justify_center()"), "no box centring beside the text centring");
     }
 
     #[test]
