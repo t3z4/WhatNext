@@ -152,6 +152,28 @@ fn system_row(message: &Message) -> bool {
     matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported)
 }
 
+/// Whether Delete for everyone may stand on one
+/// message: a settled own message, or a group member's
+/// message under an admin. An own echo still Sending
+/// has not landed on the server and a Failed one never
+/// did, so revoking either would name a message the
+/// server does not hold yet (or race the queued send),
+/// the same settled gate the Edit row carries and the
+/// failed disc menu states for its for-me-only Delete.
+/// A tombstone is already deleted for everyone, so the
+/// form never stands on it again; only clearing it
+/// locally remains.
+fn delete_everyone_allowed(message: &Message, context: MessageMenuContext) -> bool {
+    if message.deleted {
+        return false;
+    }
+    if message.sender == Sender::Me {
+        !matches!(message.status, MessageStatus::Sending | MessageStatus::Failed)
+    } else {
+        context.admin_can_delete
+    }
+}
+
 /// The rows for one message, top to bottom, the egui
 /// draw order. A system row carries none. A deleted
 /// tombstone keeps only the rows that still mean
@@ -172,15 +194,13 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
         return rows;
     }
     if message.deleted {
-        // The tombstone: delete-for-me clears it locally;
-        // an admin may still clear a member's tombstone
-        // for everyone. Nothing else stands.
+        // The tombstone: it already stands deleted for
+        // everyone, whoever deleted it, so the one row
+        // left clears it locally. A channel tombstone
+        // carries no row: the channel contract has no
+        // delete-for-me form behind it.
         if !context.in_channel {
-            if context.admin_can_delete && !mine {
-                rows.push(MessageMenuRow::Delete);
-            } else {
-                rows.push(MessageMenuRow::DeleteForMe);
-            }
+            rows.push(MessageMenuRow::DeleteForMe);
         }
         return rows;
     }
@@ -244,7 +264,12 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     if is_media && !message.view_once && context.live {
         rows.push(MessageMenuRow::Download);
     }
-    let can_delete_everyone = mine || context.admin_can_delete;
+    // An unsettled own echo collapses to the for-me
+    // form alone outside a channel; inside one it
+    // carries no delete row until it settles, and a
+    // failed post keeps the failed disc menu's
+    // for-me Delete as its door.
+    let can_delete_everyone = delete_everyone_allowed(message, context);
     let can_delete_for_me = !context.in_channel;
     if can_delete_everyone && can_delete_for_me {
         rows.push(MessageMenuRow::Delete);
@@ -327,16 +352,20 @@ pub fn stepped_highlight(current: Option<usize>, delta: i32, len: usize) -> Opti
 
 /// The delete forms the follow-up dialog stacks for one
 /// message, in dialog order: everyone first, then for
-/// me, the egui alert. Empty when neither form stands
-/// (a channel post that is not mine, or a system row,
-/// which no delete form names).
+/// me, the egui alert. The everyone form reads the
+/// same gate the menu row does, so the dialog never
+/// stacks a form the row did not name: an unsettled
+/// own echo and a tombstone stack for-me alone.
+/// Empty when neither form stands (a channel post
+/// that is not mine, an unsettled or tombstoned
+/// channel post, or a system row, which no delete
+/// form names).
 #[must_use]
 pub fn delete_forms(message: &Message, context: MessageMenuContext) -> (bool, bool) {
     if system_row(message) {
         return (false, false);
     }
-    let mine = message.sender == Sender::Me;
-    (mine || context.admin_can_delete, !context.in_channel)
+    (delete_everyone_allowed(message, context), !context.in_channel)
 }
 
 #[cfg(test)]
@@ -570,12 +599,77 @@ mod tests {
     }
 
     #[test]
-    fn tombstone_keeps_only_delete_forms() {
-        let mut message = message(false, MessageKind::Text);
-        message.deleted = true;
-        assert_eq!(message_menu_rows(&message, Default::default()), [MessageMenuRow::DeleteForMe]);
+    fn tombstone_keeps_only_delete_for_me() {
+        // Already deleted for everyone, whoever deleted
+        // it: the one row left clears it locally, and
+        // the dialog behind it stacks that form alone,
+        // for a member's tombstone under an admin and
+        // for my own alike. A channel tombstone carries
+        // no row and no form.
         let admin = MessageMenuContext { admin_can_delete: true, ..Default::default() };
-        assert_eq!(message_menu_rows(&message, admin), [MessageMenuRow::Delete]);
+        for mine in [false, true] {
+            let mut message = message(mine, MessageKind::Text);
+            message.deleted = true;
+            assert_eq!(
+                message_menu_rows(&message, admin),
+                [MessageMenuRow::DeleteForMe],
+                "mine={mine}"
+            );
+            assert_eq!(delete_forms(&message, admin), (false, true), "mine={mine}");
+            let channel = MessageMenuContext { in_channel: true, ..admin };
+            assert!(message_menu_rows(&message, channel).is_empty(), "mine={mine}");
+            assert_eq!(delete_forms(&message, channel), (false, false), "mine={mine}");
+        }
+    }
+
+    #[test]
+    fn unsettled_own_message_offers_no_delete_for_everyone() {
+        // An echo still Sending has not landed and a
+        // Failed one never did: the context menu
+        // collapses to Delete for me and the dialog
+        // stacks that form alone, the failed disc
+        // menu's rule whole. Message info still stands
+        // on it; only the revoke form leaves. A settled
+        // own message keeps both forms.
+        for status in [MessageStatus::Sending, MessageStatus::Failed] {
+            let mut own = message(true, MessageKind::Text);
+            own.status = status;
+            let rows = message_menu_rows(&own, Default::default());
+            assert_eq!(rows.last(), Some(&MessageMenuRow::DeleteForMe), "{status:?}");
+            assert!(rows.contains(&MessageMenuRow::MessageInfo), "{status:?}");
+            assert_eq!(delete_forms(&own, Default::default()), (false, true), "{status:?}");
+            // Inside a channel no delete row stands
+            // until the post settles; a failed post
+            // keeps the disc menu as its door.
+            let channel = MessageMenuContext { in_channel: true, ..Default::default() };
+            let rows = message_menu_rows(&own, channel);
+            assert!(
+                !rows.iter().any(|row| matches!(
+                    row,
+                    MessageMenuRow::Delete
+                        | MessageMenuRow::DeleteForMe
+                        | MessageMenuRow::DeleteForEveryone
+                )),
+                "{status:?}: {rows:?}"
+            );
+            assert_eq!(delete_forms(&own, channel), (false, false), "{status:?}");
+        }
+        let mut failed = message(true, MessageKind::Text);
+        failed.status = MessageStatus::Failed;
+        assert_eq!(failed_menu_rows(&failed), [MessageMenuRow::Resend, MessageMenuRow::Delete]);
+        let mut settled = message(true, MessageKind::Text);
+        settled.status = MessageStatus::Sent;
+        assert_eq!(
+            message_menu_rows(&settled, Default::default()).last(),
+            Some(&MessageMenuRow::Delete)
+        );
+        assert_eq!(delete_forms(&settled, Default::default()), (true, true));
+        let channel = MessageMenuContext { in_channel: true, ..Default::default() };
+        assert_eq!(
+            message_menu_rows(&settled, channel).last(),
+            Some(&MessageMenuRow::DeleteForEveryone)
+        );
+        assert_eq!(delete_forms(&settled, channel), (true, false));
     }
     #[test]
     fn tombstone_carries_no_reaction_strip() {
