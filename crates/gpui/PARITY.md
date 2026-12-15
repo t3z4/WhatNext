@@ -25228,3 +25228,14 @@ native frame. Masked content regions and a 2 percent
 threshold stand declared per pair in the internal harness.
 Still UNVERIFIED: no build, test, clippy, check or capture
 ran by instruction.
+
+## Batch 10 token lane
+
+Theme colors audited against the frozen WDS blocks: 42 of
+78 dark and light values match a WDS token exactly, the
+rest stand as native-measured or documented AA steps,
+including the measured mobile ground and the light accent
+step. A test pins the audited anchors. Still UNVERIFIED:
+no build, test, clippy, check or capture ran by
+instruction, and no color changes without a reference
+frame.

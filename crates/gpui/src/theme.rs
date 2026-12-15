@@ -1295,4 +1295,18 @@ mod tests {
         assert_eq!(native.scaled(10.0), native.scaled(1.5));
         assert_eq!(native.scaled(0.1), native.scaled(0.75));
     }
+
+    #[test]
+    fn audited_token_provenance_stands_pinned() {
+        // Batch 10 audit against the frozen WDS blocks: the
+        // dark accent and panel match WDS exactly, the mobile
+        // ground is the measured Android dark value, and the
+        // light accent is the documented AA step, not raw WDS.
+        assert_eq!(Theme::dark().colors.accent.hex, 0x21_c063);
+        assert_eq!(Theme::dark().colors.bg_panel.hex, 0x16_1717);
+        assert_eq!(Theme::dark().colors.bg_mobile_ground.hex, 0x0b_1014);
+        assert_eq!(Theme::dark().colors.bubble_out.hex, 0x14_4d37);
+        assert_eq!(Theme::light().colors.accent.hex, 0x16_814a);
+        assert_eq!(Theme::light().colors.badge_bg.hex, 0x25_d366);
+    }
 }
