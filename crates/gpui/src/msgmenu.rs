@@ -851,7 +851,8 @@ mod batch11_anchor_tests {
 
     #[test]
     fn stray_anchor_rests_inside_the_viewport() {
-        let origin = menu_anchor_origin((f32::NAN, f32::INFINITY), false, (200.0, 100.0), (800.0, 600.0));
+        let origin =
+            menu_anchor_origin((f32::NAN, f32::INFINITY), false, (200.0, 100.0), (800.0, 600.0));
         assert_eq!(origin, (8.0, 8.0));
         let origin = menu_anchor_origin((400.0, 580.0), true, (200.0, 100.0), (800.0, 600.0));
         assert_eq!(origin, (232.0, 472.0));
