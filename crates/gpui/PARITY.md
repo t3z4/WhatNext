@@ -27832,3 +27832,9 @@ clippy, check or capture ran.
 Huge finite or stray live applied count measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 32 rich text tally counts lane
+
+Huge finite or stray rich text tally counts measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
