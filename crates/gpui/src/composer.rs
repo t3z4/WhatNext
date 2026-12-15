@@ -1575,7 +1575,7 @@ fn word_boundary_after(text: &str, offset: usize) -> usize {
 }
 
 fn byte_to_utf16(text: &str, byte_offset: usize) -> usize {
-    let byte_offset = byte_offset.min(text.len());
+    let byte_offset = snap_boundary_down(text, byte_offset);
     text[..byte_offset].chars().map(char::len_utf16).sum()
 }
 
