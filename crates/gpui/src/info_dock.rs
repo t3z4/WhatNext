@@ -487,7 +487,8 @@ pub struct Member<'a> {
     pub index: usize,
     /// Display name.
     pub name: &'a str,
-    /// About / phone line under the name; empty hides it.
+    /// The member's self-chosen label in this group,
+    /// riding beside the name; empty hides it.
     pub subtitle: &'a str,
     /// Carries the admin badge.
     pub admin: bool,
@@ -3090,17 +3091,37 @@ fn member_row_weak<T: 'static>(
             theme.layout.avatar_header,
         ))
         .child(
+            // The name with the member's own label
+            // beside it, the native row: the label in
+            // the accent at the caption step, never a
+            // secondary line under the name. Both seats
+            // ellipsize on one line, so a long peer-set
+            // label truncates instead of painting over
+            // the admin pill and controls.
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .flex()
-                .flex_col()
-                .gap(px(theme.spacing.half))
-                .child(div().text_size(px(theme.type_scale.body)).child(member.name.to_string()))
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .whitespace_nowrap()
+                        .text_size(px(theme.type_scale.body))
+                        .child(member.name.to_string()),
+                )
                 .when(!member.subtitle.is_empty(), |block| {
                     block.child(
                         div()
-                            .text_color(theme.colors.text_secondary.gpui())
-                            .text_size(px(theme.type_scale.body2))
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
+                            .text_color(theme.colors.accent.gpui())
+                            .text_size(px(theme.type_scale.caption))
                             .child(member.subtitle.to_string()),
                     )
                 }),
@@ -5205,6 +5226,34 @@ mod tests {
         assert_eq!(node.label.as_deref(), Some("Sara, Group admin"));
         let plain = member_a11y(Locale::En, "Sara", "", false);
         assert_eq!(plain.label.as_deref(), Some("Sara"), "no pill, no badge word");
+    }
+
+    #[test]
+    fn member_label_rides_beside_the_name() {
+        // The member's self-chosen label stands beside
+        // the name in the accent at the caption step,
+        // the egui row, never as a secondary line
+        // under the name; its seat ellipsizes on one
+        // line so a long label truncates before the
+        // admin pill.
+        let source = include_str!(concat!("info_dock", ".rs"));
+        let row = source
+            .split("fn member_row_weak<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn gallery_photo_bytes").next())
+            .expect("the member row stands in this file");
+        let compact: String = row.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(
+                ".text_color(theme.colors.accent.gpui())\
+                 .text_size(px(theme.type_scale.caption)).child(member.subtitle.to_string())"
+            ),
+            "the label seat carries the accent caption paint whole"
+        );
+        assert!(
+            !compact.contains("text_secondary.gpui()).text_size(px(theme.type_scale.body2))"),
+            "no secondary body2 line stands under the member name"
+        );
     }
 
     /// The community standing resolves from the model
