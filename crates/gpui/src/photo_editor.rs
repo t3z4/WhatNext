@@ -2311,7 +2311,11 @@ fn outside_stroke(rect: [f32; 4], radius: f32, color: Color) -> AnyElement {
             let y = f32::from(bounds.origin.y) + 0.75;
             let w = rect[2] + 1.5;
             let h = rect[3] + 1.5;
-            let r = (radius + 0.75).min(w / 2.0).min(h / 2.0).max(0.0);
+            let r = if radius.is_finite() && w.is_finite() && h.is_finite() {
+                (radius + 0.75).min(w / 2.0).min(h / 2.0).clamp(0.0, 16_384.0)
+            } else {
+                0.0
+            };
             let corners = [
                 (x + w - r, y + r, -std::f32::consts::FRAC_PI_2),
                 (x + w - r, y + h - r, 0.0),
