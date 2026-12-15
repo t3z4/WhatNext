@@ -27364,3 +27364,9 @@ clippy, check or capture ran.
 Huge finite virtual height measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 27 virtual scroll lane
+
+Huge finite virtual scroll measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

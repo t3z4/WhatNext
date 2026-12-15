@@ -537,7 +537,7 @@ fn sane_height(height: f32, fallback: f32) -> f32 {
 
 fn sane_scroll(scroll_top: f64) -> f64 {
     if scroll_top.is_finite() {
-        scroll_top.max(0.0)
+        scroll_top.clamp(0.0, 16_777_216.0)
     } else {
         0.0
     }
