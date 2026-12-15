@@ -22917,3 +22917,16 @@ seams against a live account, status posting from a
 Business linked device, which the server refuses, a real
 GPU window, and Windows and macOS. The parity map items
 stand unchecked; this round claims no 1:1 surface.
+
+## Stray send settlement after log-out
+
+A stray send confirmation, send failure or receipt
+behind the log-out latch drops whole: it mints no
+message id the relink sequence would skip, files no
+receipt history, settles no archive delivery rung and
+announces nothing, with the mirror still standing
+behind the latch and behind a real log-out reset
+alike. The same reports after the relink settle
+whole under the standing ids. Still UNVERIFIED: this
+seam against a live account. The parity map items
+stand unchecked; this lane claims no 1:1 surface.
