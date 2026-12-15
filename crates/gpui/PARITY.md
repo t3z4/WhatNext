@@ -27058,3 +27058,11 @@ unbounded bounds beside the
 finite guard; it now rests capped.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 calls frame lane
+
+Calls gap: a stray frame radius stood
+non-finite beside the guarded stage;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
