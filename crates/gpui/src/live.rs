@@ -25715,6 +25715,249 @@ mod tests {
         );
     }
 
+    /// Every failure report that speaks on its own,
+    /// with no pending dispatch standing, behind the
+    /// `LoggedOut` names the ended account: it
+    /// announces a refusal no surface in this session
+    /// can hold and stands its words in the error
+    /// slot, so the whole family drops, the stray
+    /// star edit revoke pin rule. The same reports
+    /// after the relink announce exactly as before.
+    #[test]
+    fn stray_failure_reports_after_log_out_announce_nothing_and_relink_announces() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let reports = || {
+            vec![
+                WireEvent::ClearChatFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "clear refused".to_owned(),
+                },
+                WireEvent::DeleteChatFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "delete refused".to_owned(),
+                },
+                WireEvent::ReactionFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "reaction refused".to_owned(),
+                },
+                WireEvent::DeleteForMeFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "delete for me refused".to_owned(),
+                },
+                WireEvent::MarkUnreadFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "mark unread refused".to_owned(),
+                },
+                WireEvent::MarkReadFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "mark read refused".to_owned(),
+                },
+                WireEvent::BlockFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "block refused".to_owned(),
+                },
+                WireEvent::DisappearingTimerFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "timer refused".to_owned(),
+                },
+                WireEvent::ChatActionFailed {
+                    chat_jid: DM.to_owned(),
+                    action: ChatAction::Archive,
+                    message: "chat action refused".to_owned(),
+                },
+                WireEvent::ChannelReactionFailed {
+                    jid: CHANNEL.to_owned(),
+                    server_id: 7,
+                    message: "channel reaction refused".to_owned(),
+                },
+                WireEvent::ChannelFollowerMuteFailed {
+                    jid: CHANNEL.to_owned(),
+                    message: "follower mute refused".to_owned(),
+                },
+                WireEvent::ChannelMuteFailed {
+                    jid: CHANNEL.to_owned(),
+                    message: "channel mute refused".to_owned(),
+                },
+                WireEvent::StatusPostFailed { message: "status post refused".to_owned() },
+                WireEvent::ChannelFollowFailed {
+                    jid: CHANNEL.to_owned(),
+                    message: "follow refused".to_owned(),
+                },
+                WireEvent::ChannelUnfollowFailed {
+                    jid: CHANNEL.to_owned(),
+                    message: "unfollow refused".to_owned(),
+                },
+                WireEvent::SpamReportFailed { message: "spam report refused".to_owned() },
+                WireEvent::GroupPictureFailed {
+                    chat_jid: GROUP.to_owned(),
+                    message: "group picture refused".to_owned(),
+                },
+                WireEvent::ChannelPollVoteFailed {
+                    jid: CHANNEL.to_owned(),
+                    server_id: 7,
+                    message: "channel vote refused".to_owned(),
+                },
+                WireEvent::ChannelAdminDemoteFailed {
+                    jid: CHANNEL.to_owned(),
+                    message: "demote refused".to_owned(),
+                },
+                WireEvent::ChannelOwnershipTransferFailed {
+                    jid: CHANNEL.to_owned(),
+                    message: "transfer refused".to_owned(),
+                },
+                WireEvent::ChannelUpdateRevokeFailed {
+                    jid: CHANNEL.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "update revoke refused".to_owned(),
+                },
+                WireEvent::CommunityQueryFailed {
+                    community_jid: Some(COMMUNITY.to_owned()),
+                    message: "community query refused".to_owned(),
+                },
+                WireEvent::ParticipantsRefused {
+                    chat_jid: GROUP.to_owned(),
+                    op: ParticipantOp::Add,
+                    refused: vec![(DM.to_owned(), "not allowed".to_owned())],
+                },
+                WireEvent::CallAudioFailed {
+                    control: WireCallAudioControl::Mute,
+                    message: "call audio refused".to_owned(),
+                },
+                WireEvent::CallLinkFailed { message: "call link refused".to_owned() },
+                WireEvent::CallControlFailed {
+                    control: WireCallControl::Hand,
+                    message: "call control refused".to_owned(),
+                },
+                WireEvent::LabelDeleteFailed {
+                    label_id: "l1".to_owned(),
+                    message: "label delete refused".to_owned(),
+                },
+                WireEvent::LabelActionFailed {
+                    action: LabelAction::Save {
+                        label_id: "l1".to_owned(),
+                        name: "Studio".to_owned(),
+                        color: 3,
+                    },
+                    message: "label action refused".to_owned(),
+                },
+                WireEvent::QuickReplyFailed {
+                    id: "q1".to_owned(),
+                    message: "quick reply refused".to_owned(),
+                },
+                WireEvent::PollVoteFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "poll vote refused".to_owned(),
+                },
+                WireEvent::EventRespondFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "event respond refused".to_owned(),
+                },
+                WireEvent::EventEditFailed {
+                    chat_jid: DM.to_owned(),
+                    message_id: "m1".to_owned(),
+                    message: "event edit refused".to_owned(),
+                },
+                WireEvent::ContactInfoFailed {
+                    chat_jid: DM.to_owned(),
+                    message: "contact info refused".to_owned(),
+                },
+                WireEvent::OwnProfileSaveFailed {
+                    message: "profile save refused".to_owned(),
+                },
+                WireEvent::LabelsRebuildFailed { message: "rebuild refused".to_owned() },
+            ]
+        };
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.drain_events();
+        let standing_error = live.last_error().map(str::to_owned);
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        assert!(live.drain_events().is_empty(), "stray failures announce nothing");
+        assert_eq!(live.last_error().map(str::to_owned), standing_error, "no stray error stands");
+        assert!(live.ids().chats.is_empty(), "stray failures intern no chat");
+        assert!(live.ids().messages.is_empty(), "stray failures intern no message");
+        // The same reports after the relink announce
+        // whole, exactly as if the strays never landed.
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_400,
+        )));
+        let relinked_chat = live.chats(ChatFilter::All, "")[0].id;
+        assert_eq!(relinked_chat, ChatId(chat_id.0 + 1), "the id sequence skips nothing");
+        live.drain_events();
+        for report in reports() {
+            live.apply_wire_event(report);
+        }
+        let events = live.drain_events();
+        for message in [
+            "reaction refused",
+            "delete for me refused",
+            "mark unread refused",
+            "mark read refused",
+            "block refused",
+            "timer refused",
+            "chat action refused",
+            "channel reaction refused",
+            "follower mute refused",
+            "channel mute refused",
+            "follow refused",
+            "unfollow refused",
+            "spam report refused",
+            "group picture refused",
+            "channel vote refused",
+            "demote refused",
+            "transfer refused",
+            "update revoke refused",
+            "community query refused",
+            "label delete refused",
+            "label action refused",
+            "quick reply refused",
+            "poll vote refused",
+            "event respond refused",
+            "event edit refused",
+        ] {
+            assert!(
+                events.contains(&PortEvent::ActionFailed(message.to_owned())),
+                "the relinked failure announces: {message}"
+            );
+        }
+        assert!(events.contains(&PortEvent::ChatClearFailed {
+            chat_id: relinked_chat,
+            message: "clear refused".to_owned(),
+        }));
+        assert!(events.contains(&PortEvent::ChatDeleteFailed {
+            chat_id: relinked_chat,
+            message: "delete refused".to_owned(),
+        }));
+        assert!(
+            events.contains(&PortEvent::StatusPostFailed("status post refused".to_owned()))
+        );
+        assert!(events.contains(&PortEvent::CallLinkFailed("call link refused".to_owned())));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::CallControlFailed { control: CallControlKind::Mute, message }
+                if message == "call audio refused"
+        )));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::CallControlFailed { control: CallControlKind::Hand, message }
+                if message == "call control refused"
+        )));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            PortEvent::ActionFailed(message) if message.contains("could not be added")
+        )));
+        assert_eq!(live.last_error(), Some("rebuild refused"), "the last failure stands");
+    }
+
     /// A stray send confirmation, send failure or
     /// receipt behind the log-out latch names the
     /// ended account: it mints no message id the
