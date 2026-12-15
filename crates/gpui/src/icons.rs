@@ -44,7 +44,10 @@
 //! alone never fills: the reference client's two-style
 //! language, same rule as egui `draw` / `draw_filled`.
 //! Callers pass `selected` from navigation state, never from
-//! hover state.
+//! hover state. Layout icons keep the design grid placement
+//! through [`element`]; a mark centered in a disc or tile
+//! goes through [`element_centered_ink`], which centers the
+//! painted ink itself, the egui `draw_centered_ink` split.
 //!
 //! Why paths and not the two routes this module used before:
 //! the pinned gpui-ce 0.2 `Svg` element has no `data` source
@@ -1426,6 +1429,220 @@ fn parse_path(data: &str) -> Option<Vec<Seg>> {
     }
 }
 
+/// The tight bounds of the ink `icon` paints in the given
+/// state, as `(min_x, min_y, max_x, max_y)` in [`VIEW_BOX`]
+/// grid units, read off the same verbatim WDS outlines and
+/// extracted Material outlines [`Icon::paths`] returns. No
+/// outline is traced or adjusted here: curve extrema come
+/// from the segment equations and arcs from their center
+/// form, so the bounds are the asset's own. `None` only
+/// when the icon paints no parseable path, which the
+/// mapping tests fence out for every variant.
+///
+/// The disc marks are the measured case, as in egui
+/// `draw_centered_ink`: the Communities ink center sits
+/// half a grid unit above the box center (bounds 4 to 19
+/// on y), so grid placement alone reads high in its tile,
+/// while the Channel and Meta AI ink already centers on
+/// the box. Layout icons keep grid placement; only a mark
+/// centered in a disc or tile wants these bounds, through
+/// [`element_centered_ink`].
+#[must_use]
+pub fn ink_bounds(icon: Icon, selected: bool) -> Option<(f32, f32, f32, f32)> {
+    let mut bounds: Option<(f32, f32, f32, f32)> = None;
+    let mut include = |x: f32, y: f32| {
+        bounds = Some(match bounds {
+            None => (x, y, x, y),
+            Some((min_x, min_y, max_x, max_y)) => {
+                (min_x.min(x), min_y.min(y), max_x.max(x), max_y.max(y))
+            }
+        });
+    };
+    for path in icon.paths(selected) {
+        let Some(segs) = parse_path(path.data) else { continue };
+        let (mut cx, mut cy) = (0.0_f32, 0.0_f32);
+        let (mut start_x, mut start_y) = (0.0_f32, 0.0_f32);
+        for seg in segs {
+            match seg {
+                Seg::Move(x, y) => {
+                    include(x, y);
+                    cx = x;
+                    cy = y;
+                    start_x = x;
+                    start_y = y;
+                }
+                Seg::Line(x, y) => {
+                    include(x, y);
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Quad(qx, qy, x, y) => {
+                    include(x, y);
+                    for t in quad_extrema(cx, qx, x)
+                        .into_iter()
+                        .flatten()
+                        .chain(quad_extrema(cy, qy, y).into_iter().flatten()) {
+                        let u = 1.0 - t;
+                        include(
+                            u * u * cx + 2.0 * u * t * qx + t * t * x,
+                            u * u * cy + 2.0 * u * t * qy + t * t * y,
+                        );
+                    }
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Cubic(ax, ay, bx, by, x, y) => {
+                    include(x, y);
+                    for t in cubic_extrema(cx, ax, bx, x)
+                        .into_iter()
+                        .flatten()
+                        .chain(cubic_extrema(cy, ay, by, y).into_iter().flatten())
+                    {
+                        let u = 1.0 - t;
+                        include(
+                            u * u * u * cx
+                                + 3.0 * u * u * t * ax
+                                + 3.0 * u * t * t * bx
+                                + t * t * t * x,
+                            u * u * u * cy
+                                + 3.0 * u * u * t * ay
+                                + 3.0 * u * t * t * by
+                                + t * t * t * y,
+                        );
+                    }
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Arc { rx, ry, rotation, large_arc, sweep, x, y } => {
+                    for (px, py) in arc_points(cx, cy, rx, ry, rotation, large_arc, sweep, x, y)
+                    {
+                        include(px, py);
+                    }
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Close => {
+                    include(start_x, start_y);
+                    cx = start_x;
+                    cy = start_y;
+                }
+            }
+        }
+    }
+    bounds
+}
+
+/// The parameter values in `(0, 1)` where one axis of a
+/// quadratic segment reaches an extremum: at most one.
+fn quad_extrema(p0: f32, control: f32, p1: f32) -> [Option<f32>; 1] {
+    let denom = p0 - 2.0 * control + p1;
+    if denom == 0.0 {
+        return [None];
+    }
+    let t = (p0 - control) / denom;
+    [((0.0..1.0).contains(&t)).then_some(t)]
+}
+
+/// The parameter values in `(0, 1)` where one axis of a
+/// cubic segment reaches an extremum: the roots of its
+/// derivative, at most two.
+fn cubic_extrema(p0: f32, a: f32, b: f32, p1: f32) -> [Option<f32>; 2] {
+    let qa = -p0 + 3.0 * a - 3.0 * b + p1;
+    let qb = 2.0 * (p0 - 2.0 * a + b);
+    let qc = -p0 + a;
+    let mut roots = [None, None];
+    if qa == 0.0 {
+        if qb != 0.0 {
+            let t = -qc / qb;
+            roots[0] = ((0.0..1.0).contains(&t)).then_some(t);
+        }
+        return roots;
+    }
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc < 0.0 {
+        return roots;
+    }
+    let root = disc.sqrt();
+    for (slot, t) in roots.iter_mut().zip([(-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)]) {
+        *slot = ((0.0..1.0).contains(&t)).then_some(t);
+    }
+    roots
+}
+
+/// Points along an elliptical arc segment, endpoints
+/// included, from the SVG endpoint-to-center conversion.
+/// Seventy-two steps keep the sampled bounds within a
+/// thousandth of a grid unit of the true ellipse at the
+/// radii the WDS files use; the endpoints themselves are
+/// exact. A zero radius degenerates to the straight line
+/// the SVG rules paint instead.
+#[allow(clippy::too_many_arguments)]
+fn arc_points(
+    x0: f32,
+    y0: f32,
+    rx: f32,
+    ry: f32,
+    rotation: f32,
+    large_arc: bool,
+    sweep: bool,
+    x1: f32,
+    y1: f32,
+) -> Vec<(f32, f32)> {
+    let (mut rx, mut ry) = (rx.abs(), ry.abs());
+    if rx == 0.0 || ry == 0.0 || (x0 == x1 && y0 == y1) {
+        return vec![(x0, y0), (x1, y1)];
+    }
+    let phi = rotation.to_radians();
+    let (sin_phi, cos_phi) = phi.sin_cos();
+    let (dx, dy) = ((x0 - x1) / 2.0, (y0 - y1) / 2.0);
+    let (x0p, y0p) = (cos_phi * dx + sin_phi * dy, -sin_phi * dx + cos_phi * dy);
+    let scale = x0p * x0p / (rx * rx) + y0p * y0p / (ry * ry);
+    if scale > 1.0 {
+        let grow = scale.sqrt();
+        rx *= grow;
+        ry *= grow;
+    }
+    let num = (rx * rx * ry * ry - rx * rx * y0p * y0p - ry * ry * x0p * x0p).max(0.0);
+    let den = rx * rx * y0p * y0p + ry * ry * x0p * x0p;
+    let mut co = if den == 0.0 { 0.0 } else { (num / den).sqrt() };
+    if large_arc == sweep {
+        co = -co;
+    }
+    let (cxp, cyp) = (co * rx * y0p / ry, -co * ry * x0p / rx);
+    let center_x = cos_phi * cxp - sin_phi * cyp + (x0 + x1) / 2.0;
+    let center_y = sin_phi * cxp + cos_phi * cyp + (y0 + y1) / 2.0;
+    let angle = |ux: f32, uy: f32, vx: f32, vy: f32| {
+        let dot = (ux * vx + uy * vy) / ((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt();
+        let mut theta = dot.clamp(-1.0, 1.0).acos();
+        if ux * vy - uy * vx < 0.0 {
+            theta = -theta;
+        }
+        theta
+    };
+    let start = angle(1.0, 0.0, (x0p - cxp) / rx, (y0p - cyp) / ry);
+    let mut delta = angle(
+        (x0p - cxp) / rx,
+        (y0p - cyp) / ry,
+        (-x0p - cxp) / rx,
+        (-y0p - cyp) / ry,
+    );
+    if !sweep && delta > 0.0 {
+        delta -= std::f32::consts::TAU;
+    } else if sweep && delta < 0.0 {
+        delta += std::f32::consts::TAU;
+    }
+    (0..=72)
+        .map(|step| {
+            let theta = start + delta * step as f32 / 72.0;
+            let (sin_t, cos_t) = theta.sin_cos();
+            (
+                center_x + rx * cos_t * cos_phi - ry * sin_t * sin_phi,
+                center_y + rx * cos_t * sin_phi + ry * sin_t * cos_phi,
+            )
+        })
+        .collect()
+}
+
 // ----------------------------------------------------------------
 // Fonts
 // ----------------------------------------------------------------
@@ -1469,13 +1686,14 @@ pub const fn material_family(selected: bool) -> &'static str {
 
 /// Builds one GPUI path from parsed segments, scaled from
 /// the [`VIEW_BOX`] grid into the element box. `offset` and
-/// `scale` carry the optical bump: the box never grows, the
-/// ink centers inside it.
+/// `scale` carry the optical bump and, for
+/// [`element_centered_ink`], the ink centering shift: the
+/// box never grows, the ink centers inside it.
 fn build_path(
     path: IconPath,
     stroke: bool,
     origin: gpui::Point<gpui::Pixels>,
-    offset: f32,
+    offset: (f32, f32),
     scale: f32,
 ) -> Option<gpui::Path<gpui::Pixels>> {
     let segs = parse_path(path.data)?;
@@ -1488,7 +1706,7 @@ fn build_path(
         PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::default().with_fill_rule(rule)))
     };
     let at = |x: f32, y: f32| {
-        point(origin.x + px(offset + x * scale), origin.y + px(offset + y * scale))
+        point(origin.x + px(offset.0 + x * scale), origin.y + px(offset.1 + y * scale))
     };
     for seg in segs {
         match seg {
@@ -1528,16 +1746,58 @@ fn build_path(
 /// `rail_button`.
 #[must_use]
 pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
+    element_painted(icon, size, color, selected, false)
+}
+
+/// Paints `icon` like [`element`], but centered on its ink
+/// instead of its design grid: the shift is the distance
+/// from the [`ink_bounds`] center to the box center, so a
+/// mark whose ink sits off the grid center stands
+/// symmetric inside a disc or tile. This is the egui
+/// `draw_centered_ink` construction for the avatar discs;
+/// layout icons keep [`element`], where the grid placement
+/// is the reference client's own. The optical bump still
+/// applies, the box never grows, and the caller still owns
+/// the button around it.
+#[must_use]
+pub fn element_centered_ink(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
+    element_painted(icon, size, color, selected, true)
+}
+
+/// The one paint path behind [`element`] and
+/// [`element_centered_ink`]: `center_ink` picks whether the
+/// grid or the ink bounds center in the box.
+fn element_painted(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    selected: bool,
+    center_ink: bool,
+) -> AnyElement {
     let size = sane_size(size);
     let paths = icon.paths(selected);
     let optical = icon.optical();
+    let ink_center = if center_ink {
+        ink_bounds(icon, selected).map(|(min_x, min_y, max_x, max_y)| {
+            ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+        })
+    } else {
+        None
+    };
     canvas(
         |_bounds, _window, _cx| {},
         move |bounds, _state, window, _cx| {
-            let box_size = f32::from(bounds.size.width).min(f32::from(bounds.size.height));
+            let box_w = f32::from(bounds.size.width);
+            let box_h = f32::from(bounds.size.height);
+            let box_size = box_w.min(box_h);
             let painted = box_size * optical;
             let scale = painted / VIEW_BOX;
-            let offset = (box_size - painted) / 2.0;
+            let offset = match ink_center {
+                Some((center_x, center_y)) => {
+                    (box_w / 2.0 - center_x * scale, box_h / 2.0 - center_y * scale)
+                }
+                None => ((box_w - painted) / 2.0, (box_h - painted) / 2.0),
+            };
             for path in &paths {
                 if let Some(built) = build_path(*path, false, bounds.origin, offset, scale) {
                     window.paint_path(built, color.gpui());
@@ -1606,11 +1866,14 @@ pub fn element_meta_ai(icon_size: f32) -> AnyElement {
                 let color = meta_ai_color((band as f32 + 0.5) / bands as f32);
                 window.with_content_mask(Some(mask), |window| {
                     for path in &paths {
-                        if let Some(built) = build_path(*path, false, bounds.origin, 0.0, scale) {
+                        if let Some(built) =
+                            build_path(*path, false, bounds.origin, (0.0, 0.0), scale)
+                        {
                             window.paint_path(built, color.gpui());
                         }
                         if path.stroke {
-                            if let Some(built) = build_path(*path, true, bounds.origin, 0.0, scale)
+                            if let Some(built) =
+                                build_path(*path, true, bounds.origin, (0.0, 0.0), scale)
                             {
                                 window.paint_path(built, color.gpui());
                             }
@@ -1933,6 +2196,52 @@ mod tests {
         for icon in SETTINGS_ICONS {
             assert!(!icon.paths(false).is_empty(), "{icon:?} resting");
             assert!(!icon.paths(true).is_empty(), "{icon:?} filled");
+        }
+    }
+
+    #[test]
+    fn ink_bounds_center_the_disc_marks_on_their_ink() {
+        // The disc marks, measured off the assets: the
+        // Communities ink center sits half a grid unit
+        // above the box center (the egui draw_centered_ink
+        // measurement), the person and group silhouettes a
+        // tenth above, and the channel and Meta AI ink
+        // already centers on the box. Grid placement alone
+        // reads the first three high in their discs.
+        let center = |icon: Icon| {
+            let (min_x, min_y, max_x, max_y) =
+                ink_bounds(icon, true).unwrap_or_else(|| panic!("{icon:?} ink bounds"));
+            ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+        };
+        let (x, y) = center(Icon::Communities);
+        assert!((x - 12.0).abs() < 0.02, "communities ink x {x}");
+        assert!((y - 11.5).abs() < 0.02, "communities ink y {y}");
+        let (x, y) = center(Icon::Person);
+        assert!((x - 12.0).abs() < 0.02, "person ink x {x}");
+        assert!((y - 11.9).abs() < 0.02, "person ink y {y}");
+        let (x, y) = center(Icon::Group);
+        assert!((x - 12.0).abs() < 0.02, "group ink x {x}");
+        assert!((y - 11.9125).abs() < 0.02, "group ink y {y}");
+        for icon in [Icon::Channel, Icon::MetaAi] {
+            let (x, y) = center(icon);
+            assert!((x - 12.0).abs() < 0.02, "{icon:?} ink x {x}");
+            assert!((y - 12.0).abs() < 0.02, "{icon:?} ink y {y}");
+        }
+        // Every icon in both states carries real ink inside
+        // the grid the path test fences, so the centered
+        // paint never falls back or shifts off the box.
+        for icon in ALL_ICONS {
+            for selected in [false, true] {
+                let (min_x, min_y, max_x, max_y) = ink_bounds(*icon, selected)
+                    .unwrap_or_else(|| panic!("{icon:?} selected={selected} ink bounds"));
+                assert!(max_x > min_x && max_y > min_y, "{icon:?} ink has area");
+                for coord in [min_x, min_y, max_x, max_y] {
+                    assert!(
+                        (-0.51..=VIEW_BOX + 0.51).contains(&coord),
+                        "{icon:?} ink coord {coord} inside the grid"
+                    );
+                }
+            }
         }
     }
 
