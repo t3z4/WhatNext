@@ -24269,6 +24269,89 @@ pick, and Windows and macOS all stand unproven. The
 parity map row menu and kebab item stands unchecked;
 this lane claims no 1:1 surface.
 
+## Message menu and message info lane
+
+Audit over base `00970aba` against the settled egui
+construction (`draw_context_menu`, `draw_failed_menu`
+and the message info gate): the row order, the
+quick-reaction strip, the channel subset, the
+view-once and undecryptable gates, the announcement
+Comment row, the admin Report rows and Message info
+after Pin on my own non-channel message already stood
+native and backed, every pick settling through the
+port, a picker, a confirm or the receipt panel. Two
+delete gates drifted from the backing behind them.
+The context menu and its forms dialog offered Delete
+for everyone on my own echo still Sending or already
+Failed, a revoke naming a message the server does
+not hold yet, where the egui Edit gate and the failed
+disc menu both withhold server-naming actions from
+unsettled sends and the disc Delete is for-me alone;
+and a tombstone stacked the everyone form again in
+the dialog, under an admin as the plain Delete row,
+though it already stands deleted for everyone.
+`msgmenu.rs` now reads one gate for the row and the
+dialog alike: Delete for everyone stands only on a
+settled own message or a member's message under an
+admin, never on an unsettled echo or a tombstone. An
+unsettled own message collapses to Delete for me
+outside a channel and carries no delete row inside
+one until it settles, a failed post keeping the disc
+menu's for-me Delete as its door; a tombstone keeps
+Delete for me alone, and a channel tombstone no row
+and no form. Message info still stands on an
+unsettled own message, only the revoke form leaves.
+Tests pin both unsettled states in and out of a
+channel, the settled forms, and the tombstone sets
+for a member's and my own alike. No new UI wording,
+so the i18n pins stand. Still UNVERIFIED: this lane
+ran no build, test, clippy, check or capture by
+instruction, so the new tests, the menu and the
+message info panel against a same framing native
+capture in light and dark, the live revoke behind a
+settled pick, a real GPU window, and Windows and
+macOS all stand unproven; the shell delete pick
+still refuses a deleted message whole, so clearing
+a tombstone for me stands unproven behind this seam
+and needs its own shell lane. The parity map message
+menu and message info item stands unchecked; this
+lane claims no 1:1 surface.
+## Rich text native grammar lane
+
+Audit over base `00970aba` against the native formatting
+surface: the parser already stood as WhatsApp's own eight
+formats alone (`*bold*`, `_italic_`, `~strikethrough~`,
+single-backtick inline code, inline triple-backtick
+monospace, `* ` and `- ` bulleted items, `1. ` numbered
+items, `> ` block quotes) with the mention and link
+painting WhatsApp itself does, but the additional layers
+riding on the parsed runs were not separated from that
+grammar in the module's own account, and the math seam
+read as part of the native surface. `rich_text.rs` now
+states the separation where a reader meets it: the eight
+formats plus mention and link painting are the whole
+parser, LaTeX math, markdown headings, tables and link
+labels, spoiler bars and HTML tags stay literal text, a
+doubled marker is only the single WhatsApp marker inside
+its twin, and the in-chat search mark, the keyboard link
+selection and pointer cursor, the single-line quote
+preview, the parse cache and the styled-run seam the math
+flow lays out beside its formula images are labelled as
+layers over the runs that never extend the grammar, with
+the math rendering itself outside the module and never
+feeding back into the parse. One test pins the
+non-native syntax literal, the markdown link label
+standing around the one link WhatsApp linkifies, and the
+doubled-marker reading. Test fixtures in the file now
+read in English with a fictional phone number, and the
+file carries no internal process references. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED: this
+lane ran no build, test, clippy, check or capture by
+instruction, so the new test, the eight formats against
+a same framing native capture in light and dark, a real
+GPU window, and Windows and macOS all stand unproven.
+The parity map formatting and rich text item stands
+unchecked; this lane claims no 1:1 surface.
 ## Voice note waveform, play and speed lane
 
 Audit over base `00970aba` against the settled egui
