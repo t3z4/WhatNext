@@ -24931,3 +24931,14 @@ Still UNVERIFIED: no build, test, clippy, check
 or capture ran by instruction, and the OS open
 path stands unproven, so the parity map document
 item stays unchecked.
+
+## Batch 7 primitives lane
+
+The slider primitive now sanitizes a non-finite
+bound or step at construction, resting at a sane
+range instead of poisoning every later clamp and
+fraction. Still UNVERIFIED: no build, test,
+clippy, check or capture ran by instruction, and
+no numeric diff against the frozen reference
+stands, so the parity map primitives item stays
+unchecked.
