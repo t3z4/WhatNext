@@ -499,6 +499,14 @@ pub fn checklist_height(label_count: usize, viewport_height: f32) -> f32 {
 /// flipped above the row like the row menu.
 #[must_use]
 pub fn checklist_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
+    // Stray origin measures rest finite instead of
+    // placing the checklist without bound.
+    let rest = |v: f32| if v.is_finite() { v.clamp(-16_384.0, 16_384.0) } else { 0.0 };
+    let (anchor, size, viewport) = (
+        (rest(anchor.0), rest(anchor.1)),
+        (rest(size.0), rest(size.1)),
+        (rest(viewport.0), rest(viewport.1)),
+    );
     (
         anchor.0.min(viewport.0 - size.0 - 32.0).max(8.0),
         anchor.1.min(viewport.1 - size.1 - 8.0).max(8.0),
