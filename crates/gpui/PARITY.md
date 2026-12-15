@@ -26134,3 +26134,13 @@ clock reading; both now saturate at
 the ceiling instead of overflowing.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 17 checkpoint 33 repair lane
+
+The checkpoint review found the menu
+highlight move overflowing i32 on an
+extreme delta, and typeahead adds
+overflowing on a stale highlight;
+both now wrap in wide or bounded math.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

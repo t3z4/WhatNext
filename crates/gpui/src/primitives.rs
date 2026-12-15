@@ -304,8 +304,11 @@ impl MenuState {
         let current = self.highlighted.and_then(|index| pickable.iter().position(|&i| i == index));
         let next = match current {
             Some(position) => {
-                let len = pickable.len() as i32;
-                ((position as i32 + delta).rem_euclid(len)) as usize
+                // Wide math: an extreme delta beside a
+                // standing position overflowed i32
+                // before the wrap could land.
+                let len = pickable.len() as i64;
+                ((position as i64 + i64::from(delta)).rem_euclid(len)) as usize
             }
             None if delta < 0 => pickable.len() - 1,
             None => 0,
@@ -317,7 +320,13 @@ impl MenuState {
     /// starts with `ch` (case-insensitive), cycling past the
     /// current row so repeated presses walk the matches.
     pub fn typeahead(&mut self, items: &[MenuItem], ch: char) {
-        let start = self.highlighted.map_or(0, |index| index + 1);
+        if items.is_empty() {
+            return;
+        }
+        // A stale highlight near the ceiling wraps
+        // into the list instead of overflowing the
+        // start and offset adds.
+        let start = self.highlighted.map_or(0, |index| index.saturating_add(1) % items.len());
         let found = (0..items.len()).map(|offset| (start + offset) % items.len()).find(|&index| {
             items[index].pickable()
                 && items[index]
