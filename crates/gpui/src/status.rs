@@ -1212,8 +1212,11 @@ pub fn ring_segments(count: usize) -> Vec<(f32, f32)> {
 /// length, clamped to the segment.
 #[must_use]
 pub fn item_progress(elapsed_secs: f64, seconds: f64) -> f32 {
-    if seconds <= 0.0 || !elapsed_secs.is_finite() {
-        return if seconds <= 0.0 { 1.0 } else { 0.0 };
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return 1.0;
+    }
+    if !elapsed_secs.is_finite() {
+        return 0.0;
     }
     (elapsed_secs / seconds).clamp(0.0, 1.0) as f32
 }
@@ -1251,6 +1254,16 @@ pub fn segment_fill(segment: usize, index: usize, shown_frac: f32) -> f32 {
         } else {
             0.0
         }
+    } else {
+        0.0
+    }
+}
+
+/// A stage measure from a props width: a stray
+/// non-finite read rests empty instead of NaN geometry.
+fn stage_width(width: f32, inset: f32, cap: f32) -> f32 {
+    if width.is_finite() {
+        (width - inset).clamp(0.0, cap)
     } else {
         0.0
     }
@@ -4800,7 +4813,7 @@ pub fn render_viewer<T: 'static>(
             .child(s("updates.empty", props.locale).to_owned());
     };
     let index = viewer.index.min(run.len() - 1);
-    let stage_w = (props.width - 32.0).clamp(0.0, STAGE_MAX_W);
+    let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     let mut root = div()
         .size_full()
         .relative()
@@ -4846,7 +4859,7 @@ fn progress_segments(
     let viewer = props.state.viewer.as_ref();
     let elapsed = viewer.map_or(0.0, |viewer| viewer.elapsed_secs);
     let shown = item_progress(elapsed, item.view_seconds());
-    let stage_w = (props.width - 32.0).clamp(0.0, STAGE_MAX_W);
+    let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     let (seg_w, seg_gap) = segment_geometry(stage_w, run_len);
     let label = format!("{} of {}", index + 1, run_len.max(1));
     let node = a11y::progress(
@@ -4906,7 +4919,7 @@ fn viewer_header<T: 'static>(
         item.author_name.clone()
     };
     let photo = if mine { props.my_photo } else { item.author_photo.as_ref() };
-    let stage_w = (props.width - 32.0).clamp(0.0, STAGE_MAX_W);
+    let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     div()
         .w(px(stage_w))
         .h(px(56.0))
@@ -5977,7 +5990,7 @@ fn composer_caption<T: 'static>(
     let empty = composer.draft.is_empty();
     let pill = div()
         .id("status-composer-caption")
-        .w(px((props.width - 160.0).clamp(0.0, 560.0)))
+        .w(px(stage_width(props.width, 160.0, 560.0)))
         .h(px(46.0))
         .px(px(theme.spacing.s5))
         .rounded(px(23.0))
@@ -6260,7 +6273,7 @@ fn privacy_sheet<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let width = (props.width - 32.0).clamp(0.0, 460.0);
+    let width = stage_width(props.width, 32.0, 460.0);
     let node = a11y::dialog(s("updates.status_privacy", props.locale).to_owned());
     let sheet = div()
         .id("status-privacy-sheet")
@@ -7456,5 +7469,18 @@ mod batch11_chip_tests {
         assert_eq!(staged_chip_max_w(f32::NAN), 0.0);
         assert_eq!(staged_chip_max_w(400.0), 360.0);
         assert_eq!(staged_chip_max_w(20.0), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod batch12_status_stage_tests {
+    use super::*;
+
+    #[test]
+    fn stray_stage_reads_rest() {
+        assert_eq!(stage_width(f32::NAN, 32.0, STAGE_MAX_W), 0.0);
+        assert_eq!(stage_width(462.0, 32.0, STAGE_MAX_W), STAGE_MAX_W);
+        assert_eq!(item_progress(1.0, f64::NAN), 1.0);
+        assert_eq!(item_progress(f64::NAN, 10.0), 0.0);
     }
 }

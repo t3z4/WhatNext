@@ -25470,3 +25470,11 @@ Shell gap: a stray non-finite anchor offset now
 rests at the item top instead of scrolling to NaN.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 12 status stage lane
+
+Status gap: a stray non-finite stage width or item
+length now rests empty instead of painting NaN
+geometry or progress.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
