@@ -352,7 +352,7 @@ pub fn bulk_focus_stop(action: BulkAction) -> &'static str {
 #[must_use]
 pub fn chevron_offsets(snippet_height: f32) -> (f32, f32) {
     let height = if snippet_height.is_finite() && snippet_height > 0.0 {
-        snippet_height
+        snippet_height.min(16_384.0)
     } else {
         CHEVRON_SIZE
     };

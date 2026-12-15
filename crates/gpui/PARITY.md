@@ -27244,3 +27244,9 @@ clippy, check or capture ran.
 Huge finite virtual overscan measures now rest capped beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 25 chat chevron offsets lane
+
+Huge finite chat chevron offsets measures now rest capped beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
