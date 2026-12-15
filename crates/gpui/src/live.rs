@@ -4103,7 +4103,7 @@ impl LiveBackend {
             match self.events_rx.try_recv() {
                 Ok(event) => {
                     self.apply_wire_event(event);
-                    applied += 1;
+                    applied = applied.saturating_add(1);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
