@@ -25361,3 +25361,11 @@ degenerate text measure now rests at the field start,
 and the column caps instead of walking unbounded.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 11 shortcuts dialog lane
+
+Settings gap: a stray non-finite window read now
+rests the shortcuts dialog empty, and a stray row
+measure stacks the key caps under the label.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
