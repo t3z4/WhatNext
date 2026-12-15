@@ -1,7 +1,7 @@
 //! Self-update workers for the GPUI shell: the egui updater
 //! (`crates/app/src/update.rs`) ported without its UI glue.
 //!
-//! The shell asks GitHub for the latest whatNext release,
+//! The shell asks GitHub for the latest WhatNext release,
 //! compares it with its own version, and, only when the user
 //! clicks, downloads the asset for this platform, verifies it
 //! against the release's signed checksums, and swaps it in
@@ -67,7 +67,7 @@ pub fn install_location() -> (PathBuf, InstallKind) {
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty() && p.is_file() && is_own_appimage(p))
         .or_else(|| std::env::current_exe().ok())
-        .unwrap_or_else(|| PathBuf::from("whatNext"));
+        .unwrap_or_else(|| PathBuf::from("whatnext"));
     let kind = core::update::classify_install_path(&path);
     (path, kind)
 }
@@ -127,10 +127,10 @@ pub fn target_is_installer(target: Option<&Path>) -> bool {
 pub fn launch_failure_message(target: &Path) -> &'static str {
     if target_is_installer(Some(target)) {
         "The installer could not be started, so nothing was installed. \
-         whatNext is still running; please try Install now again."
+         WhatNext is still running; please try Install now again."
     } else {
         "The update is installed, but the new copy could not be started. \
-         Please reopen whatNext yourself."
+         Please reopen WhatNext yourself."
     }
 }
 
@@ -195,7 +195,7 @@ fn failure_from(e: UpdateError) -> UpdateFailure {
         ),
         UpdateError::UntrustedAssetUrl => UpdateFailure::new(
             UpdateErrorKind::UntrustedAsset,
-            "That release points at a download address whatNext does not trust, \
+            "That release points at a download address WhatNext does not trust, \
              so nothing was downloaded.",
         ),
         UpdateError::ChecksumMismatch { .. } => UpdateFailure::new(
@@ -230,7 +230,7 @@ fn http_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .https_only(true)
-        .user_agent(concat!("whatNext/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("WhatNext/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent()
 }
@@ -560,7 +560,7 @@ pub fn download_verify_stage(
     std::fs::create_dir_all(&dir).map_err(|_| {
         UpdateFailure::new(
             UpdateErrorKind::Io,
-            "whatNext could not create its updates folder, so nothing was changed.",
+            "WhatNext could not create its updates folder, so nothing was changed.",
         )
     })?;
     let part_path = dir.join(format!("{}.part", plan.asset.name));
@@ -601,12 +601,12 @@ mod tests {
             .iter()
             .map(|name| {
                 format!(
-                    r#"{{"name":"{name}","browser_download_url":"https://github.com/t3z4/whatNext/releases/download/v9.9.9/{name}","size":123}}"#
+                    r#"{{"name":"{name}","browser_download_url":"https://github.com/t3z4/WhatNext/releases/download/v9.9.9/{name}","size":123}}"#
                 )
             })
             .collect();
         let json = format!(
-            r#"{{"tag_name":"v9.9.9","name":"whatNext 9.9.9","body":"notes","assets":[{}]}}"#,
+            r#"{{"tag_name":"v9.9.9","name":"WhatNext 9.9.9","body":"notes","assets":[{}]}}"#,
             assets.join(",")
         );
         ReleaseInfo::parse(&json).expect("fixture release parses")
@@ -625,18 +625,18 @@ mod tests {
     #[test]
     fn plan_selects_the_platform_asset_and_refuses_unverifiable_releases() {
         let full = release_with_assets(&[
-            "whatNext-linux-x86_64",
-            "whatNext-linux-arm64",
-            "whatNext-macos-arm64",
-            "whatNext-Setup.exe",
+            "whatnext-linux-x86_64",
+            "whatnext-linux-arm64",
+            "whatnext-macos-arm64",
+            "whatnext-Setup.exe",
             "SHA256SUMS",
             "SHA256SUMS.sig",
         ]);
         for (os, arch, want) in [
-            ("linux", "x86_64", "whatNext-linux-x86_64"),
-            ("linux", "aarch64", "whatNext-linux-arm64"),
-            ("macos", "aarch64", "whatNext-macos-arm64"),
-            ("windows", "x86_64", "whatNext-Setup.exe"),
+            ("linux", "x86_64", "whatnext-linux-x86_64"),
+            ("linux", "aarch64", "whatnext-linux-arm64"),
+            ("macos", "aarch64", "whatnext-macos-arm64"),
+            ("windows", "x86_64", "whatnext-Setup.exe"),
         ] {
             let plan = download_plan(&full, os, arch).expect("plan");
             assert_eq!(plan.asset.name, want, "{os}/{arch}");
@@ -650,12 +650,12 @@ mod tests {
         }
         // No checksums, or no signature: refused before any
         // download, each with its own kind.
-        let no_sums = release_with_assets(&["whatNext-linux-x86_64", "SHA256SUMS.sig"]);
+        let no_sums = release_with_assets(&["whatnext-linux-x86_64", "SHA256SUMS.sig"]);
         assert_eq!(
             download_plan(&no_sums, "linux", "x86_64").unwrap_err().kind,
             UpdateErrorKind::BadChecksumFile
         );
-        let unsigned = release_with_assets(&["whatNext-linux-x86_64", "SHA256SUMS"]);
+        let unsigned = release_with_assets(&["whatnext-linux-x86_64", "SHA256SUMS"]);
         assert_eq!(
             download_plan(&unsigned, "linux", "x86_64").unwrap_err().kind,
             UpdateErrorKind::SignatureInvalid
@@ -665,14 +665,14 @@ mod tests {
         // downloading phase instead of letting the worker
         // refuse it after the checksums are fetched.
         let mut sizeless =
-            release_with_assets(&["whatNext-linux-x86_64", "SHA256SUMS", "SHA256SUMS.sig"]);
+            release_with_assets(&["whatnext-linux-x86_64", "SHA256SUMS", "SHA256SUMS.sig"]);
         sizeless.assets[0].size = 0;
         let err = download_plan(&sizeless, "linux", "x86_64").unwrap_err();
         assert_eq!(err.kind, UpdateErrorKind::Size);
         assert!(err.message.contains("does not say how large"), "{}", err.message);
         // The preflight order stands: an unsigned release
         // still refuses as unsigned, sized or not.
-        let mut unsigned_sizeless = release_with_assets(&["whatNext-linux-x86_64", "SHA256SUMS"]);
+        let mut unsigned_sizeless = release_with_assets(&["whatnext-linux-x86_64", "SHA256SUMS"]);
         unsigned_sizeless.assets[0].size = 0;
         assert_eq!(
             download_plan(&unsigned_sizeless, "linux", "x86_64").unwrap_err().kind,
@@ -683,12 +683,12 @@ mod tests {
     #[test]
     fn verify_and_stage_swaps_only_a_matching_binary() {
         let dir = temp_dir("swap");
-        let target = dir.join("whatNext");
+        let target = dir.join("whatnext");
         std::fs::write(&target, b"old binary").expect("target");
-        let staged = dir.join("whatNext-linux-x86_64");
+        let staged = dir.join("whatnext-linux-x86_64");
         std::fs::write(&staged, b"new binary").expect("staged");
         let expected = core::update::sha256_hex(b"new binary");
-        let launched = verify_and_stage("whatNext-linux-x86_64", staged, &expected, target.clone())
+        let launched = verify_and_stage("whatnext-linux-x86_64", staged, &expected, target.clone())
             .expect("verified swap");
         assert_eq!(launched, target);
         assert_eq!(std::fs::read(&target).expect("read"), b"new binary");
@@ -702,12 +702,12 @@ mod tests {
     #[test]
     fn checksum_mismatch_deletes_the_staged_file_and_touches_nothing() {
         let dir = temp_dir("mismatch");
-        let target = dir.join("whatNext");
+        let target = dir.join("whatnext");
         std::fs::write(&target, b"old binary").expect("target");
-        let staged = dir.join("whatNext-linux-x86_64");
+        let staged = dir.join("whatnext-linux-x86_64");
         std::fs::write(&staged, b"tampered").expect("staged");
         let err = verify_and_stage(
-            "whatNext-linux-x86_64",
+            "whatnext-linux-x86_64",
             staged.clone(),
             &core::update::sha256_hex(b"the real release"),
             target.clone(),
@@ -722,13 +722,13 @@ mod tests {
     #[test]
     fn installer_is_staged_never_swapped() {
         let dir = temp_dir("installer");
-        let target = dir.join("whatNext.exe");
+        let target = dir.join("whatnext.exe");
         std::fs::write(&target, b"running app").expect("target");
-        let staged = dir.join("whatNext-Setup.exe");
+        let staged = dir.join("whatnext-Setup.exe");
         std::fs::write(&staged, b"installer bytes").expect("staged");
         let expected = core::update::sha256_hex(b"installer bytes");
         let launched =
-            verify_and_stage("whatNext-Setup.exe", staged.clone(), &expected, target.clone())
+            verify_and_stage("whatnext-Setup.exe", staged.clone(), &expected, target.clone())
                 .expect("installer staged");
         assert_eq!(launched, staged);
         assert_eq!(std::fs::read(&target).expect("read"), b"running app");

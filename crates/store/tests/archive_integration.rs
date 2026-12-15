@@ -17,7 +17,7 @@ const GROUP: &str = "222@g.us";
 fn temp_db(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir()
-        .join(format!("whatNext-archive-integration-{}-{n}-{tag}", std::process::id()));
+        .join(format!("whatnext-archive-integration-{}-{n}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("archive.db")
 }

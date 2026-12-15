@@ -1,5 +1,5 @@
 #!/bin/sh
-# whatNext installer for rpm-based Linux distributions.
+# WhatNext installer for rpm-based Linux distributions.
 #
 # Idempotent: running it again installs nothing twice.
 #   not installed        -> installs the latest release
@@ -19,8 +19,8 @@
 
 set -eu
 
-REPO="t3z4/whatNext"
-RPM_NAME="whatNext-linux-x86_64.rpm"
+REPO="t3z4/WhatNext"
+RPM_NAME="whatnext-linux-x86_64.rpm"
 DOWNLOAD_BASE="https://github.com/$REPO/releases/latest/download"
 
 say() { printf '%s\n' "$*"; }
@@ -70,7 +70,11 @@ fi
 # --- current state ----------------------------------------------------
 
 installed_version=""
-if rpm -q whatNext >/dev/null 2>&1; then
+if rpm -q whatnext >/dev/null 2>&1; then
+    installed_version=$(rpm -q --qf '%{VERSION}' whatnext)
+elif rpm -q whatNext >/dev/null 2>&1; then
+    # The package was named whatNext before the lowercase
+    # rename; the new RPM obsoletes it on upgrade.
     installed_version=$(rpm -q --qf '%{VERSION}' whatNext)
 fi
 
@@ -79,7 +83,7 @@ fi
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT INT TERM
 
-say "Downloading the latest whatNext release..."
+say "Downloading the latest WhatNext release..."
 fetch "$DOWNLOAD_BASE/$RPM_NAME" "$workdir/$RPM_NAME"
 fetch "$DOWNLOAD_BASE/SHA256SUMS" "$workdir/SHA256SUMS"
 fetch "$DOWNLOAD_BASE/SHA256SUMS.sig" "$workdir/SHA256SUMS.sig"
@@ -96,7 +100,7 @@ base64 -d "$workdir/SHA256SUMS.sig" > "$workdir/SHA256SUMS.sig.bin" 2>/dev/null 
     || die "SHA256SUMS.sig is not valid base64; refusing to install."
 openssl pkeyutl -verify -pubin -inkey "$workdir/release.pub.pem" -rawin \
     -in "$workdir/SHA256SUMS" -sigfile "$workdir/SHA256SUMS.sig.bin" >/dev/null 2>&1 \
-    || die "SHA256SUMS signature does not verify against the whatNext release key; refusing to install."
+    || die "SHA256SUMS signature does not verify against the WhatNext release key; refusing to install."
 say "Release signature verified."
 
 # Tolerate the full sha256sum format the core parser accepts:
@@ -120,7 +124,7 @@ release_version=$(rpm -qp --qf '%{VERSION}' "$workdir/$RPM_NAME")
 if [ -n "$installed_version" ] && [ "$installed_version" != "$release_version" ]; then
     newest=$(printf '%s\n%s\n' "$installed_version" "$release_version" | sort -V | tail -n 1)
     [ "$newest" != "$installed_version" ] \
-        || die "whatNext $installed_version is installed, which is newer than the latest release $release_version. Refusing to downgrade."
+        || die "WhatNext $installed_version is installed, which is newer than the latest release $release_version. Refusing to downgrade."
 fi
 
 install_pkg() {
@@ -134,24 +138,24 @@ install_pkg() {
 # --- act on the state ---------------------------------------------------
 
 if [ -z "$installed_version" ]; then
-    say "whatNext is not installed. Installing $release_version..."
+    say "WhatNext is not installed. Installing $release_version..."
     install_pkg
-    say "Installed whatNext $release_version."
+    say "Installed WhatNext $release_version."
 elif [ "$installed_version" = "$release_version" ]; then
-    say "whatNext $release_version is already installed. Verifying installed files..."
-    if rpm -V whatNext >/dev/null 2>&1; then
+    say "WhatNext $release_version is already installed. Verifying installed files..."
+    if rpm -V whatnext >/dev/null 2>&1; then
         say "All installed files match the package. Nothing to do."
     else
         say "Some installed files differ from the package. Repairing..."
         if [ -n "$PKG_MGR" ]; then
-            $SUDO "$PKG_MGR" reinstall -y whatNext || install_pkg
+            $SUDO "$PKG_MGR" reinstall -y whatnext || install_pkg
         else
             $SUDO rpm -Uvh --force "$workdir/$RPM_NAME"
         fi
-        say "Repaired whatNext $release_version."
+        say "Repaired WhatNext $release_version."
     fi
 else
-    say "Updating whatNext $installed_version to $release_version..."
+    say "Updating WhatNext $installed_version to $release_version..."
     install_pkg
-    say "Updated whatNext to $release_version."
+    say "Updated WhatNext to $release_version."
 fi

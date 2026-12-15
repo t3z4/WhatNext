@@ -75,7 +75,7 @@ the evidence; this table only summarises it honestly.
   renderer exists in the pinned stack.
 - Batch 7: crate moved from experiments/gpui-spike to
   crates/gpui as workspace member `gpui-app` (not a default member,
-  binary `whatNext-gpui`, workspace version and metadata). The crate
+  binary `whatnext-gpui`, workspace version and metadata). The crate
   restates the safety lints instead of inheriting the workspace
   table until its giant render functions ratchet under the clippy
   thresholds; that ratchet is tracked here as open work.
@@ -3488,7 +3488,7 @@ the evidence; this table only summarises it honestly.
   surfaces read the core wording (the status
   show and hide rows gain their Indonesian). What
   stays unlocalized by design: element ids,
-  shortcut chords, the whatNext brand, frame-rate
+  shortcut chords, the WhatNext brand, frame-rate
   numerals and the hex placeholder. Gate on the
   lane box (folk-upstash-i18n23,
   renewing-krill-36544, fresh clone of the remote
@@ -9333,7 +9333,7 @@ report at `missing_tiles=0` in both. A fourth fix
   of the egui natural text width, stated in the module header.
 - Batch 30 advanced lane (branch `feat/gpui-advanced30`
   over batch 29 `1c86b7c`, surface map A11 plus A19): the
-  whatNext Advanced page offers every row the egui page
+  WhatNext Advanced page offers every row the egui page
   offers, each persisted in the slot document under its
   egui key and applied at a real seam, with the renderer
   row staying the honest GPUI statement batch 28 landed
@@ -12805,7 +12805,7 @@ report at `missing_tiles=0` in both. A fourth fix
   and a contact row duplicated doors the egui page
   does not carry. The page now slices to the egui
   anatomy whole: the identity block over an index of
-  About (the version as its value), the whatNext
+  About (the version as its value), the WhatNext
   project and WhatsApp help, each drilling inside
   Help and back to the index. About carries the
   facts and then the Updates group with the check,
@@ -13107,7 +13107,7 @@ report at `missing_tiles=0` in both. A fourth fix
   and the Advanced order against the egui panel. The
   root carried Account, Storage and data, Custom theme
   and App lock rows the egui panel does not carry, split
-  under a whatNext section label, with Advanced after
+  under a WhatNext section label, with Advanced after
   Help instead of between Keyboard shortcuts and Help,
   and Advanced put Custom theme and App lock at its end
   where the egui page opens with them. The root now
@@ -13121,7 +13121,7 @@ report at `missing_tiles=0` in both. A fourth fix
   from the foot of Chats, and Custom theme and App
   lock from the head of Advanced, with the back step
   of each landing on the page that opened it, so the
-  whatNext settings stay separate inside Advanced and
+  WhatNext settings stay separate inside Advanced and
   no feature is dropped. Advanced now reads in the
   egui order whole: intro, Custom theme, App lock,
   language, renderer, render scale, frame rate,

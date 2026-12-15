@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Workspace test runner for the whatNext gate (DX-01).
+"""Workspace test runner for the WhatNext gate (DX-01).
 
 `cargo test --workspace` runs the whole app suite in one process per
 test binary. On constrained venues (the worker boxes cap
@@ -373,7 +373,7 @@ def main(argv):
         print("test runner: --chunk-size must be between 1 and 1000")
         return 2
 
-    print("whatNext test runner (scripts/test-app.sh)")
+    print("WhatNext test runner (scripts/test-app.sh)")
     print(f"  tree: {head_sha()}")
     print(f"  pids.max: {pids_max()}")
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sharded whatNext gate, phase 1, backend shard (feature matrix).
+# Sharded WhatNext gate, phase 1, backend shard (feature matrix).
 # Usage: sh ~/gate-shard-backend.sh <TIP>
 # Writes backend-summary.txt and backend-status (done).
 set -u

@@ -89,7 +89,7 @@ pub(in crate::whatsapp) fn proto_is_view_once(proto: &whatsapp_rust::prelude::wa
 /// allows documents up to about 2 GB and the declared length is
 /// sender-controlled, so without a cap one hostile or accidental
 /// giant file could fill the disk and the RAM of the machine
-/// running whatNext. 512 MiB sits far above
+/// running WhatNext. 512 MiB sits far above
 /// anything WhatsApp itself produces in practice (its videos are
 /// recompressed to tens of megabytes) while keeping a single save
 /// bounded.

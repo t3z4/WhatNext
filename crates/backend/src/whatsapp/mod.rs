@@ -99,7 +99,7 @@ impl Backend for WhatsappBackend {
         let runtime = match tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
-            .thread_name("whatNext-whatsapp")
+            .thread_name("whatnext-whatsapp")
             .build()
         {
             Ok(rt) => rt,

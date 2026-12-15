@@ -169,7 +169,7 @@ fn sticker_preview_decode_rejects_non_image_bytes() {
 /// A fresh temp path for one failure-cache test (parallel
 /// tests use distinct names).
 fn sticker_test_path(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("whatNext-sticker-failure-test");
+    let dir = std::env::temp_dir().join("whatnext-sticker-failure-test");
     std::fs::create_dir_all(&dir).expect("temp dir");
     let path = dir.join(name);
     let _ = std::fs::remove_file(&path);
@@ -225,7 +225,7 @@ fn sticker_failure_cache_forget_clears_the_entry() {
 /// reaching the caller and the temp file cleaned up.
 #[test]
 fn write_file_atomic_reports_a_failed_save() {
-    let dir = std::env::temp_dir().join(format!("whatNext-atomic-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-atomic-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     let target = dir.join("settings.json");

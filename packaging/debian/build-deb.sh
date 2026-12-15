@@ -6,7 +6,7 @@
 # cargo build --release -p app.
 #
 # Usage: build-deb.sh <binary> <version> <output-deb>
-# Example: build-deb.sh target/release/whatNext 0.2.0 dist/whatnext_0.2.0_amd64.deb
+# Example: build-deb.sh target/release/whatnext 0.2.0 dist/whatnext_0.2.0_amd64.deb
 #
 # build-deb.sh --print-deb-version <version> prints the Debian
 # Version for a Cargo version and exits; it exists so the version
@@ -14,10 +14,10 @@
 # packaging/debian/test-deb-version.sh.
 #
 # The package layout is the standard one:
-#   usr/bin/whatNext
+#   usr/bin/whatnext
 #   usr/share/applications/whatNext.desktop
 #   usr/share/icons/hicolor/<size>x<size>/apps/whatNext.png
-#   usr/share/licenses/whatNext/dicts/<notice and licenses>
+#   usr/share/licenses/whatnext/dicts/<notice and licenses>
 #   DEBIAN/control (from packaging/debian/control)
 # The icon set is the plate set desktop_install installs for
 # bare-binary users: 16, 24, 32, 48, 64, 128, 256, and 512.
@@ -61,7 +61,7 @@ deb_version="$(to_deb_version "$version")"
 
 test -f "$binary"
 test -f packaging/debian/control
-test -f packaging/whatNext.desktop
+test -f packaging/whatnext.desktop
 
 case "$(dpkg --print-architecture)" in
   amd64) arch="amd64" ;;
@@ -74,18 +74,18 @@ stage="$(mktemp -d)/pkg"
 trap 'rm -rf "$(dirname "$stage")"' EXIT
 mkdir -p "$stage/DEBIAN" "$stage/usr/bin" \
   "$stage/usr/share/applications" \
-  "$stage/usr/share/licenses/whatNext/dicts"
+  "$stage/usr/share/licenses/whatnext/dicts"
 for size in 16 24 32 48 64 128 256 512; do
   mkdir -p "$stage/usr/share/icons/hicolor/${size}x${size}/apps"
-  install -m 0644 "packaging/icons/whatNext-plate-${size}.png" \
+  install -m 0644 "packaging/icons/whatnext-plate-${size}.png" \
     "$stage/usr/share/icons/hicolor/${size}x${size}/apps/whatNext.png"
 done
-install -m 0755 "$binary" "$stage/usr/bin/whatNext"
-install -m 0644 packaging/whatNext.desktop \
+install -m 0755 "$binary" "$stage/usr/bin/whatnext"
+install -m 0644 packaging/whatnext.desktop \
   "$stage/usr/share/applications/whatNext.desktop"
 for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
   install -m 0644 "crates/app/assets/dicts/$f" \
-    "$stage/usr/share/licenses/whatNext/dicts/$f"
+    "$stage/usr/share/licenses/whatnext/dicts/$f"
 done
 sed -e "s/@VERSION@/$deb_version/g" -e "s/@ARCH@/$arch/g" \
   -e "s/@DEPENDS@/$depends/g" \

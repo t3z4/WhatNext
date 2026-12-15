@@ -2,7 +2,7 @@
 name = "spell"
 version.workspace = true
 publish = false
-description = "Composer spell checking for whatNext: a pure-Rust Hunspell engine over bundled English and Indonesian dictionaries, shared by both shells."
+description = "Composer spell checking for WhatNext: a pure-Rust Hunspell engine over bundled English and Indonesian dictionaries, shared by both shells."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

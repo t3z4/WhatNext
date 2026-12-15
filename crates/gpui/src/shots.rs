@@ -2372,7 +2372,7 @@ mod driver {
                     // the text tool, whose controls wrap
                     // the most rows at 320 pt.
                     editor.select_tool(photo_editor::EditorTool::Text);
-                    editor.text_draft = "whatNext".to_owned();
+                    editor.text_draft = "WhatNext".to_owned();
                 }
                 editor
             };

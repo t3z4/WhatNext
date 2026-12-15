@@ -985,9 +985,9 @@ impl TrayState {
     #[must_use]
     pub fn title(&self) -> String {
         if self.unread > 0 {
-            format!("whatNext ({})", format_count(u64::from(self.unread)))
+            format!("WhatNext ({})", format_count(u64::from(self.unread)))
         } else {
-            "whatNext".to_owned()
+            "WhatNext".to_owned()
         }
     }
 
@@ -1306,7 +1306,7 @@ pub fn compose_popup(
     if req.locked {
         return NotificationPopup {
             tag: popup_tag(req),
-            title: "whatNext".to_owned(),
+            title: "WhatNext".to_owned(),
             body: strings.new_message.to_owned(),
             sound: settings.sound,
             chat_id: None,
@@ -1320,7 +1320,7 @@ pub fn compose_popup(
         _ if !title.is_empty() => title.to_owned(),
         // A chat whose title has not resolved yet still gets
         // a named popup, never a blank heading.
-        _ => "whatNext".to_owned(),
+        _ => "WhatNext".to_owned(),
     };
     let body = if settings.preview {
         preview_text(&req.body).unwrap_or_else(|| strings.new_message.to_owned())
@@ -1396,7 +1396,7 @@ pub fn plan_popups(
             } else if rep.locked || rep.title.trim().is_empty() {
                 NotificationPopup {
                     tag: popup_tag(rep),
-                    title: "whatNext".to_owned(),
+                    title: "WhatNext".to_owned(),
                     body: (strings.count_summary)(*count),
                     sound: settings.sound,
                     chat_id: if rep.locked { None } else { Some(rep.chat_id) },
@@ -1416,7 +1416,7 @@ pub fn plan_popups(
         let messages: usize = tail.iter().map(|(_, count)| count).sum();
         popups.push(NotificationPopup {
             tag: "whatnext-overflow".to_owned(),
-            title: "whatNext".to_owned(),
+            title: "WhatNext".to_owned(),
             body: (strings.overflow_summary)(messages, tail.len()),
             sound: settings.sound,
             chat_id: None,
@@ -1482,7 +1482,7 @@ impl NotificationState {
 /// no-op, never an error.
 pub fn play_outgoing_sound() {
     std::thread::Builder::new()
-        .name("whatNext-outgoing-sound".to_owned())
+        .name("whatnext-outgoing-sound".to_owned())
         .spawn(|| {
             use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
             let host = cpal::default_host();
@@ -1609,13 +1609,13 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
 {
     let (tx, rx) = std::sync::mpsc::sync_channel::<(String, String, bool, Option<u64>, String)>(16);
     std::thread::Builder::new()
-        .name("whatNext-notify".to_owned())
+        .name("whatnext-notify".to_owned())
         .spawn(move || {
             #[cfg(target_os = "linux")]
             let waiters = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             while let Ok((summary, body, sound, chat_id, open_label)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();
-                n.appname("whatNext").summary(&summary).body(&body);
+                n.appname("WhatNext").summary(&summary).body(&body);
                 // The popup carries the app mark, not the
                 // daemon's generic placeholder: on Linux the
                 // themed icon name the desktop integration
@@ -1647,7 +1647,7 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
                             waiters.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                             let waiters = waiters.clone();
                             std::thread::Builder::new()
-                                .name("whatNext-notify-click".to_owned())
+                                .name("whatnext-notify-click".to_owned())
                                 .spawn(move || {
                                     handle.wait_for_action(|action| {
                                         if action == "default" {
@@ -1949,7 +1949,7 @@ pub fn linux_autostart_entry(exec_path: &Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=whatNext\n\
+         Name=WhatNext\n\
          Comment=A fast, native WhatsApp client\n\
          Exec={}\n\
          Icon=whatNext\n\
@@ -1962,9 +1962,10 @@ pub fn linux_autostart_entry(exec_path: &Path) -> String {
 }
 
 /// The installed Linux desktop entry for `exec_path`, in
-/// the exact shape `packaging/whatNext.desktop` ships plus
-/// the running executable: the Icon name and the window
-/// class stay `whatNext` so the entry matches the app_id
+/// the exact shape `packaging/whatnext.desktop` ships plus
+/// the running executable, installed as `whatNext.desktop`:
+/// the Icon name and the window class stay `whatNext` so the
+/// entry matches the app_id
 /// the window reports, `Exec` carries `%u` so a clicked
 /// link arrives as one argv element, and the `MimeType`
 /// line is the scheme registration itself
@@ -1975,7 +1976,7 @@ pub fn linux_desktop_entry(exec_path: &Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=whatNext\n\
+         Name=WhatNext\n\
          Comment=A fast, native WhatsApp client\n\
          Exec={} %u\n\
          Icon=whatNext\n\
@@ -3038,7 +3039,7 @@ impl BugLog {
         });
         let critical = entries.iter().filter(|e| e.severity == Severity::Critical).count();
         let mut out = format!(
-            "# whatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
+            "# WhatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
              reports contain no phone numbers, chat identifiers, message contents, or \
              contact names. Please check once more before submitting.\n\n",
             entries.len(),
@@ -3559,7 +3560,7 @@ pub const fn debug_logging_enabled(flag: bool, persisted: bool) -> bool {
 /// Prunes the debug log folder to the [`DEBUG_LOG_KEEP`]
 /// most recent daily log files, the egui startup prune
 /// with its selection corrected: the rolling appender
-/// names each file `whatNext-debug.log.<date>`, so the
+/// names each file `whatnext-debug.log.<date>`, so the
 /// date is the extension and an extension check for
 /// `log` selects nothing. The name prefix selects the
 /// logs, daily names sort oldest first, and everything
@@ -3575,7 +3576,7 @@ pub fn prune_debug_logs(dir: &Path) {
         .map(|entry| entry.path())
         .filter(|path| {
             path.file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with("whatNext-debug.log"))
+                .is_some_and(|name| name.to_string_lossy().starts_with("whatnext-debug.log"))
         })
         .collect();
     files.sort();
@@ -3887,7 +3888,7 @@ impl ConnectState {
         }
         self.clear_pairing_secrets();
         self.phase = ConnectPhase::Failed(
-            "The QR code expired before it was scanned. Restart whatNext to link.".to_owned(),
+            "The QR code expired before it was scanned. Restart WhatNext to link.".to_owned(),
         );
         true
     }
@@ -4477,11 +4478,11 @@ mod tests {
     #[test]
     fn tray_title_and_menu() {
         let mut tray = live_tray();
-        assert_eq!(tray.title(), "whatNext");
+        assert_eq!(tray.title(), "WhatNext");
         tray.unread = 7;
-        assert_eq!(tray.title(), "whatNext (7)");
+        assert_eq!(tray.title(), "WhatNext (7)");
         tray.unread = 12_345;
-        assert_eq!(tray.title(), "whatNext (12K+)");
+        assert_eq!(tray.title(), "WhatNext (12K+)");
         let menu = tray.menu();
         assert_eq!(menu[0].action, TrayAction::Open);
         assert_eq!(menu[1].action, TrayAction::Quit);
@@ -4612,7 +4613,7 @@ mod tests {
         let mut locked = req(9);
         locked.locked = true;
         let popup = compose_popup(settings, &locked, strings());
-        assert_eq!(popup.title, "whatNext");
+        assert_eq!(popup.title, "WhatNext");
         assert_eq!(popup.tag, "whatnext-locked");
         assert_eq!(popup.chat_id, None);
         // Group sender rides in the heading.
@@ -4734,36 +4735,36 @@ mod tests {
 
     #[test]
     fn autostart_entry_texts() {
-        let plain = linux_autostart_entry(&PathBuf::from("/home/user/whatNext"));
-        assert!(plain.contains("Exec=/home/user/whatNext\n"));
+        let plain = linux_autostart_entry(&PathBuf::from("/home/user/whatnext"));
+        assert!(plain.contains("Exec=/home/user/whatnext\n"));
         assert!(plain.contains("X-GNOME-Autostart-enabled=true\n"));
-        let spaced = linux_autostart_entry(&PathBuf::from("/home/user/My Apps/whatNext"));
-        assert!(spaced.contains("Exec=\"/home/user/My Apps/whatNext\"\n"));
-        let percent = linux_autostart_entry(&PathBuf::from("/home/user/100%/whatNext"));
-        assert!(percent.contains("Exec=/home/user/100%%/whatNext\n"));
+        let spaced = linux_autostart_entry(&PathBuf::from("/home/user/My Apps/whatnext"));
+        assert!(spaced.contains("Exec=\"/home/user/My Apps/whatnext\"\n"));
+        let percent = linux_autostart_entry(&PathBuf::from("/home/user/100%/whatnext"));
+        assert!(percent.contains("Exec=/home/user/100%%/whatnext\n"));
         assert_eq!(
-            windows_run_value(&PathBuf::from("C:\\My Apps\\whatNext.exe")),
-            "\"C:\\My Apps\\whatNext.exe\""
+            windows_run_value(&PathBuf::from("C:\\My Apps\\whatnext.exe")),
+            "\"C:\\My Apps\\whatnext.exe\""
         );
-        let plist = macos_launch_agent_plist(&PathBuf::from("/Applications/whatNext.app"));
+        let plist = macos_launch_agent_plist(&PathBuf::from("/Applications/WhatNext.app"));
         assert!(plist.contains("<string>dev.rifan.whatNext</string>"));
         assert!(plist.contains("<true/>"));
     }
 
     #[test]
     fn desktop_entry_and_protocol_command_texts() {
-        let entry = linux_desktop_entry(&PathBuf::from("/home/user/whatNext-gpui"));
-        assert!(entry.contains("Exec=/home/user/whatNext-gpui %u\n"));
+        let entry = linux_desktop_entry(&PathBuf::from("/home/user/whatnext-gpui"));
+        assert!(entry.contains("Exec=/home/user/whatnext-gpui %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
         assert!(entry.contains("Icon=whatNext\n"));
         assert!(entry.contains("StartupWMClass=whatNext\n"));
         // A spaced path stays one Exec argument, the quoting
         // the autostart entry already proves.
-        let spaced = linux_desktop_entry(&PathBuf::from("/home/user/My Apps/whatNext-gpui"));
-        assert!(spaced.contains("Exec=\"/home/user/My Apps/whatNext-gpui\" %u\n"));
+        let spaced = linux_desktop_entry(&PathBuf::from("/home/user/My Apps/whatnext-gpui"));
+        assert!(spaced.contains("Exec=\"/home/user/My Apps/whatnext-gpui\" %u\n"));
         assert_eq!(
-            windows_open_command(&PathBuf::from("C:\\My Apps\\whatNext.exe")),
-            "\"C:\\My Apps\\whatNext.exe\" \"%1\""
+            windows_open_command(&PathBuf::from("C:\\My Apps\\whatnext.exe")),
+            "\"C:\\My Apps\\whatnext.exe\" \"%1\""
         );
     }
 
@@ -4888,7 +4889,7 @@ mod tests {
         log.load_crash_once(Some(crash_report("panic in sync", 5)));
         let bundle =
             log.bundle_markdown("0.2.0", &[0, 1], &core::error_report::SessionSummary::demo());
-        assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
+        assert!(bundle.contains("# WhatNext bug report bundle"), "{bundle}");
         assert!(bundle.contains("2 issue(s), 1 critical"), "{bundle}");
         assert!(bundle.contains("| Fingerprint |"), "{bundle}");
         assert!(bundle.contains("| Severity | critical |"), "{bundle}");
@@ -4955,9 +4956,9 @@ mod tests {
         // The rolling appender names each daily file
         // with the date as the extension.
         for day in 1..=10 {
-            std::fs::write(dir.join(format!("whatNext-debug.log.2026-12-{day:02}")), "x").unwrap();
+            std::fs::write(dir.join(format!("whatnext-debug.log.2026-12-{day:02}")), "x").unwrap();
         }
-        std::fs::write(dir.join("whatNext-debug-bundle.zip"), "x").unwrap();
+        std::fs::write(dir.join("whatnext-debug-bundle.zip"), "x").unwrap();
         prune_debug_logs(&dir);
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
@@ -4966,7 +4967,7 @@ mod tests {
             .collect();
         left.sort();
         assert_eq!(left.len(), DEBUG_LOG_KEEP + 1, "{left:?}");
-        assert!(left.iter().any(|name| name == "whatNext-debug-bundle.zip"));
+        assert!(left.iter().any(|name| name == "whatnext-debug-bundle.zip"));
         assert!(!left.iter().any(|name| name.contains("2026-12-03")), "{left:?}");
         assert!(left.iter().any(|name| name.contains("2026-12-04")), "{left:?}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -5162,7 +5163,7 @@ mod tests {
             .expect("the entry stands");
         assert!(markdown.starts_with("## alpha send failed"), "{markdown}");
         assert!(markdown.contains("| Severity | medium |"), "{markdown}");
-        assert!(!markdown.contains("# whatNext bug report bundle"), "{markdown}");
+        assert!(!markdown.contains("# WhatNext bug report bundle"), "{markdown}");
         assert_eq!(
             log.issue_markdown(99, "0.2.0", &core::error_report::SessionSummary::demo()),
             None
@@ -5192,7 +5193,7 @@ mod tests {
         let bundle = log.bundle_markdown("0.2.0", &[0, 1, 2], &session);
         assert!(
             bundle.starts_with(
-                "# whatNext bug report bundle\n\n3 issue(s), 0 critical. Generated locally; \
+                "# WhatNext bug report bundle\n\n3 issue(s), 0 critical. Generated locally; \
                  reports contain no phone numbers, chat identifiers, message contents, or \
                  contact names. Please check once more before submitting.\n\n## "
             ),
@@ -5210,7 +5211,7 @@ mod tests {
         // The fence is the auditable report: area context,
         // occurrences with the sighting window, version,
         // session and the privacy note.
-        assert!(bundle.contains("whatNext error report"), "{bundle}");
+        assert!(bundle.contains("WhatNext error report"), "{bundle}");
         assert!(bundle.contains("Where: Export"), "{bundle}");
         assert!(bundle.contains("Details: none"), "{bundle}");
         assert!(bundle.contains("Occurrences: 2 (first unix 30, last unix 40)"), "{bundle}");
@@ -5223,12 +5224,12 @@ mod tests {
         let url = log.entries()[0].issue_url("0.2.0", &session);
         assert!(
             url.starts_with(
-                "https://github.com/t3z4/whatNext/issues/new?title=Error%3A%20Export%20of%20the%20newest%20chat%20failed.&body="
+                "https://github.com/t3z4/WhatNext/issues/new?title=Error%3A%20Export%20of%20the%20newest%20chat%20failed.&body="
             ),
             "{url}"
         );
         assert!(!url.contains("template="), "{url}");
-        assert!(url.contains("whatNext%20error%20report"), "{url}");
+        assert!(url.contains("WhatNext%20error%20report"), "{url}");
         assert!(url.contains("Where%3A%20Export"), "{url}");
         assert!(url.contains("Occurrences%3A%202"), "{url}");
         // A long message truncates in the title at the

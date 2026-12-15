@@ -39,7 +39,7 @@ if (-not $Doctor) {
     }
 }
 
-Write-Host "whatNext doctor (Windows)"
+Write-Host "WhatNext doctor (Windows)"
 if ((Have "cargo") -and (Have "rustc")) {
     $version = (rustc --version)
     Ok "rustc $version"

@@ -1,4 +1,4 @@
-//! Store, whatNext's own chat archive.
+//! Store, WhatNext's own chat archive.
 //!
 //! The protocol library's session store holds device keys and
 //! protocol state only; it is not a chat database. This crate is the

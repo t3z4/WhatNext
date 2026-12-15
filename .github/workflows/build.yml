@@ -12,11 +12,14 @@ name: Build
 # from the release environment, whose deployment policy only
 # allows runs from main and from version tags.
 #
-# Windows ships only the installer (whatNext-Setup.exe);
+# Windows ships only the installer (whatnext-Setup.exe);
 # Linux ships the raw binary, RPM, .deb, and AppImage.
-# The release job stages the ten release assets, generates
-# SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
-# (an Ed25519 key whose public half must match the pubkey
+# The release job stages the release assets plus the legacy
+# whatNext-* aliases (byte-identical duplicates of the
+# whatnext-* assets, so clients at 0.2.0 and older, whose
+# updater looks up the legacy names, keep updating), then
+# generates SHA256SUMS, signs it with the
+# RELEASE_SIGNING_KEY secret (an Ed25519 key whose public half must match the pubkey
 # pinned in crates/core/src/update.rs, enforced by a guard
 # step), and publishes the GitHub Release. It never
 # overwrites an existing release's title or notes: if the
@@ -134,8 +137,8 @@ jobs:
       # dispatch checks out the named tag's tree. Refuse a
       # checkout whose app crate builds a differently named
       # binary up front, instead of failing obscurely on a
-      # missing target/release/whatNext in packaging below.
-      - name: Verify the checkout builds the whatNext binary
+      # missing target/release/whatnext in packaging below.
+      - name: Verify the checkout builds the whatnext binary
         run: scripts/ci/verify-binary-name.sh
 
       - name: System dependencies
@@ -165,12 +168,12 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: whatNext-linux-x86_64
+          name: whatnext-linux-x86_64
           path: |
-            dist/whatNext-linux-x86_64
-            dist/whatNext-linux-x86_64.rpm
+            dist/whatnext-linux-x86_64
+            dist/whatnext-linux-x86_64.rpm
             dist/whatnext_*_amd64.deb
-            dist/whatNext-linux-x86_64.AppImage
+            dist/whatnext-linux-x86_64.AppImage
 
   windows-x86_64:
     name: windows-x86_64
@@ -202,7 +205,7 @@ jobs:
       # Same guard as the Linux job: refuse a checkout whose
       # app crate builds a differently named binary instead
       # of failing obscurely in packaging.
-      - name: Verify the checkout builds the whatNext binary
+      - name: Verify the checkout builds the whatnext binary
         run: scripts/ci/verify-binary-name.sh
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
@@ -235,7 +238,7 @@ jobs:
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
           New-Item -ItemType Directory -Force dist, setup | Out-Null
-          Copy-Item target/release/whatNext.exe setup/whatNext.exe
+          Copy-Item target/release/whatnext.exe setup/whatnext.exe
           # Stage the dictionary notice and license texts for
           # the installer (see the .iss [Files] entries): they
           # ship inside the installer, not as loose files.
@@ -243,8 +246,8 @@ jobs:
           foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
             Copy-Item "crates/app/assets/dicts/$f" "setup/dict-licenses/$f"
           }
-          Copy-Item packaging/windows/whatNext.ico setup/whatNext.ico
-          Copy-Item packaging/windows/whatNext.iss setup/whatNext.iss
+          Copy-Item packaging/windows/whatnext.ico setup/whatnext.ico
+          Copy-Item packaging/windows/whatnext.iss setup/whatnext.iss
           # The installer embeds this exe, so it must be signed
           # before Inno Setup runs. With no Authenticode secrets
           # configured this logs one line and the build continues
@@ -262,11 +265,11 @@ jobs:
               [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
               $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
               if (-not $signtool) { throw "signtool.exe not found on the runner" }
-              & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 setup/whatNext.exe
+              & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 setup/whatnext.exe
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              & $signtool verify /pa setup/whatNext.exe
+              & $signtool verify /pa setup/whatnext.exe
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-              Write-Host "signed: setup/whatNext.exe"
+              Write-Host "signed: setup/whatnext.exe"
             } finally {
               Remove-Item $cert -Force -ErrorAction SilentlyContinue
             }
@@ -275,7 +278,7 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatNext.iss
+          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatnext.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist
 
@@ -301,13 +304,13 @@ jobs:
             [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
             $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
             if (-not $signtool) { throw "signtool.exe not found on the runner" }
-            foreach ($file in @("dist/whatNext-Setup.exe")) {
+            foreach ($file in @("dist/whatnext-Setup.exe")) {
               & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
               & $signtool verify /pa $file
               if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
-            Write-Host "signed: dist/whatNext-Setup.exe"
+            Write-Host "signed: dist/whatnext-Setup.exe"
           } finally {
             Remove-Item $cert -Force -ErrorAction SilentlyContinue
           }
@@ -315,16 +318,16 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: whatNext-windows-x86_64-setup
+          name: whatnext-windows-x86_64-setup
           path: |
-            dist/whatNext-Setup.exe
+            dist/whatnext-Setup.exe
 
   macos-arm64:
     name: macos-arm64
     # macos-latest is an Apple Silicon (arm64) runner today, which
     # matches the only macOS asset the updater knows:
     # asset_name_for in crates/core/src/update.rs maps
-    # ("macos", "aarch64") to whatNext-macos-arm64 and returns
+    # ("macos", "aarch64") to whatnext-macos-arm64 and returns
     # None for macos/x86_64. arm64-only is the recorded decision;
     # an Intel asset would be one no installed app can fetch.
     needs: validate
@@ -358,7 +361,7 @@ jobs:
       # Same guard as the Linux and Windows jobs: refuse a
       # checkout whose app crate builds a differently named
       # binary instead of failing obscurely in packaging.
-      - name: Verify the checkout builds the whatNext binary
+      - name: Verify the checkout builds the whatnext binary
         run: scripts/ci/verify-binary-name.sh
 
       # Same set the macos job in ci.yml installs: the bundled C
@@ -385,12 +388,12 @@ jobs:
           # The raw binary is the updater asset. Its name is fixed
           # by asset_name_for in crates/core/src/update.rs; do not
           # rename it.
-          install -m 0755 target/release/whatNext dist/whatNext-macos-arm64
-          # Assemble whatNext.app from packaging/macos/
+          install -m 0755 target/release/whatnext dist/whatnext-macos-arm64
+          # Assemble WhatNext.app from packaging/macos/
           # (Info.plist with the version substituted, AppIcon.icns
           # generated from packaging/icon.png).
           bash packaging/macos/assemble-app.sh \
-            target/release/whatNext "$version" build/whatNext.app
+            target/release/whatnext "$version" build/WhatNext.app
           ls -la dist build
 
       # Signing-ready, gated on Apple secrets that do not exist
@@ -409,7 +412,7 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -euo pipefail
-          app="build/whatNext.app"
+          app="build/WhatNext.app"
           if [ -z "${APPLE_CERT_P12_BASE64:-}" ] && [ -z "${APPLE_CERT_PASSWORD:-}" ] \
              && [ -z "${APPLE_SIGNING_IDENTITY:-}" ] && [ -z "${APPLE_ID:-}" ] \
              && [ -z "${APPLE_TEAM_ID:-}" ] && [ -z "${APPLE_APP_PASSWORD:-}" ]; then
@@ -425,7 +428,7 @@ jobs:
               exit 1
             fi
           done
-          keychain="$RUNNER_TEMP/whatNext-signing.keychain-db"
+          keychain="$RUNNER_TEMP/whatnext-signing.keychain-db"
           keychain_password="$(openssl rand -hex 24)"
           cert_file="$RUNNER_TEMP/developer-id.p12"
           trap 'rm -f "$cert_file"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
@@ -452,8 +455,8 @@ jobs:
           # Notarize the app via a zip submission, wait for the
           # verdict, then staple the ticket to the bundle so first
           # launch works offline.
-          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/whatNext.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/whatNext.zip" \
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/whatnext.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/whatnext.zip" \
             --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
             --password "$APPLE_APP_PASSWORD" --wait
           xcrun stapler staple "$app"
@@ -464,12 +467,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Build the DMG (contains whatNext.app plus an
+          # Build the DMG (contains WhatNext.app plus an
           # /Applications symlink for drag install) after the
           # signing step, so it wraps the signed and stapled
           # bundle when Apple secrets exist.
           bash packaging/macos/make-dmg.sh \
-            build/whatNext.app "dist/whatNext-macos-arm64.dmg"
+            build/WhatNext.app "dist/whatnext-macos-arm64.dmg"
           ls -la dist
 
       # The DMG itself is signed and notarized in a second step,
@@ -489,7 +492,7 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           set -euo pipefail
-          dmg="dist/whatNext-macos-arm64.dmg"
+          dmg="dist/whatnext-macos-arm64.dmg"
           if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
             echo "Apple signing secrets are not configured; the DMG stays unsigned, matching the bundle."
             exit 0
@@ -500,7 +503,7 @@ jobs:
               exit 1
             fi
           done
-          keychain="$RUNNER_TEMP/whatNext-signing.keychain-db"
+          keychain="$RUNNER_TEMP/whatnext-signing.keychain-db"
           keychain_password="$(openssl rand -hex 24)"
           cert_file="$RUNNER_TEMP/developer-id-dmg.p12"
           trap 'rm -f "$cert_file"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
@@ -528,10 +531,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: whatNext-macos-arm64
+          name: whatnext-macos-arm64
           path: |
-            dist/whatNext-macos-arm64
-            dist/whatNext-macos-arm64.dmg
+            dist/whatnext-macos-arm64
+            dist/whatnext-macos-arm64.dmg
 
   release:
     name: release
@@ -594,19 +597,19 @@ jobs:
       - name: Download Linux artifact
         uses: actions/download-artifact@v4
         with:
-          name: whatNext-linux-x86_64
+          name: whatnext-linux-x86_64
           path: artifacts/linux
 
       - name: Download Windows artifact
         uses: actions/download-artifact@v4
         with:
-          name: whatNext-windows-x86_64-setup
+          name: whatnext-windows-x86_64-setup
           path: artifacts/windows
 
       - name: Download macOS artifact
         uses: actions/download-artifact@v4
         with:
-          name: whatNext-macos-arm64
+          name: whatnext-macos-arm64
           path: artifacts/macos
 
       - name: Stage assets, sign checksums, publish release
@@ -631,10 +634,10 @@ jobs:
           fi
           find artifacts -type f -print
           mkdir -p release
-          for f in whatNext-linux-x86_64 whatNext-linux-x86_64.rpm \
+          for f in whatnext-linux-x86_64 whatnext-linux-x86_64.rpm \
               "whatnext_${TAG#v}_amd64.deb" \
-              whatNext-linux-x86_64.AppImage whatNext-Setup.exe \
-              whatNext-macos-arm64 whatNext-macos-arm64.dmg; do
+              whatnext-linux-x86_64.AppImage whatnext-Setup.exe \
+              whatnext-macos-arm64 whatnext-macos-arm64.dmg; do
             src="$(find artifacts -name "$f" -type f | head -n 1)"
             test -n "$src"
             cp "$src" "release/$f"
@@ -645,9 +648,26 @@ jobs:
           # installer, and the .app bundle Resources), so no
           # loose license files land on the release page.
           cp install.sh release/install.sh
+          # Legacy aliases for the pre-rename updater: clients
+          # at 0.2.0 and older look up whatNext-* asset names
+          # and their SHA256SUMS lines, so publish a
+          # byte-identical duplicate of every whatnext-* asset
+          # under its legacy name. The .deb name never
+          # changed, so it needs no alias.
+          for f in whatnext-linux-x86_64 \
+              whatnext-linux-x86_64.rpm \
+              whatnext-linux-x86_64.AppImage whatnext-Setup.exe \
+              whatnext-macos-arm64 whatnext-macos-arm64.dmg; do
+            cp "release/$f" "release/whatNext-${f#whatnext-}"
+          done
           ls -la release
-          (cd release && sha256sum install.sh whatNext-linux-x86_64 \
-            whatNext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
+          (cd release && sha256sum install.sh whatnext-linux-x86_64 \
+            whatnext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
+            whatnext-linux-x86_64.AppImage \
+            whatnext-Setup.exe whatnext-macos-arm64 \
+            whatnext-macos-arm64.dmg \
+            whatNext-linux-x86_64 \
+            whatNext-linux-x86_64.rpm \
             whatNext-linux-x86_64.AppImage \
             whatNext-Setup.exe whatNext-macos-arm64 \
             whatNext-macos-arm64.dmg \
@@ -733,11 +753,16 @@ jobs:
               exit 1
             fi
           fi
-          assets=(release/install.sh release/whatNext-linux-x86_64 \
-            release/whatNext-linux-x86_64.rpm \
+          assets=(release/install.sh release/whatnext-linux-x86_64 \
+            release/whatnext-linux-x86_64.rpm \
             "release/whatnext_${TAG#v}_amd64.deb" \
-            release/whatNext-linux-x86_64.AppImage release/whatNext-Setup.exe \
-            release/whatNext-macos-arm64 release/whatNext-macos-arm64.dmg \
+            release/whatnext-linux-x86_64.AppImage release/whatnext-Setup.exe \
+            release/whatnext-macos-arm64 release/whatnext-macos-arm64.dmg \
+            release/whatNext-linux-x86_64 \
+            release/whatNext-linux-x86_64.rpm \
+            release/whatNext-linux-x86_64.AppImage \
+            release/whatNext-Setup.exe release/whatNext-macos-arm64 \
+            release/whatNext-macos-arm64.dmg \
             release/SHA256SUMS release/SHA256SUMS.sig)
           if [ "$release_exists" = true ]; then
             # Attach the staged assets to the existing

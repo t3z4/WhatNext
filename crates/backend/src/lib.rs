@@ -1,8 +1,8 @@
-//! Backend, the WhatsApp protocol boundary of whatNext.
+//! Backend, the WhatsApp protocol boundary of WhatNext.
 //!
 //! The app never talks to a protocol library directly. It talks to
 //! this crate through two channels and a small vocabulary of
-//! [`BackendCommand`]s and [`BackendEvent`]s expressed in whatNext's
+//! [`BackendCommand`]s and [`BackendEvent`]s expressed in WhatNext's
 //! own terms (JIDs as strings, unix timestamps, plain text). No
 //! protocol-library type appears in this crate's public API, so the
 //! library can be upgraded, or replaced, behind the [`Backend`]
@@ -130,7 +130,7 @@ pub fn stored_session_exists(config: &BackendConfig) -> bool {
     std::fs::metadata(config.session_db_path()).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
-/// The platform data directory for whatNext, via the `directories` crate
+/// The platform data directory for WhatNext, via the `directories` crate
 /// (XDG on Linux, AppData on Windows, Application Support on macOS). Falls back to a `.whatNext` folder under the current directory if the platform reports no data dir.
 #[must_use]
 pub fn data_dir() -> PathBuf {
@@ -283,7 +283,7 @@ where
     let sink = EventSink { tx: evt_tx, wake };
     let report = sink.clone();
     let _ = std::thread::Builder::new()
-        .name("whatNext-backend".to_owned())
+        .name("whatnext-backend".to_owned())
         .spawn(move || supervise(factory, &config, cmd_rx, sink))
         .map_err(|e| {
             report.emit(BackendEvent::Error {
@@ -382,7 +382,7 @@ fn supervise<F>(
     let pump_dead = queue_dead.clone();
     let pump_gone = ui_gone.clone();
     let pump =
-        std::thread::Builder::new().name("whatNext-backend-pump".to_owned()).spawn(move || {
+        std::thread::Builder::new().name("whatnext-backend-pump".to_owned()).spawn(move || {
             // recv_timeout, not recv: the pump must notice the dead
             // flag even while no command is arriving, so it can drop
             // the outer receiver and close the channel.
@@ -431,7 +431,7 @@ fn supervise<F>(
         Ok(handle) => handle,
         Err(_) => {
             sink.emit(BackendEvent::Error {
-                message: "The connection could not start. Restart whatNext.".to_owned(),
+                message: "The connection could not start. Restart WhatNext.".to_owned(),
             });
             return;
         }
@@ -446,7 +446,7 @@ fn supervise<F>(
     let drain_dead = queue_dead.clone();
     let drain_gone = ui_gone.clone();
     let drainer =
-        std::thread::Builder::new().name("whatNext-backend-drain".to_owned()).spawn(move || {
+        std::thread::Builder::new().name("whatnext-backend-drain".to_owned()).spawn(move || {
             loop {
                 if drain_dead.load(Ordering::SeqCst) || drain_gone.load(Ordering::SeqCst) {
                     // The supervisor gave up; nothing will register a
@@ -604,7 +604,7 @@ fn supervise<F>(
             sink.emit(BackendEvent::Crashed { summary, restarted: false });
             sink.emit(BackendEvent::Error {
                 message: "The connection kept failing and stopped. \
-                          Restart whatNext to reconnect."
+                          Restart WhatNext to reconnect."
                     .to_owned(),
             });
             break;

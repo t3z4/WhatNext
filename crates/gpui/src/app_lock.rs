@@ -647,11 +647,11 @@ fn gate_copy(
     match (purpose, password_mode) {
         (GatePurpose::App, false) => (
             row("app_lock.title", "App lock"),
-            row("app_lock.enter_pin", "Enter your PIN to open whatNext"),
+            row("app_lock.enter_pin", "Enter your PIN to open WhatNext"),
         ),
         (GatePurpose::App, true) => (
             row("app_lock.title", "App lock"),
-            row("app_lock.enter_password", "Enter your password to open whatNext"),
+            row("app_lock.enter_password", "Enter your password to open WhatNext"),
         ),
         (GatePurpose::Folder, _) => (
             row("nav.locked", "Locked chats"),
@@ -835,15 +835,15 @@ mod tests {
         // English keeps its standing words.
         assert_eq!(
             gate_copy(GatePurpose::App, false, Locale::En),
-            ("App lock", "Enter your PIN to open whatNext")
+            ("App lock", "Enter your PIN to open WhatNext")
         );
         assert_eq!(
             gate_copy(GatePurpose::App, false, Locale::Id),
-            ("Kunci aplikasi", "Masukkan PIN untuk membuka whatNext")
+            ("Kunci aplikasi", "Masukkan PIN untuk membuka WhatNext")
         );
         assert_eq!(
             gate_copy(GatePurpose::App, true, Locale::Id).1,
-            "Masukkan kata sandi untuk membuka whatNext"
+            "Masukkan kata sandi untuk membuka WhatNext"
         );
         assert_eq!(
             gate_copy(GatePurpose::Folder, true, Locale::Id),

@@ -1,4 +1,4 @@
-# whatNext interface strings, English (source locale): panels domain.
+# WhatNext interface strings, English (source locale): panels domain.
 # Panel strings: status, channels, communities, groups, starred, profile, business, locked chats, empty states.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.

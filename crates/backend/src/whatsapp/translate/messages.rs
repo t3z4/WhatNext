@@ -1497,7 +1497,7 @@ pub(in super::super) fn unhandled_label(msg: &whatsapp_rust::prelude::wa::Messag
 }
 
 /// Translates one incoming message context into a chat + message
-/// upsert, in whatNext terms. Sender labels, the quoted author and
+/// upsert, in WhatNext terms. Sender labels, the quoted author and
 /// the direct-chat title resolve through the session identity
 /// book, in the documented order (saved contact name, push name,
 /// formatted phone number), so live traffic shows the same names

@@ -414,9 +414,9 @@ mod tests {
 
     #[test]
     fn personal_words_and_names_pass() {
-        let mut checker = SpellChecker::new(&["whatNext".to_owned()]).unwrap();
+        let mut checker = SpellChecker::new(&["WhatNext".to_owned()]).unwrap();
         checker.add_names(["Alex Example".to_owned()]);
-        assert!(checker.accepts("whatNext"));
+        assert!(checker.accepts("WhatNext"));
         assert!(checker.accepts("Alex"));
         assert!(checker.accepts("Example"));
     }

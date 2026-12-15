@@ -633,7 +633,7 @@ fn header<T: 'static>(
         .truncate()
         .text_size(px(title_size))
         .font_weight(title_weight)
-        .child(if archived { i18n::t("chats.filter_archived", locale) } else { "whatNext" });
+        .child(if archived { i18n::t("chats.filter_archived", locale) } else { "WhatNext" });
     if archived {
         // The filtered back row whole, the egui
         // construction: the 28 pt back disc with its

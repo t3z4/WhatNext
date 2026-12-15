@@ -282,7 +282,7 @@ impl TrayRuntime {
 
     /// Pushes the unread count to the tray when it
     /// changed, through the same title formatter the
-    /// platform state carries (`whatNext (7)`, capped like
+    /// platform state carries (`WhatNext (7)`, capped like
     /// the rail badge): the ksni title on Linux, the
     /// tooltip on Windows and macOS, plus the count alone
     /// as the status item title on macOS.
@@ -386,6 +386,8 @@ struct LinuxTrayState {
 #[cfg(target_os = "linux")]
 impl ksni::Tray for LinuxTrayState {
     fn id(&self) -> String {
+        // The tray item identity existing desktops already
+        // carry; it keeps the legacy spelling, the egui id.
         "whatNext".to_owned()
     }
 
@@ -395,8 +397,9 @@ impl ksni::Tray for LinuxTrayState {
     }
 
     fn icon_name(&self) -> String {
-        // The themed icon the desktop integration installs,
-        // resolved by the tray host, the egui name.
+        // The themed icon the desktop integration installs
+        // as whatNext.png, resolved by the tray host under
+        // that installed name, the egui name.
         "whatNext".to_owned()
     }
 
@@ -550,7 +553,7 @@ fn forward_tray_action(action: TrayAction) {
 /// tray-icon consumes.
 #[cfg(any(windows, target_os = "macos"))]
 fn tray_icon_image() -> Option<tray_icon::Icon> {
-    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatNext-plate-256.png");
+    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatnext-plate-256.png");
     let image = image::load_from_memory(BYTES).ok()?.into_rgba8();
     let (width, height) = image.dimensions();
     tray_icon::Icon::from_rgba(image.into_raw(), width, height).ok()
@@ -1048,7 +1051,7 @@ fn windows_sync_protocol_handler() -> std::io::Result<()> {
     for scheme in crate::platform::DEEP_LINK_SCHEMES {
         let root_path = format!(r"Software\Classes\{scheme}");
         let (root, _) = hkcu.create_subkey_with_flags(&root_path, KEY_READ | KEY_WRITE)?;
-        set_value_if_changed(&root, "", "URL:whatNext Protocol")?;
+        set_value_if_changed(&root, "", "URL:WhatNext Protocol")?;
         set_value_if_changed(&root, "URL Protocol", "")?;
         let (icon, _) = hkcu
             .create_subkey_with_flags(format!(r"{root_path}\DefaultIcon"), KEY_READ | KEY_WRITE)?;
@@ -1093,14 +1096,14 @@ const ICON_SET_VERSION: &str = "2";
 #[cfg(target_os = "linux")]
 fn icon_payloads() -> [(u32, &'static [u8]); 8] {
     [
-        (16, include_bytes!("../../../packaging/icons/whatNext-plate-16.png")),
-        (24, include_bytes!("../../../packaging/icons/whatNext-plate-24.png")),
-        (32, include_bytes!("../../../packaging/icons/whatNext-plate-32.png")),
-        (48, include_bytes!("../../../packaging/icons/whatNext-plate-48.png")),
-        (64, include_bytes!("../../../packaging/icons/whatNext-plate-64.png")),
-        (128, include_bytes!("../../../packaging/icons/whatNext-plate-128.png")),
-        (256, include_bytes!("../../../packaging/icons/whatNext-plate-256.png")),
-        (512, include_bytes!("../../../packaging/icons/whatNext-plate-512.png")),
+        (16, include_bytes!("../../../packaging/icons/whatnext-plate-16.png")),
+        (24, include_bytes!("../../../packaging/icons/whatnext-plate-24.png")),
+        (32, include_bytes!("../../../packaging/icons/whatnext-plate-32.png")),
+        (48, include_bytes!("../../../packaging/icons/whatnext-plate-48.png")),
+        (64, include_bytes!("../../../packaging/icons/whatnext-plate-64.png")),
+        (128, include_bytes!("../../../packaging/icons/whatnext-plate-128.png")),
+        (256, include_bytes!("../../../packaging/icons/whatnext-plate-256.png")),
+        (512, include_bytes!("../../../packaging/icons/whatnext-plate-512.png")),
     ]
 }
 
@@ -1353,10 +1356,11 @@ mod tests {
         let state = LinuxTrayState {
             unread: 7,
             live: Arc::new(AtomicBool::new(false)),
-            labels: Arc::new(Mutex::new(("Open whatNext".to_owned(), "Quit".to_owned()))),
+            labels: Arc::new(Mutex::new(("Open WhatNext".to_owned(), "Quit".to_owned()))),
             actions: std::sync::mpsc::channel().0,
         };
-        assert_eq!(ksni::Tray::title(&state), "whatNext (7)");
+        assert_eq!(ksni::Tray::title(&state), "WhatNext (7)");
+        assert_eq!(ksni::Tray::id(&state), "whatNext");
         assert_eq!(ksni::Tray::icon_name(&state), "whatNext");
         let labels: Vec<String> = ksni::Tray::menu(&state)
             .into_iter()
@@ -1365,7 +1369,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(labels, ["Open whatNext", "Quit"]);
+        assert_eq!(labels, ["Open WhatNext", "Quit"]);
         ksni::Tray::watcher_online(&state);
         assert!(state.live.load(Ordering::Relaxed));
         assert!(ksni::Tray::watcher_offine(&state), "the service stays up for a returning watcher");
@@ -1375,7 +1379,7 @@ mod tests {
     #[test]
     fn file_entry_sync_writes_and_removes() {
         let dir = std::env::temp_dir()
-            .join(format!("whatNext-gpui-autostart-test-{}", std::process::id()));
+            .join(format!("whatnext-gpui-autostart-test-{}", std::process::id()));
         let path = dir.join("nested/whatNext.desktop");
         sync_file_entry(&path, true, crate::platform::linux_autostart_entry)
             .expect("enable writes the entry");
@@ -1396,7 +1400,7 @@ mod tests {
     #[test]
     fn a_failed_entry_write_reports_and_strands_no_temp() {
         let dir = std::env::temp_dir()
-            .join(format!("whatNext-gpui-atomic-entry-test-{}", std::process::id()));
+            .join(format!("whatnext-gpui-atomic-entry-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("whatNext.desktop");
         write_if_changed(&path, b"one").expect("first write lands");
@@ -1413,13 +1417,13 @@ mod tests {
         std::fs::remove_file(&path).expect("clear the entry");
         std::fs::create_dir(&path).expect("block the target with a directory");
         assert!(write_if_changed(&path, b"two").is_err(), "a blocked write reports its error");
-        assert!(!dir.join("whatNext.tmp").exists(), "the temp file is cleaned up");
+        assert!(!dir.join("whatnext.tmp").exists(), "the temp file is cleaned up");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn temp_slot(tag: &str) -> std::path::PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("whatNext-gpui-{tag}-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatnext-gpui-{tag}-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -1490,10 +1494,10 @@ mod tests {
     #[test]
     fn desktop_install_writes_entry_icons_and_marker_idempotently() {
         let data = temp_slot("desktop-install");
-        let exec = std::path::Path::new("/home/user/whatNext-gpui");
+        let exec = std::path::Path::new("/home/user/whatnext-gpui");
         ensure_desktop_integration_in(&data, exec);
         let entry = std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
-        assert!(entry.contains("Exec=/home/user/whatNext-gpui %u\n"));
+        assert!(entry.contains("Exec=/home/user/whatnext-gpui %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
         for (size, bytes) in icon_payloads() {
             assert!(bytes.starts_with(b"\x89PNG"), "size {size} is not a PNG");
@@ -1508,9 +1512,9 @@ mod tests {
         );
         // A moved binary repairs its entry on the next
         // launch; a steady state rewrites nothing.
-        ensure_desktop_integration_in(&data, std::path::Path::new("/opt/whatNext-gpui"));
+        ensure_desktop_integration_in(&data, std::path::Path::new("/opt/whatnext-gpui"));
         let entry = std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
-        assert!(entry.contains("Exec=/opt/whatNext-gpui %u\n"));
+        assert!(entry.contains("Exec=/opt/whatnext-gpui %u\n"));
         let _ = std::fs::remove_dir_all(&data);
     }
 }

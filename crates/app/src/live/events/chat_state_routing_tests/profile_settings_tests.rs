@@ -335,7 +335,7 @@ pub(super) fn a_home_left_by_an_earlier_process_starts_from_defaults() {
     let _data_dir_guard = backend::acquire_data_dir_lock();
     let counter = TEST_HOME_COUNTER.load(std::sync::atomic::Ordering::SeqCst);
     let stale_home = std::env::temp_dir().join(format!(
-        "whatNext-chat-state-routing-test-home-{}-{}",
+        "whatnext-chat-state-routing-test-home-{}-{}",
         std::process::id(),
         counter
     ));

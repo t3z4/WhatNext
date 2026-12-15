@@ -15,12 +15,12 @@ pub(crate) struct Services {
     /// The egui context, kept so the account popup can start live
     /// mode (the backend wake hook needs it) after startup.
     pub(crate) egui_ctx: Option<egui::Context>,
-    /// Whether whatNext stays resident in the system tray when
+    /// Whether WhatNext stays resident in the system tray when
     /// its window closes (Settings > Notifications; only
     /// where a tray backend exists, and only while a tray
     /// host answers).
     pub(crate) tray_residence: bool,
-    /// Whether whatNext starts at login (Settings >
+    /// Whether WhatNext starts at login (Settings >
     /// Notifications): the stored half of the autostart
     /// reconcile. The OS entry itself is written by
     /// `crate::autostart::sync_autostart`. Off by default:

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to whatNext are recorded here. The format
+All notable changes to WhatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
@@ -93,8 +93,8 @@ versioning.
 
 ## [0.1.0] - 2026-12-09
 
-The first public release of whatNext, an unofficial WhatsApp
-client for desktop, written in Rust. whatNext is not
+The first public release of WhatNext, an unofficial WhatsApp
+client for desktop, written in Rust. WhatNext is not
 affiliated with WhatsApp or Meta.
 
 ### Added
@@ -123,7 +123,7 @@ affiliated with WhatsApp or Meta.
   appearance matches WhatsApp native
 - Profile, privacy, notification, and business
   information settings in their native places, with
-  whatNext's own settings (renderer, resolution quality,
+  WhatNext's own settings (renderer, resolution quality,
   animations, debug, app lock) in Advanced settings
 - App lock: a local code gates the window at launch and
   from the account menu. It is a casual-access gate on

@@ -34,7 +34,7 @@ fn seeded_app() -> (
 ) {
     let mut guard = backend::acquire_data_dir_lock();
     let home = std::env::temp_dir().join(format!(
-        "whatNext-session-isolation-test-home-{}-{}",
+        "whatnext-session-isolation-test-home-{}-{}",
         std::process::id(),
         TEST_HOME_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));

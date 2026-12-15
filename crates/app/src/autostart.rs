@@ -34,7 +34,7 @@
 pub(crate) const BUNDLE_ID: &str = "dev.rifan.whatNext";
 
 /// The Windows Run value name. The installer script
-/// (packaging/windows/whatNext.iss) removes a value with this
+/// (packaging/windows/whatnext.iss) removes a value with this
 /// exact name on uninstall (`uninsdeletevalue`); the two must
 /// never drift apart, and a test below pins the pair.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -48,7 +48,7 @@ pub(crate) fn linux_autostart_entry(exec_path: &std::path::Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=whatNext\n\
+         Name=WhatNext\n\
          Comment=A fast, native WhatsApp client\n\
          Exec={}\n\
          Icon=whatNext\n\
@@ -269,36 +269,36 @@ mod tests {
 
     #[test]
     fn linux_entry_carries_exec_and_gnome_flag() {
-        let entry = linux_autostart_entry(Path::new("/home/user/whatNext"));
+        let entry = linux_autostart_entry(Path::new("/home/user/whatnext"));
         assert!(entry.starts_with("[Desktop Entry]\n"));
-        assert!(entry.contains("Exec=/home/user/whatNext\n"));
+        assert!(entry.contains("Exec=/home/user/whatnext\n"));
         assert!(entry.contains("X-GNOME-Autostart-enabled=true\n"));
         assert!(entry.contains("StartupWMClass=whatNext\n"));
     }
 
     #[test]
     fn linux_entry_quotes_a_spaced_exec_path() {
-        let entry = linux_autostart_entry(Path::new("/home/user/My Apps/whatNext"));
+        let entry = linux_autostart_entry(Path::new("/home/user/My Apps/whatnext"));
         assert!(
-            entry.contains("Exec=\"/home/user/My Apps/whatNext\"\n"),
+            entry.contains("Exec=\"/home/user/My Apps/whatnext\"\n"),
             "a spaced path is one quoted argument: {entry}"
         );
     }
 
     #[test]
     fn linux_entry_escapes_quote_and_dollar_inside_quotes() {
-        let entry = linux_autostart_entry(Path::new("/home/user/a\"b$c/whatNext"));
+        let entry = linux_autostart_entry(Path::new("/home/user/a\"b$c/whatnext"));
         assert!(
-            entry.contains("Exec=\"/home/user/a\\\"b\\$c/whatNext\"\n"),
+            entry.contains("Exec=\"/home/user/a\\\"b\\$c/whatnext\"\n"),
             "quote and dollar are backslash-escaped inside the quotes: {entry}"
         );
     }
 
     #[test]
     fn linux_entry_doubles_a_literal_percent() {
-        let entry = linux_autostart_entry(Path::new("/home/user/100%/whatNext"));
+        let entry = linux_autostart_entry(Path::new("/home/user/100%/whatnext"));
         assert!(
-            entry.contains("Exec=/home/user/100%%/whatNext\n"),
+            entry.contains("Exec=/home/user/100%%/whatnext\n"),
             "a percent is doubled, never a field code: {entry}"
         );
     }
@@ -306,26 +306,26 @@ mod tests {
     #[test]
     fn macos_plist_carries_label_program_and_run_at_load() {
         let plist = macos_launch_agent_plist(Path::new(
-            "/Applications/whatNext.app/Contents/MacOS/whatNext",
+            "/Applications/WhatNext.app/Contents/MacOS/whatnext",
         ));
         assert!(plist.contains("<string>dev.rifan.whatNext</string>"));
         assert!(
-            plist.contains("<string>/Applications/whatNext.app/Contents/MacOS/whatNext</string>")
+            plist.contains("<string>/Applications/WhatNext.app/Contents/MacOS/whatnext</string>")
         );
         assert!(plist.contains("<key>RunAtLoad</key>\n\t<true/>"));
     }
 
     #[test]
     fn macos_plist_escapes_the_executable_path() {
-        let plist = macos_launch_agent_plist(Path::new("/tmp/a&b/whatNext"));
-        assert!(plist.contains("<string>/tmp/a&amp;b/whatNext</string>"));
+        let plist = macos_launch_agent_plist(Path::new("/tmp/a&b/whatnext"));
+        assert!(plist.contains("<string>/tmp/a&amp;b/whatnext</string>"));
     }
 
     #[test]
     fn windows_run_value_is_the_quoted_path() {
         assert_eq!(
-            windows_run_value(Path::new(r"C:\Users\a b\whatNext\whatNext.exe")),
-            "\"C:\\Users\\a b\\whatNext\\whatNext.exe\""
+            windows_run_value(Path::new(r"C:\Users\a b\WhatNext\whatnext.exe")),
+            "\"C:\\Users\\a b\\WhatNext\\whatnext.exe\""
         );
     }
 
@@ -334,7 +334,7 @@ mod tests {
     /// drift apart, cleanup silently stops working.
     #[test]
     fn installer_removes_the_same_run_value_name() {
-        let iss = include_str!("../../../packaging/windows/whatNext.iss");
+        let iss = include_str!("../../../packaging/windows/whatnext.iss");
         assert!(iss.contains(&format!("ValueName: \"{RUN_VALUE_NAME}\"")));
         assert!(iss.contains("uninsdeletevalue"));
     }
@@ -346,7 +346,7 @@ mod tests {
     /// an unknown identifier, which breaks the installer build.
     #[test]
     fn installer_uses_the_documented_key_delete_function() {
-        let iss = include_str!("../../../packaging/windows/whatNext.iss");
+        let iss = include_str!("../../../packaging/windows/whatnext.iss");
         assert!(iss.contains("RegDeleteKeyIncludingSubkeys(HKCU,"));
         assert!(!iss.contains("RegDeleteKeyIncluding(HKCU,"));
     }
@@ -358,7 +358,7 @@ mod tests {
     /// and keeps `uninsdeletevalue` for uninstall cleanup.
     #[test]
     fn installer_run_entry_is_cleanup_only() {
-        let iss = include_str!("../../../packaging/windows/whatNext.iss");
+        let iss = include_str!("../../../packaging/windows/whatnext.iss");
         let entry = iss
             .lines()
             .find(|line| line.contains("CurrentVersion\\Run") && line.contains("ValueName:"))
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn write_if_changed_and_remove_if_present_round_trip() {
         let dir =
-            std::env::temp_dir().join(format!("whatNext-autostart-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatnext-autostart-test-{}", std::process::id()));
         let path = dir.join("nested/entry.desktop");
         write_if_changed(&path, b"one").expect("first write");
         write_if_changed(&path, b"one").expect("steady write is a no-op success");

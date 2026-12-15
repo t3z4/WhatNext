@@ -1440,7 +1440,7 @@ pub(super) fn elsewhere_report_for_another_call_leaves_the_ringing_one_alone() {
 #[test]
 pub(super) fn call_history_is_reloaded_from_the_archive_by_a_new_session() {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-app-calls-restart-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-app-calls-restart-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("archive.db");
     let _ = std::fs::remove_file(&path);

@@ -2,9 +2,9 @@
 pkgname=whatnext
 pkgver=0.2.0
 pkgrel=1
-pkgdesc="whatNext, a fast native WhatsApp client"
+pkgdesc="WhatNext, a fast native WhatsApp client"
 arch=('x86_64' 'aarch64')
-url="https://github.com/t3z4/whatNext"
+url="https://github.com/t3z4/WhatNext"
 license=('MIT')
 depends=(
   'alsa-lib'
@@ -35,17 +35,17 @@ source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-  cd "whatNext-$pkgver"
+  cd "WhatNext-$pkgver"
   cargo build --release --locked -p app
 }
 
 package() {
-  cd "whatNext-$pkgver"
-  install -Dm755 target/release/whatNext \
-    "$pkgdir/usr/bin/whatNext"
-  install -Dm644 packaging/whatNext.desktop \
+  cd "WhatNext-$pkgver"
+  install -Dm755 target/release/whatnext \
+    "$pkgdir/usr/bin/whatnext"
+  install -Dm644 packaging/whatnext.desktop \
     "$pkgdir/usr/share/applications/whatNext.desktop"
-  install -Dm644 packaging/icons/whatNext-plate-512.png \
+  install -Dm644 packaging/icons/whatnext-plate-512.png \
     "$pkgdir/usr/share/icons/hicolor/512x512/apps/whatNext.png"
   install -Dm644 LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

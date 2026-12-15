@@ -1,6 +1,6 @@
 # MODULES.md: module map, ownership, and boundary rules
 
-This document is the ownership contract for the whatNext codebase.
+This document is the ownership contract for the WhatNext codebase.
 One feature = one module = one owner. A change names its owning
 module; a module's files are the only files its owner edits, plus
 the small shared registries listed below, by appending at the

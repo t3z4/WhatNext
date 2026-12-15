@@ -34,9 +34,9 @@ use serde::{Deserialize, Serialize};
 /// "Report on GitHub" flow.
 ///
 /// This is the project's official public repository
-/// (github.com/t3z4/whatNext). It stays a single constant so a
+/// (github.com/t3z4/WhatNext). It stays a single constant so a
 /// future move or rename touches exactly one place.
-pub const GITHUB_REPO: &str = "t3z4/whatNext";
+pub const GITHUB_REPO: &str = "t3z4/WhatNext";
 
 /// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`),
 /// named by [`crash_issue_url`] for the bug center's crash entry.
@@ -63,7 +63,7 @@ pub struct CrashReport {
     pub backtrace: String,
     /// Name of the thread that panicked, when it had one
     /// (redacted). Thread names are the subsystem labels the
-    /// app spawns workers under (`whatNext-backend`, the UI
+    /// app spawns workers under (`whatnext-backend`, the UI
     /// thread, media workers), so this is the first triage
     /// signal in a report. Absent in reports written before
     /// this field existed; those still parse.
@@ -187,7 +187,7 @@ impl CrashReport {
     #[must_use]
     pub fn full_text(&self) -> String {
         scrub_for_display(&format!(
-            "whatNext {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nSubsystem: {subsystem}\nThread: {thread}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
+            "WhatNext {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nSubsystem: {subsystem}\nThread: {thread}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
             version = self.app_version,
             os = self.os,
             arch = self.arch,
@@ -656,7 +656,7 @@ pub fn mark_seen(dir: &Path, timestamp_unix: i64) -> std::io::Result<()> {
 pub fn crash_issue_url(report: &CrashReport) -> String {
     let title = format!("Crash: {}", report.summary());
     let body = format!(
-        "whatNext crashed. Details from the local crash report below.\n\n\
+        "WhatNext crashed. Details from the local crash report below.\n\n\
          - App version: {version}\n- OS: {os} ({arch})\n- Panic: {msg}\n- Location: {loc}\n\n\
          <details><summary>Backtrace</summary>\n\n```\n{bt}\n```\n\n</details>\n\n\
          Privacy note: this report was generated locally and redacted automatically \

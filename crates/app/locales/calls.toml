@@ -1,4 +1,4 @@
-# whatNext interface strings, English (source locale): calls domain.
+# WhatNext interface strings, English (source locale): calls domain.
 # Call strings: in-call UI and call history.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.

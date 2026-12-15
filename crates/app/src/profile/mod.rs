@@ -110,7 +110,7 @@ pub(crate) struct ProfileIntents {
     /// An AI suggestion chip was clicked: put this text in the
     /// composer draft.
     pub suggestion: Option<String>,
-    /// An audio/video action was clicked: whatNext has no calls
+    /// An audio/video action was clicked: WhatNext has no calls
     /// surface yet, so the shell answers with a notice.
     pub start_call: bool,
     /// A "Media, links and docs" row was clicked: open the

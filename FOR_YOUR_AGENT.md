@@ -1,6 +1,6 @@
 # For your agent
 
-How an AI agent drives and verifies the real whatNext app.
+How an AI agent drives and verifies the real WhatNext app.
 Everything here is opt-in and local: no network listener is
 ever opened. The debug inspector and the dev-agent flags
 (`--state-dump`, `--diagnostic-bundle`, `--dev-protocol`)
@@ -98,7 +98,7 @@ dump is safe to attach to a bug report.
 cargo run -p app -- --diagnostic-bundle
 ```
 
-Exports `<data dir>/debug/whatNext-debug-bundle.zip` on the
+Exports `<data dir>/debug/whatnext-debug-bundle.zip` on the
 first frame with no dialog: redacted debug logs, event
 timeline JSON, `state-summary.json` (the state dump above),
 build info, and the latest crash report if one exists.

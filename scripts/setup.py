@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-command development environment setup and doctor for whatNext.
+"""One-command development environment setup and doctor for WhatNext.
 
 Usage:
     scripts/setup.sh             install missing system packages and
@@ -345,7 +345,7 @@ def install_rust_components():
 def doctor():
     doc = Doctor()
     system = platform.system()
-    print(f"whatNext doctor ({system}, {platform.machine()})")
+    print(f"WhatNext doctor ({system}, {platform.machine()})")
     doc.check_rust()
     if system == "Linux":
         family, label = distro_family()
@@ -370,7 +370,7 @@ def main(argv):
         print("setup: use scripts/setup.ps1 on Windows")
         return 1
     if not doctor_only:
-        print("whatNext setup: installing system dependencies")
+        print("WhatNext setup: installing system dependencies")
         if system == "Linux":
             family, _ = distro_family()
             rc = install_linux(family)

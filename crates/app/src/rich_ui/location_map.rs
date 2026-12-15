@@ -5,7 +5,7 @@
 //! picker dialog is open, because the fetch channel and tile
 //! cache live inside the draft and die with it. Nothing is
 //! fetched for a received location card; that stays the
-//! payload's own snapshot. Requests carry a whatNext
+//! payload's own snapshot. Requests carry a WhatNext
 //! User-Agent, as the OSM tile and Nominatim policies require,
 //! and the map paints the OpenStreetMap attribution. In the
 //! dark scheme the standard tiles are darkened on the client
@@ -30,7 +30,7 @@ const TILE_PX: f64 = 256.0;
 const MAX_LATITUDE: f64 = 85.051_128_78;
 const MIN_ZOOM: u8 = 3;
 const MAX_ZOOM: u8 = 18;
-const USER_AGENT: &str = "whatNext (https://github.com/t3z4/whatNext)";
+const USER_AGENT: &str = "WhatNext (https://github.com/t3z4/WhatNext)";
 /// Response caps for the two fixed-host fetches below. A tile
 /// is a 256 px PNG and a search answer is five short entries,
 /// so both caps sit far above a real answer and far below a

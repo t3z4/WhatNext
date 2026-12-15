@@ -1,6 +1,6 @@
-# Contributing to whatNext
+# Contributing to WhatNext
 
-Thank you for helping build whatNext. This guide explains how to set up
+Thank you for helping build WhatNext. This guide explains how to set up
 the project, run the checks, and open a pull request that is easy to
 review.
 
@@ -32,7 +32,7 @@ and the client crates never draw anything.
 
 | Path | Role |
 |---|---|
-| `crates/app` | The egui application; ships the `whatNext` binary. A thin shell over `core`: screens, live session wiring, demo data. |
+| `crates/app` | The egui application; ships the `whatnext` binary. A thin shell over `core`: screens, live session wiring, demo data. |
 | `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces, plus the vendored chat doodle tiles both shells paint. It never sees app state or the backend. |
 | `crates/gpui` | The GPUI rewrite of the interface, surface by surface behind the same backend and store contracts; parity standing lives in `crates/gpui/PARITY.md`. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
@@ -65,8 +65,8 @@ checklist for one domain.
 One command sets up the environment on each platform:
 
 ```bash
-git clone https://github.com/t3z4/whatNext
-cd whatNext
+git clone https://github.com/t3z4/WhatNext
+cd WhatNext
 scripts/setup.sh                   # Linux and macOS (setup.ps1 on Windows)
 cargo run -p app                   # the real client (live; links or reconnects an account)
 cargo run -p app -- --demo         # offline demo mode with sample data
@@ -139,7 +139,7 @@ cargo run -p app
 ```
 
 Crate names in this repo are short on purpose:
-`core`, `backend`, `store`, `app` (the binary is `whatNext`).
+`core`, `backend`, `store`, `app` (the binary is `whatnext`).
 
 ## 4. The checks
 
@@ -324,7 +324,7 @@ on the branch before merging.
 
 ## 6. Code standards
 
-### The whatNext house style
+### The WhatNext house style
 
 The project writes code in one voice. The rules below are the
 style; the subsections after them are the enforcement details.
@@ -333,12 +333,18 @@ style; the subsections after them are the enforcement details.
   (edition 2021, `max_width = 100`, `use_small_heuristics =
   "Max"`) is the whole formatting contract. Nobody hand-formats.
 - **Naming.** Crates are named by role (`core`, `backend`,
-  `store`, `app`, feature crates by feature). Product-scoped
-  identifiers carry the product prefix in lowercase:
-  `whatNext` for the binary, the app id, file names, and temp
-  directories; `WHATNEXT_` for environment variables;
-  `whatNext_` for cfg flags and font family names. Types are
-  named for the domain thing, never for the layer they sit in.
+  `store`, `app`, feature crates by feature). The product
+  display name is `WhatNext`; the binary, packages, and
+  release files are lowercase `whatnext`; environment
+  variables carry the `WHATNEXT_` prefix. Identifiers that
+  existing installs already carry (the app id, the installed
+  desktop entry basename `whatNext.desktop`, the installed
+  themed icon name `whatNext` the tray also reports, the
+  deep-link scheme, the data directory, keyring services, the
+  `whatNext_perf_bench` cfg, and the icon font family names)
+  keep their `whatNext` spelling for compatibility. Types
+  are named for the domain thing, never for the layer they
+  sit in.
 - **Modules.** One module, one job. A crate's root doc comment
   opens with the crate's one-line job, then the rules a reader
   needs before touching anything. A file that grows a second
@@ -484,6 +490,10 @@ are the long-lived branches. There is no automatic promotion.
   Actions tab with an existing tag as input, for example to
   rebuild a failed release. The version of each release is
   decided at release time by the scope of its changes.
+  Releases also publish legacy `whatNext-*` aliases,
+  byte-identical duplicates of the `whatnext-*` assets in
+  `SHA256SUMS`, so clients at 0.2.0 and older keep updating
+  through the rename.
 - That is the whole flow: branch off `staging`, pull request
   to `staging`, required CI green, review, merge, delete the
   branch; promote `staging` to `main` by pull request; tag
@@ -512,10 +522,10 @@ are the long-lived branches. There is no automatic promotion.
 ## 9. Running the app and test tools
 
 ```sh
-whatNext                 # the real client: link an account (QR or pairing code)
-whatNext --demo          # offline demo mode with sample data
-whatNext --debug         # structured logs (banner and inspector are debug-build only)
-whatNext --theme dark    # color scheme: dark, light, or auto
+whatnext                 # the real client: link an account (QR or pairing code)
+whatnext --demo          # offline demo mode with sample data
+whatnext --debug         # structured logs (banner and inspector are debug-build only)
+whatnext --theme dark    # color scheme: dark, light, or auto
 ```
 
 The retired `--seed <value>` flag is still accepted and ignored,

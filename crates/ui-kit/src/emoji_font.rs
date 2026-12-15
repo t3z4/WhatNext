@@ -133,12 +133,12 @@ pub fn load_system_color_emoji() -> Option<Vec<u8>> {
             Ok(bytes) if parses_as_font(&bytes) => return Some(bytes),
             Ok(_) => {
                 eprintln!(
-                    "whatNext: {} exists but is not a readable font, ignoring it",
+                    "WhatNext: {} exists but is not a readable font, ignoring it",
                     path.display()
                 );
             }
             Err(e) => {
-                eprintln!("whatNext: could not read {}: {e}", path.display());
+                eprintln!("WhatNext: could not read {}: {e}", path.display());
             }
         }
     }
@@ -185,7 +185,7 @@ pub fn poll_lazy_install(ctx: &egui::Context) {
         LazyEmoji::Done => {}
         LazyEmoji::NotStarted => {
             let (tx, rx) = std::sync::mpsc::channel();
-            let spawned = std::thread::Builder::new().name("whatNext-emoji-font".to_owned()).spawn(
+            let spawned = std::thread::Builder::new().name("whatnext-emoji-font".to_owned()).spawn(
                 move || {
                     let _ = tx.send(load_system_color_emoji());
                 },

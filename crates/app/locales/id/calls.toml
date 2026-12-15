@@ -1,4 +1,4 @@
-# whatNext interface strings, Indonesian: calls domain.
+# WhatNext interface strings, Indonesian: calls domain.
 # Partial for now: the Join with a link dialog's strings, so
 # that flow renders fully in Indonesian; the rest of the
 # calls domain still falls back to English at lookup. See

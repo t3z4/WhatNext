@@ -33,7 +33,7 @@ screenshot pair and a real GPU window per surface):
    behaviour; menu containers stamp their role and the corner
    radius slider drags for real.
 5. Surfaces: coded deep modules (status, channels, communities,
-   calls, settings split between WhatsApp native and whatNext
+   calls, settings split between WhatsApp native and WhatNext
    own pages including the Advanced page, custom theme, app
    lock, location picker, media gallery and viewer, search).
    No generic stand-in remains.

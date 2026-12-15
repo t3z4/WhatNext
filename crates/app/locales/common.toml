@@ -1,9 +1,9 @@
-# whatNext interface strings, English (source locale): common domain.
+# WhatNext interface strings, English (source locale): common domain.
 # Shared strings: common actions, dates, notices, presence, encryption notes.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
 
-# whatNext interface strings, English (source locale, complete).
+# WhatNext interface strings, English (source locale, complete).
 #
 # Keys are dotted paths grouped by screen: <screen>.<area>.<item>.
 # Values may contain named placeholders like {name} or {count};
@@ -133,7 +133,7 @@
 "e2ee.phrase" = "end-to-end encrypted"
 "error.chat_address_refused" = "That chat address was not accepted. The message was not sent."
 "error.no_call_waiting" = "There is no call waiting to answer."
-"error.poll_unavailable" = "This poll cannot be voted on from whatNext right now."
+"error.poll_unavailable" = "This poll cannot be voted on from WhatNext right now."
 "error.connection_problem" = "The connection had a problem. Check your internet and try again."
 "error.connection_dropped" = "The connection dropped. Check your internet and try again."
 "error.action_refused" = "WhatsApp refused that action for this account."

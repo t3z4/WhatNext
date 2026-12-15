@@ -387,14 +387,14 @@ pub const EN: &[(&str, &str)] = &[
     ("video.audio_codec_type", "MPEG-4 audio (type {type})"),
     (
         "video.audio_codec_unsupported",
-        "This video uses {codec} audio, which whatNext cannot play yet.",
+        "This video uses {codec} audio, which WhatNext cannot play yet.",
     ),
     ("video.audio_decode_failed", "This video's audio track could not be decoded."),
     ("video.audio_read_failed", "This video's audio track could not be read."),
     ("video.audio_too_long", "This video's audio track is too long to play."),
     (
         "video.codec_unsupported",
-        "This video uses the {name} codec, which whatNext cannot play yet.",
+        "This video uses the {name} codec, which WhatNext cannot play yet.",
     ),
     ("video.decode_failed", "That video could not be decoded."),
     ("video.decoder_start_failed", "The video decoder could not start on this device."),
@@ -461,14 +461,14 @@ pub const ID: &[(&str, &str)] = &[
     ("video.audio_codec_type", "audio MPEG-4 (tipe {type})"),
     (
         "video.audio_codec_unsupported",
-        "Video ini menggunakan audio {codec}, yang belum dapat diputar whatNext.",
+        "Video ini menggunakan audio {codec}, yang belum dapat diputar WhatNext.",
     ),
     ("video.audio_decode_failed", "Trek audio video ini tidak dapat didekode."),
     ("video.audio_read_failed", "Trek audio video ini tidak dapat dibaca."),
     ("video.audio_too_long", "Trek audio video ini terlalu panjang untuk diputar."),
     (
         "video.codec_unsupported",
-        "Video ini menggunakan codec {name}, yang belum dapat diputar whatNext.",
+        "Video ini menggunakan codec {name}, yang belum dapat diputar WhatNext.",
     ),
     ("video.decode_failed", "Video tersebut tidak dapat didekode."),
     ("video.decoder_start_failed", "Dekoder video tidak dapat dimulai di perangkat ini."),

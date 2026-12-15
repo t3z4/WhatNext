@@ -783,7 +783,7 @@ pub(crate) fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
 pub(crate) fn bundle_markdown(issues: &[(BugEntry, String)]) -> String {
     let critical = issues.iter().filter(|(e, _)| e.severity == Severity::Critical).count();
     let mut out = format!(
-        "# whatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
+        "# WhatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
          reports contain no phone numbers, chat identifiers, message contents, or \
          contact names. Please check once more before submitting.\n\n",
         issues.len(),

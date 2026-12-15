@@ -181,7 +181,7 @@ pub struct StateSnapshot {
 pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
     let dump = serde_json::json!({
         "schema": 1,
-        "app": "whatNext",
+        "app": "WhatNext",
         "version": version,
         "screen": snapshot.screen,
         "theme": snapshot.theme,
@@ -557,9 +557,9 @@ fn latest_crash_report(dir: &Path) -> Option<String> {
 }
 
 /// Exports the diagnostic bundle zip under
-/// `<data dir>/debug/whatNext-debug-bundle.zip`, the egui
+/// `<data dir>/debug/whatnext-debug-bundle.zip`, the egui
 /// path, and returns where it landed. Debug logs are the
-/// daily appender files (`whatNext-debug.log.<date>`), the
+/// daily appender files (`whatnext-debug.log.<date>`), the
 /// name the prune rule already corrected to; an extension
 /// check would select none of them. The write lands through
 /// a sibling temp file renamed over the target, owner-only
@@ -579,7 +579,7 @@ pub fn export_bundle(
     if let Ok(read) = std::fs::read_dir(&dir) {
         for entry in read.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("whatNext-debug.log") {
+            if name.starts_with("whatnext-debug.log") {
                 if let Ok(text) = std::fs::read_to_string(entry.path()) {
                     logs.push((name, text));
                 }
@@ -591,13 +591,13 @@ pub fn export_bundle(
     let inputs = core::debug::BundleInputs {
         timeline_json: timeline_json(),
         logs,
-        build_info: format!("whatNext {version}\ndebug mode bundle"),
+        build_info: format!("WhatNext {version}\ndebug mode bundle"),
         crash_report: crash,
         state_summary_json,
     };
     let bytes = core::debug::build_bundle(&inputs).map_err(|error| error.to_string())?;
-    let path = dir.join("whatNext-debug-bundle.zip");
-    let tmp = dir.join("whatNext-debug-bundle.zip.tmp");
+    let path = dir.join("whatnext-debug-bundle.zip");
+    let tmp = dir.join("whatnext-debug-bundle.zip.tmp");
     write_private(&tmp, &bytes).map_err(|error| error.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|error| error.to_string())?;
     Ok(path)
@@ -698,7 +698,7 @@ mod tests {
         let dump: serde_json::Value =
             serde_json::from_str(&state_dump_json(&snapshot(), "0.2.0")).unwrap();
         assert_eq!(dump["schema"], 1);
-        assert_eq!(dump["app"], "whatNext");
+        assert_eq!(dump["app"], "WhatNext");
         assert_eq!(dump["screen"], "chats");
         assert_eq!(dump["chats"], 3);
         assert_eq!(dump["unread_total"], 7);
@@ -918,7 +918,7 @@ mod tests {
         let debug = dir.join("debug");
         std::fs::create_dir_all(&debug).unwrap();
         std::fs::create_dir_all(dir.join("crashes")).unwrap();
-        std::fs::write(debug.join("whatNext-debug.log.2026-12-12"), "daily log line").unwrap();
+        std::fs::write(debug.join("whatnext-debug.log.2026-12-12"), "daily log line").unwrap();
         std::fs::write(debug.join("unrelated.txt"), "not a log").unwrap();
         std::fs::write(
             dir.join("crashes").join("crash-100-1-0.json"),
@@ -929,7 +929,7 @@ mod tests {
         // it must never stand in for the crash itself.
         std::fs::write(dir.join("crashes").join("seen"), "100").unwrap();
         let path = export_bundle(&dir, state_dump_json(&snapshot(), "0.2.0"), "0.2.0").unwrap();
-        assert_eq!(path, debug.join("whatNext-debug-bundle.zip"));
+        assert_eq!(path, debug.join("whatnext-debug-bundle.zip"));
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..2], b"PK", "the bundle is a zip");
         let text = String::from_utf8_lossy(&bytes);
@@ -937,7 +937,7 @@ mod tests {
             "timeline.json",
             "state-summary.json",
             "build-info.txt",
-            "logs/whatNext-debug.log.2026-12-12",
+            "logs/whatnext-debug.log.2026-12-12",
             "crash-report.txt",
         ] {
             assert!(text.contains(member), "{member} stands in the bundle");

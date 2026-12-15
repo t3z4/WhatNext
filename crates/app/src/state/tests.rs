@@ -596,7 +596,7 @@ fn tray_residence_about_switch_persists_a_stamped_choice() {
     // override; hold its lock for the whole test so no
     // parallel fixture can retarget the save mid-flip.
     let _data_dir_guard = backend::acquire_data_dir_lock();
-    let temp_home = std::env::temp_dir().join("whatNext-tray-switch-test-home");
+    let temp_home = std::env::temp_dir().join("whatnext-tray-switch-test-home");
     let _ = std::fs::create_dir_all(&temp_home);
     let settings_path = temp_home.join("settings.json");
     let _ = std::fs::remove_file(&settings_path);

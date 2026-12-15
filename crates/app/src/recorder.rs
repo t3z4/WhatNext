@@ -125,7 +125,7 @@ fn spawn_capture_thread(
 ) -> Result<std::thread::JoinHandle<()>, String> {
     use crate::i18n::t;
     std::thread::Builder::new()
-        .name("whatNext-recorder".into())
+        .name("whatnext-recorder".into())
         .spawn(move || match sample_format {
             cpal::SampleFormat::F32 => {
                 let mut conv = ToTarget::new(rate, channels);
@@ -662,7 +662,7 @@ fn opus_head(channels: u8, rate: u32) -> Vec<u8> {
 fn opus_tags() -> Vec<u8> {
     let mut tags = Vec::new();
     tags.extend_from_slice(b"OpusTags");
-    let vendor = b"whatNext";
+    let vendor = b"WhatNext";
     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
     tags.extend_from_slice(vendor);
     tags.extend_from_slice(&0u32.to_le_bytes()); // comment count
@@ -865,7 +865,7 @@ mod tests {
         assert_eq!(&tags[..8], b"OpusTags");
         let vendor_len = u32::from_le_bytes([tags[8], tags[9], tags[10], tags[11]]);
         assert_eq!(vendor_len, 8);
-        assert_eq!(&tags[12..20], b"whatNext");
+        assert_eq!(&tags[12..20], b"WhatNext");
         let comments = u32::from_le_bytes([tags[20], tags[21], tags[22], tags[23]]);
         assert_eq!(comments, 0);
     }

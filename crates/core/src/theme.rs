@@ -149,7 +149,7 @@ impl ThemeId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Warmth {
     /// Surfaces carry a fixed indigo-slate hue (about 234
-    /// degrees, the whatNext dark family), seed-independent.
+    /// degrees, the WhatNext dark family), seed-independent.
     Cool,
     /// Surfaces are true neutrals (zero saturation).
     Neutral,

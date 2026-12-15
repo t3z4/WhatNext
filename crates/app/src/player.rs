@@ -47,7 +47,7 @@ pub(crate) fn on_codec_stack<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
     std::thread::Builder::new()
-        .name("whatNext-opus".into())
+        .name("whatnext-opus".into())
         .stack_size(CODEC_STACK_BYTES)
         .spawn(work)
         .ok()?
@@ -257,7 +257,7 @@ impl VoicePlayer {
         let thread_state = Arc::clone(&state);
         let thread_stop = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
-            .name("whatNext-voice".into())
+            .name("whatnext-voice".into())
             .spawn(move || match sink {
                 VoiceSink::Null => {
                     let _ = ready_tx.send(Ok(()));

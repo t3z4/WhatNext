@@ -85,7 +85,7 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
         // string: the reference client's panel
         // leads with the product name, in the
         // shared panel-title treatment.
-        crate::widgets::panel_title(ui, t, "whatNext");
+        crate::widgets::panel_title(ui, t, "WhatNext");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // The new-chat action: the shared
             // full green circle, the FAB's fill

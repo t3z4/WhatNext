@@ -5915,7 +5915,7 @@ mod tests {
         let mut archived = entry("3@newsletter", "Rust Archive", Role::Follower);
         archived.archived = true;
         let entries = vec![
-            entry("1@newsletter", "whatNext Updates", Role::Owner),
+            entry("1@newsletter", "WhatNext Updates", Role::Owner),
             entry("2@newsletter", "Rust Weekly", Role::Follower),
             archived,
         ];

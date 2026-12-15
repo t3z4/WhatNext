@@ -658,7 +658,7 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
         save_chat: Arc::new(move |chats| {
             let store = chat_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.upsert_chats(chats) {
-                eprintln!("whatNext-gpui: archive chat write failed: {error}");
+                eprintln!("whatnext-gpui: archive chat write failed: {error}");
             }
         }),
         save_message: Arc::new(move |messages| {
@@ -677,19 +677,19 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 .collect();
             let store = message_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.upsert_messages(&rows) {
-                eprintln!("whatNext-gpui: archive message write failed: {error}");
+                eprintln!("whatnext-gpui: archive message write failed: {error}");
             }
         }),
         save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
             let store = delivery_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.set_message_delivery(chat_jid, message_id, delivery) {
-                eprintln!("whatNext-gpui: archive delivery write failed: {error}");
+                eprintln!("whatnext-gpui: archive delivery write failed: {error}");
             }
         }),
         save_message_flag: Arc::new(move |chat_jid, message_id, bit, on| {
             let store = flag_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.update_message_flag(chat_jid, message_id, bit, on) {
-                eprintln!("whatNext-gpui: archive message flag write failed: {error}");
+                eprintln!("whatnext-gpui: archive message flag write failed: {error}");
             }
         }),
         save_message_body: Arc::new(move |chat_jid, message_id, body, edited| {
@@ -697,21 +697,21 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
             if let Err(error) =
                 store.set_message_body_and_edited(chat_jid, message_id, body, edited)
             {
-                eprintln!("whatNext-gpui: archive message body write failed: {error}");
+                eprintln!("whatnext-gpui: archive message body write failed: {error}");
             }
         }),
         delete_message: Arc::new(move |chat_jid, message_id| {
             let store =
                 message_delete_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.delete_message(chat_jid, message_id) {
-                eprintln!("whatNext-gpui: archive message delete failed: {error}");
+                eprintln!("whatnext-gpui: archive message delete failed: {error}");
             }
         }),
         rekey_message: Arc::new(move |chat_jid, old_id, new_id| {
             let store =
                 message_rekey_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.rekey_message(chat_jid, old_id, new_id) {
-                eprintln!("whatNext-gpui: archive message rekey failed: {error}");
+                eprintln!("whatnext-gpui: archive message rekey failed: {error}");
             }
         }),
         save_message_reactions: Arc::new(move |chat_jid, message_id, reactions, my_reaction| {
@@ -719,13 +719,13 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
             if let Err(error) =
                 store.set_message_reactions(chat_jid, message_id, reactions, my_reaction)
             {
-                eprintln!("whatNext-gpui: archive message reaction write failed: {error}");
+                eprintln!("whatnext-gpui: archive message reaction write failed: {error}");
             }
         }),
         delete_chat: Arc::new(move |chat_jid| {
             let store = delete_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.delete_chat(chat_jid) {
-                eprintln!("whatNext-gpui: archive chat delete failed: {error}");
+                eprintln!("whatnext-gpui: archive chat delete failed: {error}");
             }
         }),
         rename_chat: Arc::new(move |chat_jid, title, authoritative| {
@@ -736,7 +736,7 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 store.rename_chat(chat_jid, title)
             };
             if let Err(error) = renamed {
-                eprintln!("whatNext-gpui: archive chat rename failed: {error}");
+                eprintln!("whatnext-gpui: archive chat rename failed: {error}");
             }
         }),
     }
@@ -29456,7 +29456,7 @@ mod tests {
     #[test]
     fn clearing_persisted_account_state_keeps_local_preferences() {
         let dir =
-            std::env::temp_dir().join(format!("whatNext-gpui-relink-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatnext-gpui-relink-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
@@ -30298,7 +30298,7 @@ mod tests {
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             CHANNEL,
-            "whatNext Updates",
+            "WhatNext Updates",
             LiveChatKind::Channel,
             1_700_000_300,
         )));
@@ -30923,7 +30923,7 @@ mod tests {
             "notify_preview": true,
             "chat_wallpaper": "photo",
             "font_size": 18,
-            "spell_personal": ["whatNext"],
+            "spell_personal": ["WhatNext"],
             "read_receipts": false,
             "link_previews": false,
             "default_ephemeral_secs": 604800,
@@ -30951,7 +30951,7 @@ mod tests {
             assert_eq!(doc["notify_preview"], true);
             assert_eq!(doc["chat_wallpaper"], "photo");
             assert_eq!(doc["font_size"], 18);
-            assert_eq!(doc["spell_personal"], serde_json::json!(["whatNext"]));
+            assert_eq!(doc["spell_personal"], serde_json::json!(["WhatNext"]));
             assert_eq!(doc["read_receipts"], false);
             assert_eq!(doc["link_previews"], false);
             assert_eq!(doc["default_ephemeral_secs"], 604800);
@@ -31068,7 +31068,7 @@ mod tests {
             "notify_preview": true,
             "notify_status": true,
             "font_size": 18,
-            "spell_personal": ["whatNext"],
+            "spell_personal": ["WhatNext"],
             "advanced_render_scale": 125,
             "advanced_media_cap": 2048,
             "advanced_cache_scale": 200,
@@ -31095,7 +31095,7 @@ mod tests {
             assert!(!settings.enter_to_send && !settings.keep_chats_archived);
             assert!(settings.message_preview_in_notifications && settings.notify_status);
             assert_eq!(settings.font_size_points, 18);
-            assert_eq!(settings.spell_personal, ["whatNext"]);
+            assert_eq!(settings.spell_personal, ["WhatNext"]);
             assert_eq!(settings.advanced_render_scale, 125);
             assert_eq!(settings.advanced_media_cap, 2048);
             assert_eq!(settings.advanced_cache_scale, 200);
@@ -31345,7 +31345,7 @@ mod tests {
     fn channel_and_broadcast_kinds_map_whole() {
         let (mut live, _cmd_rx) = manual();
         let mut channel =
-            live_chat(CHANNEL, "whatNext Updates", LiveChatKind::Channel, 1_700_000_300);
+            live_chat(CHANNEL, "WhatNext Updates", LiveChatKind::Channel, 1_700_000_300);
         channel.unread = 3;
         live.apply_wire_event(WireEvent::ChatUpsert(channel));
         let mut broadcast = live_chat(
@@ -35624,7 +35624,7 @@ mod tests {
         let path = dir.join("settings.json");
         std::fs::write(
             &path,
-            r#"{"theme":"Auto","link_previews":false,"default_ephemeral_secs":604800,"chat_doodle":false,"font_size":18,"replace_emoticons":false,"spell_check":false,"spell_personal":["whatNext"],"notify_outgoing_sound":true,"language":"id","advanced_render_scale":125,"advanced_frame_cap":60,"advanced_animations":false,"advanced_debug":true,"advanced_media_cap":2048,"advanced_cache_scale":200,"auto_download_audio":"never","auto_download_videos":"wifi","auto_download_documents":"wifi_and_mobile"}"#,
+            r#"{"theme":"Auto","link_previews":false,"default_ephemeral_secs":604800,"chat_doodle":false,"font_size":18,"replace_emoticons":false,"spell_check":false,"spell_personal":["WhatNext"],"notify_outgoing_sound":true,"language":"id","advanced_render_scale":125,"advanced_frame_cap":60,"advanced_animations":false,"advanced_debug":true,"advanced_media_cap":2048,"advanced_cache_scale":200,"auto_download_audio":"never","auto_download_videos":"wifi","auto_download_documents":"wifi_and_mobile"}"#,
         )
         .unwrap();
         let (live, cmd_rx) = manual();
@@ -35637,7 +35637,7 @@ mod tests {
         assert_eq!(settings.font_size_points, 18);
         assert!(!settings.replace_emoticons);
         assert!(!settings.spell_check);
-        assert_eq!(settings.spell_personal, ["whatNext"]);
+        assert_eq!(settings.spell_personal, ["WhatNext"]);
         assert!(settings.notify_outgoing_sound);
         assert_eq!(settings.language, Some(crate::i18n::Locale::Id));
         assert_eq!(settings.advanced_render_scale, 125);
@@ -36039,12 +36039,12 @@ mod tests {
             name: "Alex".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
             lid: String::new(),
-            about: "Building whatNext".to_owned(),
+            about: "Building WhatNext".to_owned(),
             username: None,
             photo: Some(vec![0xff, 0xd8, 0xff]),
         }));
         let settings = live.settings();
-        assert_eq!(settings.about, "Building whatNext");
+        assert_eq!(settings.about, "Building WhatNext");
         assert_eq!(settings.own_photo.as_deref(), Some(&[0xff, 0xd8, 0xff][..]));
 
         // A photo-only edit sends exactly the photo field.
@@ -36081,7 +36081,7 @@ mod tests {
         let mut changed = live.settings();
         changed.enter_to_send = !changed.enter_to_send;
         changed.profile_name = "Alex T".to_owned();
-        changed.about = "Building whatNext".to_owned();
+        changed.about = "Building WhatNext".to_owned();
         changed.default_ephemeral_secs = 86_400;
         changed.last_seen_privacy = Privacy::Nobody;
         changed.read_receipts = false;
@@ -36234,18 +36234,18 @@ mod tests {
         // carrying its fields, and only then do the
         // standing values move.
         let mut changed = live.settings();
-        changed.about = "Building whatNext".to_owned();
+        changed.about = "Building WhatNext".to_owned();
         live.update_settings(changed).unwrap();
         assert!(matches!(
             cmd_rx.try_recv(),
             Ok(WireCommand::UpdateOwnProfile { about: Some(ref about), .. })
-                if about == "Building whatNext"
+                if about == "Building WhatNext"
         ));
         assert_eq!(live.settings().about, "Hey there");
-        live.apply_wire_event(profile("Alex", "Building whatNext"));
+        live.apply_wire_event(profile("Alex", "Building WhatNext"));
         let events = live.drain_events();
         assert!(events.contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));
-        assert_eq!(live.settings().about, "Building whatNext");
+        assert_eq!(live.settings().about, "Building WhatNext");
 
         // An emoji and duration change alone rides an
         // About save carrying the standing text, and the
@@ -36261,11 +36261,11 @@ mod tests {
                 about_emoji: Some(ref emoji),
                 about_expiry_secs: Some(3_600),
                 ..
-            }) if about == "Building whatNext" && emoji == "\u{1f525}"
+            }) if about == "Building WhatNext" && emoji == "\u{1f525}"
         ));
         assert_eq!(live.settings().about_emoji, "", "no optimistic emoji");
         assert_eq!(live.settings().about_expiry_secs, None);
-        live.apply_wire_event(profile("Alex", "Building whatNext"));
+        live.apply_wire_event(profile("Alex", "Building WhatNext"));
         assert!(live
             .drain_events()
             .contains(&PortEvent::OwnProfileSaveSettled { success: true, message: None }));

@@ -6165,7 +6165,7 @@ fn empty_pane(theme: Theme, _locale: Locale) -> Div {
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.title))
                 .line_height(px(theme.type_scale.leading_title))
-                .child("whatNext"),
+                .child("WhatNext"),
         )
         .child(
             div()

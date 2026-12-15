@@ -933,7 +933,7 @@ name = "settings-advanced"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "advanced"]
-notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (app language, renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+notes = "The Advanced page: WhatNext's own settings, separate from the WhatsApp settings (app language, renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
 
 [[scenario]]
 name = "settings-advanced-light"
@@ -954,7 +954,7 @@ name = "settings-custom-theme"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "custom-theme"]
-notes = "The whatNext Custom Theme page in the native chat-theme layout: theme cards with wallpaper and bubble previews, See all, WhatsApp doodle toggle, Customize rows, conversation preview, radius presets."
+notes = "The WhatNext Custom Theme page in the native chat-theme layout: theme cards with wallpaper and bubble previews, See all, WhatsApp doodle toggle, Customize rows, conversation preview, radius presets."
 
 [[scenario]]
 name = "settings-custom-theme-light"
@@ -1035,7 +1035,7 @@ name = "settings-help-github"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--help-page", "--help-sub", "github"]
-notes = "Settings > Help and feedback on the whatNext project sub-page."
+notes = "Settings > Help and feedback on the WhatNext project sub-page."
 
 [[scenario]]
 name = "settings-help-whatsapp"
@@ -1077,7 +1077,7 @@ name = "privacy"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "privacy"]
-notes = "Settings > Privacy main page. App lock itself lives in Advanced settings (whatNext settings); the Privacy search entry points there."
+notes = "Settings > Privacy main page. App lock itself lives in Advanced settings (WhatNext settings); the Privacy search entry points there."
 
 [[scenario]]
 name = "privacy-last-seen"

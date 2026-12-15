@@ -6,7 +6,7 @@ use super::*;
 
 fn temp_db_path(tag: &str) -> std::path::PathBuf {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-store-test-{tag}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-store-test-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("archive.db")
 }

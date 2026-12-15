@@ -110,7 +110,7 @@ pub(crate) struct SettingsState {
     pub(crate) link_previews_synced: Option<bool>,
     /// Last persisted notification-toggle tuple (persist on change).
     pub(crate) notify_snapshot: Option<(bool, bool, bool, bool, bool, bool, bool)>,
-    // ---- whatNext advanced settings (Settings > Advanced,
+    // ---- WhatNext advanced settings (Settings > Advanced,
     // separate from the WhatsApp settings; persisted in
     // settings.json under advanced_* keys) ----
     /// Rendering backend chosen for the next launch:
@@ -136,7 +136,7 @@ pub(crate) struct SettingsState {
     /// to the data dir; the inspector stays a debug-build
     /// surface).
     pub(crate) advanced_debug: bool,
-    /// App lock (Settings > Advanced, whatNext's own
+    /// App lock (Settings > Advanced, WhatNext's own
     /// settings): when on, the lock screen gates the
     /// whole window at launch and on demand. The code
     /// is the one local lock code (core::lockcode);
@@ -145,7 +145,7 @@ pub(crate) struct SettingsState {
     pub(crate) app_lock_enabled: bool,
     /// Last frame start, for the frame rate cap throttle.
     pub(crate) advanced_last_frame: Option<std::time::Instant>,
-    /// The opt-in Custom Theme choice (whatNext settings,
+    /// The opt-in Custom Theme choice (WhatNext settings,
     /// separate from the WhatsApp settings rows). Default
     /// off: the native tables paint exactly. Persisted in
     /// settings.json under `custom_theme`.

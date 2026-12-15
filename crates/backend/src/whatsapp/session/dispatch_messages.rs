@@ -231,10 +231,10 @@ pub(super) async fn try_handle_messages(
                     }
                 }
                 (None, _) => fail(
-                    "This poll cannot be voted on from whatNext: its \
+                    "This poll cannot be voted on from WhatNext: its \
                                   creation secret is not available. The secret \
                                   travels with the poll when it is created or \
-                                  received, and whatNext keeps it with the archived \
+                                  received, and WhatNext keeps it with the archived \
                                   poll; this poll's secret never reached this \
                                   device, so the poll predates the archive or the \
                                   sender's client did not include it."
@@ -403,10 +403,10 @@ pub(super) async fn try_handle_messages(
                     }
                 },
                 (None, _) => fail(
-                    "This event cannot be answered from whatNext: its \
+                    "This event cannot be answered from WhatNext: its \
                                   creation secret is not available. The secret \
                                   travels with the event when it is created or \
-                                  received, and whatNext keeps it with the archived \
+                                  received, and WhatNext keeps it with the archived \
                                   event; this event's secret never reached this \
                                   device, so the event predates the archive or the \
                                   sender's client did not include it."
@@ -452,10 +452,10 @@ pub(super) async fn try_handle_messages(
                 .cloned();
             match cached {
                 None => fail(
-                    "This event cannot be edited from whatNext: its \
+                    "This event cannot be edited from WhatNext: its \
                                   creation secret is not available. The secret \
                                   travels with the event when it is created or \
-                                  received, and whatNext keeps it with the archived \
+                                  received, and WhatNext keeps it with the archived \
                                   event; this event's secret never reached this \
                                   device, so the event predates the archive or the \
                                   sender's client did not include it."

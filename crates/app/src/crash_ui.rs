@@ -479,7 +479,7 @@ mod tests {
     use crate::state::Args;
     use eframe::egui::Pos2;
 
-    const URL: &str = "https://example.invalid/whatNext-test-link";
+    const URL: &str = "https://example.invalid/whatnext-test-link";
 
     fn demo_app(ctx: &egui::Context) -> App {
         let mut app = App::new(Args::from_env(), ctx);
@@ -530,8 +530,8 @@ mod tests {
 
     #[test]
     fn only_plain_https_urls_reach_the_browser_opener() {
-        assert!(browser_url_allowed("https://github.com/t3z4/whatNext/issues/new"));
-        assert!(!browser_url_allowed("http://github.com/t3z4/whatNext"));
+        assert!(browser_url_allowed("https://github.com/t3z4/WhatNext/issues/new"));
+        assert!(!browser_url_allowed("http://github.com/t3z4/WhatNext"));
         assert!(!browser_url_allowed("file:///etc/passwd"));
         assert!(!browser_url_allowed("whatNext://chat/123"));
         assert!(!browser_url_allowed("https://github.com\\@evil.example/"));

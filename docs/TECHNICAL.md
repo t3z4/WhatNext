@@ -6,7 +6,7 @@ in this repository.
 
 ## Architecture
 
-whatNext is a native Rust desktop client. The interface is
+WhatNext is a native Rust desktop client. The interface is
 drawn with egui; the WhatsApp protocol is handled by the
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust)
 library, pinned to a reviewed revision. Data flows one way
@@ -40,11 +40,11 @@ crate and the test command that covers each one.
 
 | Platform | Package |
 | --- | --- |
-| Windows (x86_64) | `whatNext-Setup.exe` installer |
-| macOS (Apple silicon) | `whatNext-macos-arm64.dmg` and bare binary `whatNext-macos-arm64` |
+| Windows (x86_64) | `whatnext-Setup.exe` installer |
+| macOS (Apple silicon) | `whatnext-macos-arm64.dmg` and bare binary `whatnext-macos-arm64` |
 | Debian / Ubuntu (x86_64) | `whatnext_<version>_amd64.deb` (lowercase package name: `whatnext`) |
-| Fedora / RPM distributions (x86_64) | `whatNext-linux-x86_64.rpm`, or the one-line install script |
-| Any Linux (x86_64) | `whatNext-linux-x86_64.AppImage` and bare binary `whatNext-linux-x86_64` |
+| Fedora / RPM distributions (x86_64) | `whatnext-linux-x86_64.rpm`, or the one-line install script |
+| Any Linux (x86_64) | `whatnext-linux-x86_64.AppImage` and bare binary `whatnext-linux-x86_64` |
 | Arch Linux | `PKGBUILD` in `packaging/arch/` (not a release asset yet) |
 
 Install steps per platform are in
@@ -56,7 +56,7 @@ listed with checksums and a signature in `SHA256SUMS` and
 
 WhatsApp settings (profile, privacy, chats, notifications,
 business information) live in Settings and follow the
-WhatsApp layout. Settings for whatNext itself (renderer,
+WhatsApp layout. Settings for WhatNext itself (renderer,
 render scale, frame rate cap, animations, media quality,
 cache size, debug logging, and an optional app lock code
 that gates the window at launch, a casual-access gate on
@@ -119,7 +119,7 @@ cargo test --workspace        # full test suite
 
 ## Credits
 
-whatNext is inspired by
+WhatNext is inspired by
 [ZapZap](https://github.com/rafatosta/zapzap), the WhatsApp
 desktop client for Linux, and is powered by
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust).
@@ -128,4 +128,4 @@ credit list is in [CREDITS.md](../CREDITS.md).
 
 ## Disclaimer
 
-whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. "WhatsApp" is a trademark of its respective owner.
+WhatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. "WhatsApp" is a trademark of its respective owner.

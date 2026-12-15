@@ -2,7 +2,7 @@
 name = "passkey"
 version.workspace = true
 publish = false
-description = "whatNext passkey link ceremony: WebAuthn request parsing, authenticator engine and assertion assembly shared by both shells."
+description = "WhatNext passkey link ceremony: WebAuthn request parsing, authenticator engine and assertion assembly shared by both shells."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

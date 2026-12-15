@@ -362,8 +362,8 @@ else:
         tok = tok.strip('"')
         if tok.startswith("dict-licenses/"):
             listed.append(tok)
-        elif tok == "install.sh" or tok.startswith("whatNext") or \
-                tok.startswith("whatnext_"):
+        elif tok == "install.sh" or tok.startswith("whatnext") or \
+                tok.startswith("whatNext"):
             listed.append(re.sub(r"\$\{TAG#v\}", "@VERSION@", tok))
     if listed != assets:
         fail("build.yml: SHA256SUMS order differs from "
