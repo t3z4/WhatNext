@@ -5208,6 +5208,16 @@ impl LiveBackend {
                     self.settle_community(CommunityActionKind::JoinByLink, None, true, None);
                 }
             }
+            // A stray rename behind the `LoggedOut`
+            // names the ended account: applying it
+            // would refill the name directory the
+            // reset cleared and write its title into
+            // the archive the next session seeds
+            // from, so it drops whole, the sender
+            // name rule below. A rename landing
+            // before `Connected` on a fresh link
+            // still stands: only the latch holds it.
+            WireEvent::ChatRenamed { .. } if self.logged_out => {}
             WireEvent::ChatRenamed { chat_jid, title, authoritative } => {
                 // The wire contract's rename discipline,
                 // the egui rule: a heal applies only
@@ -8291,6 +8301,17 @@ impl LiveBackend {
                     });
                 }
             }
+            // A stray sender name behind the
+            // `LoggedOut` names the ended account:
+            // learning it would refill the name
+            // directory the reset cleared, to answer
+            // for mentions and seed spelling under
+            // the next account, so it drops whole,
+            // the own profile read-back rule above.
+            // A name landing before `Connected` on a
+            // fresh link still stands: only the
+            // latch holds it.
+            WireEvent::SenderNamed { .. } if self.logged_out => {}
             WireEvent::SenderNamed { sender_jid, name } => {
                 self.learn_name(&sender_jid, &name);
             }
