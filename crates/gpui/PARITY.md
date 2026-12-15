@@ -27146,3 +27146,11 @@ size stood non-finite beside the
 guarded catalog; it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 24 settings adaptive mark lane
+
+Settings gap: a stray mark size stood
+non-finite beside the guarded rows;
+it now rests finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
