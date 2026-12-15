@@ -1272,7 +1272,7 @@ pub fn segment_fill(segment: usize, index: usize, shown_frac: f32) -> f32 {
 /// instead of painting unbounded geometry.
 fn sheet_height(height: f32, share: f32) -> f32 {
     if height.is_finite() && share.is_finite() {
-        (height * share).clamp(0.0, f32::MAX)
+        (height * share).clamp(0.0, 16_384.0)
     } else {
         0.0
     }
