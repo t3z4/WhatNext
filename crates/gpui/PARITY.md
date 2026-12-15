@@ -27658,3 +27658,9 @@ clippy, check or capture ran.
 Huge finite or stray community group position measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 30 day search bounds lane
+
+Huge finite or stray day search bounds measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

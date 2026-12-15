@@ -16406,8 +16406,8 @@ impl BackendPort for LiveBackend {
         // shell labels the narrower scope.
         let day = day.unwrap_or_default();
         if let Some(day_search) = &self.day_search {
-            let start = unix_from_wall_minutes(day * 24 * 60);
-            let end = unix_from_wall_minutes((day + 1) * 24 * 60);
+            let start = unix_from_wall_minutes(day.saturating_mul(24 * 60));
+            let end = unix_from_wall_minutes(day.saturating_add(1).saturating_mul(24 * 60));
             return match self.archive_read(day_search(start, end, SEARCH_LIMIT)) {
                 Some(hits) => self.archive_hits(hits),
                 None => Vec::new(),
