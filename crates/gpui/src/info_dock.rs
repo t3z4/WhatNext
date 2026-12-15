@@ -4504,7 +4504,7 @@ fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
     let cell = SIDE / modules as f32;
     let ink = crate::theme::Color::opaque(0x19_3234);
     let mut rows = div().flex().flex_col().size(px(SIDE)).pt(px(cell * 4.0));
-    for row in 0..matrix.width {
+    for row in 0..matrix.width.min(256) {
         let mut line = div().flex().h(px(cell)).w(px(SIDE)).pl(px(cell * 4.0));
         let mut cursor = 0usize;
         for (start, length) in matrix.row_runs(row) {

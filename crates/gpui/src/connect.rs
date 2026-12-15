@@ -2002,7 +2002,7 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
     let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let cell = side / matrix.width.max(1) as f32;
     let mut rows = div().flex().flex_col().size(px(side));
-    for row in 0..matrix.width {
+    for row in 0..matrix.width.min(256) {
         let mut line = div().flex().h(px(cell)).w(px(side));
         let mut cursor = 0usize;
         for (start, length) in matrix.row_runs(row) {

@@ -26913,3 +26913,12 @@ beside the guarded tile edge;
 it now rests finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 22 final repair lane
+
+The final review found both QR
+painters still looping over a huge
+matrix width beside the saturated
+cursors; the rows rest capped now.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
