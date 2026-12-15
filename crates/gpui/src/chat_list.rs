@@ -7,8 +7,11 @@
 //! the green 40 pt new-chat disc at the right edge, 40 pt
 //! search pill, one 28 pt
 //! filter-chip row (All, Unread, Favorites, Groups, counted
-//! labels) scrolling sideways in a narrow panel with the
-//! lists chevron fixed at its right end, the 44 pt Archived
+//! labels) scrolling sideways in a narrow panel, the lists
+//! chevron fixed at its right end at the native panel width
+//! and riding the strip's own end below it, the mobile
+//! construction, so no chip rests cut at the panel edge,
+//! the 44 pt Archived
 //! entry row on the plain list only, then the rows. Filter
 //! `Archived` is a destination, not a chip:
 //! the header swaps to the filtered back row (28 pt back disc,
@@ -106,6 +109,20 @@ pub const ENTRY_ROW_H: f32 = 44.0;
 const ENTRY_LABEL_COUNT_GAP: f32 = 8.0;
 /// Filter chip height (ui-kit `CHIP_HEIGHT`).
 pub const CHIP_H: f32 = 28.0;
+/// Filter chip side padding inside its ring (ui-kit
+/// `CHIP_PAD_X`): the painted chip measures its label
+/// plus twice this, the ring standing inside the seat,
+/// so the padding the layout adds beside the 1 pt ring
+/// is this less the ring.
+const CHIP_PAD_X: f32 = 12.0;
+/// Lists chevron disc diameter: the egui dropdown
+/// button's 28 pt disc at the chip row's right end.
+const CHEVRON_DISC: f32 = 28.0;
+/// The native list panel width the shell paints at
+/// full measure; below it the panel is the portrait
+/// phone or a yielded window and the chip row takes
+/// the mobile construction.
+const NATIVE_PANEL_W: f32 = 440.0;
 /// Unread badge height and minimum width (ui-kit `BADGE_HEIGHT`).
 pub const BADGE_H: f32 = 20.0;
 /// Muted bell glyph size: the egui row draws `BellOff` at
@@ -222,14 +239,23 @@ pub fn chip_focus_stop(filter: ChatFilter) -> Option<&'static str> {
 }
 
 /// The strip index one focused stop stands at, in painted
-/// chip order with the standing label chip last, so the
-/// reveal scrolls to the child the ring paints on. `None`
-/// for every stop outside the strip, a label stop whose
-/// chip no longer stands included.
-fn chip_focus_index(focused_stop: Option<&str>, label_chip: bool) -> Option<usize> {
+/// chip order with the standing label chip behind the
+/// four and, on a narrow panel, the lists chevron last,
+/// so the reveal scrolls to the child the ring paints
+/// on. `None` for every stop outside the strip, a label
+/// stop whose chip no longer stands and the chevron at
+/// its fixed desktop seat included.
+fn chip_focus_index(
+    focused_stop: Option<&str>,
+    label_count: usize,
+    chevron_in_strip: bool,
+) -> Option<usize> {
     let stop = focused_stop?;
-    if label_chip && stop == FOCUS_LABEL_CHIP {
+    if label_count > CHIPS.len() && stop == FOCUS_LABEL_CHIP {
         return Some(CHIPS.len());
+    }
+    if chevron_in_strip && stop == FOCUS_FILTER_CHEVRON {
+        return Some(label_count);
     }
     CHIPS.iter().position(|&(filter, _)| chip_focus_stop(filter) == Some(stop))
 }
@@ -428,7 +454,23 @@ impl ChatListState {
         strip_width: f32,
         labels: &[String],
     ) -> Option<usize> {
-        let Some(index) = chip_focus_index(focused_stop, labels.len() > CHIPS.len()) else {
+        self.reveal_focused_strip_item(focused_stop, strip_width, labels, false)
+    }
+
+    /// [`Self::reveal_focused_chip`] for the painted
+    /// strip whole: on a narrow panel the lists chevron
+    /// rides the strip's end behind the chips, so its
+    /// landing reveals like a chip's; at the native
+    /// width it stands fixed outside the strip and
+    /// queues nothing.
+    pub fn reveal_focused_strip_item(
+        &self,
+        focused_stop: Option<&str>,
+        strip_width: f32,
+        labels: &[String],
+        chevron_in_strip: bool,
+    ) -> Option<usize> {
+        let Some(index) = chip_focus_index(focused_stop, labels.len(), chevron_in_strip) else {
             *self.chip_revealed.borrow_mut() = None;
             return None;
         };
@@ -1028,12 +1070,26 @@ fn filter_chips<T: 'static>(
     if let Some(label) = &label {
         strip_labels.push(label.name.clone());
     }
-    // The strip viewport beside the fixed chevron: the
-    // panel measure less its side pads and right
-    // border, the row gap and the chevron disc.
-    let strip_width =
-        theme.layout.chat_list - 2.0 * theme.spacing.s4 - 1.0 - theme.spacing.s2 - 28.0;
-    state.reveal_focused_chip(focused_stop, strip_width, &strip_labels);
+    // Below the native panel width the lists chevron
+    // leaves its fixed seat and rides the strip's own
+    // end, the mobile construction: beside a fixed
+    // chevron the 405 pt portrait strip holds 337 pt,
+    // under the counted chips' full measure, so the
+    // Groups chip rested cut at the chevron. In the
+    // strip the viewport is the panel's whole inner
+    // width and the four chips stand whole, the
+    // chevron scrolling in behind them; at the native
+    // width the chips fit beside the fixed chevron
+    // exactly as the settled shell paints them.
+    let chevron_in_strip = theme.layout.chat_list < NATIVE_PANEL_W;
+    // The strip viewport: the panel measure less its
+    // side pads and right border, and beside the fixed
+    // chevron the row gap and the chevron disc too.
+    let mut strip_width = theme.layout.chat_list - 2.0 * theme.spacing.s4 - 1.0;
+    if !chevron_in_strip {
+        strip_width -= theme.spacing.s2 + CHEVRON_DISC;
+    }
+    state.reveal_focused_strip_item(focused_stop, strip_width, &strip_labels, chevron_in_strip);
     let colors = theme.colors;
     // The unselected chip's inset ring: the panel mixed toward
     // the ink, 10 percent in dark and 20 in light (ui-kit chip).
@@ -1062,7 +1118,7 @@ fn filter_chips<T: 'static>(
                         .id(stop)
                         .h(px(CHIP_H))
                         .flex_none()
-                        .px(px(theme.spacing.s3))
+                        .px(px(CHIP_PAD_X - 1.0))
                         .rounded_full()
                         .flex()
                         .items_center()
@@ -1100,7 +1156,7 @@ fn filter_chips<T: 'static>(
                         .id(FOCUS_LABEL_CHIP)
                         .h(px(CHIP_H))
                         .flex_none()
-                        .px(px(theme.spacing.s3))
+                        .px(px(CHIP_PAD_X - 1.0))
                         .rounded_full()
                         .flex()
                         .items_center()
@@ -1128,16 +1184,17 @@ fn filter_chips<T: 'static>(
                 })),
         );
     }
-    // The chevron stands at the row's fixed right end,
-    // outside the chip strip, so it is always on screen
-    // and pressable: the egui dropdown button whole
-    // (28 pt disc on the alt panel, chevron down).
+    // The chevron is the egui dropdown button whole
+    // (28 pt disc on the alt panel, chevron down): at
+    // the native width it stands at the row's fixed
+    // right end outside the strip, always on screen;
+    // below it, it closes the strip itself.
     let chevron = a11y::button(i18n::t("lists.filter_by_list", locale).to_owned())
         .with_accessibility_id(FOCUS_FILTER_CHEVRON)
         .apply(
             div()
                 .id(FOCUS_FILTER_CHEVRON)
-                .size(px(28.0))
+                .size(px(CHEVRON_DISC))
                 .flex_none()
                 .rounded_full()
                 .when(focused_stop == Some(FOCUS_FILTER_CHEVRON), |disc| {
@@ -1158,6 +1215,12 @@ fn filter_chips<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::OpenLabelFilter, cx);
         }));
+    // The chevron's seat for this panel width, decided
+    // above with the strip measure it shapes.
+    let mut fixed_chevron = Some(chevron);
+    if chevron_in_strip {
+        chips.push(fixed_chevron.take().expect("the chevron stands"));
+    }
     div()
         // The chip row keeps its whole height when the
         // panel foot is the portrait bottom bar: the row
@@ -1169,16 +1232,15 @@ fn filter_chips<T: 'static>(
         .gap(px(theme.spacing.s2))
         .child(
             // One row that scrolls sideways when the panel
-            // is too narrow for the counted chips, the egui
-            // strip whole: the row never wraps and no chip
-            // is clipped away unreachable, a chip resting
-            // half-visible at the strip edge is the scroll
-            // affordance, and the chevron below stands
-            // outside the strip so it never scrolls away.
-            // At the 405 pt portrait width the strip holds
-            // 337 pt beside the chevron, under the counted
-            // chips' full measure, so clipping here hid
-            // the Groups chip behind the chevron.
+            // is too narrow for the counted chips and the
+            // standing label chip behind them: the row
+            // never wraps and no chip is clipped away
+            // unreachable. At the native width the chevron
+            // stands outside the strip so it never scrolls
+            // away; below it the chevron closes the strip,
+            // so the four counted chips stand whole at
+            // the 405 pt portrait width instead of the
+            // Groups chip resting cut beside a fixed disc.
             div()
                 .id("chat-list-filter-chips")
                 .flex_1()
@@ -1190,7 +1252,7 @@ fn filter_chips<T: 'static>(
                 .track_scroll(state.chip_scroll.handle())
                 .children(chips),
         )
-        .child(chevron)
+        .children(fixed_chevron)
 }
 
 /// The Archived entry stands only on the plain, unnarrowed list
@@ -3966,12 +4028,15 @@ mod tests {
     }
 
     #[test]
-    fn filter_chip_strip_scrolls_with_the_chevron_fixed() {
-        // The egui strip whole: one row scrolling sideways
-        // when the counted chips outgrow a narrow panel,
-        // never a clipped strip stranding the Groups chip
-        // behind the chevron, and the chevron itself stands
-        // outside the strip at the row's fixed right end.
+    fn filter_chip_strip_scrolls_with_the_chevron_seated_by_width() {
+        // One row scrolling sideways when the counted
+        // chips outgrow the panel, never a clipped strip
+        // stranding the Groups chip: at the native width
+        // the chevron stands outside the strip at the
+        // row's fixed right end, and below it the chevron
+        // closes the strip itself, the mobile seat, so
+        // the four chips stand whole at portrait width
+        // instead of resting cut beside a fixed disc.
         let source = include_str!(concat!("chat_list", ".rs"));
         let strip = source
             .split("fn filter_chips<")
@@ -3981,9 +4046,59 @@ mod tests {
         assert!(strip.contains(".id(\"chat-list-filter-chips\")"), "scroll seat named");
         assert!(strip.contains(".overflow_x_scroll()"), "the strip scrolls sideways");
         assert!(!strip.contains(".overflow_hidden()"), "no clipped strip");
+        assert!(
+            strip.contains("theme.layout.chat_list < NATIVE_PANEL_W"),
+            "the chevron seat follows the panel width"
+        );
+        assert!(
+            strip.contains("chips.push(fixed_chevron.take()"),
+            "below the native width the chevron closes the strip"
+        );
         let scroll_at = strip.find(".overflow_x_scroll()").expect("scroll stands");
-        let chevron_at = strip.rfind(".child(chevron)").expect("chevron stands");
-        assert!(scroll_at < chevron_at, "the chevron rides outside the strip");
+        let chevron_at =
+            strip.rfind(".children(fixed_chevron)").expect("the fixed chevron seat stands");
+        assert!(scroll_at < chevron_at, "at the native width the chevron rides outside");
+        // The chip measures its label plus twice the
+        // native side padding with the ring inside that
+        // seat: padding beside the ring is the seat less
+        // the ring, on the counted chips and the label
+        // chip alike, or every chip stands 2 pt wide and
+        // the row outgrows the portrait strip.
+        assert_eq!(CHIP_PAD_X, 12.0, "the native chip side seat");
+        assert_eq!(
+            strip.matches(".px(px(CHIP_PAD_X - 1.0))").count(),
+            2,
+            "both chip forms keep the ring inside the seat"
+        );
+        // The chevron landing reveals only while it
+        // rides the strip; at its fixed seat it queues
+        // nothing, and behind a standing label chip it
+        // stands one index further out.
+        let state = ChatListState::new();
+        let labels: Vec<String> =
+            ["All", "Unread 9", "Favorites", "Groups 2"].map(str::to_owned).into();
+        assert_eq!(
+            state.reveal_focused_strip_item(Some(FOCUS_FILTER_CHEVRON), 372.0, &labels, false),
+            None,
+            "fixed chevron queues no strip scroll"
+        );
+        assert_eq!(
+            state.reveal_focused_strip_item(Some(FOCUS_FILTER_CHEVRON), 372.0, &labels, true),
+            Some(4),
+            "the in-strip chevron reveals behind the chips"
+        );
+        assert_eq!(
+            state.reveal_focused_strip_item(Some(FOCUS_FILTER_CHEVRON), 372.0, &labels, true),
+            None,
+            "same landing"
+        );
+        let mut labelled = labels.clone();
+        labelled.push("Work".to_owned());
+        assert_eq!(
+            state.reveal_focused_strip_item(Some(FOCUS_FILTER_CHEVRON), 372.0, &labelled, true),
+            Some(5),
+            "the label chip pushes the chevron one seat out"
+        );
     }
 
     #[test]
