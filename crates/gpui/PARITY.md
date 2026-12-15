@@ -24688,3 +24688,25 @@ live wire behind each permission write, and Windows
 and macOS all stand unproven. The parity map
 communities item stands unchecked; this lane claims
 no 1:1 surface.
+
+## Search filters lane
+
+Audit over base `dbce9c8e`. The counted filter chips
+(All, Unread, Favorites, Groups) counted chat hits
+alone, while the same chip narrows the message results
+below them: a chat the query matched by message only
+never raised its chip's count, and a chip could stand
+bare over message results it owned. Chip counts now
+count distinct chats across both result sections, a
+chat matched both ways once, in the chat list's count
+form. The contact message kind also fell through the
+kind label table to no label at all while every other
+kind named itself; it now reads Contact in both
+locales through the local strings, no new catalog key,
+so the i18n pins stand. Still UNVERIFIED: this lane ran
+no build, test, clippy, check or capture by
+instruction, so the new test, the chips against a same
+framing native capture in light and dark, a real GPU
+window, and Windows and macOS all stand unproven. The
+parity map search items stand unchecked; this lane
+claims no 1:1 surface.

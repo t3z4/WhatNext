@@ -382,6 +382,7 @@ impl HitKind {
             HitKind::Poll => Some(strings.kind_poll),
             HitKind::Sticker => Some(strings.kind_sticker),
             HitKind::Event => Some(strings.kind_event),
+            HitKind::Contact => Some(strings.kind_contact),
             _ => None,
         }
     }
@@ -716,6 +717,8 @@ pub struct Strings {
     pub kind_sticker: &'static str,
     /// `starred.kind_event`.
     pub kind_event: &'static str,
+    /// No catalog key yet: the contact kind label.
+    pub kind_contact: &'static str,
     /// No catalog key yet: the link kind label.
     pub kind_link: &'static str,
     /// No catalog key yet: the location kind label.
@@ -791,6 +794,7 @@ impl Strings {
             kind_poll: i18n::t("starred.kind_poll", locale),
             kind_sticker: i18n::t("starred.kind_sticker", locale),
             kind_event: i18n::t("starred.kind_event", locale),
+            kind_contact: pick(locale, "Contact", "Kontak"),
             kind_link: pick(locale, "Link", "Tautan"),
             kind_location: pick(locale, "Location", "Lokasi"),
             kind_all: pick(locale, "All", "Semua"),
@@ -2608,6 +2612,28 @@ fn message_row<T: 'static>(
 /// the count stands, in the egui `format_count` form the
 /// chat list chips paint, exact below a thousand and
 /// floored above.
+/// How many distinct chats stand under one filter chip
+/// across both result sections. The chip narrows chat
+/// hits and message hits alike, so counting chat hits
+/// alone left a chip bare while its message results
+/// stood below, and undercounted every chat the query
+/// matched by message only. A chat matched both ways
+/// counts once, the way the native chip counts chats.
+fn filter_chip_count(props: &SearchProps, filter: SearchFilter) -> usize {
+    let mut chats: Vec<ChatId> = Vec::new();
+    for hit in props.chat_hits.iter().filter(|hit| filter.matches(hit)) {
+        if !chats.contains(&hit.chat_id) {
+            chats.push(hit.chat_id);
+        }
+    }
+    for hit in props.message_hits.iter().filter(|hit| filter.matches_message(hit)) {
+        if !chats.contains(&hit.chat_id) {
+            chats.push(hit.chat_id);
+        }
+    }
+    chats.len()
+}
+
 fn filter_chip_label(filter: SearchFilter, count: usize, locale: Locale) -> String {
     let name = i18n::t(filter.label_key(), locale);
     if filter != SearchFilter::All && count > 0 {
@@ -2634,7 +2660,7 @@ fn global_chips<T: 'static>(
         .iter()
         .enumerate()
         .map(|(index, filter)| {
-            let count = props.chat_hits.iter().filter(|hit| filter.matches(hit)).count();
+            let count = filter_chip_count(props, *filter);
             let label = filter_chip_label(*filter, count, locale);
             chip(
                 theme,
@@ -4686,6 +4712,39 @@ mod tests {
         assert_eq!(filter_chip_label(SearchFilter::Unread, 2_075, Locale::En), "Unread 2K+");
         assert_eq!(filter_chip_label(SearchFilter::Unread, 0, Locale::En), "Unread");
         assert_eq!(filter_chip_label(SearchFilter::All, 2_075, Locale::En), "All");
+    }
+
+    #[test]
+    fn filter_chip_count_spans_both_result_sections_once_per_chat() {
+        // One unread chat matched by name and by message,
+        // one unread chat matched by message only, and a
+        // read favorite matched by name: the Unread chip
+        // counts both unread chats once each, the
+        // Favorites chip the one favorite.
+        let mut unread = chat_hit(1, "Emma");
+        unread.unread_count = 2;
+        let mut favorite = chat_hit(3, "Liam");
+        favorite.favorite = true;
+        let mut own = message_hit(1, "the slice");
+        own.chat_unread_count = 2;
+        let mut other = MessageHit::new(ChatId(2), MessageId(2), "Studio", "the slice");
+        other.chat_unread_count = 1;
+        let props = SearchProps {
+            chat_hits: vec![unread, favorite],
+            message_hits: vec![own, other],
+            ..SearchProps::default()
+        };
+        assert_eq!(filter_chip_count(&props, SearchFilter::Unread), 2);
+        assert_eq!(filter_chip_count(&props, SearchFilter::Favorites), 1);
+        assert_eq!(filter_chip_count(&props, SearchFilter::Groups), 0);
+        // Every kind but plain text names itself in both
+        // locales; the contact kind used to fall through
+        // to no label at all.
+        for locale in [Locale::En, Locale::Id] {
+            let strings = Strings::for_locale(locale);
+            assert!(HitKind::Contact.label(locale, &strings).is_some());
+            assert!(HitKind::Text.label(locale, &strings).is_none());
+        }
     }
 
     #[test]
