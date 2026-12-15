@@ -26567,3 +26567,12 @@ repaired search conversion; it now
 saturates at the range edge.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 shots canvas lane
+
+Capture gap: an extreme canvas edge
+pair overflowed the pixel count beside
+the guarded frame sizes; it now rests
+empty instead of wrapping.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
