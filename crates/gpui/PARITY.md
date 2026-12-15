@@ -26445,3 +26445,12 @@ the guarded percentile; the mean
 now scales before summing.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 19 scroll metrics lane
+
+Harness gap: a stray distance or a
+near-zero elapsed read infinite
+scroll rates beside the guarded
+frame stats; rates now rest finite.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
