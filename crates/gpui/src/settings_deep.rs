@@ -6878,6 +6878,11 @@ fn notification_category_body<T: 'static>(
 fn storage_bar_widths(shares: [f32; 3], bar_width: f32, gap: f32) -> [f32; 3] {
     let clean = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
     let shares = shares.map(clean);
+    // Huge finite shares normalize by their peak first,
+    // so their sum cannot overflow to infinity and
+    // scale every segment away.
+    let peak = shares.iter().copied().fold(0.0_f32, f32::max);
+    let shares = if peak > 1.0 { shares.map(|share| share / peak) } else { shares };
     let standing = shares.iter().filter(|share| **share > 0.0).count();
     if standing == 0 {
         return [0.0; 3];
@@ -11031,5 +11036,6 @@ mod batch12_storage_bar_tests {
         assert_eq!(widths, [0.0, 48.0, 0.0]);
         assert_eq!(storage_bar_widths([0.5, 0.5, 0.0], f32::NAN, 4.0), [0.0; 3]);
         assert_eq!(storage_bar_widths([2.0, 2.0, 0.0], 104.0, 4.0), [50.0, 50.0, 0.0]);
+        assert_eq!(storage_bar_widths([1e38, 1e38, 0.0], 104.0, 4.0), [50.0, 50.0, 0.0]);
     }
 }

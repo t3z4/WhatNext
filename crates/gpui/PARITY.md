@@ -25619,3 +25619,11 @@ turns inside the four orientations instead of
 overflowing the counter.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 13 storage share overflow lane
+
+Settings gap: huge finite storage shares now
+normalize by their peak instead of summing to
+infinity and scaling every segment away.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
