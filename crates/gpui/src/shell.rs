@@ -978,7 +978,15 @@ fn exif_orientation(tiff: &[u8]) -> Option<u16> {
     let ifd = usize::try_from(u32_at(4)?).ok()?;
     let entries = usize::from(u16_at(ifd)?);
     for index in 0..entries {
-        let entry = ifd + 2 + index * 12;
+        // Checked entry offset: a stray directory
+        // offset must refuse, never wrap onto an
+        // unrelated tag.
+        let Some(entry) = ifd
+            .checked_add(2)
+            .and_then(|base| index.checked_mul(12).and_then(|step| base.checked_add(step)))
+        else {
+            return None;
+        };
         if u16_at(entry)? == 0x0112 && u16_at(entry + 2)? == 3 {
             // SHORT value stands in the first two bytes
             // of the four-byte value field, in file order.
