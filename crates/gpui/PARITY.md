@@ -25752,3 +25752,11 @@ cache tick now saturates instead of
 overflowing at its ceiling.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran by instruction.
+
+## Batch 14 calls count lane
+
+Calls gap: a grouped history row count
+now saturates instead of overflowing at
+its ceiling.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran by instruction.
