@@ -26604,3 +26604,12 @@ beside the capped stage; it now caps
 finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 20 media grid lane
+
+Media gap: a huge finite panel width
+painted an infinite grid cell beside
+the guarded non-finite floor; the cell
+now caps at a finite measure.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

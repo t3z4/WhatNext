@@ -114,7 +114,7 @@ pub fn grid_cell(content_width: f32, columns: usize) -> f32 {
         return 48.0;
     }
     let columns = columns.max(1) as f32;
-    ((content_width - GRID_GAP * (columns - 1.0)) / columns).max(48.0)
+    ((content_width - GRID_GAP * (columns - 1.0)) / columns).clamp(48.0, 16_384.0)
 }
 
 /// Columns and cell edge for a gallery panel: the grid
@@ -9477,6 +9477,7 @@ mod batch11_grid_tests {
         assert_eq!(grid_cell(f32::INFINITY, 3), 48.0);
         assert_eq!(grid_cell(f32::NAN, 3), 48.0);
         assert!(grid_cell(400.0, 3) > 48.0);
+        assert!(grid_cell(f32::MAX, 3).is_finite());
     }
 
     #[test]
