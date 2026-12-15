@@ -26968,3 +26968,12 @@ beside the guarded circle; they
 now rest finite.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 i18n pad lane
+
+I18n gap: a huge template width
+allocated an unbounded format
+pad beside the guarded width
+parse; it now rests capped.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

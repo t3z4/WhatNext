@@ -15892,7 +15892,9 @@ mod tests {
         if let Some(width) = width {
             let length = value.chars().count();
             if length < width {
-                let pad = width - length;
+                // A stray huge width rests capped instead
+                // of allocating an unbounded pad.
+                let pad = (width - length).min(4096);
                 value = match align {
                     Some('>') => format!("{}{value}", fill.to_string().repeat(pad)),
                     Some('^') => {
