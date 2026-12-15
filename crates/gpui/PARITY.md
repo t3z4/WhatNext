@@ -23025,3 +23025,29 @@ these seams against a live account, a real GPU
 window, and Windows and macOS. The parity map
 items stand unchecked; this integration claims
 no 1:1 surface.
+
+## Stray name directory reports after log out
+
+A stray sender name or chat rename behind the
+log-out latch drops whole: it refills no name
+directory the reset cleared, writes no archive
+title for the next session's seed, seeds no
+spelling and announces nothing, beside the member,
+participant and certified-name legs that already
+dropped. The same reports before the first
+Connected still learn as bootstrap evidence, and
+after the relink they learn whole again. The
+saved-contacts whole-book report and the message
+bootstrap verified assertion stand as bootstrap
+seeds. One test failed on the base at the refilled
+directory assert and now locks the family. Lane
+gate once on the Upstash box `free-octopus-27055`
+(folk-upstash-51) at `c92055a7`: fmt
+`-p gpui-app -- --check` exit 0, clippy
+`-p gpui-app --all-targets -- -D warnings` exit 0,
+and `cargo test -p gpui-app --lib logged_out` 14
+passed and 0 failed, the new test among them.
+Still UNVERIFIED: this seam against a live
+account, a real GPU window, and Windows and
+macOS. The parity map items stand unchecked;
+this lane claims no 1:1 surface.
