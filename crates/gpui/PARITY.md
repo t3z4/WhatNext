@@ -26977,3 +26977,12 @@ pad beside the guarded width
 parse; it now rests capped.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 23 shell exif lane
+
+Shell gap: a stray EXIF directory
+offset overflowed its entry walk
+beside the guarded frame sizes;
+it now rests checked.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
