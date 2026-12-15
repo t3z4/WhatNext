@@ -27868,3 +27868,9 @@ clippy, check or capture ran.
 Huge finite or stray shell byte unit step measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 32 calls row index lane
+
+Huge finite or stray calls row index measures now rest capped or saturating beside the guarded surface instead of standing without bound.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
