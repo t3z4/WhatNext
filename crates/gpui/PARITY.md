@@ -32948,3 +32948,179 @@ and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 70 settings past cap direct lane
+
+The settings spelling past the 1024 byte cap
+joins direct in its one exact allocation with
+the retained scratch standing untouched beside
+it, a replace behind standing duplicates
+reseats its one index alone through the share
+counts instead of refreshing the index whole
+over the stops standing, and a replace landing
+while the cache stands borrowed stands owed
+beside it for the next read to reseat there, so
+a hit under that stamp leaves a nowhere behind
+it probing alone with no whole validation by
+pointer.
+
+Past the 512 byte stack spelling the wide
+label, dial template, indexed spelling and
+joined wording at or under the cap land in the
+standing per-thread scratch and copy once into
+the one exact registry or wording allocation,
+the scratch clearing behind that copy and
+standing capped at 1024 bytes retained and
+empty beside every later label. A spelling
+past the cap joins its parts direct in the
+exact allocation it answers with, the registry
+spelling through its boxed form and the
+wording through its exact string, with no
+scratch allocation standing beside that exact
+allocation to drop behind the copy on every
+repeat and no copy of its parts into a scratch
+and the scratch into that copy behind them,
+the retained scratch standing at its standing
+capacity for the next wide spelling under the
+cap. Each standing seat carries how many
+standing stops name it and the index carries
+how many seats duplicates share, read where a
+refresh seats the standing stops whole, where
+a reseat lands or leaves a duplicate and where
+a settle clears them, and the standing slot
+list remaps whole through a rebuild, a shared
+seat naming that one seat at each duplicate
+index instead of the first of them alone. A
+replace behind standing duplicates therefore
+removes the one share its predecessor held,
+the seat retiring whole where that share stood
+alone and standing for its remaining
+duplicates where it did not, the next of them
+naming the seat where the replaced index named
+it first, and seats the replaced-in id under
+its one hash, a stale seat naming it reused
+whole and a duplicate the replace lands
+sharing the seat the stop it names already
+holds, the share and duplicate seat counts
+standing exact behind it with no refresh whole
+over the stops standing. A build, clear or
+replace landing while the cache stands
+borrowed behind a read already running stands
+the maintenance owed beside the cache, its
+buffer, stamp, length and the one index a
+replace named under the stamp it replaced,
+instead of leaving its entry under the earlier
+stamp. The next read, collection or
+maintenance over that buffer settles the owed
+notes before it names the entry: a replace
+note chained on the stamp the entry stands
+under reseats its one index alone and the
+entry takes its stamp there, so a hit naming
+another literal first leaves that stamp
+standing whole, a literal standing nowhere
+behind that hit answers none off the index
+probe alone with no whole validation by
+pointer, and the replaced-in literal answers
+its standing allocation direct, behind
+standing duplicates and into the next
+collection alike.
+
+Tests lock the wide label past the cap joining
+exact whole twice with the scratch standing
+empty and untouched at its standing capacity
+behind it, the dial template and indexed
+spelling past the cap alike and the next wide
+spelling under the cap joining in that standing
+scratch, a duplicate naming other words and a
+paint collecting nothing joining their huge
+parts whole twice into the wording with the
+scratch untouched behind it, a replace behind
+standing duplicates reseating its one index
+alone through the head share, a later share, a
+landed duplicate and a triple share with the
+duplicate seat count exact and the stale seat
+a landed duplicate retired standing in the
+table behind it, and a replace landing while
+the cache stands borrowed standing owed beside
+it until a hit naming another literal first
+reseats that one index and takes the standing
+stamp, a nowhere behind that hit answering
+none, the replaced-in literal answering its
+standing allocation direct, behind standing
+duplicates alike, and the owed reseat sharing
+its pair into the next collection. No copy,
+layout or stop changes, and the i18n pins
+stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero.
+
+Bounds: the first wide spelling a thread
+joins, and one wider than the scratch
+retained, still grows the standing scratch,
+retained capped at 1024 bytes and empty
+between labels, growth under the cap still
+reserving past the spelling joining, and a
+spelling past the cap still pays its one exact
+allocation and the conversion into the
+registry or wording allocation it answers
+with on every repeat, sharing nothing with the
+spelling it joined before; the scratch borrow
+stands held across the join and that copy
+under the cap, so no build may re-enter the
+leg while one stands, which the part and
+template fills never do, and a panic growing,
+filling or copying it leaves it cleared, part
+joined or whole for the next build to clear
+whole; a replace pays its one hash, probe and
+reseat, reading the standing slot list whole
+for the next share only where the replaced
+index names a shared seat first, compacting
+the stale seats whole where its insert stands
+empty past the load line and growing the table
+only where the live seats outgrow it, a replace
+behind fresh seats or a seat list naming
+another length refreshing the index whole over
+the stops standing now, a build over a buffer
+an entry stands for refreshing that entry
+whole at construction and a clear clearing its
+seats whole; owed maintenances stand beside
+the cache at sixteen notes at most, the oldest
+leaving whole past it for the whole validation
+or refresh that settles its buffer, a note
+chained on no stamp the entry stands under and
+naming no standing stamp dropping whole the
+same way, a build or clear note naming the
+standing stamp refreshing whole the once where
+it drains, notes for a buffer no read,
+collection or maintenance names standing
+retained beside the cache until one does, and
+a sequence under another stamp with no owed
+note chained on it still validating the
+standing seats by pointer once on the miss
+before the entry takes the standing stamp; the
+retired and stale seats still stand in the
+table for the ids probing past them to reuse,
+compacted whole where they would grow it, the
+version counter stands per thread and wraps
+only after its whole range, a stamp reused
+behind that wrap standing apart from nothing
+the entry seated under it, each stop and
+literal still hashes its id once, byte by byte
+over its spelling, and a probe still walks the
+collisions and stale seats ahead of its slot
+to the first empty slot on a miss, the
+per-surface cache standing four surfaces at
+most with the oldest leaving whole past it,
+and a stop standing nowhere still interns its
+pair once that frame, the ring allocation
+sharing where a literal landing named it; a
+duplicate naming other words and a paint
+collecting nothing still join their own parts
+whole on every call and share no wording with
+the admitted stop, paying the one wording
+allocation and its copy from the stack,
+scratch or exact allocation, and the shared
+wording still converts once where a stamped
+stop interns or its words move. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
