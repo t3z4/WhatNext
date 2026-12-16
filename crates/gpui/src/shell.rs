@@ -675,6 +675,16 @@ fn is_tray_stop(stop: &str) -> bool {
 /// not only on a tray stop.
 fn is_conversation_stop(stop: &str) -> bool {
     is_tray_stop(stop)
+        || matches!(
+            stop,
+            "pinned-banner"
+                | "recording-pause"
+                | "recording-cancel"
+                | "recording-send"
+                | "edit-cancel"
+                | "reply-cancel"
+                | "comment-cancel"
+        )
         || stop == "composer"
         || stop == "conversation"
         || stop == "shell-back"
@@ -27052,6 +27062,22 @@ impl Shell {
             return;
         }
 
+        // Enter and Space activate the standing
+        // conversation accessory stop, the pinned
+        // banner and the recording, edit, reply and
+        // comment bar controls, the same picks their
+        // clicks fire. Only with no layer over them
+        // and no field edit standing, the nav rule
+        // above.
+        if matches!(key, "enter" | "space")
+            && top_layer.is_none()
+            && self.text_target == TextTarget::None
+            && self.activate_accessory_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // Enter and Space activate the standing toast
         // stop, its action or its close, the same picks
         // their clicks fire: the card floats over the
@@ -27237,7 +27263,17 @@ impl Shell {
                     // and Space dispatch the stop.
                     _ if id.starts_with("message-selection-")
                         || id == FOCUS_MESSAGE_INFO_CLOSE
-                        || id.starts_with("toast-") =>
+                        || id.starts_with("toast-")
+                        || matches!(
+                            id.as_str(),
+                            "pinned-banner"
+                                | "recording-pause"
+                                | "recording-cancel"
+                                | "recording-send"
+                                | "edit-cancel"
+                                | "reply-cancel"
+                                | "comment-cancel"
+                        ) =>
                     {
                         TextTarget::None
                     }
@@ -28745,6 +28781,10 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
+                            .when(
+                                self.focus_stop.as_deref() == Some("recording-pause"),
+                                |disc| disc.border_2().border_color(colors.focus_ring.gpui()),
+                            )
                             .child(icons::element_resting(
                                 if state.paused { Icon::Play } else { Icon::Pause },
                                 icons::SIZE_MENU,
@@ -28767,6 +28807,10 @@ impl Shell {
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
+                                .when(
+                                    self.focus_stop.as_deref() == Some("recording-cancel"),
+                                    |disc| disc.border_2().border_color(colors.focus_ring.gpui()),
+                                )
                                 .child(icons::element_resting(
                                     Icon::Delete,
                                     icons::SIZE_MENU,
@@ -28790,6 +28834,10 @@ impl Shell {
                                 .justify_center()
                                 .cursor_pointer()
                                 .bg(colors.accent.gpui())
+                                .when(
+                                    self.focus_stop.as_deref() == Some("recording-send"),
+                                    |disc| disc.border_2().border_color(colors.focus_ring.gpui()),
+                                )
                                 .child(icons::element(
                                     Icon::Send,
                                     icons::SIZE_CONTROL,
@@ -28890,6 +28938,12 @@ impl Shell {
                                     .items_center()
                                     .justify_center()
                                     .cursor_pointer()
+                                    .when(
+                                        self.focus_stop.as_deref() == Some("reply-cancel"),
+                                        |disc| {
+                                            disc.border_2().border_color(colors.focus_ring.gpui())
+                                        },
+                                    )
                                     .child(icons::element_resting(
                                         Icon::X,
                                         icons::SIZE_ROW,
@@ -28976,6 +29030,12 @@ impl Shell {
                                     .items_center()
                                     .justify_center()
                                     .cursor_pointer()
+                                    .when(
+                                        self.focus_stop.as_deref() == Some("comment-cancel"),
+                                        |disc| {
+                                            disc.border_2().border_color(colors.focus_ring.gpui())
+                                        },
+                                    )
                                     .child(icons::element_resting(
                                         Icon::X,
                                         icons::SIZE_ROW,
@@ -28988,6 +29048,48 @@ impl Shell {
                     ),
                 ),
         )
+    }
+
+    /// Whether the reply bar paints: its target stands
+    /// in the open chat and the chat record the
+    /// composer stack paints under stands with it.
+    /// The focus registry and the Enter dispatch read
+    /// the same gate the paint answers.
+    fn reply_bar_paints(&self) -> bool {
+        let Some(chat_id) = self.open_chat else { return false };
+        self.model().chat(chat_id).is_some()
+            && self
+                .reply_targets
+                .get(&chat_id)
+                .is_some_and(|target| self.open_message(*target).is_some())
+    }
+
+    /// Whether the comment bar paints, the reply
+    /// bar's gate whole.
+    fn comment_bar_paints(&self) -> bool {
+        let Some(chat_id) = self.open_chat else { return false };
+        self.model().chat(chat_id).is_some()
+            && self
+                .comment_targets
+                .get(&chat_id)
+                .is_some_and(|target| self.open_message(*target).is_some())
+    }
+
+    /// The newest pinned message the banner names:
+    /// its id, its whole preview, and how many stand
+    /// pinned. One lookup for the paint, the focus
+    /// registry label, and the Enter dispatch, so the
+    /// three never name different messages.
+    fn latest_pinned_message(&self) -> Option<(MessageId, String, usize)> {
+        let chat_id = self.open_chat?;
+        let pinned: Vec<_> = self
+            .model()
+            .messages_for(chat_id)
+            .into_iter()
+            .filter(|message| message.pinned && !message.deleted)
+            .collect();
+        let latest = pinned.last()?;
+        Some((latest.id, latest.preview(), pinned.len()))
     }
 
     /// The pinned banner's reveal click, a direct
@@ -29017,27 +29119,13 @@ impl Shell {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Stateful<Div>> {
-        let chat_id = self.open_chat?;
-        let pinned: Vec<_> = self
-            .model()
-            .messages_for(chat_id)
-            .into_iter()
-            .filter(|message| message.pinned && !message.deleted)
-            .collect();
-        let latest = pinned.last()?;
-        let (latest_id, preview, count) = (latest.id, latest.preview(), pinned.len());
+        let (latest_id, preview, count) = self.latest_pinned_message()?;
         let colors = theme.colors;
-        let label = if count > 1 {
-            format!("{} \u{b7} {count}", i18n::t("conversation.pinned", self.locale))
-        } else {
-            i18n::t("conversation.pinned", self.locale).to_owned()
-        };
+        let label = pinned_label(self.locale, count);
         let painted_preview = quote_excerpt_line(&preview);
         Some(
-            div()
-                .id("pinned-banner")
-                .role(gpui::Role::Button)
-                .aria_label(format!("{label}: {preview}"))
+            a11y::button(format!("{label}: {preview}"))
+                .apply(div().id("pinned-banner"))
                 .flex_none()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2))
@@ -29048,6 +29136,9 @@ impl Shell {
                 .items_center()
                 .gap(px(theme.spacing.s3))
                 .cursor_pointer()
+                .when(self.focus_stop.as_deref() == Some("pinned-banner"), |banner| {
+                    banner.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .child(icons::element_resting(Icon::Pin, icons::SIZE_ROW, colors.accent))
                 .child(
                     div()
@@ -29120,6 +29211,12 @@ impl Shell {
                                     .items_center()
                                     .justify_center()
                                     .cursor_pointer()
+                                    .when(
+                                        self.focus_stop.as_deref() == Some("edit-cancel"),
+                                        |disc| {
+                                            disc.border_2().border_color(colors.focus_ring.gpui())
+                                        },
+                                    )
                                     .child(icons::element_resting(
                                         Icon::X,
                                         icons::SIZE_ROW,
@@ -29735,10 +29832,8 @@ impl Shell {
             .map(|(index, emoji)| {
                 let emoji = (*emoji).to_owned();
                 let standing = mine.as_deref() == Some(emoji.as_str());
-                div()
-                    .id(("shell-reaction-strip", index))
-                    .role(gpui::Role::Button)
-                    .aria_label(format!("{react_label} {emoji}"))
+                a11y::toggle_button(format!("{react_label} {emoji}"), standing)
+                    .apply(div().id(("shell-reaction-strip", index)))
                     .w(px(32.0))
                     .h(px(36.0))
                     .flex()
@@ -29758,10 +29853,8 @@ impl Shell {
             })
             .collect();
         div().flex().items_center().justify_center().gap(px(2.0)).pb(px(8.0)).children(cells).child(
-            div()
-                .id("shell-reaction-expand")
-                .role(gpui::Role::Button)
-                .aria_label(i18n::t("menu.react_more", self.locale))
+            a11y::disclosure_button(i18n::t("menu.react_more", self.locale), false)
+                .apply(div().id("shell-reaction-expand"))
                 .w(px(26.0))
                 .h(px(26.0))
                 .flex()
@@ -30124,10 +30217,7 @@ impl Shell {
             .into_iter()
             .enumerate()
             .map(|(index, (label, danger, icon))| {
-                div()
-                    .id(("shell-msg-choice", index))
-                    .role(gpui::Role::Button)
-                    .aria_label(label.to_owned())
+                a11y::button(label.to_owned()).apply(div().id(("shell-msg-choice", index)))
                     .h(px(primitives::CONTEXT_ROW_H))
                     .flex()
                     .items_center()
@@ -30153,10 +30243,8 @@ impl Shell {
             })
             .collect();
         row_elements.push(
-            div()
-                .id(("shell-msg-choice", cancel_index))
-                .role(gpui::Role::Button)
-                .aria_label(self.label("common.cancel", "Cancel").to_owned())
+            a11y::button(self.label("common.cancel", "Cancel").to_owned())
+                .apply(div().id(("shell-msg-choice", cancel_index)))
                 .h(px(primitives::CONTEXT_ROW_H))
                 .flex()
                 .items_center()
@@ -30175,10 +30263,7 @@ impl Shell {
                     shell.on_msg_choice_pick(cancel_index, cx);
                 })),
         );
-        let card = div()
-            .id("shell-msg-choice-card")
-            .role(gpui::Role::Dialog)
-            .aria_label(title.to_owned())
+        let card = a11y::dialog(title.to_owned()).apply(div().id("shell-msg-choice-card"))
             .w(px(300.0))
             .py(px(primitives::CONTEXT_PAD_Y))
             .flex()
@@ -30347,10 +30432,8 @@ impl Shell {
                         .child(i18n::t("menu.message_info_live_only", locale)),
                 );
         }
-        let card = div()
-            .id("shell-message-info-card")
-            .role(gpui::Role::Dialog)
-            .aria_label(i18n::t("menu.message_info", locale))
+        let card = a11y::dialog(i18n::t("menu.message_info", locale))
+            .apply(div().id("shell-message-info-card"))
             .w(px(msginfo::message_info_card_width(self.platform.window.width)))
             .p(px(theme.spacing.s4))
             .flex()
@@ -30492,10 +30575,8 @@ impl Shell {
             .enumerate()
             .map(|(index, glyph)| {
                 let standing = mine.as_deref() == Some(glyph.as_str());
-                div()
-                    .id(("shell-reaction-picker", index))
-                    .role(gpui::Role::Button)
-                    .aria_label(format!("{react_label} {glyph}"))
+                a11y::toggle_button(format!("{react_label} {glyph}"), standing)
+                    .apply(div().id(("shell-reaction-picker", index)))
                     .w(px(40.0))
                     .h(px(40.0))
                     .flex()
@@ -30515,10 +30596,8 @@ impl Shell {
                     }))
             })
             .collect();
-        let card = primitives::surface(theme)
-            .id("shell-reaction-picker-card")
-            .role(gpui::Role::Dialog)
-            .aria_label(i18n::t("menu.react_more", self.locale))
+        let card = a11y::dialog(i18n::t("menu.react_more", self.locale))
+            .apply(primitives::surface(theme).id("shell-reaction-picker-card"))
             .w(px(352.0))
             .max_h(px(380.0))
             .overflow_y_scroll()
@@ -30671,10 +30750,8 @@ impl Shell {
                     )
                     .child(
                         div().pt(px(theme.spacing.s4)).flex().justify_end().child(
-                            div()
-                                .id("lists-intro-continue")
-                                .role(gpui::Role::Button)
-                                .aria_label(i18n::t("lists.continue", self.locale))
+                            a11y::default_button(i18n::t("lists.continue", self.locale))
+                                .apply(div().id("lists-intro-continue"))
                                 .px(px(theme.spacing.s5))
                                 .py(px(theme.spacing.s2_5))
                                 .rounded(px(theme.radius.button_medium))
@@ -31445,6 +31522,56 @@ impl Shell {
         }
     }
 
+    /// Fires the standing conversation accessory stop,
+    /// the pinned banner or one recording, edit, reply
+    /// or comment bar control, only while that control
+    /// still paints: the recording discs stand only on
+    /// a locked take, and a reply or comment cancel
+    /// only while its target message stands. Returns
+    /// whether a stop claimed the key.
+    fn activate_accessory_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.focus_stop.as_deref() {
+            Some("pinned-banner") => {
+                let Some((message_id, _, _)) = self.latest_pinned_message() else {
+                    return false;
+                };
+                self.reveal_pinned_message(message_id, cx);
+                true
+            }
+            Some("recording-pause")
+                if self.recording.is_some_and(|state| state.locked) =>
+            {
+                self.toggle_recording_pause(cx);
+                true
+            }
+            Some("recording-cancel")
+                if self.recording.is_some_and(|state| state.locked) =>
+            {
+                self.cancel_recording(cx);
+                true
+            }
+            Some("recording-send")
+                if self.recording.is_some_and(|state| state.locked) =>
+            {
+                self.finish_recording(cx);
+                true
+            }
+            Some("edit-cancel") if self.editing.is_some() => {
+                self.cancel_edit(cx);
+                true
+            }
+            Some("reply-cancel") if self.reply_bar_paints() => {
+                self.cancel_reply(cx);
+                true
+            }
+            Some("comment-cancel") if self.comment_bar_paints() => {
+                self.cancel_comment(cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Fires the standing focus stop's action on the
     /// connect, account-switcher and crash surfaces.
     /// Returns whether a stop claimed the key.
@@ -31613,11 +31740,36 @@ impl Shell {
                 self.open_chat.is_some(),
                 self.platform.drawer_open,
             );
+        // The conversation accessory controls standing
+        // this frame, the pinned banner and the bars
+        // over the composer, read off the same gates
+        // their paint answers. The tray stops shift
+        // ahead of the bar stops below, the painted
+        // order over the composer.
+        let accessory_controls = if tray_painted {
+            let chat_record = self
+                .open_chat
+                .is_some_and(|chat_id| self.model().chat(chat_id).is_some());
+            ConversationAccessoryControls {
+                pinned_label: self.latest_pinned_message().map(|(_, preview, count)| {
+                    format!("{}: {preview}", pinned_label(self.locale, count))
+                }),
+                recording_paused: self
+                    .recording
+                    .filter(|state| chat_record && state.locked)
+                    .map(|state| state.paused),
+                edit_cancel: chat_record && self.editing.is_some(),
+                reply_cancel: self.reply_bar_paints(),
+                comment_cancel: self.comment_bar_paints(),
+            }
+        } else {
+            ConversationAccessoryControls::default()
+        };
         if tray_painted && !self.staged.is_empty() {
             let items: Vec<media::StagedItem> =
                 self.staged.iter().map(|entry| entry.item.clone()).collect();
             let stops = media::staged_focus_stops(&items, self.locale, self.staged_sending);
-            let count = stops.len() as i32;
+            let count = stops.len() as i32 + accessory_controls.composer_count();
             entries.extend(stops.into_iter().enumerate().map(|(index, stop)| {
                 FocusEntry::new(stop.id, stop.label, FocusGroup::Composer, index as i32 - count)
             }));
@@ -31685,18 +31837,22 @@ impl Shell {
         let entries = if editor_trap {
             entries
         } else {
-            fold_message_focus_entries(
-                entries,
-                selection_controls.as_ref(),
-                ConversationPillControls {
-                    blocked: self
-                        .open_chat
-                        .and_then(|id| self.model().chat(id))
-                        .is_some_and(conversation::blocked_strip_stands),
-                    safety: self.safety_card_chat().is_some()
-                        && self.safety_card_chat() == self.open_chat,
-                },
-                self.message_info.is_some(),
+            fold_accessory_focus_entries(
+                fold_message_focus_entries(
+                    entries,
+                    selection_controls.as_ref(),
+                    ConversationPillControls {
+                        blocked: self
+                            .open_chat
+                            .and_then(|id| self.model().chat(id))
+                            .is_some_and(conversation::blocked_strip_stands),
+                        safety: self.safety_card_chat().is_some()
+                            && self.safety_card_chat() == self.open_chat,
+                    },
+                    self.message_info.is_some(),
+                    self.locale,
+                ),
+                &accessory_controls,
                 self.locale,
             )
         };
@@ -34436,6 +34592,109 @@ fn fold_message_focus_entries(
             FocusGroup::Dialog,
             2,
         ));
+    }
+    entries
+}
+
+/// The pinned banner's painted label: the pinned
+/// word alone, or with the count while more than one
+/// message stands pinned. The banner paint and its
+/// focus stop label read the same spelling.
+fn pinned_label(locale: Locale, count: usize) -> String {
+    if count > 1 {
+        format!("{} \u{b7} {count}", i18n::t("conversation.pinned", locale))
+    } else {
+        i18n::t("conversation.pinned", locale).to_owned()
+    }
+}
+
+/// What the conversation accessory controls paint
+/// for the focus registry: the pinned banner under
+/// the header and the recording, edit, reply and
+/// comment bars over the composer. Each field stands
+/// only while its control paints, the gates the
+/// shell already answers; the recording discs stand
+/// only on a locked take, carrying its paused state
+/// for the pause disc's label.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ConversationAccessoryControls {
+    pinned_label: Option<String>,
+    recording_paused: Option<bool>,
+    edit_cancel: bool,
+    reply_cancel: bool,
+    comment_cancel: bool,
+}
+
+impl ConversationAccessoryControls {
+    /// How many of these stops tab in the composer
+    /// group, ahead of the composer itself. The tray
+    /// stops shift by this count, so the walk keeps
+    /// the painted order tray, bars, composer.
+    fn composer_count(&self) -> i32 {
+        let recording = if self.recording_paused.is_some() { 3 } else { 0 };
+        recording
+            + i32::from(self.edit_cancel)
+            + i32::from(self.reply_cancel)
+            + i32::from(self.comment_cancel)
+    }
+}
+
+/// Fold the conversation accessory stops into one
+/// frame's registry entries. The composer stop in
+/// the base entries is the painted proof for the
+/// whole column, selection mode included, where the
+/// generic conversation stop leaves the entries; a
+/// column that does not paint registers none of
+/// them, however the flags stand. The pinned banner
+/// tabs in the conversation group ahead of the
+/// stream, sharing the header back chevron's order
+/// and standing after it by registration, its
+/// painted seat under the header. The bar controls
+/// tab in the composer group in painted order,
+/// recording discs, then the edit, reply and
+/// comment cancels, landing on the composer last.
+fn fold_accessory_focus_entries(
+    mut entries: Vec<FocusEntry>,
+    controls: &ConversationAccessoryControls,
+    locale: Locale,
+) -> Vec<FocusEntry> {
+    if !entries.iter().any(|entry| entry.id == "composer") {
+        return entries;
+    }
+    if let Some(label) = &controls.pinned_label {
+        entries.push(FocusEntry::new(
+            "pinned-banner",
+            label.clone(),
+            FocusGroup::Conversation,
+            -1,
+        ));
+    }
+    let cancel = i18n::try_t("common.cancel", locale).unwrap_or("Cancel");
+    let mut stops: Vec<(&str, String)> = Vec::new();
+    if let Some(paused) = controls.recording_paused {
+        stops.push((
+            "recording-pause",
+            i18n::t(
+                if paused { "shell.recording_resume" } else { "shell.recording_pause" },
+                locale,
+            )
+            .to_owned(),
+        ));
+        stops.push(("recording-cancel", i18n::t("shell.recording_cancel", locale).to_owned()));
+        stops.push(("recording-send", i18n::t("shell.recording_send", locale).to_owned()));
+    }
+    if controls.edit_cancel {
+        stops.push(("edit-cancel", cancel.to_owned()));
+    }
+    if controls.reply_cancel {
+        stops.push(("reply-cancel", cancel.to_owned()));
+    }
+    if controls.comment_cancel {
+        stops.push(("comment-cancel", cancel.to_owned()));
+    }
+    let count = stops.len() as i32;
+    for (index, (id, label)) in stops.into_iter().enumerate() {
+        entries.push(FocusEntry::new(id, label, FocusGroup::Composer, index as i32 - count));
     }
     entries
 }
@@ -46520,6 +46779,78 @@ mod tests {
         assert!(!unpainted
             .iter()
             .any(|entry| conversation::pill_control_action(&entry.id).is_some()));
+    }
+
+    #[test]
+    fn accessory_stops_tab_in_painted_order_before_the_composer() {
+        let base = focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+        );
+        let controls = ConversationAccessoryControls {
+            pinned_label: Some("Pinned: hello".to_owned()),
+            recording_paused: Some(true),
+            edit_cancel: true,
+            reply_cancel: true,
+            comment_cancel: true,
+        };
+        assert_eq!(controls.composer_count(), 6);
+        let entries = fold_accessory_focus_entries(base.clone(), &controls, Locale::En);
+        let mut registry = FocusRegistry::new();
+        for entry in &entries {
+            registry.register(entry.clone()).expect("valid focus entry");
+        }
+        let ordered = registry.ordered_ids();
+        let at = |id: &str| ordered.iter().position(|held| *held == id).unwrap();
+        // Banner under the header, then the stream,
+        // then the bars in painted order over the
+        // composer: no accessory control stays
+        // pointer-only.
+        assert!(at("pinned-banner") < at("conversation"));
+        assert!(at("conversation") < at("recording-pause"));
+        assert!(at("recording-pause") < at("recording-cancel"));
+        assert!(at("recording-cancel") < at("recording-send"));
+        assert!(at("recording-send") < at("edit-cancel"));
+        assert!(at("edit-cancel") < at("reply-cancel"));
+        assert!(at("reply-cancel") < at("comment-cancel"));
+        assert!(at("comment-cancel") < at("composer"));
+        // The labels are the painted controls' own:
+        // a paused take offers resume, never pause.
+        let label = |id: &str| {
+            entries.iter().find(|entry| entry.id == id).map(|entry| entry.label.as_str())
+        };
+        assert_eq!(label("pinned-banner"), Some("Pinned: hello"));
+        assert_eq!(label("recording-pause"), Some("Resume recording"));
+        assert_eq!(label("recording-send"), Some("Send voice message"));
+        assert_eq!(label("reply-cancel"), Some("Cancel"));
+        // Nothing standing, no accessory stop.
+        let plain = fold_accessory_focus_entries(
+            base,
+            &ConversationAccessoryControls::default(),
+            Locale::En,
+        );
+        assert!(!plain.iter().any(|entry| is_conversation_stop(&entry.id)
+            && entry.id != "conversation"
+            && entry.id != "composer"));
+        // A column that does not paint registers no
+        // accessory stop either, however the flags
+        // stand.
+        let unpainted = fold_accessory_focus_entries(
+            vec![FocusEntry::new("chat-list", "Chats", FocusGroup::ChatList, 0)],
+            &controls,
+            Locale::En,
+        );
+        assert_eq!(unpainted.len(), 1);
     }
 
     #[test]
