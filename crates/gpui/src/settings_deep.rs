@@ -1586,7 +1586,7 @@ fn discard_pending_maintains(buffer: usize) {
 /// that stamp leaves a nowhere behind it probing
 /// alone with no whole validation by pointer,
 /// and a build or clear note naming the standing
-/// stamp refreshes whole the once. A note
+/// stamp drops whole behind it. A note
 /// chained on no stamp the entry stands under
 /// and naming no standing stamp drops whole for
 /// the validation or refresh behind it.

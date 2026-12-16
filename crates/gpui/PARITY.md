@@ -35472,7 +35472,6 @@ settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
 
-
 ## Batch 76 settings owed drain lane
 
 The owed take stages its notes as the notes
@@ -35563,7 +35562,7 @@ sixteen with the oldest leaving whole and
 the notes behind it shifting fifteen at
 most, unchained notes dropping whole, a
 build or clear note naming the standing
-stamp refreshing whole where it drains,
+stamp dropping whole where it drains,
 unnamed buffers retaining their notes, every
 take, discard and build settle scanning the
 standing notes whole, sixteen at most, the
