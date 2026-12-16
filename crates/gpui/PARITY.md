@@ -36197,3 +36197,89 @@ ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy,
 check or capture ran.
+
+## Batch 78 tray row scan lane
+
+The tray row read now clones each candidate
+shape's stops alone, one refcount compacted
+in seat order beside the seat it names, with
+no direct key field copied out of the row
+and no clone standing on the shape whole,
+closing the row scan bound the batch 77 tray
+deepest seed lane left standing there. The
+seed stops clone only where the seed stands
+outside those candidates: a seed naming a
+candidate answers the shapes walk off that
+candidate entry itself and leaves it by move
+where a rebuild still names it, and the
+deepest candidate a miss hands the seed to
+leaves its compacted entry by move the same
+way, so no seed stops clone twice and no
+deepest seed stands one refcount past the
+candidate entry already standing. The shapes
+walk answers the compacted candidate entries
+alone tile for tile, so no settled or empty
+seat scans beside them and the alive read at
+a tile settling every candidate covers the
+candidate entries alone, the seat order the
+compaction keeps naming the most recent
+candidate where depths tie and the recent
+shape first where more than one stands whole
+as they stood. A matched candidate stands
+again beside its stops off the tray naming
+now, its direct key already naming that tray
+whole, so the shape remembered reads the
+same locale, count, sending leg, leading
+tile and photo legs and view-once leg the
+candidate carried. No painted stop, copy or
+layout changes, the row read naming only
+which standing stops the walk and the seed
+answer off.
+
+Tests lock candidates tied deepest off
+sparse seats compacted in seat order naming
+the most recent of them beside the seed
+depth the same walk measured, and a
+candidate off a sparse seat matching whole
+beside a more recent candidate settling at
+the seventh tile standing named whole off
+its compacted entry, tail included, beside
+the deep candidate, settling candidate and
+five against six seed cases and the eight
+standing shapes and the shape behind eight
+newer shapes standing as they stood. No
+i18n file is touched and the i18n pins
+stand at 3214 and 8173 with the dotted key
+literals in the diff standing at net zero.
+
+Bounds: a tray shape still rebuilds once
+where no standing shape names it, a tile
+move past the fourth under standing leading
+tile, photo and view-once legs still paying
+the shapes walk beside the resolve walk over
+the keys where a candidate stands past the
+recent shape, the direct key naming no tile
+leg past the fourth, the deepest candidate
+and the standing seed depth proven only
+where that shapes walk stood, a candidate
+settling at the fifth tile or standing
+shallower than the seed leaving the seed the
+row read named standing, the shapes walk
+paying one deepest compare a candidate tile
+and one seed lane compare a tile beside the
+legs it already reads, the peek reading up
+to four leading keys ahead of the candidate
+answer, the row read still scanning the
+eight seats direct legs on every call and
+cloning each candidate stops refcount beside
+the seed stops refcount where the seed
+stands outside the candidates, the seed and
+recent candidate reads scanning the
+compacted candidate entries behind that row
+read, and a shape standing again behind
+eight newer shapes rebuilds once; the
+caption, drift, tile, album and Send cache
+bounds and the locale words stand as the
+batch 77 tray section named them. Still
+UNVERIFIED: no build, test, clippy, check
+or capture ran.
