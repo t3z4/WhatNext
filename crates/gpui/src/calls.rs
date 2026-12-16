@@ -2912,6 +2912,131 @@ fn collecting_focused_stop() -> Option<String> {
     FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
 }
 
+/// Whether a focus collection stands open, so a
+/// virtualized body harvests its row stops only for
+/// the shell registry, never for a screenshot paint.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row and its discs paint their ring in the
+/// window paint. The stops it registers drop: the
+/// standing collection already harvested every row
+/// in painted order before the list closure was
+/// built, off-screen rows included.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
+/// Register one favorite row's own stop, ahead of
+/// its call discs in painted order, and answer
+/// whether the ring stands on it. The action is the
+/// row tap whole: open the chat. The standing paint
+/// and the virtual harvest register through here.
+fn register_favorite_row_stop(position: usize, contact: &Contact, locale: Locale) -> bool {
+    register_focus_stop(
+        &format!("calls-favorite-{position}"),
+        &favorite_name(contact, locale),
+        CallsAction::OpenChat(contact.id.clone()),
+    )
+}
+
+/// The Recent row label, the row aria name whole:
+/// the peer name with its grouped count, then the
+/// subtitle line under it.
+fn history_row_label(
+    row: &GroupedRow,
+    contact: Option<&Contact>,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+) -> String {
+    let name = history_name(contact, Some(&row.entry), locale);
+    let subtitle = if row.entry.missed {
+        missed_subtitle(&row.entry, now_unix, tz_offset_minutes, locale)
+    } else {
+        day_time_line(&row.entry, now_unix, tz_offset_minutes, locale)
+    };
+    format!("{}{}, {}", name, row.count_suffix(), subtitle)
+}
+
+/// Register one Recent row's own stop, ahead of its
+/// info and call-back discs in painted order, and
+/// answer whether the ring stands on it. The action
+/// is the row tap whole: call the peer back in the
+/// entry's kind.
+fn register_history_row_stop(
+    position: usize,
+    row: &GroupedRow,
+    contact: Option<&Contact>,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+) -> bool {
+    register_focus_stop(
+        &format!("calls-recent-{position}"),
+        &history_row_label(row, contact, locale, now_unix, tz_offset_minutes),
+        CallsAction::StartCall { peer_id: row.entry.peer_id.clone(), kind: row.entry.kind },
+    )
+}
+
+/// One call disc's label: the kind word, then who
+/// it calls, the row paint and the harvest reading
+/// the one derivation.
+fn call_disc_label(kind: CallKind, name: &str, locale: Locale) -> String {
+    format!("{}, {}", s(kind.label_key(), locale), name)
+}
+
+/// The Recent info disc's label, the call disc
+/// label's history twin.
+fn history_info_label(name: &str, locale: Locale) -> String {
+    format!("{}, {}", s("calls.history_detail", locale), name)
+}
+
+/// The Recent call-back disc's label.
+fn history_back_label(name: &str, locale: Locale) -> String {
+    format!("{}, {}", s("calls.call_back", locale), name)
+}
+
+/// Register one favorite row's call disc stops in
+/// painted order, the harvest twin of the discs the
+/// row paint builds through [`call_disc_button`]:
+/// same ids, labels and actions, no element built.
+fn register_favorite_disc_stops(position: usize, contact: &Contact, locale: Locale) {
+    let name = favorite_name(contact, locale);
+    for kind in FAVORITE_CALL_KINDS {
+        register_focus_stop(
+            &format!("calls-favorite-call-{}", position * 2 + usize::from(kind.is_video())),
+            &call_disc_label(kind, &name, locale),
+            CallsAction::StartCall { peer_id: contact.id.clone(), kind },
+        );
+    }
+}
+
+/// Register one Recent row's info and call-back disc
+/// stops in painted order, the harvest twin of the
+/// discs the row paint builds.
+fn register_history_disc_stops(
+    position: usize,
+    row: &GroupedRow,
+    contact: Option<&Contact>,
+    locale: Locale,
+) {
+    let name = history_name(contact, Some(&row.entry), locale);
+    register_focus_stop(
+        &format!("calls-recent-info-{position}"),
+        &history_info_label(&name, locale),
+        CallsAction::OpenHistoryDetail(row.entry.peer_id.clone()),
+    );
+    register_focus_stop(
+        &format!("calls-recent-back-{position}"),
+        &history_back_label(&name, locale),
+        CallsAction::StartCall { peer_id: row.entry.peer_id.clone(), kind: row.entry.kind },
+    );
+}
+
 /// Park the sheet stops the last sheet render painted,
 /// so the shell can trap Tab on the sheet standing
 /// over its panel or the call stage. A render painting
@@ -3810,6 +3935,38 @@ fn list_body<T: 'static>(
         body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
     let total = rows.len();
     if crate::r#virtual::virtualizes(total) {
+        // The list closure runs after the shell
+        // collection closes, so harvest every Recent
+        // row and disc stop here in painted order,
+        // off-screen rows included, and reveal the
+        // row a Tab landing rings, its discs included.
+        // Registration is data only, no row element
+        // builds off-screen.
+        if focus_collection_active() {
+            let mut focused_row = None;
+            for (index, row) in rows.iter().enumerate() {
+                let contact = props.contact(&row.entry.peer_id);
+                let row_focused = register_history_row_stop(
+                    index + 1,
+                    row,
+                    contact,
+                    locale,
+                    props.now_unix,
+                    props.tz_offset_minutes,
+                );
+                register_history_disc_stops(index + 1, row, contact, locale);
+                if row_focused
+                    || collecting_focused_stop().is_some_and(|stop| {
+                        stop == format!("calls-recent-info-{}", index + 1)
+                            || stop == format!("calls-recent-back-{}", index + 1)
+                    })
+                {
+                    focused_row = Some(index);
+                }
+            }
+            state.history_scroll.reveal_focused(focused_row, total);
+        }
+        let focused_stop = collecting_focused_stop();
         // The chat list pattern: grouped rows snapshot
         // owned with their contact seat, only the visible
         // window builds; favorites and the Recent header
@@ -3832,7 +3989,8 @@ fn list_body<T: 'static>(
                         range
                             .map(|index| {
                                 let (row, contact) = &snapshot[index];
-                                history_row(
+                                collect_closure_ring(focused_stop.as_deref(), || {
+                                    history_row(
                                     theme,
                                     locale,
                                     now_unix,
@@ -3843,7 +4001,8 @@ fn list_body<T: 'static>(
                                     total,
                                     cx,
                                     on_action,
-                                )
+                                    )
+                                })
                             })
                             .collect::<Vec<_>>()
                     }),
@@ -3908,6 +4067,31 @@ fn favorites_page<T: 'static>(
     let total = favorites.len();
     let (theme, locale) = (props.theme, props.locale);
     if crate::r#virtual::virtualizes(total) {
+        // Harvest every favorite row and disc stop in
+        // painted order and reveal the row a Tab
+        // landing rings, the Recent harvest's twin.
+        if focus_collection_active() {
+            let mut focused_row = None;
+            for (index, contact) in favorites.iter().enumerate() {
+                let row_focused = register_favorite_row_stop(index + 1, contact, locale);
+                register_favorite_disc_stops(index + 1, contact, locale);
+                if row_focused
+                    || collecting_focused_stop().is_some_and(|stop| {
+                        FAVORITE_CALL_KINDS.iter().any(|kind| {
+                            stop
+                                == format!(
+                                    "calls-favorite-call-{}",
+                                    (index + 1) * 2 + usize::from(kind.is_video())
+                                )
+                        })
+                    })
+                {
+                    focused_row = Some(index);
+                }
+            }
+            props.state.favorites_scroll.reveal_focused(focused_row, total);
+        }
+        let focused_stop = collecting_focused_stop();
         let snapshot: Rc<[Contact]> = favorites.into_iter().cloned().collect::<Vec<_>>().into();
         return div().flex_1().min_h(px(0.0)).flex().flex_col().child(
             div().flex_1().min_h(px(0.0)).child(
@@ -3917,7 +4101,8 @@ fn favorites_page<T: 'static>(
                     cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                         range
                             .map(|index| {
-                                favorite_row(
+                                collect_closure_ring(focused_stop.as_deref(), || {
+                                    favorite_row(
                                     theme,
                                     locale,
                                     &snapshot[index],
@@ -3925,7 +4110,8 @@ fn favorites_page<T: 'static>(
                                     total,
                                     cx,
                                     on_action,
-                                )
+                                    )
+                                })
                             })
                             .collect::<Vec<_>>()
                     }),
@@ -3975,6 +4161,7 @@ fn favorite_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let name = favorite_name(contact, locale);
+    let focused = register_favorite_row_stop(position, contact, locale);
     let node = a11y::list_item(name.clone(), false, position, total);
     let peer_id = contact.id.clone();
     let mut row = div()
@@ -3986,6 +4173,7 @@ fn favorite_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
             &contact.name,
@@ -4039,7 +4227,7 @@ fn call_disc_button<T: 'static>(
         theme,
         id,
         kind.icon(),
-        format!("{}, {}", s(kind.label_key(), locale), name),
+        call_disc_label(kind, name, locale),
         theme.colors.text_secondary,
         action,
         cx,
@@ -4081,8 +4269,16 @@ fn history_row<T: 'static>(
     } else {
         day_time_line(entry, now_unix, tz_offset_minutes, locale)
     };
+    let focused = register_history_row_stop(
+        position,
+        row,
+        contact,
+        locale,
+        now_unix,
+        tz_offset_minutes,
+    );
     let node = a11y::list_item(
-        format!("{}{}, {}", name, row.count_suffix(), subtitle),
+        history_row_label(row, contact, locale, now_unix, tz_offset_minutes),
         false,
         position,
         total,
@@ -4138,6 +4334,7 @@ fn history_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
             history_avatar_name(contact, Some(entry)),
@@ -4200,7 +4397,7 @@ fn history_row<T: 'static>(
             theme,
             format!("calls-recent-info-{position}"),
             Icon::Info,
-            format!("{}, {}", s("calls.history_detail", locale), name),
+            history_info_label(&name, locale),
             colors.text_faint,
             CallsAction::OpenHistoryDetail(peer_id.clone()),
             cx,
@@ -4210,7 +4407,7 @@ fn history_row<T: 'static>(
             theme,
             format!("calls-recent-back-{position}"),
             kind.icon(),
-            format!("{}, {}", s("calls.call_back", locale), name),
+            history_back_label(&name, locale),
             colors.text_secondary,
             CallsAction::StartCall { peer_id: peer_id.clone(), kind },
             cx,
@@ -8354,6 +8551,44 @@ mod tests {
         let field = slice("fn link_field<", "fn link_send_sheet<");
         assert!(field.contains(".flex_1()\n                .min_w(px(0.0))"));
         assert!(field.contains(".flex_none()"), "glyph and clear disc hold their seats");
+    }
+
+    #[test]
+    fn calls_row_stops_register_ahead_of_their_discs() {
+        let favorite = contact("sofia", "Sofia");
+        let row = GroupedRow {
+            entry: entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45),
+            count: 2,
+        };
+        let (ring, stops) = collect_focus_stops(Some("calls-recent-back-1"), || {
+            register_favorite_row_stop(1, &favorite, Locale::En);
+            register_favorite_disc_stops(1, &favorite, Locale::En);
+            register_history_row_stop(1, &row, Some(&favorite), Locale::En, 200, 0);
+            register_history_disc_stops(1, &row, Some(&favorite), Locale::En);
+            collecting_focused_stop()
+        });
+        assert_eq!(ring.as_deref(), Some("calls-recent-back-1"));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "calls-favorite-1",
+                "calls-favorite-call-3",
+                "calls-favorite-call-2",
+                "calls-recent-1",
+                "calls-recent-info-1",
+                "calls-recent-back-1",
+            ],
+            "row stops ahead of their discs, painted order"
+        );
+        assert_eq!(stops[0].action, CallsAction::OpenChat("sofia".to_owned()));
+        assert_eq!(
+            stops[3].action,
+            CallsAction::StartCall { peer_id: "sofia".to_owned(), kind: CallKind::Voice }
+        );
+        assert_eq!(stops[4].action, CallsAction::OpenHistoryDetail("sofia".to_owned()));
+        assert!(stops[3].label.starts_with("Sofia (2), "), "{}", stops[3].label);
+        assert!(!register_favorite_row_stop(1, &favorite, Locale::En), "no collection");
     }
 
     #[test]

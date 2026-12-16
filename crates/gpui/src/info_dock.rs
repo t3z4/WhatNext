@@ -1162,7 +1162,7 @@ fn row_a11y(label: String, trailing: &Trailing) -> A11y {
 /// Accessible node for a member row: the name, then the
 /// painted subtitle and admin badge when they stand, so
 /// the row announces everything it paints.
-fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y {
+fn member_label(locale: Locale, name: &str, subtitle: &str, admin: bool) -> String {
     let mut label = name.to_owned();
     if !subtitle.is_empty() {
         label.push_str(", ");
@@ -1172,7 +1172,144 @@ fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y 
         label.push_str(", ");
         label.push_str(admin_pill_label(locale));
     }
-    a11y::button(label)
+    label
+}
+
+fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y {
+    a11y::button(member_label(locale, name, subtitle, admin))
+}
+
+/// One drawer member control the shell registry
+/// tabs to: a member row, or one of its trailing
+/// admin and remove controls, in painted order.
+/// The drawer chrome around the members registers
+/// no stop yet, so these stand behind the whole
+/// drawer stop alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with.
+    pub id: String,
+    /// Accessible name, the control's own label.
+    pub label: String,
+    /// The click action, dispatched whole on activation.
+    pub action: InfoAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the member focus
+/// stops its rows register, in painted order, with
+/// `focused_stop` naming the shell's standing ring
+/// so the focused row paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so screenshot paints stay exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one member control as a focus stop and
+/// answer whether the shell ring stands on it. A
+/// second registration under one id keeps the first,
+/// the settings registry rule.
+fn register_focus_stop(id: &str, label: &str, action: InfoAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops)) = slot.as_mut() else {
+            return false;
+        };
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
+/// Whether a focus collection stands open, so the
+/// virtual root harvests its member stops only for
+/// the shell registry.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints,
+/// for a virtual root thunk to carry into its window
+/// paint.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+}
+
+/// Build one virtualized root item inside a
+/// ring-only collection naming the captured shell
+/// ring, so the focused member row paints its ring
+/// in the window paint. The stops it registers drop:
+/// the standing collection already harvested every
+/// member in painted order before the list closure
+/// was built, off-screen members included.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
+/// Register one member row's own stop, ahead of its
+/// trailing controls in painted order, and answer
+/// whether the ring stands on it. The action is the
+/// row tap whole: open the member. The standing
+/// paint and the virtual harvest register through
+/// here, so a member stop reads the same at any
+/// count.
+fn register_member_row_stop(locale: Locale, member: &MemberOwned) -> bool {
+    register_focus_stop(
+        &format!("info-member-{}", member.index),
+        &member_label(locale, &member.name, &member.subtitle, member.admin),
+        InfoAction::OpenMember(member.index),
+    )
+}
+
+/// The admin control's label, the row paint and
+/// the harvest reading the one derivation.
+fn member_admin_label(locale: Locale, admin: bool) -> String {
+    i18n::t(if admin { "profile.remove_admin" } else { "profile.make_admin" }, locale).to_owned()
+}
+
+/// The remove control's label, naming who it removes.
+fn member_remove_label(locale: Locale, name: &str) -> String {
+    i18n::tf("common.remove_named", locale, &[("name", name)])
+}
+
+/// Register one member row's trailing control stops
+/// in painted order, the harvest twin of the discs
+/// the row paint builds through
+/// [`member_control_weak`]: same ids, labels and
+/// actions, no element built. Only an own admin
+/// beside another member paints them, the row rule.
+fn register_member_control_stops(locale: Locale, own_admin: bool, member: &MemberOwned) {
+    if !own_admin || member.is_self {
+        return;
+    }
+    register_focus_stop(
+        &format!("info-member-admin-{}", member.index),
+        &member_admin_label(locale, member.admin),
+        InfoAction::ToggleMemberAdmin(member.index),
+    );
+    register_focus_stop(
+        &format!("info-member-remove-{}", member.index),
+        &member_remove_label(locale, &member.name),
+        InfoAction::RemoveMember(member.index),
+    );
 }
 
 /// Accessible node for a starred entry: sender and date,
@@ -1738,12 +1875,43 @@ fn root_body<T: 'static>(
             member_label_pending: props.group.is_some_and(|g| g.member_label_pending),
             focused_field: props.group.and_then(|g| g.focused_field),
         });
-        let items: Vec<crate::r#virtual::RowThunk<T>> = root_items(props)
+        let root = root_items(props);
+        // The list closure runs after the shell
+        // collection closes, so harvest every member
+        // row and trailing control stop here in
+        // flattened order, off-screen members
+        // included, tagging each with its root item
+        // so a Tab landing reveals that item. The
+        // drawer chrome items register nothing.
+        // Registration is data only, no row element
+        // builds off-screen.
+        let mut focused_item = None;
+        if focus_collection_active() {
+            for (item_index, item) in root.iter().enumerate() {
+                if let RootItem::Member(member) = item {
+                    let row_focused = register_member_row_stop(locale, member);
+                    register_member_control_stops(locale, chrome.own_admin, member);
+                    if row_focused
+                        || collecting_focused_stop().is_some_and(|stop| {
+                            stop == format!("info-member-admin-{}", member.index)
+                                || stop == format!("info-member-remove-{}", member.index)
+                        })
+                    {
+                        focused_item = Some(item_index);
+                    }
+                }
+            }
+        }
+        let focused_stop = collecting_focused_stop();
+        let items: Vec<crate::r#virtual::RowThunk<T>> = root
             .into_iter()
             .map(|item| {
                 let chrome = chrome.clone();
+                let focused_stop = focused_stop.clone();
                 let thunk: crate::r#virtual::RowThunk<T> = std::rc::Rc::new(move |weak| {
-                    root_item_paint(theme, locale, &chrome, &item, weak, on_action)
+                    collect_closure_ring(focused_stop.as_deref(), || {
+                        root_item_paint(theme, locale, &chrome, &item, weak, on_action)
+                    })
                 });
                 thunk
             })
@@ -1778,10 +1946,16 @@ fn root_body<T: 'static>(
                 .map(|member| (member.index, !member.subtitle.is_empty()))
                 .collect::<Vec<_>>(),
         );
-        return (
-            crate::r#virtual::paint_items(scroll, items, weak, true, props.chat.id.0, revision),
-            true,
-        );
+        let painted =
+            crate::r#virtual::paint_items(scroll, items, weak, true, props.chat.id.0, revision);
+        // Tab landing on a member reveals its root
+        // item, once per landing, after paint_items
+        // syncs the scroll so the reveal answers for
+        // the items about to paint.
+        if focus_collection_active() {
+            scroll.reveal_focused(focused_item);
+        }
+        return (painted, true);
     }
     let mut sections: Vec<AnyElement> = vec![identity(props, cx, on_action).into_any_element()];
     match props.chat.kind {
@@ -3118,6 +3292,7 @@ fn member_row_weak<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let index = member.index;
+    let focused = register_member_row_stop(locale, member);
     let node = member_a11y(locale, &member.name, &member.subtitle, member.admin);
     let el = div()
         .min_h(px(56.0))
@@ -3127,6 +3302,9 @@ fn member_row_weak<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |row_el| {
+            row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(crate::avatar::element(
             theme,
             &member.name,
@@ -3209,11 +3387,7 @@ fn member_row_weak<T: 'static>(
                     theme,
                     ("info-member-admin", index),
                     Icon::Shield,
-                    i18n::t(
-                        if member.admin { "profile.remove_admin" } else { "profile.make_admin" },
-                        locale,
-                    )
-                    .to_owned(),
+                    member_admin_label(locale, member.admin),
                     member.admin,
                     InfoAction::ToggleMemberAdmin(index),
                     weak,
@@ -3223,7 +3397,7 @@ fn member_row_weak<T: 'static>(
                     theme,
                     ("info-member-remove", index),
                     Icon::Delete,
-                    i18n::tf("common.remove_named", locale, &[("name", &member.name)]),
+                    member_remove_label(locale, &member.name),
                     false,
                     InfoAction::RemoveMember(index),
                     weak,
@@ -4011,10 +4185,21 @@ fn member_control_weak<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
+    // The member trailing controls register their
+    // stop under the element id's flat spelling, the
+    // harvest twin's id whole. The search toggle is
+    // drawer chrome and registers nothing, at any
+    // count, so the virtual harvest and the standing
+    // paint name the same stops.
+    let focused = id.0 != "info-member-search-toggle"
+        && register_focus_stop(&format!("{}-{}", id.0, id.1), &label, action.clone());
     div()
         .id(id)
         .size(px(theme.layout.hit_target_min))
         .rounded_full()
+        .when(focused, |disc| {
+            disc.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -5462,6 +5647,39 @@ mod tests {
     /// virtualization line alike. The disc overhangs
     /// its seat by the same measure on both sides, so
     /// the label line stands where every row puts it.
+    #[test]
+    fn member_stops_register_ahead_of_trailing_controls() {
+        let member = MemberOwned {
+            index: 7,
+            name: "Sofia".to_owned(),
+            subtitle: String::new(),
+            admin: false,
+            is_self: false,
+        };
+        let (ring, stops) = collect_focus_stops(Some("info-member-remove-7"), || {
+            let row = register_member_row_stop(Locale::En, &member);
+            register_member_control_stops(Locale::En, true, &member);
+            row
+        });
+        assert!(!ring, "the ring stands on the remove disc");
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["info-member-7", "info-member-admin-7", "info-member-remove-7"]);
+        assert_eq!(stops[0].label, "Sofia");
+        assert_eq!(stops[0].action, InfoAction::OpenMember(7));
+        assert_eq!(stops[1].action, InfoAction::ToggleMemberAdmin(7));
+        assert_eq!(stops[2].action, InfoAction::RemoveMember(7));
+        // No own admin, or the self row: the trailing
+        // controls paint nothing and register nothing.
+        let (_, stops) = collect_focus_stops(None, || {
+            register_member_control_stops(Locale::En, false, &member);
+            let mut own = member.clone();
+            own.is_self = true;
+            register_member_control_stops(Locale::En, true, &own);
+        });
+        assert!(stops.is_empty());
+        assert!(!register_member_row_stop(Locale::En, &member), "no collection");
+    }
+
     #[test]
     fn add_member_row_carries_the_accent_disc() {
         assert_eq!(ADD_MEMBER_DISC, 30.0, "the egui circle of radius 15");

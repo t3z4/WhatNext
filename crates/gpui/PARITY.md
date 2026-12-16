@@ -28379,3 +28379,57 @@ saving is the early miss, the preview vector and the
 repeated visible run, not the hit comparisons. Still
 UNVERIFIED: no build, test, clippy, check or capture
 ran.
+
+## Batch 48 virtual row stops lane
+
+The virtual gallery, calls and drawer member rows
+now register per-row keyboard focus stops and reveal
+their Tab landing, closing the batch 47 bound that
+left them with no landing to reveal. Gallery grid
+cells and document or link rows harvest every item
+stop in painted order past the virtualization line,
+off-screen items included, registration being data
+only with no cell or row element built off-screen;
+landing on a cell reveals its grid row and landing
+on a row reveals that row, once per landing under
+the standing latch, and the window paint reopens a
+ring-only collection so the focused item paints its
+ring. The gallery panel now collects into the shell
+registry behind its whole-panel stop, Enter and
+Space dispatch the tap action (open, or toggle the
+pick while selecting), a click moves the ring to
+the item used, and the Menu key or Shift+F10 on a
+cell or row stop opens the item menu its right
+click opens. Calls Recent and favorite rows harvest
+the row stop ahead of its info, call-back and call
+disc stops in painted order and reveal the row a
+landing rings, discs included; the calls panel
+collects beside its sheet trap the same way, Enter
+and Space dispatch the row or disc action, and a
+click moves the ring. Drawer member rows harvest
+the row stop ahead of its admin and remove controls
+in flattened root order and reveal the root item a
+landing rings; the member stops tab behind the
+whole drawer stop while the drawer paints, Enter
+and Space dispatch the row or control action, and
+a click moves the ring. Short lists below the
+virtualization line register the same stops in the
+standing paint. Bounds: the gallery tabs, the calls
+filter chips, See all pill, new-call circle and
+empty-state tiles, and the drawer chrome around the
+members (header, entry rows, member search toggle,
+Add member, See all, the self row member-tag chip)
+register no stop yet, so Tab reaches the rows
+without those doors; short lists keep their panel
+scroll with no landing reveal, the standing bound;
+the gallery item menu rows register no stop and
+the viewer keeps its whole-viewer dialog trap, so
+neither traps Tab on its own controls yet; the
+harvest registers every item stop each collected
+frame with no cache, labels derived per item, so a
+very long list pays that derivation beside the
+window paint; a click on a control whose action
+another stop shares moves the ring to the first
+stop with that action; the lookup pin stays 3211
+and the literal pin stays 8166. Still UNVERIFIED:
+no build, test, clippy, check or capture ran.
