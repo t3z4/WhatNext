@@ -30523,3 +30523,57 @@ where the ring and the return both stand dead
 still reads the trap once per ring. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 62 staged tray words one pass lane
+
+The caption and Send words no longer scan the
+standing stops in turn, and the moved tile and
+tail no longer intern fresh where the standing
+word stands the same, closing the bounds the
+batch 61 staged tray tile iterator lane left.
+The paint reads the caption, view-once and Send
+stops off the standing stops in one pass, each
+row registering from that pass and the caption
+and Send words reading off the same stops, so a
+paint pays the one pass where the two word scans
+and the three register scans stood. A rebuild
+reads the standing words in one pass on its
+first moved leg or its moved tail, the tile
+labels, the caption, view-once and Send stops
+and the standing tile count, so a moved tile
+with no matched prefix shares the standing edit,
+remove and HD words whole, and the rebuilt tail
+shares the caption and view-once pair whole and
+the Send pair while the tile count stands, a
+Send word the count moved interning fresh under
+the shared id. Tests lock the moved first tile
+and tail sharing the standing words, the count
+moved Send word fresh under the shared id, the
+caption pair shared behind a standing send, and
+the tail stops standing in the one pass. No
+copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched
+and the dotted key literals in the diff standing
+at net zero. Bounds: the paint still pays the one
+pass over the standing stops, to the standing
+end while no view-once stop or no Send stop
+stands, and a rebuild pays the one pass over the
+standing stops where the matched prefix scan
+stood, a replay paying none; the moved tile ids
+still format fresh, a reordered tile sharing its
+labels and not its id allocation, and a tile
+word standing nowhere in the standing tray, the
+first photo behind a GIF alone among them,
+interns fresh once and shares behind it; a tail
+with no standing words behind it, a locale move
+or an evicted cache among them, interns whole,
+and the copies the paint and its accessibility
+node own still build from the standing words,
+the caption hint and value and the Send label
+among them, the sending word still building
+while a send stands; the element id still
+materialises from the borrowed stop id inside
+gpui per paint, and the one-entry stop cache
+still rebuilds once when the tray shape moves
+or another shape evicts it. Still UNVERIFIED:
+no build, test, clippy, check or capture ran.
