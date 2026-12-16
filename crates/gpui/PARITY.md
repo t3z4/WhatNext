@@ -30199,3 +30199,45 @@ paint, no standing stop naming it yet, still
 allocates its interned id once on that
 landing. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 60 indexed id direct lane
+
+An admitted indexed settings stop no longer
+formats its id string before the registry copy,
+and a segmented group no longer collects its
+registry action list or its segment elements,
+closing the bounds the batch 59 settings paint
+labels lane left. The indexed id spelling stands
+on the stack, prefix, dash and decimal digits,
+behind the same dedup guard, and copies once
+into the interned registry allocation whole, so
+an admitted stop pays that one allocation and no
+formatted string ahead of it for the registry to
+copy and drop, while a duplicate and a paint
+collecting nothing still build no id at all. A
+prefix too wide for the stack spelling, which no
+painted stop names, formats whole as before. The
+segmented options stand as fixed stack arrays at
+or under the render scale group's six seats, so
+the group copies its actions behind the guard
+into inline seats in the stop itself, the arrows
+and the click lookup reading that slice, and the
+segment elements stand as the iterator the rail
+children read whole. Tests lock the indexed id
+spelling at the zero, the two-digit index and
+the wide prefix fallback, and the inline seats
+reading back in painted order. No copy, layout
+or stop changes, and the i18n pins stand at 3215
+and 8174 with no i18n file touched and no dotted
+key literal moving in the diff. Bounds: the
+strings the paint itself reads still build for
+the paint, an admitted stop still copies its id
+and label once into the registry allocations
+each frame and a formatted label still formats
+its string before that copy; the language row
+elements still collect for the paint; a literal
+landing ahead of its stop's first paint, no
+standing stop naming it yet, still allocates its
+interned id once on that landing. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

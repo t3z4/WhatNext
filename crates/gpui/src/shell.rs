@@ -35685,7 +35685,7 @@ fn settings_stop_for_action(
         .chain(stops.iter())
         .find(|stop| {
             stop.action == action
-                || stop.segment.as_ref().is_some_and(|segment| segment.actions.contains(&action))
+                || stop.segment.as_ref().is_some_and(|segment| segment.actions().contains(&action))
         })
         .map(|stop| stop.id.clone())
 }
@@ -47064,8 +47064,8 @@ mod tests {
                     kind: settings_deep::MediaKind::Audio,
                     choice: settings_deep::AutoDownload::Wifi,
                 },
-                segment: Some(settings_deep::SegmentFocus {
-                    actions: vec![
+                segment: Some(settings_deep::SegmentFocus::new(
+                    &[
                         SettingsAction::SetAutoDownload {
                             kind: settings_deep::MediaKind::Audio,
                             choice: settings_deep::AutoDownload::Never,
@@ -47079,8 +47079,8 @@ mod tests {
                             choice: settings_deep::AutoDownload::WifiAndMobile,
                         },
                     ],
-                    selected: 1,
-                }),
+                    1,
+                )),
             },
             settings_deep::SettingsFocusStop {
                 id: "settings-blocked-0".into(),
@@ -47763,8 +47763,8 @@ mod tests {
                 choice: settings_deep::AutoDownload::Wifi,
             },
         );
-        segment.segment = Some(settings_deep::SegmentFocus {
-            actions: vec![
+        segment.segment = Some(settings_deep::SegmentFocus::new(
+            &[
                 SettingsAction::SetAutoDownload {
                     kind: settings_deep::MediaKind::Audio,
                     choice: settings_deep::AutoDownload::Never,
@@ -47774,8 +47774,8 @@ mod tests {
                     choice: settings_deep::AutoDownload::Wifi,
                 },
             ],
-            selected: 1,
-        });
+            1,
+        ));
         let page = vec![
             stop("settings-profile-about", SettingsAction::OpenAboutDialog),
             stop("settings-app-lock-enable", SettingsAction::Toggle(SettingToggle::AppLockEnabled)),
