@@ -30653,3 +30653,62 @@ where the ring and the return both stand dead
 still reading the trap once per ring. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 62 settings standing pair lane
+
+An admitted settings stop no longer copies its id
+and label into fresh registry allocations each
+frame, and a digit template naming its digit more
+than once no longer builds its string before the
+registry copy, closing the bounds the batch 61
+settings label direct lane left.
+
+The shell hands the previous frame's settings and
+About stops to the collector whole. A stop the
+standing registry already names keeps its interned
+id, and its label too while the words stand
+unchanged, on one forward scan in painted order,
+the Select messages bar rule: a replayed page
+shares every pair by refcount and copies no id or
+label afresh. The wording reads as the slice the
+paint already names, the colon parts, or the dial
+template with its digit, so the standing label
+answers by comparison part by part before any
+allocation builds; a moved label keeps its
+standing id and interns its new words once, the
+joined label joining on the stack at or under 192
+bytes as before. The dial template joins every
+seat it names the digit on that same stack
+spelling, so a template naming it twice formats
+no string ahead of the registry copy, and a
+template naming it never stands as itself.
+
+Tests lock the replay sharing the joined, dial
+and wide pairs whole, a moved label interning
+under its shared id, a stop landing ahead of the
+standing stops spending the scan that frame and
+sharing again the frame after, the dial label in
+both locales, and the multi-seat template joining
+exact. No copy, layout or stop changes, and the
+i18n pins stand at 3215 and 8174 with no i18n
+file touched and the dotted key literals in the
+diff standing at net zero.
+
+Bounds: the strings the paint itself reads still
+build for the paint, the accessible button
+wording beside each joined label among them; a
+stop on its first frame, a page step, and a stop
+standing behind one the scan did not reach intern
+their pair fresh that frame, the scan spending
+itself to the standing end once on that landing;
+a label wider than 192 bytes still joins through
+a string before the registry copy on the frame
+it first stands or its words move, a replay
+sharing it whole, and a dial label wider than
+the stack spelling still replaces whole; the
+fresh stop buffer still builds for the paint;
+and a literal landing ahead of its stop's first
+paint, no standing stop naming it yet, still
+allocates its interned id once on that landing.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.

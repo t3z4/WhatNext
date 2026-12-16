@@ -13633,7 +13633,12 @@ impl Shell {
         props.about_emoji_catalog = &catalog;
         props.focused_stop = self.focus_stop.as_deref();
         let width = 460.0_f32.min((self.platform.window.width - 32.0).max(280.0));
-        let (element, stops) = settings_deep::collect_focus_stops(|| {
+        // The standing About stops hand over whole, so
+        // a replayed dialog shares each admitted stop's
+        // interned id and label pair instead of copying
+        // the pair into fresh allocations each frame.
+        let standing = std::mem::take(&mut self.about_focus_stops);
+        let (element, stops) = settings_deep::collect_focus_stops(standing, || {
             settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action)
         });
         self.about_focus_stops = stops;
@@ -29991,7 +29996,12 @@ impl Shell {
         props.update_status = &update_status;
         props.update_failed =
             matches!(self.platform.update.phase, platform::UpdatePhase::Failed(_));
-        let (element, stops) = settings_deep::collect_focus_stops(|| match page {
+        // The standing settings stops hand over whole,
+        // so a replayed page shares each admitted
+        // stop's interned id and label pair instead of
+        // copying the pair afresh each frame.
+        let standing = std::mem::take(&mut self.settings_focus_stops);
+        let (element, stops) = settings_deep::collect_focus_stops(standing, || match page {
             Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
                 .into_any_element(),
             None => settings_deep::render(&props, cx, Self::on_settings_action).into_any_element(),
