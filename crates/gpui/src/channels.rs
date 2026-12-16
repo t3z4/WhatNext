@@ -2368,6 +2368,37 @@ fn register_focus_stop(id: &str, label: &str, action: ChannelsAction) -> bool {
     })
 }
 
+/// Whether a focus collection stands open, so a
+/// virtualized list harvests its rows' stops only for
+/// the shell registry, never for an overlay or
+/// screenshot paint that collects nothing.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for a
+/// virtualized list closure to carry into its window
+/// paint: the closure runs after the collection closes,
+/// so it captures the ring here and reopens a ring-only
+/// collection per row build (see
+/// [`collect_closure_ring`]). `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row paints its ring in the window paint.
+/// The stops it registers drop: the standing collection
+/// already harvested every row in painted order before
+/// the list closure was built, off-screen rows
+/// included, so Tab reaches the whole list and the
+/// window build only answers the ring.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -3583,6 +3614,7 @@ fn followed_body<T: 'static>(
         let snapshot: Rc<[ChannelEntry]> =
             rows.iter().map(|entry| (*entry).clone()).collect::<Vec<_>>().into();
         let open_id = state.open_id.clone();
+        let focused_stop = collecting_focused_stop();
         body = div()
             .flex_1()
             .min_h(px(0.0))
@@ -3607,26 +3639,49 @@ fn followed_body<T: 'static>(
                         "channels-followed-rows",
                         total,
                         cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
-                            range
-                                .map(|index| {
-                                    followed_row(
-                                        theme,
-                                        locale,
-                                        open_id.as_deref(),
-                                        &snapshot[index],
-                                        index + 1,
-                                        total,
-                                        cx,
-                                        on_action,
-                                    )
-                                })
-                                .collect::<Vec<_>>()
+                            collect_closure_ring(focused_stop.as_deref(), || {
+                                range
+                                    .map(|index| {
+                                        followed_row(
+                                            theme,
+                                            locale,
+                                            open_id.as_deref(),
+                                            &snapshot[index],
+                                            index + 1,
+                                            total,
+                                            cx,
+                                            on_action,
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
                         }),
                     )
                     .track_scroll(state.followed_scroll.handle())
                     .size_full(),
                 ),
             );
+        // The processor runs after the shell collection
+        // closes, so harvest every row's focus stop here
+        // in painted order, off-screen rows included,
+        // building each row once and dropping the
+        // element; the window paint then only answers
+        // the captured ring. The doors below register
+        // after, as they paint.
+        if focus_collection_active() {
+            for (index, entry) in rows.iter().enumerate() {
+                let _ = followed_row(
+                    theme,
+                    locale,
+                    state.open_id.as_deref(),
+                    entry,
+                    index + 1,
+                    total,
+                    cx,
+                    on_action,
+                );
+            }
+        }
     } else {
         let total = rows.len();
         let painted: Vec<AnyElement> = rows
@@ -7236,5 +7291,39 @@ mod batch12_guest_notice_tests {
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed.
         assert_eq!(stops[2].label, "channels-blank");
+    }
+
+    #[test]
+    fn virtual_row_stops_harvest_and_ring_in_the_closure() {
+        // Past the virtualization line the row builds
+        // inside a list closure after the shell
+        // collection closes: the standing collection
+        // harvests its stop in painted order first, and
+        // the closure build answers only the captured
+        // ring, registering nothing that outlives it.
+        assert!(!focus_collection_active());
+        let (focused_stop, stops) = collect_focus_stops(Some("channels-followed-row-41"), || {
+            assert!(focus_collection_active());
+            assert!(register_focus_stop(
+                "channels-followed-row-41",
+                "Row 41",
+                ChannelsAction::Back
+            ));
+            collecting_focused_stop()
+        });
+        assert_eq!(focused_stop.as_deref(), Some("channels-followed-row-41"));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["channels-followed-row-41"]);
+        assert!(!focus_collection_active());
+        let ring = collect_closure_ring(focused_stop.as_deref(), || {
+            register_focus_stop("channels-followed-row-41", "Row 41", ChannelsAction::Back)
+        });
+        assert!(ring);
+        assert!(!focus_collection_active());
+        // A closure paint with no ring captured rests
+        // unringed, the overlay and screenshot rule.
+        assert!(!collect_closure_ring(None, || {
+            register_focus_stop("channels-followed-row-41", "Row 41", ChannelsAction::Back)
+        }));
     }
 }
