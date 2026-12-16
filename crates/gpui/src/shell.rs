@@ -37476,7 +37476,13 @@ thread_local! {
     /// thread at the widest such label it has
     /// joined so a wide label standing or moving
     /// again pays no joined string ahead of its
-    /// one registry allocation.
+    /// one registry allocation. The scratch
+    /// stands retained at that widest width for
+    /// the thread's whole life and never shrinks,
+    /// a one-off wide name holding its capacity
+    /// and its last joined words beside every
+    /// later label, and its growth past that
+    /// width may reserve past the label joining.
     static COUNTED_LABEL_SCRATCH: std::cell::RefCell<String> =
         const { std::cell::RefCell::new(String::new()) };
 }
@@ -37514,6 +37520,13 @@ impl ControlWords<'_> {
     /// for it and copies once the same way, no
     /// joined string built and dropped ahead of
     /// the registry copy on a replay of its width.
+    /// The scratch borrow stands held across the
+    /// join and the registry copy, so no build
+    /// may re-enter this leg while one stands;
+    /// a panic growing or filling the scratch
+    /// leaves it cleared or part joined, which
+    /// the next build clears whole before it
+    /// joins, no standing label reading it.
     fn build(&self) -> Rc<str> {
         // One part standing whole interns direct,
         // a wide label chip name included: no stack

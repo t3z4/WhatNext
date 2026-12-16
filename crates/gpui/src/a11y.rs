@@ -1197,7 +1197,17 @@ pub struct FocusRegistry {
     /// its reach legs and reading a standing id
     /// answer off this map by lookup instead of
     /// a position walk over the entries linear
-    /// in the stops standing on every call.
+    /// in the stops standing on every call. The
+    /// map stands on every registry now, settled
+    /// or not and however few stops it holds, so
+    /// a fresh registry pays its allocation and
+    /// growth by doubling and a hash of the id
+    /// on every register, replace, flip and
+    /// standing read, with an id refcount cloned
+    /// into the map on each fresh registration
+    /// and the whole map cloned with the
+    /// registry, where the position walk it
+    /// replaced hashed and allocated nothing.
     standing: std::collections::HashMap<std::rc::Rc<str>, usize>,
     /// The settlement index over the standing
     /// entries, built on the first settle that asks
@@ -1526,8 +1536,30 @@ impl FocusRegistry {
     /// trap move rescopes the scoped walk from the
     /// remapped unscoped walk into a fresh buffer
     /// beside them, the one allocation the
-    /// compaction still pays. Returns how many
-    /// stops dropped.
+    /// compaction still pays. Fewer passes is
+    /// the bound, not one pass: the entry scan,
+    /// the unscoped walk filter, the scoped walk
+    /// filter or the trap rescope, the entries
+    /// retain and, where the settings head
+    /// dropped or none stood, the settings head
+    /// scan each walk in turn, hashing as they
+    /// go, a shifted kept stop hashing into the
+    /// standing map and, reachable, the reachable
+    /// map, a dropped stop hashing out of both,
+    /// each walk seat at or past the first drop
+    /// hashing into the reachable map in each
+    /// walk that remaps it, and each retained
+    /// entry there hashing into the standing
+    /// map again. The compaction is not panic
+    /// safe against its own `keep`: the scan
+    /// mutates the maps, trap counts and
+    /// settings head as it passes, ahead of the
+    /// entries retain, so a `keep` panicking
+    /// mid-scan leaves those seats remapped and
+    /// dropped against entries still standing
+    /// uncompacted, and no caller may catch that
+    /// panic and keep using the registry.
+    /// Returns how many stops dropped.
     fn compact(&mut self, keep: impl Fn(&FocusEntry) -> bool) -> usize {
         let mut dropped = 0usize;
         let mut next = 0usize;

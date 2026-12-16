@@ -31912,108 +31912,99 @@ clippy, check or capture ran.
 
 ## Batch 67 settings wide exact lane
 
-A wide settings label, dial template and indexed
-spelling no longer join or replace whole through
-concat and replace ahead of the registry copy,
-and a literal standing nowhere no longer
-validates the standing seats whole on every
-call, closing the bounds the batch 66 settings
-one hash lane left.
+The stack spelling a wide settings label, dial
+template and indexed spelling join on stands
+widened from 192 to 512 bytes, and the nowhere
+literal cache the lane seated beside the index
+stands removed in the integration, the miss
+validation restored whole behind it.
 
-The stack spelling stands at 512 bytes, so a
-wide label, a wide dial template and a wide
-indexed spelling at or under it land part by
-part on the stack and copy once into the one
-registry allocation, a long device or person
-name among them, with no joined or replaced
-string built whole ahead of it in safe code
-alone. Past the stack spelling the parts land
-in one exact allocation sized whole to the
-spelling ahead of the first part, growing and
-reallocating nothing, ahead of the registry
-copy, the dial template landing template part
-and digit by digit seat the same way and a
-duplicate naming other words and a paint
+A wide label, a wide dial template and a wide
+indexed spelling at or under 512 bytes land
+part by part on the stack and copy once into
+the one registry allocation, a long device or
+person name among them, with no joined or
+replaced string built whole ahead of it: the
+win is the 193 to 512 byte spelling alone,
+which joined or replaced through a string
+whole under the 192 byte stack. Past 512
+bytes the parts still land in an intermediate
+exact string sized whole to the spelling
+ahead of the first part, growing and
+reallocating nothing, and that string still
+copies into the registry allocation and drops
+behind it, the dial template landing template
+part and digit by digit seat the same way and
+a duplicate naming other words and a paint
 collecting nothing joining their own parts
-into that exact allocation instead of concat
-whole. A replay and a stamped duplicate naming
-the admitted words still share the standing
-label and wording by refcount, joining
-nothing. The last literal a miss validated
-standing nowhere stands in its surface cache
-beside the index, so that same literal answers
-none again off the one hash probe alone, with
-no seat validation whole behind it, until a
-collection settles the surface again, a length
-the cache did not seat refreshes it, or a miss
-naming another literal validates once and
-reseats it. A miss naming another literal
-still validates the standing seats by pointer
-once and refreshes only where a same-length
-replace or a reorder left them stale, so the
-replaced-in stop answers its standing
-allocation direct behind that refresh, and a
-registry no collection indexed yet builds its
-index once and seats its validated nowhere
-literal behind that build.
+through that intermediate string, so a
+spelling past the stack pays both allocations
+and both copies as the concat and replace it
+replaced did at their own exact size. A
+replay and a stamped duplicate naming the
+admitted words still share the standing label
+and wording by refcount, joining nothing. A
+literal standing nowhere validates the
+standing seats by pointer whole on every such
+call, with no cached nowhere answer standing
+behind it, since a same-length replace in the
+standing buffer between two calls naming that
+same literal is exactly what the validation
+stands to catch: the validation refreshes
+only where the replace or a reorder left the
+seats stale, so the replaced-in stop answers
+its standing allocation direct behind the
+refresh, and a registry no collection indexed
+yet builds its index once on that first read.
 
 Tests lock the wide label, dial template and
 indexed spelling landing exact inside the
-stack spelling and past it in the exact
-allocation, a literal validated nowhere
-answering none again, and a same-length
-replace naming that literal answering its
-standing allocation behind a miss naming
-another literal. No copy, layout or stop
-changes, and the i18n pins stand at 3214 and
-8173 with no i18n file touched and the dotted
-key literals in the diff standing at net zero.
+stack spelling and past it through the
+intermediate string, a literal standing
+nowhere answering none again behind the
+validation whole, and a same-length replace
+naming that same literal answering its
+standing allocation direct on the next call
+naming it, no other literal named first. No
+copy, layout or stop changes, and the i18n
+pins stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero.
 
 Bounds: each stop still hashes its id once,
 byte by byte over its spelling, and a probe
 still walks the collisions and stale seats
 ahead of its slot to the first empty slot on a
 miss; a spelling past the 512 byte stack still
-copies its parts into the one exact allocation
-and that allocation into the registry copy
+copies its parts into the intermediate exact
+string and that string into the registry copy
 where the stop first stands or its words move,
 and the shared wording still converts once
 where a stamped stop interns or its words move
 and the strings the paint itself reads still
-build for the paint; the first stop standing
-nowhere in a collection still validates the
-standing seats by pointer once that collection,
-and a literal miss naming another literal than
-the one validated nowhere still validates them
-whole once, so two nowhere literals naming in
-turn still validate on every call, the one
-nowhere seat standing per surface, and a
-same-length replace, or a buffer address
-standing again at the seated length, naming
-the validated nowhere literal between two
-calls naming it answers none until a
-collection, a length the cache did not seat
-or a miss naming another literal refreshes
-the index, the validated literal itself
-allocating its cached spelling once per
-surface; a stale index, a length the cache
-did not seat and a registry built outside the
-collector still refresh or build the index
-whole over the stops standing now, stale seats
-still compact whole where they would grow the
-table and the table still grows where a page
-outgrows the reserve its standing size sized,
-the buffer and index still build on a
-surface's first collection, the per-surface
-cache standing four surfaces at most with the
-oldest leaving whole past it; a stop standing
-nowhere still interns its pair once that
-frame, the ring allocation sharing where a
-literal landing named it, and the first
-landing on a literal in a thread still
-allocates its interned id once. Still
-UNVERIFIED: no build, test, clippy, check or
-capture ran.
+build for the paint; a literal standing
+nowhere still validates the standing seats
+whole by pointer on every such call, linear in
+the standing stops, and the first stop
+standing nowhere in a collection still
+validates them once that collection; a stale
+index, a length the cache did not seat and a
+registry built outside the collector still
+refresh or build the index whole over the
+stops standing now, stale seats still compact
+whole where they would grow the table and the
+table still grows where a page outgrows the
+reserve its standing size sized, the buffer
+and index still build on a surface's first
+collection, the per-surface cache standing
+four surfaces at most with the oldest leaving
+whole past it; a stop standing nowhere still
+interns its pair once that frame, the ring
+allocation sharing where a literal landing
+named it, and the first landing on a literal
+in a thread still allocates its interned id
+once. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
 
 ## Batch 67 staged tray eviction direct lane
 
@@ -32073,13 +32064,36 @@ answers, the caption hash reading the caption's
 bytes once per paint beside the whole read back
 on a hit, and each cache's slots standing at
 its bound beside the one a miss evicts from;
-the collector still hashes each id it registers
-while a probe collects, a short collection
-probing its inline table to the first empty
-slot and carrying that table whole beside its
-stops, a collection past the line allocating
-its map and standing its hashes and seats in
-it whole in the one promotion, and a hash two
+the caption hash is a regression as it stands,
+reading the caption's bytes whole on every
+paint before any length can answer, where the
+bounded row it replaced answered on length
+first over its four entries and read no caption
+bytes at all where every standing length
+differed, and a hash and length two captions
+share evicting the earlier caption from its
+seat on the later one's insert, so the two
+standing in turn rebuild and replace each
+other whole; the collector still hashes each
+id it registers while a probe collects, every
+non-blank registration hashing its id whole
+short or long where the plain walk under the
+line hashed nothing, a short collection
+probing its inline table through whatever
+cluster its hashes land in to the first empty
+slot, a duplicate behind that cluster probing
+to its own slot, and carrying that table
+whole beside its stops, its 128 hash and seat
+slots initializing with every index however
+short the collection stands, allocating
+nothing but carried and moved at that size, a
+collection at the line promoting on the next
+non-blank call before it answers, so a
+duplicate or a collision at 64 entries pays
+the promotion whole, the 128 slot scan, the
+map allocation and each standing hash hashed
+again into it, and admits nothing behind it
+where no fresh id follows, and a hash two
 ids share still reading each standing id behind
 that hash to tell a duplicate from a collision,
 both leaving whole when the render returns; a
@@ -32090,6 +32104,7 @@ miss, and a shape standing again behind four
 newer shapes rebuilds once; and the locale
 words still build once where a locale first
 stands. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
 
 ## Batch 67 selection compact fewer lane
 
@@ -32153,25 +32168,54 @@ locale or label chip name move, the standing
 labels cloning whole while they stand; a
 register, a reach flip and a standing id still
 hash the id once per call, and the standing map
-still grows by doubling as the stops land on a
-fresh registry each frame; the first settle
+stands on every registry settled or not and
+however few stops it holds, still allocating
+and growing by doubling as the stops land on a
+fresh registry each frame, an id refcount
+cloned into it on each fresh registration and
+the whole map cloned with the registry, where
+the position walk it replaced hashed and
+allocated nothing on a short or unsettled
+registry; the first settle
 over a registry still builds the settlement
 index in one pass with the walk sorted once and
 a map seat per reachable stop, a reachable seat
 landing or leaving still memmoves the walk seats
 behind its place, and a trap move still rescopes
-into a fresh buffer; a compacting removal still
-scans the entries once, walks each standing
-walk once and retains the entries once, hashing
-each shifted, dropped and walk seat at or past
-the first drop and each retained entry there,
-and a trap move in the removal still rescopes
-the scoped walk into a fresh buffer; the first
-wide counted label a thread joins, and one wider
-than every label before it, still grows the
-standing scratch, which stands retained at that
-widest width per thread, and a moved wide label
-still copies once into its registry allocation;
+into a fresh buffer; a compacting removal is
+fewer passes, not one pass, still scanning the
+entries once, filtering each standing walk in
+a pass of its own or rescoping the scoped walk
+into a fresh buffer on a trap move, retaining
+the entries once behind them and scanning for
+the settings head where it dropped or none
+stood, hashing as it goes, a shifted kept stop
+into the standing map and, reachable, the
+reachable map, a dropped stop out of both,
+each walk seat at or past the first drop into
+the reachable map in each walk that remaps it
+and each retained entry there into the
+standing map again, and it is not panic safe
+against its own keep, the scan mutating the
+maps, trap counts and settings head ahead of
+the entries retain, so a keep panicking
+mid-scan leaves those seats remapped and
+dropped against entries still uncompacted and
+no caller may catch that panic and keep using
+the registry; the first wide counted label a
+thread joins, and one wider than every label
+before it, still grows the standing scratch,
+which stands retained at that widest width per
+thread for its whole life and never shrinks, a
+one-off wide name holding its capacity and its
+last joined words beside every later label and
+its growth reserving past the label joining, a
+moved wide label still copying once into its
+registry allocation, the scratch borrow held
+across the join and that copy so no build may
+re-enter the leg while one stands and a panic
+growing or filling it leaving it cleared or
+part joined for the next build to clear whole;
 the ordered buffer still builds for the ordered
 ids the tests and debug dumps read, and the
 ordered find still walks the settlement walk to

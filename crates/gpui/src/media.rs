@@ -2311,7 +2311,18 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
 /// caption whole before it shares, so no row
 /// scans and a hash two captions share stands
 /// the later caption in the earlier one's seat
-/// instead of answering its value.
+/// instead of answering its value. The bound
+/// is a regression as it stands: the hash
+/// reads the caption's bytes whole on every
+/// paint before any length can answer, where
+/// the bounded row it replaced answered on
+/// length first over its four entries and read
+/// no caption bytes at all where every
+/// standing length differed, and a hash and
+/// length two captions share evicts the
+/// earlier caption from its seat on the later
+/// one's insert, so the two standing in turn
+/// rebuild and replace each other whole.
 fn staged_caption_value(caption: &str) -> SharedString {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();

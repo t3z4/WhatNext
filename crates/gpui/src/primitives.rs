@@ -55,7 +55,12 @@ use crate::theme::{Color, Theme};
 pub(crate) const FOCUS_ID_INDEX_ABOVE: usize = 64;
 
 /// The inline table's slots, twice the standing count
-/// it carries, so a probe sequence stands short.
+/// it carries, so a probe sequence stands short
+/// while the hashes scatter; a cluster of hashes
+/// landing in neighbouring slots still probes
+/// through the whole cluster to the first empty
+/// slot on a fresh id, and to its own slot on a
+/// duplicate standing behind the cluster.
 const FOCUS_ID_INLINE_SLOTS: usize = FOCUS_ID_INDEX_ABOVE * 2;
 
 /// The one-id index a focus collection carries beside
@@ -72,8 +77,17 @@ const FOCUS_ID_INLINE_SLOTS: usize = FOCUS_ID_INDEX_ABOVE * 2;
 /// the hash names, so a hash collision between two
 /// different ids still admits the second exactly as
 /// the plain walk did and no registration walks the
-/// standing ids whole, short tray or long. The index
-/// never decides equality alone.
+/// standing ids whole, short tray or long. The
+/// bound stands as it is: every non-blank
+/// registration hashes its id whole now, a short
+/// collection included, where the plain walk it
+/// replaced hashed nothing under the line, and
+/// every index carries the inline table whole,
+/// its 128 hash and seat slots standing beside
+/// the stops and initializing with the index
+/// however short the collection stands, allocating
+/// nothing but carried and moved at that size.
+/// The index never decides equality alone.
 #[derive(Debug)]
 pub(crate) struct FocusIdIndex {
     /// Inline hash and seat per slot, a seat of
@@ -116,6 +130,12 @@ impl FocusIdIndex {
     /// The caller pushes an admitted stop at that
     /// seat and never removes one, so a recorded seat
     /// names its id for the collection's whole life.
+    /// At the line the next non-blank call promotes
+    /// before it answers, so a duplicate or a
+    /// collision standing at 64 entries pays the
+    /// promotion whole, the 128 slot scan and the
+    /// map allocation included, and admits nothing
+    /// behind it where no fresh id follows.
     pub(crate) fn admits_at<'a>(
         &mut self,
         id: &str,
@@ -174,7 +194,10 @@ impl FocusIdIndex {
     /// the map whole, the collection having crossed
     /// the line: the first seat behind a hash in the
     /// map, a further seat behind the same hash
-    /// beside it by that hash.
+    /// beside it by that hash. The scan reads all
+    /// 128 slots, empty ones included, and hashes
+    /// each standing hash again into the map, a
+    /// shared hash building its overflow row there.
     fn promote(&mut self) {
         let Some((hashes, seats)) = self.inline.take() else {
             return;
@@ -2998,6 +3021,5 @@ mod focus_id_index_tests {
         assert!(!short.admits_at("stop-a", 1, |seat| standing[seat].as_str()));
         assert!(short.admits_at("stop-b", 1, |seat| standing[seat].as_str()));
         assert!(short.inline.is_some(), "a short collection allocates no map");
-    }
     }
 }
