@@ -28330,8 +28330,9 @@ context menu, the reaction strip counted as the first
 child while it stands. A fresh bug center, picker or
 menu opening stands at the top. Bounds: the standing
 short lists below the virtualization line keep their
-panel scroll with no landing reveal; virtual rows that
-register no per-row stops (gallery, calls, drawer
+panel scroll with no landing reveal, the batch 48
+short list lane below superseding that bound;
+virtual rows that register no per-row stops (gallery, calls, drawer
 members) have no Tab landing to reveal; the location
 place rows and the poll and event form controls stand
 outside a scroll body and reveal nothing; the attach
@@ -28421,7 +28422,10 @@ members (header, entry rows, member search toggle,
 Add member, See all, the self row member-tag chip)
 register no stop yet, so Tab reaches the rows
 without those doors; short lists keep their panel
-scroll with no landing reveal, the standing bound;
+scroll with no landing reveal, the standing bound
+(superseded for the Status, Channels, Communities
+and Business short lists by the batch 48 short list
+lane below);
 the gallery item menu rows register no stop and
 the viewer keeps its whole-viewer dialog trap, so
 neither traps Tab on its own controls yet; the
@@ -28433,3 +28437,49 @@ another stop shares moves the ring to the first
 stop with that action; the lookup pin stays 3211
 and the literal pin stays 8166. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
+
+## Batch 48 short list lane
+
+Tab landing now scrolls the ringed child into view on
+the standing short lists below the virtualization
+line, closing the bound the batch 47 tab scroll lane
+left standing: the Status feed with My Status, the
+Channels followed list with its search, section,
+partial failure row and doors, the Communities
+overview blocks under the New community row and the
+community home items, and the Business list pages
+(catalog, cart, orders, quick replies, labels,
+payments) with their chrome items. Every piece stands
+as a direct child of the panel scroll and builds once
+inside its own collection, its stops replaying into
+the standing collection in painted order through the
+one registry rule, so the first child registering a
+stop id keeps its place and names the landing; the
+reveal queues the least scroll that shows that child
+once per landing, an unchanged landing queues
+nothing, so a hand scroll is never fought, and a ring
+outside the children, a virtualized body or a
+non-list page clears the landing, so tabbing back
+reveals again, the virtual lists' latch carried below
+the line. The Status and Channels standing scrolls
+now stand in panel state on a tracked handle like
+their virtual scrolls and the Communities and
+Business standing scrolls, instead of the element
+scroll alone. No copy, layout or stop changes: row
+paint, ids, labels, actions and painted order stand
+as before, and the i18n pins stand at 3211 and 8166.
+Bounds: the non-list standing pages (Business tools,
+profile, hours, detail, editor and message pages,
+Channels directory, create, info, admin, followers
+and report, Communities create, Status privacy and
+picker) keep their single-child panel scroll with no
+landing reveal; virtual rows that register no per-row
+stops (gallery, calls, drawer members) still have no
+Tab landing to reveal at any count (superseded by
+the batch 48 virtual row stops lane above, which
+registers and reveals those rows); a panel that is
+not painting clears no landing, so returning to the
+same ring after leaving the panel queues no reveal
+until the ring moves or leaves the children while
+the panel stands. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

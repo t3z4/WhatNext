@@ -1726,6 +1726,34 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+/// Build one direct child of the standing (below the
+/// virtualization line) scroll body inside its own
+/// collection, replay its stops into the standing
+/// collection in painted order, and answer whether the
+/// shell ring stands on a stop inside it, so the caller
+/// reveals that child once per Tab landing. The child
+/// builds once and paints its ring under the captured
+/// ring exactly as a direct build does; a stop an
+/// earlier child already registered keeps its first
+/// place through the one registry rule. Outside a
+/// collection the child builds directly and rings
+/// nothing, the overlay and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(stop.id.as_str()) {
+            ring = true;
+        }
+        register_focus_stop(&stop.id, &stop.label, stop.action);
+    }
+    (painted, ring)
+}
+
 thread_local! {
     static SHEET_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -3747,19 +3775,21 @@ fn overview_empty<T: 'static>(
 /// The overview body under the header. The bool says the
 /// body owns its scroller (the variable height window
 /// past the virtualization line, the New community row
-/// pinned above it); below the line the standing paint
-/// walks every community block in the panel scroll.
+/// pinned above it, standing as the one child); below
+/// the line the New community row and every community
+/// block stand as direct children of the panel scroll
+/// with the child the Tab ring stands on.
 fn overview_body<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
-) -> (Div, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let weak = cx.entity().downgrade();
     if props.communities.is_empty() {
-        let body = match props.load {
+        let (body, ring) = standing_child(|| match props.load {
             LoadState::Loading => loading_rows(theme, 5),
             LoadState::Failed(message) => div()
                 .px(px(theme.spacing.s6))
@@ -3789,8 +3819,8 @@ fn overview_body<T: 'static>(
                     on_action,
                 )),
             LoadState::Ready => overview_empty(props, cx, on_action),
-        };
-        return (body, false);
+        });
+        return (vec![body.into_any_element()], ring.then_some(0), false);
     }
     let total = props.communities.len();
     if crate::r#virtual::virtualizes(total) {
@@ -3889,15 +3919,25 @@ fn overview_body<T: 'static>(
                 });
             props.state.overview_scroll.reveal_focused(focused_block);
         }
-        return (body, true);
+        return (vec![body.into_any_element()], None, true);
     }
-    let mut body = div().flex().flex_col();
-    body = body.child(new_community_row(theme, locale, &weak, on_action));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    let (new_row, ring) = standing_child(|| new_community_row(theme, locale, &weak, on_action));
+    if ring {
+        focused_child = Some(0);
+    }
+    children.push(new_row.into_any_element());
     for (index, community) in props.communities.iter().enumerate() {
-        body = body
-            .child(overview_community(theme, locale, community, index, total, &weak, on_action));
+        let (block, ring) = standing_child(|| {
+            overview_community(theme, locale, community, index, total, &weak, on_action)
+        });
+        if ring && focused_child.is_none() {
+            focused_child = Some(children.len());
+        }
+        children.push(block.into_any_element());
     }
-    (body, false)
+    (children, focused_child, false)
 }
 
 /// The overview's paint inputs for one community, slimmed
@@ -4801,14 +4841,15 @@ fn home_item<T: 'static>(
 /// The community home body under its header. The bool
 /// carries the same scroller contract as the overview:
 /// past the virtualization line the flattened items ride
-/// the variable height window, below it the standing
-/// paint walks them in the panel scroll.
+/// the variable height window as the one child, below
+/// it they stand as direct children of the panel
+/// scroll with the child the Tab ring stands on.
 fn home_body<T: 'static>(
     props: &CommunitiesProps<'_>,
     community: &Community,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
-) -> (Div, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let weak = cx.entity().downgrade();
@@ -4870,13 +4911,18 @@ fn home_body<T: 'static>(
                 .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
             props.state.home_scroll.reveal_focused(focused_item);
         }
-        return (body, true);
+        return (vec![body.into_any_element()], None, true);
     }
-    let mut body = div().flex().flex_col();
+    let mut children = Vec::new();
+    let mut focused_child = None;
     for item in items.iter() {
-        body = body.child(home_item(theme, locale, item, &weak, on_action));
+        let (child, ring) = standing_child(|| home_item(theme, locale, item, &weak, on_action));
+        if ring && focused_child.is_none() {
+            focused_child = Some(children.len());
+        }
+        children.push(child);
     }
-    (body, false)
+    (children, focused_child, false)
 }
 
 // ----------------------------------------------------------------
@@ -5836,20 +5882,23 @@ pub fn render<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let (body, virtualized): (AnyElement, bool) = match &props.state.page {
-        Page::Overview => {
-            let (body, virtualized) = overview_body(props, cx, on_action);
-            (body.into_any_element(), virtualized)
-        }
-        Page::Create => (create_body(props, cx, on_action).into_any_element(), false),
-        Page::Home { .. } => match props.open_community() {
-            Some(community) => {
-                let (body, virtualized) = home_body(props, community, cx, on_action);
-                (body.into_any_element(), virtualized)
+    // The overview and home hand back their standing
+    // children and the child the Tab ring stands on
+    // below the virtualization line, or their one
+    // virtual body past it; the create page and the
+    // loading home stand as one child with no landing
+    // to reveal.
+    let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
+        match &props.state.page {
+            Page::Overview => overview_body(props, cx, on_action),
+            Page::Create => {
+                (vec![create_body(props, cx, on_action).into_any_element()], None, false)
             }
-            None => (loading_rows(theme, 5).into_any_element(), false),
-        },
-    };
+            Page::Home { .. } => match props.open_community() {
+                Some(community) => home_body(props, community, cx, on_action),
+                None => (vec![loading_rows(theme, 5).into_any_element()], None, false),
+            },
+        };
     let mut panel = div()
         .relative()
         .w(px(WIDTH))
@@ -5868,14 +5917,25 @@ pub fn render<T: 'static>(
         Page::Create => ("communities-create", ""),
         Page::Home { community_id } => ("communities-home", community_id.as_str()),
     });
+    if focus_collection_active() {
+        // Tab landing on a standing child reveals it
+        // once, the virtual body's rule; a virtualized
+        // body, the create page and a ring outside the
+        // children clear the landing instead.
+        props
+            .state
+            .standing_scroll
+            .reveal_focused_child(if virtualized { None } else { focused_child });
+    }
     // A virtualized body owns its scroller; wrapping it
     // in the panel scroll would nest two scrollers and
     // paint the window at content height.
     panel = if virtualized {
-        panel.child(body)
+        panel.children(body)
     } else {
-        // Below the line the standing paint scrolls here
-        // on the keyed handle above.
+        // Below the line the standing children scroll
+        // here on the keyed handle above, direct in the
+        // scroll body so the reveal answers for them.
         panel.child(
             div()
                 .id("communities-scroll")
@@ -5885,7 +5945,7 @@ pub fn render<T: 'static>(
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
+                .children(body),
         )
     };
     if matches!(props.state.page, Page::Home { .. }) {
@@ -7090,6 +7150,48 @@ mod batch12_child_width_tests {
         assert_eq!(overview_child_width(f32::INFINITY, 16.0), 0.0);
         assert_eq!(overview_child_width(440.0, f32::NAN), 0.0);
         assert!(overview_child_width(440.0, 16.0) > 0.0);
+    }
+
+    #[test]
+    fn standing_child_replays_stops_and_names_the_ring() {
+        // Below the virtualization line each direct
+        // child of the standing scroll builds once in
+        // its own collection: its stops replay into the
+        // standing collection in painted order, a stop
+        // an earlier child already registered keeps its
+        // first place, and the child holding the ring
+        // names itself for the landing reveal. Outside
+        // a collection the child builds directly, opens
+        // no collection and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("communities-standing-outside", "Outside", CommunitiesAction::Back)
+        });
+        assert!(!built && !ring);
+        let (children, stops) = collect_focus_stops(Some("communities-standing-second"), || {
+            (
+                standing_child(|| {
+                    register_focus_stop(
+                        "communities-standing-first", "First", CommunitiesAction::Back
+                    )
+                }),
+                standing_child(|| {
+                    [
+                        register_focus_stop(
+                            "communities-standing-second", "Second", CommunitiesAction::OpenCreate
+                        ),
+                        register_focus_stop(
+                            "communities-standing-first", "Again", CommunitiesAction::OpenCreate
+                        ),
+                    ]
+                }),
+            )
+        });
+        assert_eq!(children.0, (false, false));
+        assert_eq!(children.1, ([true, false], true));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["communities-standing-first", "communities-standing-second"]);
+        assert_eq!(stops[0].label, "First");
     }
 
     #[test]
