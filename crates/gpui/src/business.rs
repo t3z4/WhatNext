@@ -2812,9 +2812,8 @@ pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
     render: impl FnOnce() -> R,
 ) -> (R, Vec<FocusStop>) {
-    let previous = FOCUS_COLLECT.with(|slot| {
-        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
-    });
+    let previous = FOCUS_COLLECT
+        .with(|slot| slot.replace(Some((focused_stop.map(str::to_owned), Vec::new()))));
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
@@ -2837,11 +2836,7 @@ fn register_focus_stop(id: &str, label: &str, action: BusinessAction) -> bool {
         };
         if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
             let label = if label.trim().is_empty() { id } else { label };
-            stops.push(FocusStop {
-                id: id.to_owned(),
-                label: label.to_owned(),
-                action,
-            });
+            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
         }
         focused.as_deref() == Some(id)
     })
@@ -2904,6 +2899,67 @@ fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
         register_focus_stop(&stop.id, &stop.label, stop.action);
     }
     (painted, ring)
+}
+
+/// Append one standing child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of a non-list standing page as a
+/// direct child of the panel scroll and append it, so
+/// a Tab landing on a stop inside it reveals that
+/// piece below the fold, the short list rule carried
+/// to the standing pages whose body stood as one
+/// child with no landing to reveal.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
+/// [`push_standing_piece`] for a page whose body stood
+/// as one inset column with a top pad and a gap
+/// between its pieces: each piece carries the inset
+/// and the pad or gap above it, so the pieces stand
+/// direct in the panel scroll at the same offsets the
+/// one column painted them, and a trailing pad the
+/// column carried stands as its own spacer piece at
+/// the call site.
+fn push_spaced_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    inset: f32,
+    top: f32,
+    gap: f32,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let first = children.is_empty();
+    push_standing_piece(children, focused_child, move || {
+        div().px(px(inset)).pt(px(if first { top } else { gap })).child(build()).into_any_element()
+    });
+}
+
+/// One non-list standing page's pieces in the render
+/// dispatch shape: the pieces and the piece the Tab
+/// ring stands on, never virtualized, so the panel
+/// scroll reveals the landing piece.
+fn standing_page(page: (Vec<AnyElement>, Option<usize>)) -> (Vec<AnyElement>, Option<usize>, bool) {
+    (page.0, page.1, false)
 }
 
 /// The business harvest cache key: every input the
@@ -3091,9 +3147,7 @@ fn icon_button_enabled<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .when(focused, |button| {
-            button.border_2().border_color(theme.colors.focus_ring.gpui())
-        })
+        .when(focused, |button| button.border_2().border_color(theme.colors.focus_ring.gpui()))
         .child(icons::element_resting(icon, icons::SIZE_MENU, ink));
     if enabled {
         button
@@ -3131,13 +3185,7 @@ fn pill_button<T: 'static>(
         .justify_center()
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(
-            div()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .truncate()
-                .child(label),
-        );
+        .child(div().min_w(px(0.0)).overflow_hidden().truncate().child(label));
     if enabled {
         button
             .bg(colors.accent.gpui())
@@ -3200,13 +3248,7 @@ fn text_button_enabled<T: 'static>(
         .text_color(ink.gpui())
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(
-            div()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .truncate()
-                .child(label),
-        );
+        .child(div().min_w(px(0.0)).overflow_hidden().truncate().child(label));
     if enabled {
         button
             .cursor_pointer()
@@ -3264,8 +3306,11 @@ fn search_field<T: 'static>(
         ));
     if !empty {
         let clear_id = format!("{id}-clear");
-        let clear_focused =
-            register_focus_stop(&clear_id, text("search.clear", locale, "Clear search"), BusinessAction::ClearSearch(target));
+        let clear_focused = register_focus_stop(
+            &clear_id,
+            text("search.clear", locale, "Clear search"),
+            BusinessAction::ClearSearch(target),
+        );
         row = row.child(
             div()
                 .id(clear_id)
@@ -3276,9 +3321,7 @@ fn search_field<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .when(clear_focused, |disc| {
-                    disc.border_2().border_color(colors.focus_ring.gpui())
-                })
+                .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
                 .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary))
                 .on_click(crate::r#virtual::dispatch(
                     weak,
@@ -3667,15 +3710,11 @@ fn nav_row<T: 'static>(
                     )
                 }),
         )
-        .child(
-            div()
-                .flex_none()
-                .child(icons::element_resting(
+        .child(div().flex_none().child(icons::element_resting(
                     Icon::ChevronRight,
                     icons::SIZE_MENU,
                     colors.text_faint,
-                )),
-        );
+        )));
     if enabled {
         row.cursor_pointer()
             .hover(|style| style.bg(colors.bg_search.gpui()))
@@ -4177,67 +4216,43 @@ pub fn render<T: 'static>(
     // The list pages hand back their standing items
     // and the item the Tab ring stands on below the
     // virtualization line, or their one virtual body
-    // past it; every other page stands as one child
-    // with no landing to reveal.
-    let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
-        match props.state.page {
-            BusinessPage::Tools => {
-                (vec![tools_body(props, &weak, on_action).into_any_element()], None, false)
-            }
-            BusinessPage::Profile => {
-                (vec![profile_body(props, &weak, on_action).into_any_element()], None, false)
-            }
-            BusinessPage::Hours => {
-                (vec![hours_body(props, &weak, on_action).into_any_element()], None, false)
-            }
+    // past it; the non-list pages hand back their
+    // pieces direct in the panel scroll the same way,
+    // so a Tab landing reveals the piece it rings.
+    // The lists create page alone stands as one child
+    // with no landing to reveal: its create pill pins
+    // to the foot of its full-height column.
+    let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) = match props
+        .state
+        .page
+    {
+        BusinessPage::Tools => standing_page(tools_body(props, &weak, on_action)),
+        BusinessPage::Profile => standing_page(profile_body(props, &weak, on_action)),
+        BusinessPage::Hours => standing_page(hours_body(props, &weak, on_action)),
             BusinessPage::Catalog => catalog_body(props, &weak, on_action),
-            BusinessPage::ProductDetail => (
-                vec![product_detail_body(props, &weak, on_action).into_any_element()],
-                None,
-                false,
-            ),
-            BusinessPage::CatalogItemEditor => (
-                vec![catalog_item_editor_body(props, &weak, on_action).into_any_element()],
-                None,
-                false,
-            ),
+        BusinessPage::ProductDetail => standing_page(product_detail_body(props, &weak, on_action)),
+        BusinessPage::CatalogItemEditor => {
+            standing_page(catalog_item_editor_body(props, &weak, on_action))
+        }
             BusinessPage::Cart => cart_body(props, &weak, on_action),
             BusinessPage::Orders => orders_body(props, &weak, on_action),
-            BusinessPage::OrderDetail => (
-                vec![order_detail_body(props, &weak, on_action).into_any_element()],
-                None,
-                false,
-            ),
-            BusinessPage::AwayMessage => (
-                vec![auto_message_body(props, AutoKind::Away, &weak, on_action)
-                    .into_any_element()],
-                None,
-                false,
-            ),
-            BusinessPage::GreetingMessage => (
-                vec![auto_message_body(props, AutoKind::Greeting, &weak, on_action)
-                    .into_any_element()],
-                None,
-                false,
-            ),
+        BusinessPage::OrderDetail => standing_page(order_detail_body(props, &weak, on_action)),
+        BusinessPage::AwayMessage => {
+            standing_page(auto_message_body(props, AutoKind::Away, &weak, on_action))
+        }
+        BusinessPage::GreetingMessage => {
+            standing_page(auto_message_body(props, AutoKind::Greeting, &weak, on_action))
+        }
             BusinessPage::QuickReplies => quick_replies_body(props, &weak, on_action),
-            BusinessPage::QuickReplyEditor => (
-                vec![quick_reply_editor_body(props, &weak, on_action).into_any_element()],
-                None,
-                false,
-            ),
+        BusinessPage::QuickReplyEditor => {
+            standing_page(quick_reply_editor_body(props, &weak, on_action))
+        }
             BusinessPage::Labels => labels_body(props, &weak, on_action),
-            BusinessPage::LabelEditor => (
-                vec![label_editor_body(props, &weak, on_action).into_any_element()],
-                None,
-                false,
-            ),
+        BusinessPage::LabelEditor => standing_page(label_editor_body(props, &weak, on_action)),
             BusinessPage::Payments => payments_body(props, &weak, on_action),
-            BusinessPage::ListsCreate => (
-                vec![lists_create_body(props, &weak, on_action).into_any_element()],
-                None,
-                false,
-            ),
+        BusinessPage::ListsCreate => {
+            (vec![lists_create_body(props, &weak, on_action).into_any_element()], None, false)
+        }
         };
     // Record the page identity at any count, so a page
     // that virtualized still breaks the standing key:
@@ -4245,14 +4260,16 @@ pub fn render<T: 'static>(
     // page opens at the top, never at a stale offset.
     props.state.standing_scroll.reset_for(standing_identity(props));
     if focus_collection_active() {
-        // Tab landing on a standing item reveals it
-        // once, the virtual list's rule; a virtualized
-        // page, a non-list page and a ring outside the
-        // items clear the landing instead.
-        props
-            .state
-            .standing_scroll
-            .reveal_focused_child(if virtualized { None } else { focused_child });
+        // Tab landing on a standing item or non-list
+        // piece reveals it once, the virtual list's
+        // rule; a virtualized page, the lists create
+        // page and a ring outside the children clear
+        // the landing instead.
+        props.state.standing_scroll.reveal_focused_child(if virtualized {
+            None
+        } else {
+            focused_child
+        });
     }
     div()
         .w(px(WIDTH))
@@ -4447,15 +4464,19 @@ fn tools_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     // A non-business account gets the honest line over the
     // tools instead of a storefront it does not have; the
     // messaging tools still stand (labels and quick replies
-    // are account state either way).
-    let mut body = div().flex().flex_col();
+    // are account state either way). Every piece stands
+    // direct in the panel scroll, so a Tab landing on a
+    // tool row reveals it below the fold.
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if matches!(props.profile, ProfileLoad::NotBusiness) {
-        body = body.child(notice_card(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            notice_card(
             theme,
             text(
                 "business.own_not_business",
@@ -4463,12 +4484,12 @@ fn tools_body<T: 'static>(
                 "This account has no business profile.",
             )
             .to_owned(),
-        ));
+            )
+            .into_any_element()
+        });
     }
-    let rows: Vec<AnyElement> = TOOLS
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| {
+    for (index, entry) in TOOLS.iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
             // The payments row states its standing instead
             // of promising methods and history nobody can
             // fetch while payments stand unavailable.
@@ -4518,9 +4539,9 @@ fn tools_body<T: 'static>(
                 on_action,
             )
             .into_any_element()
-        })
-        .collect();
-    body.children(rows)
+        });
+    }
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -4824,14 +4845,14 @@ fn catalog_harvest_matches(key: &BusinessHarvestKey, props: &BusinessProps<'_>) 
     products.iter().zip(catalog.products.iter()).all(|(cached, product)| whole(cached, product))
         && match (collections, &catalog.collections) {
             (None, None) => true,
-            (Some(cached), Some(standing)) => cached.iter().zip(standing.iter()).all(
-                |(cached, collection)| {
+            (Some(cached), Some(standing)) => {
+                cached.iter().zip(standing.iter()).all(|(cached, collection)| {
                     cached
                         .iter()
                         .zip(collection.products.iter())
                         .all(|(cached, product)| whole(cached, product))
-                },
-            ),
+                })
+            }
             _ => false,
         }
 }
@@ -5206,11 +5227,14 @@ fn product_detail_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let Some(product) = props.open_product() else {
-        return div().flex().flex_col().child(empty_state(
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(
             theme,
             Icon::GridView,
             text("business.catalog_item_unavailable", props.locale, "Item unavailable"),
@@ -5219,19 +5243,25 @@ fn product_detail_body<T: 'static>(
                 props.locale,
                 "This catalog item is no longer available.",
             ),
-        ));
+            )
+            .into_any_element()
+        });
+        return (children, focused_child);
     };
     let size = product_image_size(props.width, theme.spacing.s4);
-    let mut body = div().flex().flex_col().child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
         div()
             .flex()
             .justify_center()
             .py(px(theme.spacing.s3))
-            .child(product_image(theme, product, size)),
-    );
+            .child(product_image(theme, product, size))
+            .into_any_element()
+    });
     let name = product.name.as_deref().unwrap_or_default().trim();
     if !name.is_empty() {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .min_w(px(0.0))
@@ -5240,8 +5270,9 @@ fn product_detail_body<T: 'static>(
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
-                .child(name.to_owned()),
-        );
+                .child(name.to_owned())
+                .into_any_element()
+        });
     }
     if product.sale_amount_1000.is_some() || product.price_amount_1000.is_some() {
         let currency = product.price_currency.as_deref().unwrap_or_default();
@@ -5277,46 +5308,62 @@ fn product_detail_body<T: 'static>(
                     .child(format_money(price, currency)),
             );
         }
-        body = body.child(line);
+        push_standing_piece(&mut children, &mut focused_child, || line.into_any_element());
     }
     if product.out_of_stock() {
-        body = body.child(prose(
-            theme,
-            text("business.out_of_stock", props.locale, "Out of stock").to_owned(),
-        ));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(theme, text("business.out_of_stock", props.locale, "Out of stock").to_owned())
+                .into_any_element()
+        });
     }
     if props.own && product.hidden {
-        body = body.child(prose(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(
             theme,
             text("business.catalog_hidden_customers", props.locale, "Hidden from customers")
                 .to_owned(),
-        ));
+            )
+            .into_any_element()
+        });
     }
     if let Some(description) =
         product.description.as_deref().map(str::trim).filter(|d| !d.is_empty())
     {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2))
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
                 .text_color(colors.text_primary.gpui())
-                .child(description.to_owned()),
-        );
+                .child(description.to_owned())
+                .into_any_element()
+        });
     }
     // The retailer line only when the business has a name to
     // state; an empty name paints no dangling "Sold by".
     let business_name = props.business_name.trim();
     if !business_name.is_empty() {
-        body = body.child(divider(theme)).child(prose(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            divider(theme).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(
             theme,
             i18n::tf("business.product_sold_by", props.locale, &[("name", business_name)]),
-        ));
+            )
+            .into_any_element()
+        });
     }
-    body = body.child(div().h(px(theme.spacing.s5)));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s5)).into_any_element()
+    });
     if props.own {
-        body = body.child(div().flex().justify_center().child(pill_button(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .flex()
+                .justify_center()
+                .child(pill_button(
             theme,
             "business-product-edit",
             text("business.catalog_edit_item", props.locale, "Edit item").to_owned(),
@@ -5324,9 +5371,11 @@ fn product_detail_body<T: 'static>(
             BusinessAction::EditCatalogItem(Some(product.id.clone())),
             weak,
             on_action,
-        )));
+                ))
+                .into_any_element()
+        });
     } else {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .flex()
@@ -5349,10 +5398,11 @@ fn product_detail_body<T: 'static>(
                     BusinessAction::AddToCart(product.id.clone()),
                     weak,
                     on_action,
-                )),
-        );
+                ))
+                .into_any_element()
+        });
     }
-    body
+    (children, focused_child)
 }
 
 /// The catalog item editor: the native Add new item form.
@@ -5365,17 +5415,20 @@ fn catalog_item_editor_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let draft = &props.state.product_draft;
     let focused = props.state.focused;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s4))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
-        .child(form_field(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-item-name",
             text("business.catalog_item_name", props.locale, "Item name"),
@@ -5385,8 +5438,18 @@ fn catalog_item_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ))
-        .child(form_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-item-price",
             text("business.catalog_item_price", props.locale, "Price"),
@@ -5396,8 +5459,18 @@ fn catalog_item_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ))
-        .child(form_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-item-description",
             text("business.description", props.locale, "Description"),
@@ -5411,8 +5484,18 @@ fn catalog_item_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ))
-        .child(form_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-item-link",
             text("event.link", props.locale, "Link"),
@@ -5422,8 +5505,18 @@ fn catalog_item_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ))
-        .child(form_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-item-code",
             text("business.catalog_item_code", props.locale, "Item code"),
@@ -5433,8 +5526,18 @@ fn catalog_item_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ));
-    body = body.child(toggle_row(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            toggle_row(
         theme,
         "business-item-hidden",
         text("business.catalog_hide_item", props.locale, "Hide item"),
@@ -5447,9 +5550,19 @@ fn catalog_item_editor_body<T: 'static>(
         BusinessAction::ToggleProductHidden,
         weak,
         on_action,
-    ));
+            )
+            .into_any_element()
+        },
+    );
     if let Some(reason) = props.catalog_edit.reason() {
-        body = body.child(notice_card_flush(theme, reason.to_owned()));
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s4,
+            || notice_card_flush(theme, reason.to_owned()).into_any_element(),
+        );
     }
     let error = draft
         .validation_error()
@@ -5458,8 +5571,25 @@ fn catalog_item_editor_body<T: 'static>(
     let can_save = draft.validation_error().is_none()
         && !props.state.saving
         && props.catalog_edit.is_available();
-    body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
-        pill_button(
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || error_line(theme, error).into_any_element(),
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            div()
+                .flex()
+                .justify_center()
+                .child(pill_button(
             theme,
             "business-item-save",
             if props.state.saving {
@@ -5471,10 +5601,22 @@ fn catalog_item_editor_body<T: 'static>(
             BusinessAction::SaveCatalogItem,
             weak,
             on_action,
-        ),
-    ));
+                ))
+                .into_any_element()
+        },
+    );
     if draft.id.is_some() && props.catalog_edit.is_available() {
-        body = body.child(div().flex().justify_center().child(text_button_enabled(
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s4,
+            || {
+                div()
+                    .flex()
+                    .justify_center()
+                    .child(text_button_enabled(
             theme,
             "business-item-delete",
             text("business.catalog_item_delete", props.locale, "Delete item"),
@@ -5483,9 +5625,13 @@ fn catalog_item_editor_body<T: 'static>(
             BusinessAction::DeleteCatalogItem,
             weak,
             on_action,
-        )));
+                    ))
+                    .into_any_element()
+            },
+        );
     }
-    body
+    children.push(div().h(px(theme.spacing.s3)).into_any_element());
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -6117,7 +6263,7 @@ fn order_detail_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let unavailable_caption = text(
@@ -6126,12 +6272,18 @@ fn order_detail_body<T: 'static>(
         "This order is no longer available.",
     );
     let Some(order) = props.open_order() else {
-        return div().flex().flex_col().child(empty_state(
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(
             theme,
             Icon::Receipt,
             text("business.order_unavailable", props.locale, "Order unavailable"),
             unavailable_caption,
-        ));
+            )
+            .into_any_element()
+        });
+        return (children, focused_child);
     };
     let mut summary = format!(
         "{} \u{00b7} {}",
@@ -6142,30 +6294,39 @@ fn order_detail_body<T: 'static>(
         summary.push_str(" \u{00b7} ");
         summary.push_str(word);
     }
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s2))
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(order.peer_name.clone()),
-        )
-        .child(prose(theme, summary));
+            .child(order.peer_name.clone())
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, summary).into_any_element()
+    });
     let load = order_detail_load(props.order_load);
     match load {
         OrderDetailLoad::Loading => {
-            body = body.child(loading_rows(theme, 3));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                loading_rows(theme, 3).into_any_element()
+            });
         }
         OrderDetailLoad::Unavailable | OrderDetailLoad::Failed(_) => {
             let message = match load {
                 OrderDetailLoad::Failed(message) => message.to_owned(),
                 _ => unavailable_caption.to_owned(),
             };
-            body = body.child(error_line(theme, Some(message))).child(
-                div().px(px(theme.spacing.s4)).child(text_button(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                error_line(theme, Some(message)).into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div()
+                    .px(px(theme.spacing.s4))
+                    .child(text_button(
                     theme,
                     "business-order-retry",
                     text("business.retry", props.locale, "Retry"),
@@ -6173,11 +6334,14 @@ fn order_detail_body<T: 'static>(
                     BusinessAction::RetryOrder,
                     weak,
                     on_action,
-                )),
-            );
+                    ))
+                    .into_any_element()
+            });
         }
         OrderDetailLoad::Loaded(loaded) => {
-            body = body.child(divider(theme));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                divider(theme).into_any_element()
+            });
             for item in &loaded.items {
                 let mut line = item.name.clone().unwrap_or_default();
                 if let Some(quantity) = item.quantity {
@@ -6208,33 +6372,42 @@ fn order_detail_body<T: 'static>(
                             .child(format_money(price.saturating_mul(quantity), &currency)),
                     );
                 }
-                body = body.child(row);
+                push_standing_piece(&mut children, &mut focused_child, || row.into_any_element());
                 for (name, value) in &item.variant {
-                    body = body.child(
+                    push_standing_piece(&mut children, &mut focused_child, || {
                         div()
                             .px(px(theme.spacing.s4))
                             .text_size(px(theme.type_scale.caption))
                             .text_color(colors.text_faint.gpui())
-                            .child(format!("{name}: {value}")),
-                    );
+                            .child(format!("{name}: {value}"))
+                            .into_any_element()
+                    });
                 }
             }
-            body = body.child(divider(theme));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                divider(theme).into_any_element()
+            });
             if let Some(subtotal) = loaded.subtotal_amount_1000 {
-                body = body.child(money_row(
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    money_row(
                     theme,
                     text("business.order_subtotal", props.locale, "Subtotal"),
                     format_money(subtotal, loaded.currency.as_deref().unwrap_or_default()),
                     false,
-                ));
+                    )
+                    .into_any_element()
+                });
             }
             if let Some(total) = loaded.total_amount_1000 {
-                body = body.child(money_row(
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    money_row(
                     theme,
                     text("business.order_total", props.locale, "Total"),
                     format_money(total, loaded.currency.as_deref().unwrap_or_default()),
                     true,
-                ));
+                    )
+                    .into_any_element()
+                });
             }
         }
     }
@@ -6243,9 +6416,11 @@ fn order_detail_body<T: 'static>(
             // No contract command answers this order: the
             // reason stands instead of Accept and Decline
             // controls that could only refuse the tap.
-            body = body.child(notice_card(theme, reason.to_owned()));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                notice_card(theme, reason.to_owned()).into_any_element()
+            });
         } else {
-            body = body.child(
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .px(px(theme.spacing.s4))
                     .py(px(theme.spacing.s5))
@@ -6269,11 +6444,12 @@ fn order_detail_body<T: 'static>(
                         BusinessAction::SetOrderAccepted(false),
                         weak,
                         on_action,
-                    )),
-            );
+                    ))
+                    .into_any_element()
+            });
         }
     }
-    body
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -6404,14 +6580,15 @@ fn other_profile_body<T: 'static>(
     profile: &BusinessProfile,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let status =
         props.now.and_then(|(day, minute)| profile.open_status_in(day, minute, props.locale));
-    let mut body = div().flex().flex_col();
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if !profile.name.trim().is_empty() {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s2))
@@ -6425,11 +6602,12 @@ fn other_profile_body<T: 'static>(
                         .text_size(px(theme.type_scale.heading))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(profile.name.trim().to_owned()),
-                ),
-        );
+                )
+                .into_any_element()
+        });
     }
     if let Some(categories) = profile.category_line() {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .flex()
@@ -6442,11 +6620,12 @@ fn other_profile_body<T: 'static>(
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.text_secondary.gpui())
                         .child(categories),
-                ),
-        );
+                )
+                .into_any_element()
+        });
     }
     if let Some((true, summary)) = &status {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .flex()
@@ -6459,10 +6638,11 @@ fn other_profile_body<T: 'static>(
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.accent.gpui())
                         .child(summary.clone()),
-                ),
-        );
+                )
+                .into_any_element()
+        });
     }
-    body = body.child(
+    push_standing_piece(&mut children, &mut focused_child, || {
         div()
             .py(px(theme.spacing.s4))
             .flex()
@@ -6485,9 +6665,10 @@ fn other_profile_body<T: 'static>(
                 BusinessAction::ShareProfile,
                 weak,
                 on_action,
-            )),
-    );
-    body = body.child(
+            ))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
         div()
             .h(px(42.0))
             .px(px(theme.spacing.s4))
@@ -6507,14 +6688,16 @@ fn other_profile_body<T: 'static>(
                         "This is a business account.",
                     )),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .child(icons::element_resting(Icon::Info, icons::SIZE_MENU, colors.accent)),
-            ),
-    );
+            .child(div().flex_none().child(icons::element_resting(
+                Icon::Info,
+                icons::SIZE_MENU,
+                colors.accent,
+            )))
+            .into_any_element()
+    });
     if let Some((open, summary)) = &status {
         let expanded = props.state.hours_expanded;
+        push_standing_piece(&mut children, &mut focused_child, || {
         let hours_focused = register_focus_stop(
             "business-hours-status",
             &format!(
@@ -6527,7 +6710,7 @@ fn other_profile_body<T: 'static>(
             ),
             BusinessAction::ToggleHoursExpanded,
         );
-        body = body.child(
+
             div()
                 .id("business-hours-status")
                 .when(hours_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
@@ -6587,50 +6770,60 @@ fn other_profile_body<T: 'static>(
                                 .child(summary.clone()),
                         ),
                 )
-                .child(
-                    div().flex_none().child(icons::element_resting(
+                .child(div().flex_none().child(icons::element_resting(
                         if expanded { Icon::ChevronUp } else { Icon::ChevronDown },
                         icons::SIZE_MENU,
                         colors.text_faint,
-                    )),
-                )
+                )))
                 .on_click(crate::r#virtual::dispatch(
                     weak,
                     on_action,
                     BusinessAction::ToggleHoursExpanded,
                     false,
-                )),
-        );
+                ))
+                .into_any_element()
+        });
         if expanded {
-            body = body.child(hours_list(theme, props.locale, profile));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                hours_list(theme, props.locale, profile).into_any_element()
+            });
         }
     }
-    body = body.child(divider(theme));
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
     if !profile.description.trim().is_empty() {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s1))
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
-                .child(profile.description.trim().to_owned()),
-        );
+                .child(profile.description.trim().to_owned())
+                .into_any_element()
+        });
     }
     let mut link_index = 0usize;
     if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
-        body =
-            body.child(link_line(theme, link_index, email, email_target(email), weak, on_action));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            link_line(theme, link_index, email, email_target(email), weak, on_action)
+                .into_any_element()
+        });
         link_index = link_index.saturating_add(1);
     }
     for site in profile.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
-        body =
-            body.child(link_line(theme, link_index, site, website_target(site), weak, on_action));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            link_line(theme, link_index, site, website_target(site), weak, on_action)
+                .into_any_element()
+        });
         link_index = link_index.saturating_add(1);
     }
     if let Some(address) = profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-        body = body.child(prose(theme, address.to_owned()));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(theme, address.to_owned()).into_any_element()
+        });
     }
-    body = body.child(divider(theme)).child(nav_row(
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        nav_row(
         theme,
         "business-view-catalog",
         Icon::GridView,
@@ -6640,8 +6833,10 @@ fn other_profile_body<T: 'static>(
         BusinessAction::OpenPage(BusinessPage::Catalog),
         weak,
         on_action,
-    ));
-    body
+        )
+        .into_any_element()
+    });
+    (children, focused_child)
 }
 
 /// The week's hours list the status row expands to: one row
@@ -6792,13 +6987,11 @@ fn profile_field_block<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.bg_tile_alt.gpui()))
-                        .child(
-                            div()
-                                .min_w(px(0.0))
-                                .overflow_hidden()
-                                .truncate()
-                                .child(text("common.edit", props.locale, "Edit")),
-                        )
+                        .child(div().min_w(px(0.0)).overflow_hidden().truncate().child(text(
+                            "common.edit",
+                            props.locale,
+                            "Edit",
+                        )))
                         .on_click(crate::r#virtual::dispatch(
                             weak,
                             on_action,
@@ -6820,25 +7013,36 @@ fn own_profile_body<T: 'static>(
     profile: &BusinessProfile,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let draft = &props.state.profile_draft;
-    let mut body = div().flex().flex_col();
-    body = body
-        .child(profile_field_block(props, 0, ProfileField::Name, &draft.name, weak, on_action))
-        .child(profile_field_block(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        profile_field_block(props, 0, ProfileField::Name, &draft.name, weak, on_action)
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        profile_field_block(
             props,
             1,
             ProfileField::Description,
             &draft.description,
             weak,
             on_action,
-        ));
-    body = body.child(section_label(theme, text("business.links_title", props.locale, "Links")));
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, text("business.links_title", props.locale, "Links")).into_any_element()
+    });
     for (index, site) in draft.websites.iter().enumerate() {
-        body =
-            body.child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .child(form_field(
                 theme,
                 format!("business-website-{index}"),
                 text("business.websites", props.locale, "Website"),
@@ -6848,10 +7052,15 @@ fn own_profile_body<T: 'static>(
                 props.state.focused,
                 weak,
                 on_action,
-            )));
+                ))
+                .into_any_element()
+        });
     }
     if draft.websites.len() < MAX_WEBSITES {
-        body = body.child(div().px(px(theme.spacing.s4)).child(text_button(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .px(px(theme.spacing.s4))
+                .child(text_button(
             theme,
             "business-add-website",
             text("business.add_website", props.locale, "Add another website"),
@@ -6859,25 +7068,28 @@ fn own_profile_body<T: 'static>(
             BusinessAction::AddWebsiteBox,
             weak,
             on_action,
-        )));
+                ))
+                .into_any_element()
+        });
     }
-    body = body.child(section_label(
-        theme,
-        text("business.contact_title", props.locale, "Contact information"),
-    ));
-    body = body
-        .child(profile_field_block(props, 2, ProfileField::Email, &draft.email, weak, on_action))
-        .child(profile_field_block(
-            props,
-            3,
-            ProfileField::Address,
-            &draft.address,
-            weak,
-            on_action,
-        ));
-    body =
-        body.child(section_label(theme, text("business.categories", props.locale, "Categories")));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, text("business.contact_title", props.locale, "Contact information"))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        profile_field_block(props, 2, ProfileField::Email, &draft.email, weak, on_action)
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        profile_field_block(props, 3, ProfileField::Address, &draft.address, weak, on_action)
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, text("business.categories", props.locale, "Categories"))
+            .into_any_element()
+    });
     if !draft.categories.is_empty() {
+        push_standing_piece(&mut children, &mut focused_child, || {
         let chips: Vec<AnyElement> = draft
             .categories
             .iter()
@@ -6910,19 +7122,13 @@ fn own_profile_body<T: 'static>(
                     .text_color(colors.text_primary.gpui())
                     .cursor_pointer()
                     .child(
-                        div()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .truncate()
-                            .child(name.clone()),
+                            div().min_w(px(0.0)).overflow_hidden().truncate().child(name.clone()),
                     )
-                    .child(
-                        div().flex_none().child(icons::element_resting(
+                        .child(div().flex_none().child(icons::element_resting(
                             Icon::X,
                             icons::SIZE_BADGE,
                             colors.text_secondary,
-                        )),
-                    )
+                        )))
                     .on_click(crate::r#virtual::dispatch(
                         weak,
                         on_action,
@@ -6932,14 +7138,15 @@ fn own_profile_body<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        body = body.child(
+
             div()
                 .px(px(theme.spacing.s4))
                 .flex()
                 .flex_wrap()
                 .gap(px(theme.spacing.s2))
-                .children(chips),
-        );
+                .children(chips)
+                .into_any_element()
+        });
     }
     // Under the native cap the directory offers its
     // remaining categories as outlined chips, the egui
@@ -6949,18 +7156,24 @@ fn own_profile_body<T: 'static>(
     if draft.categories.len() < MAX_CATEGORIES {
         let directory = props.category_directory;
         if !directory.landed && directory.loading {
-            body = body.child(loading_rows(theme, 3));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                loading_rows(theme, 3).into_any_element()
+            });
         } else if !directory.landed {
             if let Some(failed) = &directory.failed {
-                body = body.child(
+                push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .px(px(theme.spacing.s4))
                         .text_size(px(theme.type_scale.caption))
                         .text_color(colors.danger.gpui())
-                        .child(failed.clone()),
-                );
+                        .child(failed.clone())
+                        .into_any_element()
+                });
             }
-            body = body.child(div().px(px(theme.spacing.s4)).child(text_button(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div()
+                    .px(px(theme.spacing.s4))
+                    .child(text_button(
                 theme,
                 "business-categories-retry",
                 text("business.retry", props.locale, "Retry"),
@@ -6968,16 +7181,26 @@ fn own_profile_body<T: 'static>(
                 BusinessAction::RetryCategories,
                 weak,
                 on_action,
-            )));
+                    ))
+                    .into_any_element()
+            });
         } else {
             let offered = draft.offered_categories(directory);
             if offered.is_empty() {
-                body = body.child(prose(
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    prose(
                     theme,
-                    text("business.categories_empty", props.locale, "No more categories to add.")
+                        text(
+                            "business.categories_empty",
+                            props.locale,
+                            "No more categories to add.",
+                        )
                         .to_owned(),
-                ));
+                    )
+                    .into_any_element()
+                });
             } else {
+                push_standing_piece(&mut children, &mut focused_child, || {
                 let chips: Vec<AnyElement> = offered
                     .into_iter()
                     .enumerate()
@@ -7023,19 +7246,22 @@ fn own_profile_body<T: 'static>(
                             .into_any_element()
                     })
                     .collect();
-                body = body.child(
+
                     div()
                         .px(px(theme.spacing.s4))
                         .py(px(theme.spacing.s2))
                         .flex()
                         .flex_wrap()
                         .gap(px(theme.spacing.s2))
-                        .children(chips),
-                );
+                        .children(chips)
+                        .into_any_element()
+                });
             }
         }
     }
-    body = body.child(divider(theme)).child(nav_row(
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        nav_row(
         theme,
         "business-profile-hours",
         Icon::Schedule,
@@ -7045,18 +7271,31 @@ fn own_profile_body<T: 'static>(
         BusinessAction::OpenPage(BusinessPage::Hours),
         weak,
         on_action,
-    ));
+        )
+        .into_any_element()
+    });
     let error = draft
         .validation_error()
         .map(|key| validation_error_text(key, props.locale).to_owned())
         .or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
-    body = body.child(error_line(theme, error)).child(
-        div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        error_line(theme, error).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .flex()
+            .justify_center()
+            .py(px(theme.spacing.s4))
+            .child(pill_button(
             theme,
             "business-profile-save",
             if props.state.saving {
-                text("business.own_saving", props.locale, "Saving your business profile\u{2026}")
+                    text(
+                        "business.own_saving",
+                        props.locale,
+                        "Saving your business profile\u{2026}",
+                    )
                     .to_owned()
             } else {
                 text("common.save", props.locale, "Save").to_owned()
@@ -7065,9 +7304,10 @@ fn own_profile_body<T: 'static>(
             BusinessAction::SaveProfile,
             weak,
             on_action,
-        )),
-    );
-    body
+            ))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 /// The hours row's one-line summary in the profile editor:
@@ -7112,21 +7352,26 @@ fn profile_failed_body<T: 'static>(
     message: &str,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let title = if props.own {
         text("business.own_failed", props.locale, "Your business profile could not be loaded.")
     } else {
         text("business.profile_failed", props.locale, "Business information could not be loaded.")
     };
-    let mut body = div().flex().flex_col().child(empty_state(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        empty_state(
         theme,
         Icon::Storefront,
         title,
         text("business.check_connection", props.locale, "Check your connection and try again."),
-    ));
+        )
+        .into_any_element()
+    });
     if let Some(detail) = profile_failure_detail(message) {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s6))
                 .pb(px(theme.spacing.s4))
@@ -7135,10 +7380,16 @@ fn profile_failed_body<T: 'static>(
                 .text_size(px(theme.type_scale.caption))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(theme.colors.text_secondary.gpui())
-                .child(detail),
-        );
+                .child(detail)
+                .into_any_element()
+        });
     }
-    body.child(div().flex().justify_center().pb(px(theme.spacing.s6)).child(pill_button(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .flex()
+            .justify_center()
+            .pb(px(theme.spacing.s6))
+            .child(pill_button(
         theme,
         "business-profile-retry",
         text("business.retry", props.locale, "Retry").to_owned(),
@@ -7146,7 +7397,10 @@ fn profile_failed_body<T: 'static>(
         BusinessAction::RetryProfile,
         weak,
         on_action,
-    )))
+            ))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 /// The profile page: the own editor or another business's
@@ -7157,12 +7411,13 @@ fn profile_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     match props.profile {
-        ProfileLoad::Loading => div().flex().flex_col().child(loading_rows(theme, 3)),
+        ProfileLoad::Loading => (vec![loading_rows(theme, 3).into_any_element()], None),
         ProfileLoad::Failed(message) => profile_failed_body(props, message, weak, on_action),
-        ProfileLoad::NotBusiness => div().flex().flex_col().child(empty_state(
+        ProfileLoad::NotBusiness => (
+            vec![empty_state(
             theme,
             Icon::Storefront,
             text("business.profile_none", props.locale, "No business profile"),
@@ -7171,7 +7426,10 @@ fn profile_body<T: 'static>(
                 props.locale,
                 "This account has no business profile.",
             ),
-        )),
+            )
+            .into_any_element()],
+            None,
+        ),
         ProfileLoad::Loaded(profile) => {
             if props.own {
                 own_profile_body(props, profile, weak, on_action)
@@ -7209,20 +7467,22 @@ fn hours_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let draft = &props.state.hours_draft;
-    let mut body = div().flex().flex_col();
+    let mut children = Vec::new();
+    let mut focused_child = None;
     for (index, day) in draft.days.iter().enumerate() {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s4))
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
-                .child(day.day.name_in(props.locale)),
-        );
+                .child(day.day.name_in(props.locale))
+                .into_any_element()
+        });
         for (choice_index, choice) in day_mode_choices(&day.mode).into_iter().enumerate() {
             let selected = std::mem::discriminant(&choice) == std::mem::discriminant(&day.mode);
             let label = match &choice {
@@ -7231,7 +7491,8 @@ fn hours_body<T: 'static>(
                 }
                 other => other.text_in(props.locale),
             };
-            body = body.child(radio_row(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                radio_row(
                 theme,
                 format!("business-day-mode-{}", index * 8 + choice_index),
                 label,
@@ -7241,10 +7502,12 @@ fn hours_body<T: 'static>(
                 BusinessAction::SetDayMode { day_index: index, mode: choice },
                 weak,
                 on_action,
-            ));
+                )
+                .into_any_element()
+            });
         }
         if matches!(day.mode, HoursMode::Specific { .. }) {
-            body = body.child(
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .px(px(theme.spacing.s4))
                     .py(px(theme.spacing.s2))
@@ -7271,10 +7534,11 @@ fn hours_body<T: 'static>(
                         props.state.focused,
                         weak,
                         on_action,
-                    ))),
-            );
+                    )))
+                    .into_any_element()
+            });
             if !day.interval_valid() {
-                body = body.child(
+                push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .px(px(theme.spacing.s4))
                         .text_size(px(theme.type_scale.caption))
@@ -7283,15 +7547,22 @@ fn hours_body<T: 'static>(
                             "business.hours_times_hint",
                             props.locale,
                             "Enter times as HH:MM, for example 09:00 and 17:00.",
-                        )),
-                );
+                        ))
+                        .into_any_element()
+                });
             }
         }
         if index + 1 < draft.days.len() {
-            body = body.child(divider(theme));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                divider(theme).into_any_element()
+            });
         }
     }
-    body = body.child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s4)).child(form_field(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s4))
+            .child(form_field(
         theme,
         "business-hours-note",
         text("business.cart_note", props.locale, "Note"),
@@ -7301,14 +7572,23 @@ fn hours_body<T: 'static>(
         props.state.focused,
         weak,
         on_action,
-    )));
+            ))
+            .into_any_element()
+    });
     let error = draft
         .validation_error()
         .map(|key| validation_error_text(key, props.locale).to_owned())
         .or_else(|| props.state.save_failed.clone());
     let can_save = draft.validation_error().is_none() && !props.state.saving;
-    body = body.child(error_line(theme, error)).child(
-        div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        error_line(theme, error).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .flex()
+            .justify_center()
+            .py(px(theme.spacing.s4))
+            .child(pill_button(
             theme,
             "business-hours-save",
             if props.state.saving {
@@ -7320,9 +7600,10 @@ fn hours_body<T: 'static>(
             BusinessAction::SaveHours,
             weak,
             on_action,
-        )),
-    );
-    body
+            ))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -7340,7 +7621,7 @@ fn auto_message_body<T: 'static>(
     kind: AutoKind,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let settings = props.state.auto_message(kind);
     let (switch_label, caption, field, field_id) = match kind {
@@ -7366,10 +7647,10 @@ fn auto_message_body<T: 'static>(
         ),
     };
     let sections = settings.sections_enabled(props.automatic_messages);
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(toggle_row_enabled(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        toggle_row_enabled(
             theme,
             "business-auto-switch",
             switch_label,
@@ -7379,8 +7660,14 @@ fn auto_message_body<T: 'static>(
             BusinessAction::ToggleAutoMessage(kind),
             weak,
             on_action,
-        ))
-        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(form_field_enabled(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s3))
+            .child(form_field_enabled(
             theme,
             field_id,
             text("business.message_label", props.locale, "Message"),
@@ -7391,10 +7678,14 @@ fn auto_message_body<T: 'static>(
             sections,
             weak,
             on_action,
-        )));
+            ))
+            .into_any_element()
+    });
     if kind == AutoKind::Away {
-        body =
-            body.child(section_label(theme, text("business.schedule", props.locale, "Schedule")));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            section_label(theme, text("business.schedule", props.locale, "Schedule"))
+                .into_any_element()
+        });
         for (index, schedule) in AwaySchedule::ALL.iter().enumerate() {
             let caption = match schedule {
                 AwaySchedule::Custom if !settings.schedule_label.trim().is_empty() => {
@@ -7410,7 +7701,8 @@ fn auto_message_body<T: 'static>(
                 ),
                 _ => None,
             };
-            body = body.child(radio_row(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                radio_row(
                 theme,
                 format!("business-away-schedule-{index}"),
                 schedule.label_in(props.locale).to_owned(),
@@ -7420,11 +7712,15 @@ fn auto_message_body<T: 'static>(
                 BusinessAction::SetAwaySchedule(*schedule),
                 weak,
                 on_action,
-            ));
+                )
+                .into_any_element()
+            });
         }
     }
-    body =
-        body.child(section_label(theme, text("business.recipients", props.locale, "Recipients")));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, text("business.recipients", props.locale, "Recipients"))
+            .into_any_element()
+    });
     for (index, recipients) in Recipients::ALL.iter().enumerate() {
         let caption = if recipients.needs_list() && settings.recipients == *recipients {
             Some(match settings.recipient_count {
@@ -7441,7 +7737,8 @@ fn auto_message_body<T: 'static>(
         } else {
             None
         };
-        body = body.child(radio_row(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            radio_row(
             theme,
             format!("business-auto-recipients-{index}"),
             recipients.label_in(props.locale).to_owned(),
@@ -7451,14 +7748,18 @@ fn auto_message_body<T: 'static>(
             BusinessAction::SetRecipients { kind, recipients: *recipients },
             weak,
             on_action,
-        ));
+            )
+            .into_any_element()
+        });
     }
     if let Some(reason) = props.automatic_messages.reason() {
         // No contract command saves this page: the reason
         // stands up front and Save rests disabled, the
         // catalog item editor's rule, instead of the page
         // refusing only at the tap.
-        body = body.child(notice_card(theme, reason.to_owned()));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            notice_card(theme, reason.to_owned()).into_any_element()
+        });
     }
     let error = if settings.enabled && settings.message.trim().is_empty() {
         Some(
@@ -7468,8 +7769,15 @@ fn auto_message_body<T: 'static>(
     } else {
         props.state.save_failed.clone()
     };
-    body = body.child(error_line(theme, error)).child(
-        div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        error_line(theme, error).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .flex()
+            .justify_center()
+            .py(px(theme.spacing.s4))
+            .child(pill_button(
             theme,
             "business-auto-save",
             if props.state.saving {
@@ -7481,9 +7789,10 @@ fn auto_message_body<T: 'static>(
             BusinessAction::SaveAutoMessage(kind),
             weak,
             on_action,
-        )),
-    );
-    body
+            ))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -7673,17 +7982,20 @@ fn quick_reply_editor_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let draft = &props.state.quick_reply_draft;
     let focused = props.state.focused;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s4))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
-        .child(form_field(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-quick-message",
             text("business.message_label", props.locale, "Message"),
@@ -7693,8 +8005,18 @@ fn quick_reply_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ))
-        .child(form_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-quick-shortcut",
             text("business.quick_reply_shortcut", props.locale, "Shortcut"),
@@ -7704,8 +8026,18 @@ fn quick_reply_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ))
-        .child(form_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-quick-keywords",
             text("business.quick_reply_keywords", props.locale, "Keywords"),
@@ -7715,8 +8047,18 @@ fn quick_reply_editor_body<T: 'static>(
             focused,
             weak,
             on_action,
-        ));
-    body = body.child(prose(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            prose(
         theme,
         text(
             "business.quick_reply_hint",
@@ -7724,13 +8066,33 @@ fn quick_reply_editor_body<T: 'static>(
             "Type / followed by the shortcut in a chat to insert this message.",
         )
         .to_owned(),
-    ));
+            )
+            .into_any_element()
+        },
+    );
     let error = draft
         .validation_error()
         .map(|key| validation_error_text(key, props.locale).to_owned())
         .or_else(|| props.state.save_failed.clone());
-    body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
-        pill_button(
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || error_line(theme, error).into_any_element(),
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            div()
+                .flex()
+                .justify_center()
+                .child(pill_button(
             theme,
             "business-quick-save",
             if props.state.saving {
@@ -7742,10 +8104,22 @@ fn quick_reply_editor_body<T: 'static>(
             BusinessAction::SaveQuickReply,
             weak,
             on_action,
-        ),
-    ));
+                ))
+                .into_any_element()
+        },
+    );
     if draft.id.is_some() {
-        body = body.child(div().flex().justify_center().child(text_button(
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s4,
+            || {
+                div()
+                    .flex()
+                    .justify_center()
+                    .child(text_button(
             theme,
             "business-quick-delete",
             text("business.quick_reply_delete", props.locale, "Delete quick reply"),
@@ -7753,9 +8127,13 @@ fn quick_reply_editor_body<T: 'static>(
             BusinessAction::DeleteQuickReply,
             weak,
             on_action,
-        )));
+                    ))
+                    .into_any_element()
+            },
+        );
     }
-    body
+    children.push(div().h(px(theme.spacing.s3)).into_any_element());
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -8050,17 +8428,20 @@ fn label_editor_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let draft = &props.state.label_draft;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s4))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
-        .child(form_field(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            form_field(
             theme,
             "business-label-name",
             text("labels.name", props.locale, "Name"),
@@ -8070,17 +8451,35 @@ fn label_editor_body<T: 'static>(
             props.state.focused,
             weak,
             on_action,
-        ))
-        .child(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
             div()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
-                .child(text("labels.color", props.locale, "Color")),
+                .child(text("labels.color", props.locale, "Color"))
+                .into_any_element()
+        },
         );
     // Five swatches a row over the twenty-color palette.
     for (row_index, row) in LABEL_PALETTE.chunks(5).enumerate() {
-        let swatches: Vec<AnyElement> = row
-            .iter()
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s4,
+            || {
+                let swatches: Vec<AnyElement> =
+                    row.iter()
             .enumerate()
             .map(|(column, hex)| {
                 let index = (row_index * 5 + column) as i32;
@@ -8106,7 +8505,9 @@ fn label_editor_body<T: 'static>(
                     .flex_none()
                     .rounded_full()
                     .border_1()
-                    .border_color(if selected { colors.accent } else { colors.border }.gpui())
+                                .border_color(
+                                    if selected { colors.accent } else { colors.border }.gpui(),
+                                )
                     .flex()
                     .items_center()
                     .justify_center()
@@ -8136,14 +8537,34 @@ fn label_editor_body<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        body = body.child(div().flex().gap(px(theme.spacing.s3)).children(swatches));
+
+                div().flex().gap(px(theme.spacing.s3)).children(swatches).into_any_element()
+            },
+        );
     }
     let error = draft
         .validation_error(props.labels)
         .map(|key| label_error_text(key, props.locale).to_owned())
         .or_else(|| props.state.save_failed.clone());
-    body = body.child(error_line(theme, error)).child(div().flex().justify_center().child(
-        pill_button(
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || error_line(theme, error).into_any_element(),
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s4,
+        || {
+            div()
+                .flex()
+                .justify_center()
+                .child(pill_button(
             theme,
             "business-label-save",
             if props.state.saving {
@@ -8155,10 +8576,22 @@ fn label_editor_body<T: 'static>(
             BusinessAction::SaveLabel,
             weak,
             on_action,
-        ),
-    ));
+                ))
+                .into_any_element()
+        },
+    );
     if draft.id.is_some() {
-        body = body.child(div().flex().justify_center().child(text_button(
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s4,
+            || {
+                div()
+                    .flex()
+                    .justify_center()
+                    .child(text_button(
             theme,
             "business-label-delete",
             text("labels.delete", props.locale, "Delete label"),
@@ -8166,9 +8599,13 @@ fn label_editor_body<T: 'static>(
             BusinessAction::DeleteLabel,
             weak,
             on_action,
-        )));
+                    ))
+                    .into_any_element()
+            },
+        );
     }
-    body
+    children.push(div().h(px(theme.spacing.s3)).into_any_element());
+    (children, focused_child)
 }
 
 /// One lists roster avatar at the picker seat.
@@ -9919,10 +10356,14 @@ mod batch11_product_image_tests {
                 standing_child(|| {
                     [
                         register_focus_stop(
-                            "business-standing-second", "Second", BusinessAction::CreateList
+                            "business-standing-second",
+                            "Second",
+                            BusinessAction::CreateList,
                         ),
                         register_focus_stop(
-                            "business-standing-first", "Again", BusinessAction::CreateList
+                            "business-standing-first",
+                            "Again",
+                            BusinessAction::CreateList,
                         ),
                     ]
                 }),
@@ -9933,6 +10374,40 @@ mod batch11_product_image_tests {
         let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
         assert_eq!(ids, ["business-standing-first", "business-standing-second"]);
         assert_eq!(stops[0].label, "First");
+    }
+
+
+    #[test]
+    fn standing_piece_names_the_first_ringed_piece() {
+        // A non-list page piece builds in its own
+        // collection and appends direct in the panel
+        // scroll: the first piece holding the ring
+        // names the landing reveal, a later piece
+        // registering the same stop keeps the first
+        // piece's place, and the stops replay in
+        // painted order once each.
+        let (focused, stops) = collect_focus_stops(Some("business-piece-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("business-piece-first", "First", BusinessAction::Back);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("business-piece-second", "Second", BusinessAction::CreateList);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("business-piece-second", "Again", BusinessAction::Back);
+                div().into_any_element()
+            });
+            assert_eq!(children.len(), 3);
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["business-piece-first", "business-piece-second"]);
+        assert_eq!(stops[1].label, "Second");
     }
 
     #[test]
@@ -10004,22 +10479,23 @@ mod batch11_product_image_tests {
         let builds = std::cell::Cell::new(0usize);
         let quick_key = |message: &str| BusinessHarvestKey::QuickReplies {
             locale: Locale::En,
-            replies: vec![(
-                "cache-reply".to_owned(),
-                "hello".to_owned(),
-                message.to_owned(),
-            )],
+            replies: vec![("cache-reply".to_owned(), "hello".to_owned(), message.to_owned())],
         };
         let harvest = |key: BusinessHarvestKey, label: &str| {
             collect_focus_stops(None, || {
-                harvest_business_stops(|standing| standing == &key, || key.clone(), 1, |_| {
+                harvest_business_stops(
+                    |standing| standing == &key,
+                    || key.clone(),
+                    1,
+                    |_| {
                     builds.set(builds.get() + 1);
                     let _ = register_focus_stop(
                         "business-quick-reply-0",
                         label,
                         BusinessAction::EditQuickReply(Some("cache-reply".to_owned())),
                     );
-                });
+                    },
+                );
             })
             .1
         };
@@ -10031,11 +10507,8 @@ mod batch11_product_image_tests {
         assert_eq!(builds.get(), 2);
         assert_ne!(moved[0].label, first[0].label);
         let (_, deduped) = collect_focus_stops(None, || {
-            let _ = register_focus_stop(
-                "business-quick-reply-0",
-                "Chrome first",
-                BusinessAction::Back,
-            );
+            let _ =
+                register_focus_stop("business-quick-reply-0", "Chrome first", BusinessAction::Back);
             let standing = quick_key("Hello again");
             harvest_business_stops(
                 |cached| cached == &standing,

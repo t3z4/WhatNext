@@ -1660,9 +1660,8 @@ pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
     render: impl FnOnce() -> R,
 ) -> (R, Vec<FocusStop>) {
-    let previous = FOCUS_COLLECT.with(|slot| {
-        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
-    });
+    let previous = FOCUS_COLLECT
+        .with(|slot| slot.replace(Some((focused_stop.map(str::to_owned), Vec::new()))));
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
@@ -1685,11 +1684,7 @@ fn register_focus_stop(id: &str, label: &str, action: CommunitiesAction) -> bool
         };
         if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
             let label = if label.trim().is_empty() { id } else { label };
-            stops.push(FocusStop {
-                id: id.to_owned(),
-                label: label.to_owned(),
-                action,
-            });
+            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
         }
         focused.as_deref() == Some(id)
     })
@@ -1754,6 +1749,67 @@ fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
     (painted, ring)
 }
 
+/// Append one standing child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of a non-list standing page as a
+/// direct child of the panel scroll and append it, so
+/// a Tab landing on a stop inside it reveals that
+/// piece below the fold, the short list rule carried
+/// to the standing pages whose body stood as one
+/// child with no landing to reveal.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
+/// [`push_standing_piece`] for a page whose body stood
+/// as one inset column with a top pad and a gap
+/// between its pieces: each piece carries the inset
+/// and the pad or gap above it, so the pieces stand
+/// direct in the panel scroll at the same offsets the
+/// one column painted them, and a trailing pad the
+/// column carried stands as its own spacer piece at
+/// the call site.
+fn push_spaced_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    inset: f32,
+    top: f32,
+    gap: f32,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let first = children.is_empty();
+    push_standing_piece(children, focused_child, move || {
+        div().px(px(inset)).pt(px(if first { top } else { gap })).child(build()).into_any_element()
+    });
+}
+
+/// One non-list standing page's pieces in the render
+/// dispatch shape: the pieces and the piece the Tab
+/// ring stands on, never virtualized, so the panel
+/// scroll reveals the landing piece.
+fn standing_page(page: (Vec<AnyElement>, Option<usize>)) -> (Vec<AnyElement>, Option<usize>, bool) {
+    (page.0, page.1, false)
+}
+
 thread_local! {
     static SHEET_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -1775,6 +1831,7 @@ fn store_sheet_focus_stops(stops: Vec<FocusStop>) {
 /// reads none instead of the last sheet's rows.
 pub fn take_sheet_focus_stops() -> Vec<FocusStop> {
     SHEET_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
 
 /// One group row as the harvest cache keys read it:
 /// every field a group stop or its row builder reads,
@@ -2043,11 +2100,8 @@ fn harvest_overview_stops(
             }
             let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             OVERVIEW_HARVEST.with(|slot| {
-                *slot.borrow_mut() = Some((
-                    overview_harvest_key(locale, snapshot),
-                    snapshot.clone(),
-                    stops.clone(),
-                ));
+                *slot.borrow_mut() =
+                    Some((overview_harvest_key(locale, snapshot), snapshot.clone(), stops.clone()));
             });
             stops
         }
@@ -2068,7 +2122,11 @@ fn harvest_overview_stops(
 /// key compares whole, never hashed, so a hit replays
 /// exactly the stops the standing items would register.
 enum HomeHarvestItem {
-    Description { shown: String, expanded: bool, needs_toggle: bool },
+    Description {
+        shown: String,
+        expanded: bool,
+        needs_toggle: bool,
+    },
     Section(String),
     Caption(String),
     Group {
@@ -2081,7 +2139,9 @@ enum HomeHarvestItem {
         position: usize,
         total: usize,
     },
-    ArchiveToggle { open: bool },
+    ArchiveToggle {
+        open: bool,
+    },
     GroupsEmpty(LoadState),
     Member {
         member: MemberHarvestKey,
@@ -2092,11 +2152,19 @@ enum HomeHarvestItem {
     },
     AndMore(String),
     Exit,
-    Invite { link: Option<String> },
-    Settings { permissions: Option<CommunityPermissions> },
+    Invite {
+        link: Option<String>,
+    },
+    Settings {
+        permissions: Option<CommunityPermissions>,
+    },
     ManageHead,
     NoCandidates,
-    SubgroupForm { name: String, pending: bool, focused: Option<Field> },
+    SubgroupForm {
+        name: String,
+        pending: bool,
+        focused: Option<Field>,
+    },
     Danger,
 }
 
@@ -2139,9 +2207,7 @@ fn home_harvest_key(locale: Locale, items: &[HomeItem]) -> HomeHarvestKey {
                     position: *position,
                     total: *total,
                 },
-                HomeItem::ArchiveToggle { open } => {
-                    HomeHarvestItem::ArchiveToggle { open: *open }
-                }
+                HomeItem::ArchiveToggle { open } => HomeHarvestItem::ArchiveToggle { open: *open },
                 HomeItem::GroupsEmpty(load) => HomeHarvestItem::GroupsEmpty(load.clone()),
                 HomeItem::Member { member, own_admin, is_self, position, total } => {
                     HomeHarvestItem::Member {
@@ -2307,11 +2373,8 @@ fn harvest_home_stops(
             }
             let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             HOME_HARVEST.with(|slot| {
-                *slot.borrow_mut() = Some((
-                    home_harvest_key(locale, items),
-                    items.clone(),
-                    stops.clone(),
-                ));
+                *slot.borrow_mut() =
+                    Some((home_harvest_key(locale, items), items.clone(), stops.clone()));
             });
             stops
         }
@@ -2330,9 +2393,7 @@ fn harvest_home_stops(
 fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => {
-            std::sync::Arc::ptr_eq(x, y)
-        }
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => std::sync::Arc::ptr_eq(x, y),
         _ => false,
     }
 }
@@ -2672,9 +2733,7 @@ fn home_items_cached(
     let cached = HOME_ITEMS.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
-            Some((key, items)) if home_items_matches(key, props, community) => {
-                Some(items.clone())
-            }
+            Some((key, items)) if home_items_matches(key, props, community) => Some(items.clone()),
             _ => None,
         }
     });
@@ -2721,9 +2780,7 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .when(focused, |button| {
-            button.border_2().border_color(theme.colors.focus_ring.gpui())
-        })
+        .when(focused, |button| button.border_2().border_color(theme.colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(crate::r#virtual::dispatch(weak, on_action, action, true));
     node.apply(button)
@@ -2760,14 +2817,7 @@ fn pill_button<T: 'static>(
         .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(
-            div()
-                .min_w(px(0.0))
-                .overflow_hidden()
-                .truncate()
-                .whitespace_nowrap()
-                .child(label),
-        );
+        .child(div().min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap().child(label));
     let button = if !enabled {
         button.bg(colors.bg_search.gpui()).text_color(colors.text_faint.gpui())
     } else if primary && danger {
@@ -3285,9 +3335,7 @@ fn group_row<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.chip_active.gpui()))
-                .when(pill_focused, |pill| {
-                    pill.border_2().border_color(colors.focus_ring.gpui())
-                })
+                .when(pill_focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
                 .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.accent.gpui())
@@ -3583,9 +3631,7 @@ fn overview_community<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .when(header_focused, |header| {
-            header.border_2().border_color(colors.focus_ring.gpui())
-        })
+        .when(header_focused, |header| header.border_2().border_color(colors.focus_ring.gpui()))
         .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
         .child(
             div()
@@ -4507,14 +4553,12 @@ fn home_item<T: 'static>(
                         .when(focused, |block| {
                             block.border_2().border_color(colors.focus_ring.gpui())
                         })
-                        .on_click(
-                        crate::r#virtual::dispatch(
+                        .on_click(crate::r#virtual::dispatch(
                             weak,
                             on_action,
                             CommunitiesAction::ToggleDescription,
                             false,
-                        ),
-                    );
+                        ));
                     node.apply(block).into_any_element()
                 }
                 None => block.into_any_element(),
@@ -4972,18 +5016,21 @@ fn create_body<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div()
-        .px(px(theme.spacing.s4))
-        .pt(px(theme.spacing.s3))
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s3));
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if props.live_mode {
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || {
         let label = s("community.add_photo", locale).to_owned();
         let photo_focused = !state.create_pending
             && register_focus_stop(
@@ -5016,7 +5063,9 @@ fn create_body<T: 'static>(
             .flex_col()
             .items_center()
             .gap(px(theme.spacing.s1))
-            .when(photo_focused, |step| step.border_2().border_color(colors.focus_ring.gpui()))
+                    .when(photo_focused, |step| {
+                        step.border_2().border_color(colors.focus_ring.gpui())
+                    })
             .child(disc)
             .child(
                 div()
@@ -5029,14 +5078,25 @@ fn create_body<T: 'static>(
                     .child(label),
             );
         if !state.create_pending {
-            step = step.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
+                    step = step.cursor_pointer().on_click(cx.listener(
+                        move |this, _event, _window, cx| {
                 on_action(this, CommunitiesAction::PickCreatePhoto, cx);
-            }));
+                        },
+                    ));
         }
-        body = body.child(node.apply(step));
+
+                node.apply(step).into_any_element()
+            },
+        );
     }
-    body = body
-        .child(text_field(
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s3,
+        || {
+            text_field(
             theme,
             locale,
             "communities-create-name",
@@ -5049,8 +5109,18 @@ fn create_body<T: 'static>(
             state.focused,
             &cx.entity().downgrade(),
             on_action,
-        ))
-        .child(text_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s3,
+        || {
+            text_field(
             theme,
             locale,
             "communities-create-description",
@@ -5063,12 +5133,21 @@ fn create_body<T: 'static>(
             state.focused,
             &cx.entity().downgrade(),
             on_action,
-        ));
+            )
+            .into_any_element()
+        },
+    );
     for (icon, key) in [
         (Icon::Megaphone, "community.create_note_announcements"),
         (Icon::Group, "community.create_note_groups"),
     ] {
-        body = body.child(
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || {
             div()
                 .flex()
                 .items_start()
@@ -5082,20 +5161,45 @@ fn create_body<T: 'static>(
                         .line_height(px(theme.type_scale.leading_caption))
                         .text_color(colors.text_secondary.gpui())
                         .child(s(key, locale).to_owned()),
-                ),
+                    )
+                    .into_any_element()
+            },
         );
     }
     if let Some(error) = &state.create_error {
-        body = body.child(error_line(theme, locale, "communities-create-error", error));
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || error_line(theme, locale, "communities-create-error", error).into_any_element(),
+        );
     }
     if state.create_pending {
-        body = body.child(pending_line(
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || {
+                pending_line(
             theme,
             "communities-create-pending",
             sf("community.creating", locale, "name", state.create_name.trim()),
-        ));
+                )
+                .into_any_element()
+            },
+        );
     }
-    body.child(
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s3,
+        || {
         div()
             .pt(px(theme.spacing.s5))
             .flex()
@@ -5122,8 +5226,11 @@ fn create_body<T: 'static>(
                 CommunitiesAction::SubmitCreate,
                 &cx.entity().downgrade(),
                 on_action,
-            )),
-    )
+                ))
+                .into_any_element()
+        },
+    );
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -5885,15 +5992,15 @@ pub fn render<T: 'static>(
     // The overview and home hand back their standing
     // children and the child the Tab ring stands on
     // below the virtualization line, or their one
-    // virtual body past it; the create page and the
-    // loading home stand as one child with no landing
-    // to reveal.
+    // virtual body past it; the create page hands
+    // back its pieces direct in the panel scroll the
+    // same way, so a Tab landing reveals the piece
+    // it rings, and the loading home stands as one
+    // child with no landing to reveal.
     let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
         match &props.state.page {
             Page::Overview => overview_body(props, cx, on_action),
-            Page::Create => {
-                (vec![create_body(props, cx, on_action).into_any_element()], None, false)
-            }
+            Page::Create => standing_page(create_body(props, cx, on_action)),
             Page::Home { .. } => match props.open_community() {
                 Some(community) => home_body(props, community, cx, on_action),
                 None => (vec![loading_rows(theme, 5).into_any_element()], None, false),
@@ -5918,14 +6025,16 @@ pub fn render<T: 'static>(
         Page::Home { community_id } => ("communities-home", community_id.as_str()),
     });
     if focus_collection_active() {
-        // Tab landing on a standing child reveals it
-        // once, the virtual body's rule; a virtualized
-        // body, the create page and a ring outside the
-        // children clear the landing instead.
-        props
-            .state
-            .standing_scroll
-            .reveal_focused_child(if virtualized { None } else { focused_child });
+        // Tab landing on a standing child or create
+        // piece reveals it once, the virtual body's
+        // rule; a virtualized body, the loading home
+        // and a ring outside the children clear the
+        // landing instead.
+        props.state.standing_scroll.reveal_focused_child(if virtualized {
+            None
+        } else {
+            focused_child
+        });
     }
     // A virtualized body owns its scroller; wrapping it
     // in the panel scroll would nest two scrollers and
@@ -5959,9 +6068,8 @@ pub fn render<T: 'static>(
     // in, and the parked stops are the shell's dialog
     // trap while the sheet stands over the panel.
     let focused = collecting_focused_stop();
-    let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
-        render_sheet(props, cx, on_action)
-    });
+    let (sheet, sheet_stops) =
+        collect_focus_stops(focused.as_deref(), || render_sheet(props, cx, on_action));
     store_sheet_focus_stops(if sheet.is_some() { sheet_stops } else { Vec::new() });
     if let Some(sheet) = sheet {
         panel = panel.child(sheet);
@@ -7100,9 +7208,7 @@ mod tests {
         block.name = "Snapshot Weekend".to_owned();
         let blocks = vec![block.clone()];
         let snapshot = |blocks: &[Community]| {
-            overview_snapshot_cached(blocks, || {
-                blocks.iter().map(overview_snapshot).collect()
-            })
+            overview_snapshot_cached(blocks, || blocks.iter().map(overview_snapshot).collect())
         };
         let first = snapshot(&blocks);
         assert!(std::rc::Rc::ptr_eq(&first, &snapshot(&blocks)));
@@ -7172,16 +7278,22 @@ mod batch12_child_width_tests {
             (
                 standing_child(|| {
                     register_focus_stop(
-                        "communities-standing-first", "First", CommunitiesAction::Back
+                        "communities-standing-first",
+                        "First",
+                        CommunitiesAction::Back,
                     )
                 }),
                 standing_child(|| {
                     [
                         register_focus_stop(
-                            "communities-standing-second", "Second", CommunitiesAction::OpenCreate
+                            "communities-standing-second",
+                            "Second",
+                            CommunitiesAction::OpenCreate,
                         ),
                         register_focus_stop(
-                            "communities-standing-first", "Again", CommunitiesAction::OpenCreate
+                            "communities-standing-first",
+                            "Again",
+                            CommunitiesAction::OpenCreate,
                         ),
                     ]
                 }),
@@ -7192,6 +7304,40 @@ mod batch12_child_width_tests {
         let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
         assert_eq!(ids, ["communities-standing-first", "communities-standing-second"]);
         assert_eq!(stops[0].label, "First");
+    }
+
+
+    #[test]
+    fn standing_piece_names_the_first_ringed_piece() {
+        // A non-list page piece builds in its own
+        // collection and appends direct in the panel
+        // scroll: the first piece holding the ring
+        // names the landing reveal, a later piece
+        // registering the same stop keeps the first
+        // piece's place, and the stops replay in
+        // painted order once each.
+        let (focused, stops) = collect_focus_stops(Some("communities-piece-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("communities-piece-first", "First", CommunitiesAction::Back);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("communities-piece-second", "Second", CommunitiesAction::SubmitCreate);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("communities-piece-second", "Again", CommunitiesAction::Back);
+                div().into_any_element()
+            });
+            assert_eq!(children.len(), 3);
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["communities-piece-first", "communities-piece-second"]);
+        assert_eq!(stops[1].label, "Second");
     }
 
     #[test]
