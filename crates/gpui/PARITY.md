@@ -31554,3 +31554,99 @@ ordered buffer and sort still build for the
 ordered ids the tests and debug dumps read.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 66 staged tray drift share lane
+
+The drifted tile and tail stops no longer build
+per control per paint, the probe no longer
+allocates a hash set under a short tray, a tile,
+album or caption hit no longer walks an order or
+row to stand most recent, and a shape miss no
+longer walks the keys for each standing shape,
+closing the bounds the batch 65 staged tray
+drift direct lane left. A drifted tile control
+shares its drift stop whole by locale, control
+and staging id, built once where it first stands
+with its id word shared from the standing tile
+ids and its label the locale word, the HD chip's
+label included, a hit standing most recent by
+its stamp alone past the map bound of 96 stops,
+and a missing tail slot shares its drift tail
+stop whole the same way, the caption and
+view-once stops in their locale slots and the
+Send stops in a bounded row of eight counts, so
+no drifted control or row builds its stop again
+behind the paint that first named it and no
+control scans the standing stops for its stop.
+The probe collector carries the one-id index the
+other focus collections carry beside the painted
+stops, so a registration under a short tray
+answers off the standing ids whole, allocating
+no hash set and cloning no id refcount into one,
+and past the index line a fresh id answers off
+its hash alone, a second registration under one
+id keeping the first either way. The tile id
+map, the album Send row and the caption row each
+carry the stamp an entry last stood at beside
+their counter, so a hit stands most recent by
+its stamp alone, with no walk over a standing
+order to move a tile id and no walk or shift
+over a row to move an album count or a caption,
+the least recent stamp alone leaving past each
+bound on the miss that crossed it. With an older
+shape standing, the standing shapes answer whole
+in the one walk over the keys, each shape
+answering beside the others at the one painted
+seat, a shape leaving the walk where its stops
+drift from the tile the keys name and the recent
+shape answering first where more than one stands
+whole, so a shape standing again behind another
+shape replays its buffer in that one walk and a
+miss pays that walk beside the resolve walk
+alone, never a walk again for each standing
+shape. Tests lock a miss behind two standing
+shapes walking the keys once per leg and a shape
+hit behind another shape walking once, a drifted
+HD stop and label building once and sharing
+whole behind a fill past its bound, the drift
+tail stops sharing whole behind another Send
+count, and the probe keeping the first stop
+under one id past its index line. No copy, layout
+or stop changes, and the i18n pins stand at 3214
+and 8173 with no i18n file touched and the
+dotted key literals in the diff standing at net
+zero. Bounds: a drift stop still builds once
+where its control, staging id and locale first
+stand on the drift leg, its label allocation
+standing per tile rather than across tiles, a
+drift stop standing again behind 96 newer drift
+stops rebuilds once, the drift Send stop behind
+eight newer counts rebuilds once, and the
+collected stop still clones whole into a probe;
+the collector still hashes each id it registers
+while a probe collects, a short tray walking its
+standing ids whole per registration and a tray
+past the index line allocating the hash index
+and walking the standing ids whole on a hash
+hit, both leaving whole when the render returns;
+a tile id still formats once where it first
+stands and again behind its eviction, a miss
+past the map bound reading the stamps of its 97
+entries to evict the least recent; an album hit
+still scans its row of eight counts to find its
+count and a caption hit its row of four, length
+first, to find its caption, a miss past either
+bound reading the row stamps to evict, and an
+album count or caption standing again behind
+eight counts or four captions named since it
+last stood rebuilds once; a tray shape still
+rebuilds once where no standing shape names it,
+the shapes walk and the resolve walk both
+reading the keys on that miss, a shape standing
+again behind four newer shapes rebuilds once,
+and each standing shape still answers its tile
+actions at each seat of the shapes walk while it
+stands alive in it; and the locale words still
+build once where a locale first stands. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
