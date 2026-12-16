@@ -1846,16 +1846,24 @@ impl StagedWord {
     }
 }
 
-/// The hasher the tray caches answer their keys
-/// with: every key is a count, a control, a locale
+/// The hasher the wider tray caches answer their
+/// keys with: every key is a control, a locale
 /// seat or a staging id, small integers and tuples
 /// of them standing inside this thread alone, so
 /// the key folds by one rotate, xor and multiply
 /// per integer instead of the standard hasher's
-/// keyed rounds over the same few bytes. A crafted
-/// set of keys sharing one folded bucket still
+/// keyed rounds over the same few bytes, and a
+/// final xor shift and multiply mix stands behind
+/// the fold, so staging ids standing a whole
+/// bucket cycle apart, or sharing their low bits
+/// any other structured way, scatter over the
+/// buckets instead of gathering onto the one
+/// bucket their shared low bits named. A crafted
+/// set of keys sharing one mixed bucket still
 /// probes that bucket's sequence in the map, the
-/// bound the cache already stands under.
+/// bound the cache already stands under. The
+/// narrow caches stand under no hasher at all:
+/// their slots answer a read direct.
 #[derive(Default)]
 struct StagedKeyHasher(u64);
 
@@ -1867,7 +1875,16 @@ impl StagedKeyHasher {
 
 impl std::hash::Hasher for StagedKeyHasher {
     fn finish(&self) -> u64 {
-        self.0
+        // The murmur final mix: every output bit
+        // answers on every folded bit, so a key
+        // pattern sharing its low bits alone no
+        // longer names one bucket whole.
+        let mut hash = self.0;
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        hash ^ (hash >> 33)
     }
 
     fn write(&mut self, bytes: &[u8]) {
@@ -1911,16 +1928,23 @@ impl std::hash::Hasher for StagedKeyHasher {
 }
 
 /// One bounded least-recent cache the tray words and
-/// drift stops stand in: a hash map from each key to
-/// its slot beside the slots linked least to most
-/// recent, so a hit answers off the map and stands
+/// drift stops stand in: the slots linked least to
+/// most recent, beside a hash map from each key to
+/// its slot where the bound stands wide. A narrow
+/// cache, eight entries at most, carries no map
+/// and hashes nothing: a read answers off its
+/// standing slots direct, at most eight integer
+/// keys standing in the one slot row, so no bucket
+/// sequence, crafted or structured, stands between
+/// a count and its word and no map allocation
+/// stands beside the slots. A wide cache answers
+/// off its map as before. Either way a hit stands
 /// most recent by relinking its slot alone, and a
 /// miss past the bound evicts the head slot alone,
-/// neither reading a stamp, walking a row nor
-/// scanning the standing entries however the bound
-/// stands. An evicted slot stands again for the next
-/// miss, so the slots stand at the bound
-/// beside the one a miss evicts from.
+/// neither reading a stamp nor walking a row past
+/// the narrow bound. An evicted slot stands again
+/// for the next miss, so the slots stand at the
+/// bound beside the one a miss evicts from.
 struct StagedLru<K, V> {
     /// Each standing key's slot.
     map: std::collections::HashMap<K, usize, std::hash::BuildHasherDefault<StagedKeyHasher>>,
@@ -1937,6 +1961,9 @@ struct StagedLru<K, V> {
     tail: Option<usize>,
     /// The most entries that stand at once.
     bound: usize,
+    /// The entries standing now, beside the map
+    /// where a narrow cache carries none.
+    entries: usize,
 }
 
 /// One standing cache entry, linked to the entries
@@ -1957,19 +1984,33 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
             head: None,
             tail: None,
             bound,
+            entries: 0,
         }
     }
 
     /// The entries standing now.
     #[cfg(test)]
     fn len(&self) -> usize {
-        self.map.len()
+        self.entries
+    }
+
+    /// The slot `key` stands in, if it stands: a
+    /// narrow cache reads its standing slots direct
+    /// and a wide cache answers off its map.
+    fn slot_of(&self, key: &K) -> Option<usize> {
+        if self.bound <= 8 {
+            self.slots.iter().position(|slot| {
+                matches!(slot, Some(entry) if &entry.key == key)
+            })
+        } else {
+            self.map.get(key).copied()
+        }
     }
 
     /// The value `key` names, standing most recent
     /// behind the read.
     fn get(&mut self, key: &K) -> Option<V> {
-        let slot = *self.map.get(key)?;
+        let slot = self.slot_of(key)?;
         let value = self.slots[slot].as_ref().expect("the slot stands").value.clone();
         self.touch(slot);
         Some(value)
@@ -1980,7 +2021,7 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
     /// where it stood, and evict the least recent
     /// entry alone past the bound.
     fn insert(&mut self, key: K, value: V) {
-        if let Some(&slot) = self.map.get(&key) {
+        if let Some(slot) = self.slot_of(&key) {
             self.slots[slot].as_mut().expect("the slot stands").value = value;
             self.touch(slot);
             return;
@@ -2007,8 +2048,11 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
             self.head = Some(slot);
         }
         self.tail = Some(slot);
-        self.map.insert(key, slot);
-        while self.map.len() > self.bound {
+        if self.bound > 8 {
+            self.map.insert(key, slot);
+        }
+        self.entries += 1;
+        while self.entries > self.bound {
             self.evict_head();
         }
     }
@@ -2056,7 +2100,10 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
         let head = self.head.expect("an entry stands past the bound");
         self.unlink(head);
         let entry = self.slots[head].take().expect("the head stands");
-        self.map.remove(&entry.key);
+        if self.bound > 8 {
+            self.map.remove(&entry.key);
+        }
+        self.entries -= 1;
         self.free.push(head);
     }
 }
@@ -2181,10 +2228,12 @@ thread_local! {
     /// trays evicting neither and another album
     /// count evicting only the least recent album
     /// word past the bound, a hit answering off the
-    /// cache's map and a miss evicting its head
-    /// alone, neither scanning a row nor reading a
-    /// stamp. A plain gain no standing tail named
-    /// shares the locale words' own base word, so
+    /// cache's eight slots direct, hashing no count
+    /// and carrying no map, and a miss evicting its
+    /// head alone, neither reading a stamp nor
+    /// probing a bucket. A plain gain no standing
+    /// tail named shares the locale words' own
+    /// base word, so
     /// the first gain builds nothing.
     static STAGED_SEND_WORDS: std::cell::RefCell<
         [(Option<StagedWord>, StagedLru<usize, StagedWord>); 2],
@@ -2226,11 +2275,14 @@ thread_local! {
     /// among that mask's seats and then on those
     /// seats alone, reading no seat and no caption
     /// bytes where no standing length shares the
-    /// caption's length residue and hashing nothing
-    /// on any paint, and captions of one length
-    /// stand in seats of their own, so no shared
-    /// length evicts the earlier caption behind
-    /// the later one's insert.
+    /// caption's length residue, answering a
+    /// same-length seat off the head and tail
+    /// sample words standing beside it before any
+    /// standing allocation reads, and hashing
+    /// nothing on any paint, and captions of one
+    /// length stand in seats of their own, so no
+    /// shared length evicts the earlier caption
+    /// behind the later one's insert.
     static STAGED_CAPTION_VALUES: std::cell::RefCell<StagedCaptionValues> =
         const { std::cell::RefCell::new(StagedCaptionValues::new()) };
 }
@@ -2264,20 +2316,37 @@ fn staged_locale_words(locale: Locale) -> std::rc::Rc<StagedLocaleWords> {
 
 /// The standing Send word for `count` in
 /// `locale`, shared whole while the count
-/// stands in its cache: the plain word the
-/// locale words already own on a first gain no
-/// standing tail named, and an album word
-/// standing again behind another album count
-/// while its count stands in the bounded cache,
-/// a hit answering off the map with no row scan
-/// and a miss past the bound evicting the head
-/// alone with no stamp read.
+/// stands in its cache.
 fn staged_send_word(count: usize, locale: Locale) -> StagedWord {
+    staged_send_word_with(count, locale, None)
+}
+
+/// The standing Send word beside the locale
+/// words the caller already holds, so a tail
+/// rebuild naming the plain word reads the base
+/// word off those standing words direct instead
+/// of reaching for the locale slot again: the
+/// plain word the locale words already own on a
+/// first gain no standing tail named, and an
+/// album word standing again behind another
+/// album count while its count stands in the
+/// bounded cache, a hit answering off its eight
+/// slots direct with no hash and no map and a
+/// miss past the bound evicting the head alone
+/// with no stamp read.
+fn staged_send_word_with(
+    count: usize,
+    locale: Locale,
+    words: Option<&StagedLocaleWords>,
+) -> StagedWord {
     if count <= 1 {
         let remembered = STAGED_SEND_WORDS.with(|slots| {
             slots.borrow()[staged_locale_slot(locale)].0.clone()
         });
-        return remembered.unwrap_or_else(|| staged_locale_words(locale).send_base.clone());
+        return remembered.unwrap_or_else(|| match words {
+            Some(words) => words.send_base.clone(),
+            None => staged_locale_words(locale).send_base.clone(),
+        });
     }
     STAGED_SEND_WORDS.with(|slots| {
         let mut slots = slots.borrow_mut();
@@ -2314,13 +2383,13 @@ fn staged_remember_send_word(count: usize, locale: Locale, stop: &StagedFocusSto
 }
 
 /// Whether the standing Send word is the word
-/// `count` names in `locale`, read off the word
-/// itself with no formatting: the plain word
-/// for one file, the word, a space and the
-/// count's own digits for an album.
-fn staged_send_word_matches(word: &str, count: usize, locale: Locale) -> bool {
-    let words = staged_locale_words(locale);
-    let base = &*words.send_base.text;
+/// `count` names beside the plain `base` word
+/// the caller already holds, read off the word
+/// itself with no formatting and no reach for
+/// the locale slot again: the plain word for
+/// one file, the word, a space and the count's
+/// own digits for an album.
+fn staged_send_word_matches(word: &str, count: usize, base: &str) -> bool {
     if count == 1 {
         return word == base;
     }
@@ -2356,9 +2425,10 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
 /// The bounded caption row: eight fixed seats,
 /// each caption standing in a seat of its own
 /// whatever length another caption shares with
-/// it, its length standing beside the seat in
-/// the row itself and its seat named in the mask
-/// its length residue carries, one mask byte per
+/// it, its length and its head and tail sample
+/// words standing beside the seat in the row
+/// itself and its seat named in the mask its
+/// length residue carries, one mask byte per
 /// residue with one bit per seat. A read answers
 /// off that one mask byte alone where no standing
 /// seat shares the caption's length residue,
@@ -2368,9 +2438,14 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
 /// seats, so the caption the paint keeps naming
 /// answers off that one seat alone, then on the
 /// mask's other seats alone, only a seat of the
-/// same length reading its bytes against the
+/// same length and the same head and tail sample
+/// reading its standing bytes against the
 /// caption, that compare answering at the first
-/// byte that differs. Nothing hashes on any
+/// byte that differs, and a caption standing
+/// inside its two samples whole, sixteen bytes
+/// at most, answering off the samples and its
+/// length alone with no standing allocation
+/// reading at all. Nothing hashes on any
 /// paint and no seat ever moves: the seats stand
 /// linked least to most recent beside the row, a
 /// hit behind the most recent seat standing most
@@ -2392,6 +2467,15 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
 struct StagedCaptionValues {
     entries: [Option<SharedString>; 8],
     lengths: [u32; 8],
+    /// The first and last eight bytes of each
+    /// seat's caption, padded where it stands
+    /// shorter, standing in the row itself so a
+    /// same-length seat whose head or tail moves
+    /// answers apart with no standing allocation
+    /// reading, and a caption of sixteen bytes at
+    /// most stands whole inside the two words.
+    heads: [u64; 8],
+    tails: [u64; 8],
     residue_seats: [u8; 64],
     prev: [u8; 8],
     next: [u8; 8],
@@ -2408,6 +2492,8 @@ impl StagedCaptionValues {
         Self {
             entries: [None, None, None, None, None, None, None, None],
             lengths: [0; 8],
+            heads: [0; 8],
+            tails: [0; 8],
             residue_seats: [0; 64],
             prev: [STAGED_CAPTION_NO_SEAT; 8],
             next: [STAGED_CAPTION_NO_SEAT; 8],
@@ -2426,18 +2512,19 @@ impl StagedCaptionValues {
         // at most one seat naming the caption, so
         // the order past the direct seat settles
         // nothing.
+        let sample = staged_caption_sample(caption.as_bytes());
         let mut seats = self.residue_seats[caption.len() & 63];
         if seats != 0 {
             if seats & (1u8 << self.tail) != 0 {
                 seats &= !(1u8 << self.tail);
-                if let Some(value) = self.seat_value(self.tail as usize, caption) {
+                if let Some(value) = self.seat_value(self.tail as usize, caption, sample) {
                     return value.clone();
                 }
             }
             while seats != 0 {
                 let at = seats.trailing_zeros() as usize;
                 seats &= seats - 1;
-                if let Some(value) = self.seat_value(at, caption) {
+                if let Some(value) = self.seat_value(at, caption, sample) {
                     let value = value.clone();
                     self.stand_most_recent(at);
                     return value;
@@ -2471,17 +2558,35 @@ impl StagedCaptionValues {
         };
         self.entries[at] = Some(value.clone());
         self.lengths[at] = length;
+        self.heads[at] = sample.0;
+        self.tails[at] = sample.1;
         self.residue_seats[(length & 63) as usize] |= 1u8 << at;
         value
     }
 
     /// The value the seat at `at` names where it
-    /// stands for `caption` whole, its length
-    /// answering before its bytes and that compare
-    /// answering at the first byte that differs.
-    fn seat_value(&self, at: usize, caption: &str) -> Option<&SharedString> {
+    /// stands for `caption` whole, its length and
+    /// its head and tail sample words answering
+    /// before its standing bytes read, a caption
+    /// inside its samples whole answering there,
+    /// and a longer caption reading its bytes
+    /// only where the samples stand the same,
+    /// that compare answering at the first byte
+    /// that differs.
+    fn seat_value(
+        &self,
+        at: usize,
+        caption: &str,
+        sample: (u64, u64),
+    ) -> Option<&SharedString> {
+        if self.lengths[at] as usize != caption.len()
+            || self.heads[at] != sample.0
+            || self.tails[at] != sample.1
+        {
+            return None;
+        }
         let value = self.entries[at].as_ref().expect("the seat stands");
-        (self.lengths[at] as usize == caption.len() && &**value == caption).then_some(value)
+        (caption.len() <= 16 || &**value == caption).then_some(value)
     }
 
     /// Stand the seat at `at` most recent behind a
@@ -2510,6 +2615,29 @@ impl StagedCaptionValues {
     }
 }
 
+/// The head and tail sample words one caption
+/// stands beside its seat by: its first and
+/// last eight bytes, each padded with zeroes
+/// where the caption stands shorter, read off
+/// the caption's ends alone however long it
+/// stands. The two words and the length name a
+/// caption of sixteen bytes at most whole, the
+/// samples overlapping or padding behind every
+/// byte it carries, and name a longer caption
+/// at its ends alone, its middle answering on
+/// the standing bytes where the samples stand
+/// the same.
+fn staged_caption_sample(bytes: &[u8]) -> (u64, u64) {
+    fn word(bytes: &[u8]) -> u64 {
+        let mut padded = [0u8; 8];
+        padded[..bytes.len()].copy_from_slice(bytes);
+        u64::from_le_bytes(padded)
+    }
+    let head = word(&bytes[..bytes.len().min(8)]);
+    let tail = word(&bytes[bytes.len().saturating_sub(8)..]);
+    (head, tail)
+}
+
 /// The caption value in the shared form, shared
 /// whole while the caption stands in its bounded
 /// row: the paint clones it for the
@@ -2521,7 +2649,9 @@ impl StagedCaptionValues {
 /// answers off the mask byte its length residue
 /// names, on its most recent seat direct and
 /// then on that mask's seats alone beside its
-/// eight fixed seats, and hashes nothing, so no
+/// eight fixed seats, their head and tail
+/// sample words answering before any standing
+/// allocation reads, and hashes nothing, so no
 /// paint reads the caption's bytes whole for a
 /// hash, no hit or eviction rotates a seat or
 /// rewrites a rank, and captions of one length
@@ -2575,13 +2705,17 @@ thread_local! {
 /// The drift stop for one tile control, shared
 /// whole while it stands in its bounded cache:
 /// the id word shares from the standing tile ids
-/// and the label word builds from the control's
-/// locale word only where the stop first stands,
-/// so no drifted control builds its stop, its HD
-/// label included, per paint. A hit answers off
-/// the map with no scan and a miss past the bound
-/// evicts the head alone, reading no stamp and
-/// scanning no entry.
+/// and the label word shares the standing locale
+/// word the control names, the edit, remove and
+/// HD words standing whole beside the stops
+/// already, so no drifted control builds its
+/// stop, or a second copy of its label, per
+/// paint or where it first stands, the fallback
+/// word answering only a control no locale word
+/// names. A hit answers off the map with no
+/// scan and a miss past the bound evicts the
+/// head alone, reading no stamp and scanning no
+/// entry.
 fn staged_drift_tile_stop(
     control: u8,
     prefix: &str,
@@ -2596,9 +2730,16 @@ fn staged_drift_tile_stop(
         if let Some(stop) = cache.get(&key) {
             return stop;
         }
+        let words = staged_locale_words(locale);
+        let label = match control {
+            0 => words.edit.clone(),
+            1 => words.remove.clone(),
+            2 => words.hd.clone(),
+            _ => StagedWord::new(fallback()),
+        };
         let stop = std::rc::Rc::new(staged_stop(
             staged_tile_id(control, prefix, id),
-            StagedWord::new(fallback()),
+            label,
             action,
         ));
         cache.insert(key, stop.clone());
@@ -2651,10 +2792,11 @@ fn staged_drift_view_once_stop(locale: Locale) -> std::rc::Rc<StagedFocusStop> {
 
 /// The drift Send stop for `count` in `locale`,
 /// shared whole while its count stands in its
-/// bounded cache: a hit answers off the map with
-/// no row scan and stands most recent by
-/// relinking its slot alone, and a miss past the
-/// bound evicts the head alone, reading no stamp.
+/// bounded cache: a hit answers off its eight
+/// slots direct, hashing no count, and stands
+/// most recent by relinking its slot alone, and
+/// a miss past the bound evicts the head alone,
+/// reading no stamp.
 fn staged_drift_send_stop(
     count: usize,
     locale: Locale,
@@ -2721,6 +2863,23 @@ pub fn staged_focus_stops(
     )
 }
 
+/// One standing tray shape whole: its interned
+/// stops beside the direct key the caller names
+/// before any key reads, the locale its labels
+/// read, the tile count its stops name and
+/// whether a send stood over it, so a shape a
+/// moved count or sending leg already settles
+/// answers apart with no walk over the keys and
+/// no stop reading. The stops themselves carry
+/// every other leg the hit walk reads.
+#[derive(Clone)]
+struct StagedShape {
+    locale: Locale,
+    stops: std::rc::Rc<[StagedFocusStop]>,
+    tiles: usize,
+    sending: bool,
+}
+
 /// The tray stops from the staging keys alone, for a
 /// caller whose items stand inside a wider entry:
 /// the shell registry walk, the re-park and the
@@ -2733,8 +2892,10 @@ pub fn staged_focus_stops(
 /// whether its kind is a photo in painted order,
 /// then the caption, the view-once answer the count
 /// and first kind give, and Send while no send
-/// stands, so the cache holds the locale beside the
-/// stops alone and no key list collects. A kind move
+/// stands, so the cache holds the direct key the
+/// caller already names, the locale, the tile
+/// count and the sending leg, beside the stops
+/// alone and no key list collects. A kind move
 /// no stop reads, a document standing where a video
 /// stood behind the first tile or an audio file
 /// where a GIF stood alone, replays the standing
@@ -2752,10 +2913,21 @@ pub fn staged_focus_stops(
 /// behind another shape or a locale move, an
 /// album behind a single, a settled Send behind
 /// a sending tray, replays its buffer whole
-/// instead of rebuilding it, the standing shapes
-/// answering in the one walk over the keys with
-/// no walk again for each standing shape and a
-/// miss paying that walk beside the resolve walk
+/// instead of rebuilding it. The direct key
+/// answers first, with no key reading at all: a
+/// shape whose locale, tile count or sending leg
+/// moves from the tray standing now cannot name
+/// it whole, so it leaves the shapes walk before
+/// that walk stands, and where no shape's direct
+/// key stands, or the one standing shape is the
+/// recent shape the resolve walk answers whole,
+/// no shapes walk stands at all and a count or
+/// sending move pays the resolve walk alone
+/// instead of both walks over the keys. The
+/// shapes the direct key leaves standing answer
+/// in the one walk over the keys with no walk
+/// again for each standing shape, a miss there
+/// paying that walk beside the resolve walk
 /// alone, the matched prefix and standing words
 /// sharing into a rebuild only where no standing
 /// shape names the tray.
@@ -2775,59 +2947,85 @@ where
     // The standing shapes snapshot onto the stack,
     // the row's bound naming the seats, so a
     // repaint allocates no list to read them.
-    let mut retained: [Option<(Locale, std::rc::Rc<[StagedFocusStop]>)>; 4] =
-        [None, None, None, None];
-    STAGED_STOP_CACHE.with(|row| {
-        for (seat, standing) in retained.iter_mut().zip(row.borrow().iter()) {
-            *seat = Some(standing.clone());
-        }
+    let retained: [Option<StagedShape>; 4] =
+        STAGED_STOP_CACHE.with(|row| row.borrow().clone());
+    // The recent shape in the locale, the one a
+    // rebuild seeds its matched prefix from.
+    let recent_at = (0..retained.len()).rev().find(|&seat| {
+        matches!(&retained[seat], Some(shape) if shape.locale == locale)
     });
-    let recent = retained
-        .iter()
-        .rev()
-        .flatten()
-        .find(|(cached_locale, _)| cached_locale == &locale)
-        .map(|(_, stops)| stops.clone());
-    let standing_shapes = retained
-        .iter()
-        .flatten()
-        .filter(|(cached_locale, _)| cached_locale == &locale)
-        .count();
-    // With an older shape standing, the standing
-    // shapes answer whole before any build in the
-    // one walk over the keys, each shape answering
-    // beside the others instead of the keys
-    // walking again for each standing shape, the
-    // recent shape first where more than one
-    // stands whole, so a shape standing again
-    // replays its buffer and builds nothing and a
-    // miss pays that one walk beside the resolve
-    // walk alone; with one shape standing the
-    // resolve walk alone answers hit and miss.
-    if standing_shapes > 1 {
-        if let Some(at) = staged_shapes_match(&retained, locale, keys(), count, sending) {
-            let standing = &retained[at]
-                .as_ref()
-                .expect("the matched seat stands")
-                .1;
-            staged_remember_stops(locale, standing);
-            return standing.clone();
+    // The shapes whose direct key stands for the
+    // tray naming now: a shape the locale, the
+    // tile count or the sending leg already
+    // settles cannot name the tray whole, whatever
+    // its tiles read, so it stands in no walk.
+    let mut candidates = [false; 4];
+    for (seat, standing) in retained.iter().enumerate() {
+        candidates[seat] = matches!(
+            standing,
+            Some(shape)
+                if shape.locale == locale
+                    && shape.tiles == count
+                    && shape.sending == sending
+        );
+    }
+    let candidate_count = candidates.iter().filter(|standing| **standing).count();
+    // The standing shapes answer whole before any
+    // build only where a shape past the recent
+    // one could name the tray: where no direct
+    // key stands, a count or sending move among
+    // them, and where the one candidate is the
+    // recent shape the resolve walk answers hit
+    // and miss whole, no shapes walk stands and
+    // the keys walk the resolve leg alone. Past
+    // that the candidate shapes answer in the one
+    // walk over the keys, each beside the others
+    // instead of the keys walking again for each
+    // standing shape, the recent shape first
+    // where more than one stands whole, so a
+    // shape standing again replays its buffer and
+    // builds nothing and a miss pays that one
+    // walk beside the resolve walk alone.
+    if candidate_count > 1
+        || (candidate_count == 1
+            && !recent_at.is_some_and(|seat| candidates[seat]))
+    {
+        if let Some(at) =
+            staged_shapes_match(&retained, candidates, keys(), count, sending)
+        {
+            let shape = retained[at]
+                .clone()
+                .expect("the matched seat stands");
+            let stops = shape.stops.clone();
+            staged_remember_shape(shape);
+            return stops;
         }
     }
-    let stops = match recent {
-        Some(standing) => resolve_staged_stops(&standing, keys(), count, locale, sending),
+    let shape = match recent_at {
+        Some(seat) => resolve_staged_stops(
+            &retained[seat]
+                .as_ref()
+                .expect("the recent seat stands")
+                .stops,
+            keys(),
+            count,
+            locale,
+            sending,
+        ),
         None => build_staged_focus_stops(keys(), locale, sending),
     };
-    staged_remember_stops(locale, &stops);
+    let stops = shape.stops.clone();
+    staged_remember_shape(shape);
     stops
 }
 
-/// Which standing shape in `locale`, if any, is
-/// the shape the borrowed keys name whole, the
-/// recent shape first where more than one stands
-/// whole: the keys walk once with every standing
-/// shape answering beside the others at the one
-/// painted seat the walk stands at, a shape
+/// Which candidate shape, if any, is the shape
+/// the borrowed keys name whole, the recent
+/// shape first where more than one stands
+/// whole: the keys walk once with every
+/// candidate shape answering beside the others
+/// at the one painted seat the walk stands at,
+/// a shape
 /// leaving the walk where its stops drift from
 /// the tile the keys name, and the tail the
 /// count, first kind and sending leg give
@@ -2837,16 +3035,12 @@ where
 /// standing shape, and a walk no shape survives
 /// answers at the tile that settled it.
 fn staged_shapes_match(
-    retained: &[Option<(Locale, std::rc::Rc<[StagedFocusStop]>)>; 4],
-    locale: Locale,
+    retained: &[Option<StagedShape>; 4],
+    mut alive: [bool; 4],
     keys: impl Iterator<Item = (u64, StagedKind)>,
     count: usize,
     sending: bool,
 ) -> Option<usize> {
-    let mut alive = [false; 4];
-    for (seat, standing) in retained.iter().enumerate() {
-        alive[seat] = matches!(standing, Some((cached, _)) if *cached == locale);
-    }
     let mut pos = 0usize;
     let mut seen = 0usize;
     let mut first_kind = None;
@@ -2860,7 +3054,7 @@ fn staged_shapes_match(
             if !alive[seat] {
                 continue;
             }
-            let standing = &standing.as_ref().expect("the alive seat stands").1;
+            let standing = &standing.as_ref().expect("the alive seat stands").stops;
             alive[seat] = match standing.get(pos..pos + width) {
                 Some([edit, remove, hd]) if kind == StagedKind::Photo => {
                     edit.action == MediaAction::EditStaged(id)
@@ -2883,7 +3077,7 @@ fn staged_shapes_match(
         if !alive[seat] {
             continue;
         }
-        let standing = &retained[seat].as_ref().expect("the alive seat stands").1;
+        let standing = &retained[seat].as_ref().expect("the alive seat stands").stops;
         if staged_tail_matches(&standing[pos..], seen, first_kind, sending) {
             return Some(seat);
         }
@@ -2891,18 +3085,42 @@ fn staged_shapes_match(
     None
 }
 
-/// Stand `stops` as the recent shape in the
+/// Stand `shape` as the recent shape in the
 /// bounded row, an older standing of the same
-/// buffer leaving its seat, and the oldest
-/// shape alone leaving past the row's bound.
-fn staged_remember_stops(locale: Locale, stops: &std::rc::Rc<[StagedFocusStop]>) {
+/// buffer leaving its seat and the oldest shape
+/// alone leaving past the row's bound, the four
+/// seats standing in the row itself with no
+/// list allocation beside them and the seats
+/// behind a leaving shape closing over it in
+/// place.
+fn staged_remember_shape(shape: StagedShape) {
     STAGED_STOP_CACHE.with(|row| {
         let mut row = row.borrow_mut();
-        row.retain(|(_, standing)| !std::rc::Rc::ptr_eq(standing, stops));
-        row.push_back((locale, stops.clone()));
-        while row.len() > 4 {
-            row.pop_front();
+        while let Some(at) = row.iter().position(|standing| {
+            matches!(
+                standing,
+                Some(standing)
+                    if std::rc::Rc::ptr_eq(&standing.stops, &shape.stops)
+            )
+        }) {
+            for seat in at..row.len() - 1 {
+                let standing = row[seat + 1].take();
+                row[seat] = standing;
+            }
+            row[row.len() - 1] = None;
         }
+        if row[row.len() - 1].is_some() {
+            for seat in 0..row.len() - 1 {
+                let standing = row[seat + 1].take();
+                row[seat] = standing;
+            }
+            row[row.len() - 1] = None;
+        }
+        let at = row
+            .iter()
+            .position(Option::is_none)
+            .expect("a seat stands past the bound");
+        row[at] = Some(shape);
     });
 }
 
@@ -3017,7 +3235,9 @@ fn staged_direct_tail_stands(
         view_once_offered_for(count, first_kind)
             && view_once.is_some_and(|stop| stop.label == words.view_once.text),
         !sending
-            && send.is_some_and(|stop| staged_send_word_matches(&stop.label, count, locale)),
+            && send.is_some_and(|stop| {
+                staged_send_word_matches(&stop.label, count, &words.send_base.text)
+            }),
     ]
 }
 
@@ -3042,18 +3262,26 @@ fn staged_direct_tail_stands(
 /// stop left over and the keys naming `count`
 /// tiles; a moved tail alone, a send landing over
 /// the standing tray among them, seeds the tile
-/// prefix the same way and rebuilds the tail.
+/// prefix the same way and rebuilds the tail. The
+/// locale words stand fetched once where the
+/// first moved tile or the rebuilt tail first
+/// names them and stand beside every tile and
+/// tail word behind it, so an album rebuild
+/// reaches for the locale slot once instead of
+/// once a tile, and a walk replaying the
+/// standing buffer whole reaches for it nowhere.
 fn resolve_staged_stops(
     standing: &std::rc::Rc<[StagedFocusStop]>,
     keys: impl Iterator<Item = (u64, StagedKind)>,
     count: usize,
     locale: Locale,
     sending: bool,
-) -> std::rc::Rc<[StagedFocusStop]> {
+) -> StagedShape {
     let mut pos = 0usize;
     let mut seen = 0usize;
     let mut first_kind = None;
     let mut built: Option<Vec<StagedFocusStop>> = None;
+    let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
     for (id, kind) in keys {
         if seen == 0 {
             first_kind = Some(kind);
@@ -3078,29 +3306,57 @@ fn resolve_staged_stops(
         // The first moved tile seeds the build from
         // the matched prefix; the moved tile and
         // the tiles behind it share their standing
-        // id and label words whole.
+        // id and label words whole, the locale
+        // words standing fetched once beside them.
         let stops = built.get_or_insert_with(|| standing[..pos].to_vec());
-        push_staged_tile(stops, id, kind, locale);
+        let words = words.get_or_insert_with(|| staged_locale_words(locale));
+        push_staged_tile(stops, id, kind, &**words);
     }
     if seen == 0 {
-        return Vec::new().into();
+        return StagedShape {
+            locale,
+            stops: Vec::new().into(),
+            tiles: 0,
+            sending,
+        };
     }
     let mut stops = match built {
         Some(stops) => stops,
         None if seen == count
             && staged_tail_matches(&standing[pos..], seen, first_kind, sending) =>
         {
-            return standing.clone();
+            return StagedShape {
+                locale,
+                stops: standing.clone(),
+                tiles: seen,
+                sending,
+            };
         }
         None => standing[..pos].to_vec(),
     };
     // The rebuilt tail shares the standing tail
     // stops read direct off the end of the
     // standing stops, where the tail already
-    // names them.
+    // names them, beside the locale words the
+    // moved tiles already fetched where they
+    // stood.
     let tail = staged_standing_tail(standing);
-    push_staged_tail(&mut stops, seen, first_kind, locale, sending, Some(&tail));
-    stops.into()
+    let words = words.get_or_insert_with(|| staged_locale_words(locale));
+    push_staged_tail(
+        &mut stops,
+        seen,
+        first_kind,
+        locale,
+        sending,
+        Some(&tail),
+        &**words,
+    );
+    StagedShape {
+        locale,
+        stops: stops.into(),
+        tiles: seen,
+        sending,
+    }
 }
 
 /// Whether the standing tail is the tail the walk
@@ -3131,23 +3387,26 @@ fn staged_tail_matches(
 }
 
 thread_local! {
-    /// The standing staged trays' stops in a
-    /// bounded row: the locale each shape's labels
-    /// read and its interned stops, so a frame
+    /// The standing staged trays' shapes in a
+    /// bounded row of four fixed seats, oldest to
+    /// recent: the direct key each shape stands
+    /// by beside its interned stops, so a frame
     /// that repaints the standing tray, and a tray
     /// shape standing again behind another shape
     /// or a locale move, replays its buffer
     /// instead of deriving every tile id and label
-    /// again. The stops themselves carry every
-    /// other leg the hit walk reads, so no key
-    /// list stands beside them. The row bounds it;
-    /// past the bound the oldest shape alone
-    /// leaves and a moved leg rebuilds once,
-    /// sharing its matched prefix and standing
-    /// words whole.
-    static STAGED_STOP_CACHE: std::cell::RefCell<
-        std::collections::VecDeque<(Locale, std::rc::Rc<[StagedFocusStop]>)>,
-    > = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+    /// again, and a shape a moved count or
+    /// sending leg settles answers apart before
+    /// any key reads. The stops themselves carry
+    /// every other leg the hit walk reads, so no
+    /// key list stands beside them and no list
+    /// allocation stands beside the seats. The
+    /// row bounds it; past the bound the oldest
+    /// shape alone leaves and a moved leg rebuilds
+    /// once, sharing its matched prefix and
+    /// standing words whole.
+    static STAGED_STOP_CACHE: std::cell::RefCell<[Option<StagedShape>; 4]> =
+        const { std::cell::RefCell::new([None, None, None, None]) };
 }
 
 /// Build the tray stops whole, with no standing
@@ -3156,27 +3415,37 @@ thread_local! {
 /// share from their standing caches across every
 /// tile that names them, so an album pays one
 /// edit, one remove and one HD label however many
-/// tiles stand, and no key list collects for the
-/// build to read back.
+/// tiles stand, the locale words standing fetched
+/// once where the first tile names them and
+/// beside the tail behind it, and no key list
+/// collects for the build to read back.
 fn build_staged_focus_stops(
     keys: impl Iterator<Item = (u64, StagedKind)>,
     locale: Locale,
     sending: bool,
-) -> std::rc::Rc<[StagedFocusStop]> {
+) -> StagedShape {
     let mut stops = Vec::new();
     let mut seen = 0usize;
     let mut first_kind = None;
+    let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
     for (id, kind) in keys {
         if seen == 0 {
             first_kind = Some(kind);
         }
         seen += 1;
-        push_staged_tile(&mut stops, id, kind, locale);
+        let words = words.get_or_insert_with(|| staged_locale_words(locale));
+        push_staged_tile(&mut stops, id, kind, &**words);
     }
     if seen > 0 {
-        push_staged_tail(&mut stops, seen, first_kind, locale, sending, None);
+        let words = words.get_or_insert_with(|| staged_locale_words(locale));
+        push_staged_tail(&mut stops, seen, first_kind, locale, sending, None, &**words);
     }
-    stops.into()
+    StagedShape {
+        locale,
+        stops: stops.into(),
+        tiles: seen,
+        sending,
+    }
 }
 
 /// Push one tile's stops in painted order, the edit
@@ -3189,12 +3458,13 @@ fn push_staged_tile(
     stops: &mut Vec<StagedFocusStop>,
     id: u64,
     kind: StagedKind,
-    locale: Locale,
+    words: &StagedLocaleWords,
 ) {
     // The editor and HD stops read the kind alone,
-    // the `staged_photo_editable` rule on it.
+    // the `staged_photo_editable` rule on it, and
+    // the label words stand beside the caller
+    // whole, fetched once for the build.
     let editable = kind == StagedKind::Photo;
-    let words = staged_locale_words(locale);
     if editable {
         stops.push(staged_stop(
             staged_tile_id(0, "staged-edit-", id),
@@ -3244,8 +3514,8 @@ fn push_staged_tail(
     locale: Locale,
     sending: bool,
     standing: Option<&StagedStandingTail>,
+    words: &StagedLocaleWords,
 ) {
-    let words = staged_locale_words(locale);
     match standing.and_then(|tail| tail.caption.as_ref()) {
         Some(stop) if stop.label == words.caption.text => {
             stops.push(stop.clone());
@@ -3281,7 +3551,9 @@ fn push_staged_tail(
             // forms included, and its word stands
             // remembered for a tail gaining Send
             // after this stop leaves.
-            Some(stop) if staged_send_word_matches(&stop.label, seen, locale) => {
+            Some(stop)
+                if staged_send_word_matches(&stop.label, seen, &words.send_base.text) =>
+            {
                 staged_remember_send_word(seen, locale, stop);
                 stops.push(stop.clone());
             }
@@ -3298,7 +3570,7 @@ fn push_staged_tail(
                         shared: stop.element_id.clone(),
                     })
                     .unwrap_or_else(staged_send_id),
-                staged_send_word(seen, locale),
+                staged_send_word_with(seen, locale, Some(words)),
                 MediaAction::SendStaged,
             )),
         }
@@ -3381,10 +3653,11 @@ thread_local! {
     /// order, while a probe collects them, beside
     /// the one-id index the other focus collections
     /// carry: a registration answers its one-id rule
-    /// on the lengths standing beside the seats while
-    /// the tray stands short, hashing nothing and
-    /// carrying no table, off its id's hash in the
-    /// lazily built inline table past that, and off
+    /// on the lengths and end samples beside the
+    /// seats while the tray stands short, hashing
+    /// nothing and carrying no table, off its id's
+    /// hash in the lazily built inline table past
+    /// that, and off
     /// the map past its line however long the tray
     /// stands, allocating no hash set under the
     /// line, cloning no id refcount into the index,
@@ -3429,8 +3702,9 @@ pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<Stag
 /// stand (Send while a send stands) recording
 /// nothing. A second registration under one id
 /// keeps the first, answered off the one-id index
-/// on its standing lengths while the tray stands
-/// short and by hash past that, with no table or
+/// on its standing lengths and end samples while
+/// the tray stands short and by hash past that,
+/// with no table or
 /// hash set allocating under a short tray and no
 /// id refcount cloning into the index, and a blank
 /// id never registers at all,
@@ -13726,8 +14000,9 @@ mod tests {
     /// The drift stops share whole and a shape
     /// miss walks the keys once for every standing
     /// shape: a drifted HD control builds its stop
-    /// and label once and shares them behind every
-    /// paint, the drift tail stops share the same
+    /// once, shares its label from the locale
+    /// words and shares both behind every paint,
+    /// the drift tail stops share the same
     /// way, the probe keeps the first stop under
     /// one id past its index line, and a miss
     /// behind two standing shapes pays the one
@@ -13746,8 +14021,11 @@ mod tests {
             hd: false,
         };
         // Two shapes stand in the locale, then a
-        // miss walks the keys once for both shapes
-        // and once for the resolve build.
+        // miss under the single shape's direct key
+        // walks the keys once for that candidate
+        // shape, the album shape standing apart on
+        // its tile count alone, and once for the
+        // resolve build.
         let single = [item(9_660_201, StagedKind::Photo)];
         let single_stops = staged_focus_stops(&single, Locale::En, false);
         let album = [
@@ -13765,7 +14043,7 @@ mod tests {
             Locale::En,
             false,
         );
-        assert_eq!(walks.get(), 2, "a miss walks once per leg, not per shape");
+        assert_eq!(walks.get(), 2, "a candidate miss walks once per leg");
         assert_eq!(&*missed[0].id, "staged-edit-9660203");
         // A shape standing again behind another
         // replays its buffer in the one shapes walk.
@@ -13793,10 +14071,12 @@ mod tests {
         );
         assert_eq!(walks.get(), 1, "the older shape hit walks the keys once");
         assert!(std::rc::Rc::ptr_eq(&single_stops, &replay));
-        // A drifted HD control builds its stop and
-        // label once: the fallback word reads only
-        // where the stop first stands and every
-        // paint behind it shares the stop whole.
+        // A drifted HD control builds its stop once
+        // and shares its label whole from the
+        // standing locale words: the fallback word
+        // reads nowhere for a control a locale word
+        // names and every paint behind it shares
+        // the stop whole.
         let builds = std::cell::Cell::new(0usize);
         let fallback = || {
             builds.set(builds.get() + 1);
@@ -13818,9 +14098,13 @@ mod tests {
             MediaAction::ToggleStagedHd(9_660_001),
             &fallback,
         );
-        assert_eq!(builds.get(), 1, "the drift label builds once");
+        assert_eq!(builds.get(), 0, "the drift label shares the locale word");
         assert!(std::rc::Rc::ptr_eq(&drift, &drift_again));
         assert!(std::rc::Rc::ptr_eq(&drift.label, &drift_again.label));
+        assert!(std::rc::Rc::ptr_eq(
+            &drift.label,
+            &staged_locale_words(Locale::En).hd.text
+        ));
         assert_eq!(&*drift.id, "staged-hd-9660001");
         assert_eq!(&*drift.label, "HD");
         // A hit drift stop stands most recent whole:
@@ -13863,7 +14147,7 @@ mod tests {
                 &fallback,
             )
         ));
-        assert_eq!(builds.get(), 1, "the standing drift stop builds nothing again");
+        assert_eq!(builds.get(), 0, "the standing drift stop builds nothing again");
         // The drift tail stops share whole, the
         // Send stop behind another count alike.
         assert!(std::rc::Rc::ptr_eq(
@@ -14005,6 +14289,179 @@ mod tests {
         assert_eq!(collected.len(), 2);
         assert!(std::rc::Rc::ptr_eq(&collected[0].id, &standing[0].id));
         assert!(std::rc::Rc::ptr_eq(&collected[1].id, &standing[1].id));
+    }
+
+    /// The direct shape key, the caption samples
+    /// and the narrow caches answer direct: a
+    /// count or sending move pays the resolve walk
+    /// alone with no shapes walk behind it, a
+    /// shape behind four newer shapes rebuilds
+    /// while the four standing replay whole,
+    /// same-length captions sharing their head and
+    /// tail samples stand apart on their middles
+    /// and a caption inside its samples shares
+    /// whole, a narrow cache evicts its head with
+    /// no map standing, and staging ids a bucket
+    /// cycle apart scatter under the mixed fold.
+    #[test]
+    fn staged_direct_key_samples_and_narrow_caches_answer_direct() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        // Two shapes stand, a single and an album.
+        // A count move no direct key names and a
+        // sending move behind it each walk the
+        // keys the resolve leg alone.
+        let single = [item(9_680_201, StagedKind::Photo)];
+        let single_stops = staged_focus_stops(&single, Locale::En, false);
+        let album = [
+            item(9_680_201, StagedKind::Photo),
+            item(9_680_202, StagedKind::Photo),
+        ];
+        let album_stops = staged_focus_stops(&album, Locale::En, false);
+        let walks = std::cell::Cell::new(0usize);
+        let trio = [
+            item(9_680_201, StagedKind::Photo),
+            item(9_680_202, StagedKind::Photo),
+            item(9_680_203, StagedKind::Photo),
+        ];
+        let grown = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                trio.iter().map(|item| (item.id, item.kind))
+            },
+            trio.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a count move walks the resolve leg alone");
+        assert_eq!(&*grown[grown.len() - 1].label, "Send 3");
+        walks.set(0);
+        let sending = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                trio.iter().map(|item| (item.id, item.kind))
+            },
+            trio.len(),
+            Locale::En,
+            true,
+        );
+        assert_eq!(walks.get(), 1, "a sending move walks the resolve leg alone");
+        assert!(!sending.iter().any(|stop| &*stop.id == "media-staged-send"));
+        // The shapes the direct key left standing
+        // still replay whole behind the moves.
+        assert!(std::rc::Rc::ptr_eq(
+            &album_stops,
+            &staged_focus_stops(&album, Locale::En, false)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &single_stops,
+            &staged_focus_stops(&single, Locale::En, false)
+        ));
+        // Four newer shapes evict the oldest
+        // standing shape alone: the four replay
+        // whole in turn and the evicted shape
+        // rebuilds in a fresh buffer.
+        let shapes: Vec<std::rc::Rc<[StagedFocusStop]>> = (0..5)
+            .map(|at| {
+                staged_focus_stops(
+                    &[item(9_680_300 + at, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            })
+            .collect();
+        for at in 1..5 {
+            assert!(std::rc::Rc::ptr_eq(
+                &shapes[at],
+                &staged_focus_stops(
+                    &[item(9_680_300 + at as u64, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            ));
+        }
+        assert!(!std::rc::Rc::ptr_eq(
+            &shapes[0],
+            &staged_focus_stops(
+                &[item(9_680_300, StagedKind::Photo)],
+                Locale::En,
+                false,
+            )
+        ));
+        // Same-length captions sharing their head
+        // and tail samples stand apart on the
+        // middle byte between them, each sharing
+        // whole behind the other, and a caption
+        // inside its samples whole shares the same
+        // way beside a same-length neighbour.
+        let amber = staged_caption_value("caption sample amber standing");
+        let ember = staged_caption_value("caption sample ember standing");
+        assert_eq!(amber.len(), ember.len());
+        assert!(std::ptr::eq(
+            amber.as_ptr(),
+            staged_caption_value("caption sample amber standing").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            ember.as_ptr(),
+            staged_caption_value("caption sample ember standing").as_ptr()
+        ));
+        let short = staged_caption_value("caption amber");
+        let neighbour = staged_caption_value("caption ember");
+        assert!(std::ptr::eq(
+            short.as_ptr(),
+            staged_caption_value("caption amber").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            neighbour.as_ptr(),
+            staged_caption_value("caption ember").as_ptr()
+        ));
+        assert_eq!(
+            staged_caption_sample(b"caption amber"),
+            staged_caption_sample(b"caption amber")
+        );
+        assert_ne!(
+            staged_caption_sample(b"caption amber"),
+            staged_caption_sample(b"caption ember")
+        );
+        // A narrow cache answers off its slots
+        // direct and evicts its head alone past
+        // the bound, a hit standing most recent
+        // whole behind the fill.
+        let mut narrow: StagedLru<usize, usize> = StagedLru::new(2);
+        narrow.insert(7, 70);
+        narrow.insert(8, 80);
+        assert_eq!(narrow.get(&7), Some(70));
+        narrow.insert(9, 90);
+        assert_eq!(narrow.len(), 2);
+        assert_eq!(narrow.get(&8), None);
+        assert_eq!(narrow.get(&7), Some(70));
+        assert_eq!(narrow.get(&9), Some(90));
+        narrow.insert(7, 71);
+        assert_eq!(narrow.get(&7), Some(71));
+        assert_eq!(narrow.len(), 2);
+        // Staging ids a whole bucket cycle apart
+        // scatter under the mixed fold instead of
+        // naming the one bucket their shared low
+        // bits named before it.
+        use std::hash::Hasher as _;
+        let mut buckets = std::collections::HashSet::new();
+        for at in 0..96u64 {
+            let mut hasher = StagedKeyHasher::default();
+            hasher.write_u8(1);
+            hasher.write_u64(at * 128);
+            buckets.insert(hasher.finish() & 127);
+        }
+        assert!(
+            buckets.len() > 64,
+            "structured staging ids scatter over the buckets"
+        );
     }
 
     #[test]
