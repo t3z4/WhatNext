@@ -10825,7 +10825,7 @@ mod tests {
                     "{key} indonesian value is the english fallback standing"
                 );
             }
-            checked += 1;
+            checked = checked.saturating_add(1);
         }
         // 67 since batch 45 retired the Account page
         // title, its Privacy door pair and the security

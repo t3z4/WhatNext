@@ -994,7 +994,7 @@ pub fn benchmark_uniform_window_queries(
     for step in 0..iterations {
         let fraction = if iterations <= 1 { 0.0 } else { step as f64 / (iterations - 1) as f64 };
         let window = list.window(total * fraction, viewport_height, overscan_px);
-        checksum += black_box(window.range.end - window.range.start);
+        checksum = checksum.saturating_add(black_box(window.range.end - window.range.start));
     }
     BenchReport { items: list.len(), iterations, elapsed: started.elapsed(), checksum }
 }
@@ -1013,7 +1013,7 @@ pub fn benchmark_window_queries(
     for step in 0..iterations {
         let fraction = if iterations <= 1 { 0.0 } else { step as f64 / (iterations - 1) as f64 };
         let window = list.window(total * fraction, viewport_height, overscan_px);
-        checksum += black_box(window.range.end - window.range.start);
+        checksum = checksum.saturating_add(black_box(window.range.end - window.range.start));
     }
     BenchReport { items: list.len(), iterations, elapsed: started.elapsed(), checksum }
 }

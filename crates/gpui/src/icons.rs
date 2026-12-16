@@ -2070,7 +2070,7 @@ mod tests {
                 }
             }
             if !icon.is_wds() && icon.paths(false) != icon.paths(true) {
-                material_filled_differs += 1;
+                material_filled_differs = material_filled_differs.saturating_add(1);
             }
         }
         // FILL 1 redraws most outlines; the rest are identical
