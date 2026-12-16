@@ -3599,6 +3599,23 @@ pub struct Shell {
     /// or the invite sheet over the call stage,
     /// trapping Tab inside it.
     calls_sheet_focus_stops: Vec<calls::FocusStop>,
+    /// Calls panel controls the last calls render
+    /// painted, in order, the sheet's own stops apart
+    /// above: the registry's calls stops while the
+    /// panel paints, virtual Recent and favorite rows
+    /// and their discs included.
+    calls_focus_stops: Vec<calls::FocusStop>,
+    /// Gallery panel controls the last gallery render
+    /// painted, in order: the registry's gallery
+    /// stops while the panel paints, virtual grid
+    /// cells and document or link rows included.
+    gallery_focus_stops: Vec<media::FocusStop>,
+    /// Drawer member controls the last drawer render
+    /// painted, in order: the registry's drawer stops
+    /// behind the whole drawer stop, virtual member
+    /// rows and their trailing controls included. The
+    /// drawer chrome registers no stop yet.
+    drawer_focus_stops: Vec<info_dock::FocusStop>,
     /// Business panel controls the last business render
     /// painted, in order.
     business_focus_stops: Vec<business::FocusStop>,
@@ -4261,6 +4278,9 @@ impl Shell {
             communities_focus_stops: Vec::new(),
             communities_sheet_focus_stops: Vec::new(),
             calls_sheet_focus_stops: Vec::new(),
+            calls_focus_stops: Vec::new(),
+            gallery_focus_stops: Vec::new(),
+            drawer_focus_stops: Vec::new(),
             business_focus_stops: Vec::new(),
             bug_focus_stops: Vec::new(),
             update_focus_stops: Vec::new(),
@@ -12247,6 +12267,9 @@ impl Shell {
         } else {
             "info-drawer"
         });
+        if let Some(stop) = self.drawer_focus_stops.iter().find(|stop| stop.action == action) {
+            self.focus_stop = Some(stop.id.clone());
+        }
         match action {
             InfoAction::Close => {
                 self.platform.drawer_open = false;
@@ -18970,14 +18993,16 @@ impl Shell {
         let props =
             self.calls_props(theme, width.unwrap_or(calls::WIDTH), &contacts, &history, &load);
         // The outer collection carries the standing ring
-        // into the sheet nested in the panel render; the
-        // panel controls registering into it are not
-        // registry stops, so their stops drop here and
-        // only the parked sheet stops stand.
-        let (element, _panel_stops) =
+        // into the sheet nested in the panel render and
+        // collects the panel controls as registry stops
+        // in painted order, virtual rows included; the
+        // parked sheet stops stand apart as the dialog
+        // trap while a sheet covers the panel.
+        let (element, panel_stops) =
             calls::collect_focus_stops(self.focus_stop.as_deref(), || {
                 calls::render(&props, cx, Self::on_calls_action).into_any_element()
             });
+        self.calls_focus_stops = panel_stops;
         self.calls_sheet_focus_stops = calls::take_sheet_focus_stops();
         element
     }
@@ -19438,8 +19463,11 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let Some(stop) =
-            self.calls_sheet_focus_stops.iter().find(|stop| stop.action == action)
+        if let Some(stop) = self
+            .calls_sheet_focus_stops
+            .iter()
+            .chain(self.calls_focus_stops.iter())
+            .find(|stop| stop.action == action)
         {
             self.focus_stop = Some(stop.id.clone());
         }
@@ -19943,6 +19971,17 @@ impl Shell {
                 .iter()
                 .chain(self.camera_focus_stops.iter())
                 .find(|stop| stop.action == action)
+            {
+                self.focus_stop = Some(stop.id.clone());
+            }
+        }
+        // A click on a gallery control moves the ring
+        // to it while the gallery paints uncovered, the
+        // surface panel rule, a virtual cell or row
+        // included.
+        if self.gallery_painted() && !modal_standing {
+            if let Some(stop) =
+                self.gallery_focus_stops.iter().find(|stop| stop.action == action)
             {
                 self.focus_stop = Some(stop.id.clone());
             }
@@ -27533,6 +27572,27 @@ impl Shell {
             return;
         }
 
+        // The gallery item menu answers the Menu key
+        // and Shift+F10 on a cell or row focus stop,
+        // the status author menu's keyboard door. A
+        // deferred layer over the panel holds the
+        // press, and a stop that menus nothing keeps
+        // it.
+        if top_layer.is_none()
+            && self.destination == Destination::Surface(Surface::Media)
+            && media::is_item_menu_key(
+                key,
+                event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.control,
+                event.keystroke.modifiers.alt,
+                event.keystroke.modifiers.platform,
+            )
+            && self.open_gallery_item_menu_from_focus(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // A surface panel button stop dispatches Enter
         // and Space ahead of any standing field edit,
         // the settings rule: the stop under the ring
@@ -27546,10 +27606,27 @@ impl Shell {
                 self.destination,
                 Destination::Business
                     | Destination::Surface(
-                        Surface::Status | Surface::Channels | Surface::Communities
+                        Surface::Status
+                        | Surface::Channels
+                        | Surface::Communities
+                        | Surface::Media
+                        | Surface::Calls
                     )
             )
             && self.activate_surface_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
+        // A drawer member button stop dispatches Enter
+        // and Space the same way while the drawer
+        // paints beside the panel, ahead of any
+        // standing field edit. A deferred layer over
+        // the drawer holds the press instead.
+        if top_layer.is_none()
+            && matches!(key, "enter" | "space")
+            && self.activate_drawer_focus_stop(cx)
         {
             cx.stop_propagation();
             return;
@@ -29548,7 +29625,12 @@ impl Shell {
                 props.width = paint_width.min(440.0);
                 props.playback = playback.as_ref();
                 props.locale = self.locale;
-                media::render_gallery(&props, cx, Self::on_media_action)
+                let (element, stops) =
+                    media::collect_focus_stops(self.focus_stop.as_deref(), || {
+                        media::render_gallery(&props, cx, Self::on_media_action)
+                    });
+                self.gallery_focus_stops = stops;
+                element
             }
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
             Destination::Surface(Surface::Channels) => self.channels_element(theme, width, cx),
@@ -30652,7 +30734,11 @@ impl Shell {
         props.disappearing = Disappearing::from_secs(chat.disappearing_secs);
         props.locked = chat.locked;
         props.blocked = chat.blocked;
-        Some(info_dock::render(&props, cx, Self::on_info_action))
+        let (element, stops) = info_dock::collect_focus_stops(self.focus_stop.as_deref(), || {
+            info_dock::render(&props, cx, Self::on_info_action)
+        });
+        self.drawer_focus_stops = stops;
+        Some(element)
     }
 
     /// Conversation plus drawer in the zone beside the panel:
@@ -32468,7 +32554,8 @@ impl Shell {
 
     /// Fires the standing surface panel stop's action,
     /// the same action its click fires: a Status,
-    /// Channels, Communities or Business panel control
+    /// Channels, Communities, Business, gallery or
+    /// calls panel control
     /// the last render collected. Returns whether a
     /// stop claimed the key. Only while that panel
     /// paints (the portrait Updates page carries the
@@ -32550,8 +32637,85 @@ impl Shell {
                 self.on_business_action(action, cx);
                 true
             }
+            Destination::Surface(Surface::Media) if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.gallery_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, MediaAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
+                true
+            }
+            Destination::Surface(Surface::Calls) if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.calls_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, CallsAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_calls_action(action, cx);
+                true
+            }
             _ => false,
         }
+    }
+
+    /// Fires the standing drawer member stop's
+    /// action, the same action its click fires, while
+    /// the drawer paints. The drawer stands beside
+    /// whatever panel destination stands, so its
+    /// activation answers apart from the surface
+    /// panel rule. Returns whether a stop claimed
+    /// the key.
+    fn activate_drawer_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.drawer_painted() {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let Some(found) = self.drawer_focus_stops.iter().find(|candidate| candidate.id == stop)
+        else {
+            return false;
+        };
+        let action = found.action.clone();
+        self.on_info_action(action, cx);
+        true
+    }
+
+    /// Opens the gallery item menu for the standing
+    /// gallery cell or row stop, the keyboard twin of
+    /// its right click and trailing menu control.
+    /// Returns whether a stop claimed the key: only a
+    /// cell or row stop on the painted gallery menus,
+    /// and a standing item menu or viewer keeps the
+    /// press, the tile key rule.
+    fn open_gallery_item_menu_from_focus(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.gallery_painted()
+            || self.gallery_state.menu_for.is_some()
+            || self.gallery_state.viewer.is_some()
+        {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let Some(id) = self
+            .gallery_focus_stops
+            .iter()
+            .find(|candidate| candidate.id == stop)
+            .and_then(|found| match found.action {
+                MediaAction::OpenItem(id) | MediaAction::ToggleSelect(id) => Some(id),
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        self.on_media_action(MediaAction::OpenItemMenu(id), cx);
+        true
     }
 
     /// The panel sheet trapping Tab now, when one
@@ -33169,8 +33333,9 @@ impl Shell {
         // The standing surface panel's own controls tab
         // behind its whole-panel stop in painted order,
         // the stops this frame's render collected: a
-        // Status, Channels or Communities control in
-        // the chat-list group, a Business control in
+        // Status, Channels, Communities, gallery or
+        // calls control in the chat-list group, a
+        // Business control in
         // the settings group its panel stop already
         // stands in. Only while that panel paints, so
         // a stale collection from a surface left behind
@@ -33235,7 +33400,43 @@ impl Shell {
                         ));
                     }
                 }
+                Destination::Surface(Surface::Media) => {
+                    for (index, stop) in self.gallery_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                Destination::Surface(Surface::Calls) => {
+                    for (index, stop) in self.calls_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
                 _ => {}
+            }
+        }
+        // The drawer member controls tab behind the
+        // whole drawer stop in painted order while the
+        // drawer paints, virtual member rows included.
+        // Only while it paints, so a stale collection
+        // from a closed drawer registers nothing; the
+        // drawer chrome registers no stop yet.
+        if self.drawer_painted() {
+            for (index, stop) in self.drawer_focus_stops.iter().enumerate() {
+                let _ = registry.register(FocusEntry::new(
+                    stop.id.clone(),
+                    stop.label.clone(),
+                    FocusGroup::Drawer,
+                    index as i32 + 1,
+                ));
             }
         }
         // The status overlay and the channels sheet

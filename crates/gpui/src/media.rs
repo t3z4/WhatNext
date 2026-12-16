@@ -1899,6 +1899,118 @@ fn collecting_focused_stop() -> Option<String> {
     FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
 }
 
+/// Build one virtualized gallery item inside a
+/// ring-only collection naming the captured shell
+/// ring, so the focused cell or row paints its ring
+/// in the window paint. The stops it registers drop:
+/// the standing collection already harvested every
+/// item in painted order before the list closure was
+/// built, off-screen items included.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
+/// The gallery cell label, the tile aria name whole:
+/// the kind word, with the sender named past it when
+/// the item carries one.
+fn gallery_cell_label(item: &MediaItem, locale: Locale) -> String {
+    if item.sender.is_empty() {
+        item.kind.label(locale).to_string()
+    } else {
+        i18n::tf(
+            "gallery.kind_from",
+            locale,
+            &[("kind", item.kind.label(locale)), ("sender", &item.sender)],
+        )
+    }
+}
+
+/// Register one gallery grid cell as a focus stop and
+/// answer whether the ring stands on it. The action
+/// is the tap action whole: open the item, or toggle
+/// the pick while selecting. The standing paint and
+/// the virtual harvest register through here, so a
+/// cell stop reads the same at any count.
+fn register_gallery_cell_stop(
+    index: usize,
+    item: &MediaItem,
+    locale: Locale,
+    selecting: bool,
+) -> bool {
+    let action = if selecting {
+        MediaAction::ToggleSelect(item.id)
+    } else {
+        MediaAction::OpenItem(item.id)
+    };
+    register_focus_stop(
+        &format!("media-cell-{index}"),
+        &gallery_cell_label(item, locale),
+        action,
+    )
+}
+
+/// One gallery row's icon, title and subtitle, the
+/// row paint and its focus stop reading the one
+/// derivation so the announced name never drifts
+/// from the painted title.
+fn gallery_row_heading(
+    state: &GalleryState,
+    item: &MediaItem,
+    locale: Locale,
+) -> (Icon, String, String) {
+    match &item.kind {
+        _ if state.tab == GalleryTab::Links && item.link_payload().is_some() => {
+            let (url, title) = item.link_payload().expect("checked above");
+            (Icon::Link, link_row_title(url, title).to_string(), url.to_string())
+        }
+        MediaKind::Document { name, size_bytes, page_count } => {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(size) = size_bytes {
+                parts.push(format_bytes(*size));
+            }
+            if let Some(pages) = page_count {
+                parts.push(i18n::plural(
+                    "message.page_one",
+                    "message.pages",
+                    u64::from(*pages),
+                    locale,
+                ));
+            }
+            let shown = if name.is_empty() {
+                i18n::t("message.document", locale).to_string()
+            } else {
+                name.clone()
+            };
+            (Icon::Document, shown, parts.join(" \u{b7} "))
+        }
+        MediaKind::Link { url, title } => {
+            (Icon::Link, link_row_title(url, title).to_string(), url.clone())
+        }
+        kind => (Icon::Image, kind.label(locale).to_string(), item.caption.clone()),
+    }
+}
+
+/// Register one gallery document or link row as a
+/// focus stop and answer whether the ring stands on
+/// it, the cell stop's row twin. The trailing menu
+/// control registers no stop of its own: the Menu
+/// key and Shift+F10 on the row stop open the same
+/// item menu its tap opens.
+fn register_gallery_row_stop(
+    index: usize,
+    state: &GalleryState,
+    item: &MediaItem,
+    locale: Locale,
+) -> bool {
+    let (_, title, _) = gallery_row_heading(state, item, locale);
+    let action = if state.selecting {
+        MediaAction::ToggleSelect(item.id)
+    } else {
+        MediaAction::OpenItem(item.id)
+    };
+    register_focus_stop(&format!("media-row-{index}"), &title, action)
+}
+
 /// Whether the view-once toggle may show: a single staged
 /// photo or video, never a document and never an album, the
 /// egui staging rule.
@@ -4705,6 +4817,26 @@ fn gallery_grid<T: 'static>(
         // items stand behind it. The snapshot is owned so
         // the processor never borrows the caller's slice.
         let rows = crate::r#virtual::grid_rows(visible.len(), columns);
+        // The list closure runs after the shell
+        // collection closes, so harvest every cell's
+        // stop here in painted order, off-screen cells
+        // included, and reveal the grid row a Tab
+        // landing rings. Registration is data only, no
+        // cell element builds off-screen.
+        if focus_collection_active() {
+            let mut focused_item = None;
+            for (index, item) in visible.iter().enumerate() {
+                if register_gallery_cell_stop(index, item, props.locale, props.state.selecting)
+                {
+                    focused_item = Some(index);
+                }
+            }
+            props
+                .state
+                .grid_scroll
+                .reveal_focused(focused_item.map(|index| index / columns.max(1)), rows);
+        }
+        let focused_stop = collecting_focused_stop();
         let snapshot: std::rc::Rc<[MediaItem]> =
             visible.iter().map(|item| (*item).clone()).collect::<Vec<_>>().into();
         let state = props.state.clone();
@@ -4715,6 +4847,7 @@ fn gallery_grid<T: 'static>(
             cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                 range
                     .map(|row_index| {
+                        collect_closure_ring(focused_stop.as_deref(), || {
                         let start = row_index * columns;
                         let end = (start + columns).min(snapshot.len());
                         let cells: Vec<AnyElement> = (start..end)
@@ -4739,6 +4872,7 @@ fn gallery_grid<T: 'static>(
                             .gap(px(GRID_GAP))
                             .children(cells)
                             .into_any_element()
+                        })
                     })
                     .collect::<Vec<_>>()
             }),
@@ -5001,15 +5135,8 @@ fn media_cell<T: 'static>(
             }
         }
     };
-    let label = if item.sender.is_empty() {
-        item.kind.label(locale).to_string()
-    } else {
-        i18n::tf(
-            "gallery.kind_from",
-            locale,
-            &[("kind", item.kind.label(locale)), ("sender", &item.sender)],
-        )
-    };
+    let label = gallery_cell_label(item, locale);
+    let focused = register_gallery_cell_stop(index, item, locale, state.selecting);
     let mut tile = div()
         .id(("media-cell", index))
         .role(Role::Button)
@@ -5023,6 +5150,7 @@ fn media_cell<T: 'static>(
         .bg(colors.bg_tile.gpui())
         .cursor_pointer()
         .when(selected, |tile| tile.border_2().border_color(colors.accent.gpui()))
+        .when(focused, |tile| tile.border_2().border_color(colors.focus_ring.gpui()))
         .child(content);
     for disc in TILE_DISC_PAINT_ORDER {
         tile = match disc {
@@ -5195,36 +5323,8 @@ fn gallery_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let global = matches!(state.scope, GalleryScope::Global);
-    let (icon, title, subtitle) = match &item.kind {
-        _ if state.tab == GalleryTab::Links && item.link_payload().is_some() => {
-            let (url, title) = item.link_payload().expect("checked above");
-            (Icon::Link, link_row_title(url, title).to_string(), url.to_string())
-        }
-        MediaKind::Document { name, size_bytes, page_count } => {
-            let mut parts: Vec<String> = Vec::new();
-            if let Some(size) = size_bytes {
-                parts.push(format_bytes(*size));
-            }
-            if let Some(pages) = page_count {
-                parts.push(i18n::plural(
-                    "message.page_one",
-                    "message.pages",
-                    u64::from(*pages),
-                    locale,
-                ));
-            }
-            let shown = if name.is_empty() {
-                i18n::t("message.document", locale).to_string()
-            } else {
-                name.clone()
-            };
-            (Icon::Document, shown, parts.join(" \u{b7} "))
-        }
-        MediaKind::Link { url, title } => {
-            (Icon::Link, link_row_title(url, title).to_string(), url.clone())
-        }
-        kind => (Icon::Image, kind.label(locale).to_string(), item.caption.clone()),
-    };
+    let (icon, title, subtitle) = gallery_row_heading(state, item, locale);
+    let focused = register_gallery_row_stop(index, state, item, locale);
     let meta = if global && !item.chat_name.is_empty() {
         format!("{} \u{b7} {} \u{b7} {}", item.chat_name, item.sender, item.date_label)
     } else {
@@ -5247,6 +5347,7 @@ fn gallery_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .when(selected, |row| row.bg(colors.chip_active.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(
             div()
@@ -5333,6 +5434,18 @@ fn gallery_rows<T: 'static>(
     let theme = props.theme;
     let weak = cx.entity().downgrade();
     if crate::r#virtual::virtualizes(visible.len()) {
+        // Harvest every row's stop in painted order
+        // before the list closure stands, off-screen
+        // rows included, the grid harvest's row twin.
+        let mut focused_item = None;
+        if focus_collection_active() {
+            for (index, item) in visible.iter().enumerate() {
+                if register_gallery_row_stop(index, props.state, item, props.locale) {
+                    focused_item = Some(index);
+                }
+            }
+        }
+        let focused_stop = collecting_focused_stop();
         // Variable row heights over the flattened items:
         // only the visible window builds, the snapshot owned
         // so the list closure never borrows the caller.
@@ -5343,9 +5456,12 @@ fn gallery_rows<T: 'static>(
                 let item = (*item).clone();
                 let state = props.state.clone();
                 let locale = props.locale;
+                let focused_stop = focused_stop.clone();
                 let thunk: crate::r#virtual::RowThunk<T> = std::rc::Rc::new(move |weak| {
-                    gallery_row(theme, locale, &state, &item, index, weak, on_action)
-                        .into_any_element()
+                    collect_closure_ring(focused_stop.as_deref(), || {
+                        gallery_row(theme, locale, &state, &item, index, weak, on_action)
+                            .into_any_element()
+                    })
                 });
                 thunk
             })
@@ -5362,6 +5478,13 @@ fn gallery_rows<T: 'static>(
             gallery_key(props.state),
             revision,
         );
+        // Tab landing on a row reveals it, once per
+        // landing, after paint_items syncs the scroll
+        // so the reveal answers for the rows about to
+        // paint.
+        if focus_collection_active() {
+            props.state.rows_scroll.reveal_focused(focused_item);
+        }
         return (
             div().flex_1().min_h(px(0.0)).py(px(theme.spacing.s2)).child(body).into_any_element(),
             true,
@@ -9975,6 +10098,36 @@ mod modal_focus_tests {
         assert_eq!(stops[0].label, "Close");
         assert_eq!(stops[1].id, "media-poll-send");
         assert_eq!(stops[1].action, MediaAction::SendPoll);
+    }
+
+    #[test]
+    fn gallery_item_stops_register_in_order_with_tap_actions() {
+        let items = sample();
+        let mut state = GalleryState::global();
+        let (rings, stops) = collect_focus_stops(Some("media-row-2"), || {
+            let cell = register_gallery_cell_stop(0, &items[0], Locale::En, false);
+            let row = register_gallery_row_stop(2, &state, &items[2], Locale::En);
+            (cell, row)
+        });
+        assert_eq!(rings, (false, true), "the ring answers its row");
+        assert_eq!(stops.len(), 2);
+        assert_eq!(stops[0].id, "media-cell-0");
+        assert_eq!(stops[0].action, MediaAction::OpenItem(MediaId(1)));
+        assert_eq!(stops[1].id, "media-row-2");
+        assert!(stops[1].label.starts_with("report"), "{}", stops[1].label);
+        assert_eq!(stops[1].action, MediaAction::OpenItem(MediaId(3)));
+        // Selecting swaps the tap action for the pick
+        // toggle on both shapes.
+        state.selecting = true;
+        let (_, stops) = collect_focus_stops(None, || {
+            register_gallery_cell_stop(0, &items[0], Locale::En, true);
+            register_gallery_row_stop(2, &state, &items[2], Locale::En);
+        });
+        assert_eq!(stops[0].action, MediaAction::ToggleSelect(MediaId(1)));
+        assert_eq!(stops[1].action, MediaAction::ToggleSelect(MediaId(3)));
+        // Outside a collection nothing registers and no
+        // ring paints, the screenshot paint rule.
+        assert!(!register_gallery_cell_stop(0, &items[0], Locale::En, false));
     }
 }
 
