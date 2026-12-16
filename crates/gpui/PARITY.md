@@ -31141,3 +31141,93 @@ ordered buffer and sort still build for the
 ordered ids the tests and debug dumps read.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 64 staged tray tail direct lane
+
+The tray paint and rebuild no longer pay a pass
+over the standing stops where the standing tail
+already names the stops, the moved tile ids and
+the partial tail view-once and Send words share
+whole, and the caption value, the locale words
+and the props entry slice share instead of
+copying or rebuilding per paint, closing the
+bounds the batch 63 staged tray standing copies
+lane left. The paint walks a stop cursor beside
+the tiles in painted order, each tile reading
+its stops direct at the cursor while they answer
+its actions and the caption, view-once and Send
+rows reading the tail direct behind the tiles,
+so no control or row scans the standing stops
+and no tail pass runs while the stops stand in
+painted order; the scan stands only as the
+fallback where the stops drifted from the tiles,
+the formatted tile id and locale word with it.
+A rebuild reads its standing tail direct off the
+end of the standing stops, at most the three
+stops the tail names, the tile labels standing
+in the locale words and the Send count read off
+the standing Send word itself, so no pass over
+the standing stops and no tile count walk pays
+for the moved tile or tail. Every tray word
+stands whole in both its forms, the interned
+text and the shared paint form built once where
+the word first stands: the tile id words in a
+bounded map by control and staging id, so a
+moved, reordered or regained tile shares its id
+allocations whole; the tile labels, the caption
+and view-once words and the words no stop names
+in the locale words, one entry per shipped
+locale, so a locale move evicts nothing and
+moving back replays them whole; and the Send
+words in plain and album slots per locale, so a
+partial tail gaining the view-once toggle or
+Send shares the literal id and the standing
+word whole, the word the standing tail lacked
+standing in its cache all along, an album
+standing between two single trays evicting
+neither Send word. The caption value stands in
+the shared form in a one-entry cache, cloned
+for the accessibility value and the painted
+child alike while the caption stands instead of
+copying the caller string into both per paint.
+No props reference list buffer stands to share:
+the props borrow the caller entry slice whole
+and the paint walks that slice and the stop
+cursor direct, no pointer list collecting
+between the standing entries and their tiles.
+Tests lock the direct tail naming its stops
+behind the tiles and answering nothing on a
+tile slice, moved tiles sharing every id
+allocation across a reorder, the partial tail
+words and the locale words sharing across gains
+and a locale move and back, and the caption
+value sharing while it stands; the doubled Rc
+path in three standing test asserts stands
+repaired to the plain path. No copy, layout or
+stop changes, and the i18n pins stand at 3214
+and 8173 with no i18n file touched and the
+dotted key literals in the diff standing at net
+zero, the tile and tail label literals moving
+into the locale words whole. Bounds: a paint
+whose stops drifted from its tiles still pays
+the scan fallback per control and row, the
+formatted tile id and locale word standing
+there, and the stop collector still scans the
+painted stops it collected to dedupe while a
+probe collects; the tile id map still formats
+an id once where it first stands and clears
+whole at its bound of 96 entries, the ids
+behind a clear formatting once again; an album
+Send word still rebuilds once where another
+album count took its slot, the plain word
+standing through it; the caption value still
+rebuilds once where the caption moves or
+another caption evicts it, the standing check
+reading the caption bytes per paint; the locale
+words still build once where a locale first
+stands; and the one-entry stop cache still
+rebuilds once when the tray shape moves or
+another shape evicts it, the matched prefix and
+the standing words sharing into the rebuild.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.
