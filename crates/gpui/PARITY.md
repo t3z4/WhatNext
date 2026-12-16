@@ -37535,3 +37535,272 @@ read, and the ordered find still
 walks the settlement walk to its
 match. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 82 selection run sorted read lane
+
+The reordered roster walk stands its
+thirty-two duplicate runs sorted by
+seat beside it, closing the per-row
+read over those runs and the rotate
+a hit paid, each entry carrying the
+row it was last named at, its tick,
+beside its seat, run end and next
+seat. A row binary searches the
+standing runs in at most six
+partition compares plus one equality
+compare, against up to thirty-two
+seat compares and a rotate of up to
+thirty-one entries a hit before, a
+hit marking its next seat taken and
+standing its tick at that row with
+no entry moving, and a roster of
+single seats keeping the read empty
+whole as it stood. A duplicate run
+named fresh inserts at its sorted
+place shifting at most thirty-one
+entries, and behind a thirty-third
+distinct run the entry with the
+smallest tick, the run named least
+recently, leaves whole behind one
+scan of the thirty-two ticks on that
+insert alone, the entries between
+its place and the insert place
+shifting the one way that leaves the
+runs sorted whole, at most thirty-
+one of them either way. The sorted
+seats, the taken marks, the seat
+standing once naming its one taken
+bit direct beside the one partition
+point, the duplicate run end named
+by galloping over the run whole, the
+taken word search over its run, the
+eviction and the gallop behind a run
+named again behind thirty-two other
+duplicate runs, the taken prefix, a
+run standing taken whole missing at
+that row the same way, the roster
+order seats written in place as each
+row stands named, and the seats
+named one for one stand as they
+stood, the walk still leaving at the
+first row no standing seat names and
+a miss or a panic mid-walk or mid-
+settle still leaving the roster
+order seats part written behind
+their cleared leg, the sorted seats
+standing whole for the next walk and
+no stamp, tally or selection leg
+moving ahead of the settle standing
+whole. The single seat partition
+point and the seat write stand as
+they stood: a cached single seat
+only answers a repeat that misses at
+that row, so the first naming still
+pays the partition point, and
+skipping a seat write where the
+standing seat already names the row
+trades the write for a compare a row
+with the part written leg standing
+the same either way.
+
+Tests lock the thirty-two and
+thirty-third interleaved run cases
+standing as they stood, beside
+thirty-two duplicate runs named
+first in reverse seat order
+inserting at their sorted places,
+the run named first named again late
+standing its tick at that row and
+standing through a thirty-third run
+sorting ahead of them all while the
+run named least recently behind it
+leaves and gallops back in, that one
+leaving and galloping back the same
+way, the runs named again late still
+hitting standing through the
+inserts, single seats between
+duplicate rows leaving the standing
+runs naming their seats, and a run
+standing taken whole named behind
+every other standing run leaving
+behind the next insert and missing
+the same way by the gallop and the
+word search over its taken whole
+run, beside the sixteen and
+seventeen run cases, the runs
+standing two to sixty five wide
+naming their ends by the gallop
+whole, the walk writing the roster
+order seats in place whole and part
+written behind a miss, and the seat
+standing once named again missing by
+its one taken bit the earlier lanes
+locked. No copy, layout or stop
+changes, and the i18n pins stand at
+3214 and 8173 with no i18n file
+touched and the dotted key literals
+in the diff standing at net zero.
+
+Bounds: a locale standing first
+still builds the four chip labels
+and the Archived label it names, the
+two seats retaining up to two label
+sets beside the counts each names,
+and a count, label chip name or
+Archived count move still rebuilds
+the moved parts fresh behind it,
+under its own locale or on the move
+back alike, the standing parts
+cloning by refcount; a snapshot
+assembled fresh still pays the one
+counts pass at assembly beside the
+rows it already owns and mints a
+fresh roster stamp, no backend
+revision standing to name its roster
+across assemblies, and the counts
+standing beside the chats still
+clone with the model whole, the
+first phase behind the fresh stamp
+walking the standing seats against
+the roster row for row, three legs a
+row and leaving at the first seat
+that moved, and a roster standing
+again in another order then naming
+each row no standing duplicate run
+names against the sorted seats, one
+partition point a row, marking its
+seat taken in marks standing on the
+stack up to 512 seats and in one
+heap word a 64 seats past it and
+writing its seat into the roster
+order seats in place as it names it,
+a seat standing once reading its one
+taken bit direct where it stands
+named again beside that one
+partition point, a row binary
+searching the thirty-two duplicate
+runs named most recently, sorted
+by seat beside the walk, in at
+most six partition compares plus
+one equality compare, a duplicate
+row naming one of them marking
+its next seat direct and standing
+its tick at that row with no
+entry moving, the read standing
+empty whole on a roster of single
+seats, single seats standing
+between duplicate rows paying that
+binary read where duplicate runs
+stand beside the walk, a fresh
+duplicate run inserting at its
+sorted place shifting at most
+thirty-one entries and, behind a
+thirty-third distinct run,
+scanning the thirty-two ticks on
+that insert alone for the smallest
+tick leaving whole, a duplicate
+run named again behind thirty-two
+other duplicate runs galloping over
+its run whole and binary searching
+the bracket the gallop leaves, the
+probes standing with the run's width
+and a wide run paying them beside
+the word search over its taken
+words, one mask compare a word
+probe, beside the one partition
+point over the sorted seats, and a
+miss or a panic mid-walk leaving the
+roster order seats part written
+behind their cleared leg, the row
+for row read answering nothing off
+them until a walk names them whole
+again and a stamp standing equal
+behind that miss sharing the tally
+with the leg still cleared, the
+seats retained beside the tally at
+two seats a row, roster order and
+sorted, a seat miss paying the seat
+walks in either order ahead of the
+one tally walk, its seat allocation,
+the sorted copy and its sort whole,
+and a seat miss behind no selection
+paying those seat walks and no tally
+walk and leaving the standing seat
+for a roster standing again; a
+roster edit moving a count still
+mints the stamp and settles its
+delta, and a landing or leaving
+counted row the same; a pick move no
+one toggle names, a retain narrowing
+many picks, a selection clone under
+its own instance or toggles landing
+between phases still scans the
+roster whole hashing each chat id by
+the fold, and the one toggled pick
+still reads the rows naming it whole
+for duplicate rows; below the
+standing threshold a fresh
+registration still shifts the sorted
+seat bytes behind its place, the
+crossing registration still hashes
+every standing id by the fold behind
+its final mix into the map it builds
+and clones each id refcount into it,
+and past the threshold each
+register, flip and standing id still
+hashes the id once by that fold and
+mix, the map allocating, growing by
+doubling, taking an id refcount
+clone per fresh registration and
+cloning whole with the registry, a
+compaction leaving between the drop
+line and the threshold keeping it
+standing and the sorted row stale
+beside it, and a compaction dropping
+below that line rebuilding the
+sorted row by sorting the stops
+left; the first settle over a
+registry still builds the settlement
+index in one pass with the walk
+sorted once and a map seat per
+reachable stop, a reachable seat
+landing or leaving still memmoves
+the walk seats behind its place, and
+a trap move still rescopes into a
+fresh buffer; the predicate
+compaction is panic safe against its
+own keep and hashes only in its
+fused pass, a shifted kept stop into
+the standing map while it stands
+and, reachable, the reachable map,
+and a dropped stop out of both, but
+a caller's own keep still walks the
+entries whole ahead of that pass,
+the walk filters or the trap rescope
+and, where the settings head dropped
+or none stood, the settings head
+scan behind them, the dropped seats
+past the stack paying their one
+buffer and a walk seat reading its
+compacted place off the dropped
+seats by binary search where the
+remap answered in one read, the
+registry's own rules paying that
+walk remap behind their fused
+entries pass the same way; a counted
+label past the 1024 byte stack
+spelling still pays its exact joined
+string ahead of the registry copy
+each build, no safe spelling filling
+the registry allocation direct from
+the parts, the stack spelling
+standing zeroed at its tier width
+behind every counted build under it,
+and a moved wide label still copying
+once into its registry allocation;
+the ordered buffer still builds for
+the ordered entries its callers
+read, and the ordered find still
+walks the settlement walk to its
+match. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
