@@ -30411,3 +30411,49 @@ ahead of its stop's first paint, no standing stop
 naming it yet, still allocates its interned id
 once on that landing. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 61 staged tray tile iterator lane
+
+The tray paint no longer collects its tile
+elements, the caption and Send words no longer
+build apart from the standing stops, and a stop
+cache miss no longer walks the borrowed keys
+twice, closing the bounds the batch 60 staged
+tray reference list lane left. The tile row stands
+as the iterator the row children read whole,
+built ahead of the caption row so the tile stops
+still register in painted order before the
+caption, view-once and Send stops. The caption
+word and, while no send stands, the Send word
+with its album count read off the standing stops
+the paint already resolved, so the paint formats
+no send word of its own. The keys walk once, hit
+or miss: a tile standing in painted order matches
+in place, the first moved tile seeds the build
+from the matched standing prefix, its interned
+ids and tile words shared whole into the tiles
+behind the moved leg, and a moved tail alone
+seeds the tile prefix and rebuilds the tail, so
+no second walk collects or re-reads the keys.
+Tests lock the miss and the hit each walking the
+keys once, the matched prefix and tile words
+sharing into the rebuild, and the caption and
+Send words standing on the standing stops. No
+copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched
+and the dotted key literals in the diff standing
+at net zero. Bounds: the copies the paint and
+its accessibility node own still build from the
+standing words, the caption hint and value and
+the Send label among them, and the sending word
+still builds while a send stands; the caption
+word and the Send word each scan the standing
+stops for their stop in turn, two find scans a
+paint while no send stands; the element id
+still materialises from the borrowed stop id
+inside gpui per paint; the one-entry stop cache
+still rebuilds once when the tray shape moves or
+another shape evicts it, the moved tile and tail
+interning fresh while the matched prefix shares.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.

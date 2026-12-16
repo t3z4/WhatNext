@@ -1863,20 +1863,23 @@ pub fn staged_focus_stops(
 /// activation resolve read each entry's id and kind
 /// in place instead of cloning every staged item
 /// (name, thumbnail and size label included) into a
-/// list the stops never read. `keys` is a factory so
-/// a cache hit walks it once against the standing
-/// stops themselves and a miss walks it again to
-/// build, and neither walk allocates or collects a
-/// key list: the standing stops already name every
-/// leg a tray stop reads, each tile id and whether
-/// its kind is a photo in painted order, then the
-/// caption, the view-once answer the count and first
-/// kind give, and Send while no send stands, so the
-/// cache holds the locale beside the stops alone.
-/// A kind move no stop reads, a document standing
-/// where a video stood behind the first tile or an
-/// audio file where a GIF stood alone, replays the
-/// standing buffer whole, its stops unchanged.
+/// list the stops never read. The keys walk once,
+/// hit or miss: the standing stops already name
+/// every leg a tray stop reads, each tile id and
+/// whether its kind is a photo in painted order,
+/// then the caption, the view-once answer the count
+/// and first kind give, and Send while no send
+/// stands, so the cache holds the locale beside the
+/// stops alone and no key list collects. A kind move
+/// no stop reads, a document standing where a video
+/// stood behind the first tile or an audio file
+/// where a GIF stood alone, replays the standing
+/// buffer whole, its stops unchanged. A moved leg
+/// seeds the build from the standing prefix the
+/// walk already matched, sharing its interned ids
+/// and tile words whole, and builds the moved tile
+/// and the tail from the same walk, so a miss pays
+/// no second walk over the keys.
 #[must_use]
 pub fn staged_focus_stops_by<I>(
     keys: impl Fn() -> I,
@@ -1890,67 +1893,148 @@ where
     if count == 0 {
         return Vec::new().into();
     }
-    let cached = STAGED_STOP_CACHE.with(|slot| {
+    let standing = STAGED_STOP_CACHE.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
-            Some((cached_locale, stops))
-                if cached_locale == &locale && staged_stops_match(stops, keys(), count, sending) =>
-            {
-                Some(stops.clone())
-            }
+            Some((cached_locale, stops)) if cached_locale == &locale => Some(stops.clone()),
             _ => None,
         }
     });
-    if let Some(stops) = cached {
-        return stops;
-    }
-    let stops = build_staged_focus_stops(keys(), locale, sending);
+    let stops = match standing {
+        Some(standing) => resolve_staged_stops(&standing, keys(), count, locale, sending),
+        None => build_staged_focus_stops(keys(), locale, sending),
+    };
     STAGED_STOP_CACHE.with(|slot| {
         *slot.borrow_mut() = Some((locale, stops.clone()));
     });
     stops
 }
 
-/// Whether the standing stops are the stops the
-/// borrowed keys would build, read off the stops in
-/// painted order: a photo tile answers its edit,
-/// remove and HD actions in that order and any other
-/// tile its remove alone, then the caption, the
-/// view-once toggle while a single photo or video
-/// stands, and Send while no send stands, with no
-/// stop left over and the keys naming `count` tiles.
-/// Every leg a stop reads stands in that walk, so a
-/// match replays the buffer and a moved leg rebuilds.
-fn staged_stops_match(
-    stops: &[StagedFocusStop],
+/// The tile words a build interns once and shares
+/// across its tiles: the edit, remove and HD labels.
+type StagedTileLabels = (
+    Option<std::rc::Rc<str>>,
+    Option<std::rc::Rc<str>>,
+    Option<std::rc::Rc<str>>,
+);
+
+/// Resolve the stops the borrowed keys name against
+/// the standing stops in one walk over the keys: a
+/// tile whose stops stand in painted order, a photo
+/// tile answering its edit, remove and HD actions
+/// and any other tile its remove alone, matches in
+/// place and allocates nothing, and the first moved
+/// tile seeds the build from the matched standing
+/// prefix, its interned ids and tile words shared
+/// whole, with the moved tile, every tile behind it
+/// and the tail built from the same walk. A walk
+/// matching every tile replays the standing buffer
+/// when the tail, the caption, the view-once toggle
+/// while a single photo or video stands, and Send
+/// while no send stands, matches with no stop left
+/// over and the keys naming `count` tiles; a moved
+/// tail alone, a send landing over the standing
+/// tray among them, seeds the tile prefix the same
+/// way and rebuilds the tail.
+fn resolve_staged_stops(
+    standing: &std::rc::Rc<[StagedFocusStop]>,
     keys: impl Iterator<Item = (u64, StagedKind)>,
     count: usize,
+    locale: Locale,
     sending: bool,
-) -> bool {
-    let mut standing = stops.iter();
-    let mut next_is = |action: MediaAction| {
-        matches!(standing.next(), Some(stop) if stop.action == action)
-    };
+) -> std::rc::Rc<[StagedFocusStop]> {
+    let mut pos = 0usize;
     let mut seen = 0usize;
     let mut first_kind = None;
+    let mut built: Option<Vec<StagedFocusStop>> = None;
+    let mut labels: StagedTileLabels = (None, None, None);
     for (id, kind) in keys {
         if seen == 0 {
             first_kind = Some(kind);
         }
         seen += 1;
-        if kind == StagedKind::Photo && !next_is(MediaAction::EditStaged(id)) {
-            return false;
+        if built.is_none() {
+            let width = if kind == StagedKind::Photo { 3 } else { 1 };
+            let matches = match standing.get(pos..pos + width) {
+                Some([edit, remove, hd]) if kind == StagedKind::Photo => {
+                    edit.action == MediaAction::EditStaged(id)
+                        && remove.action == MediaAction::RemoveStaged(id)
+                        && hd.action == MediaAction::ToggleStagedHd(id)
+                }
+                Some([remove]) => remove.action == MediaAction::RemoveStaged(id),
+                _ => false,
+            };
+            if matches {
+                pos += width;
+                continue;
+            }
         }
-        if !next_is(MediaAction::RemoveStaged(id)) {
-            return false;
+        let stops =
+            built.get_or_insert_with(|| seed_staged_prefix(standing, pos, Some(&mut labels)));
+        push_staged_tile(stops, &mut labels, id, kind, locale);
+    }
+    if seen == 0 {
+        return Vec::new().into();
+    }
+    let mut stops = match built {
+        Some(stops) => stops,
+        None if seen == count
+            && staged_tail_matches(&standing[pos..], seen, first_kind, sending) =>
+        {
+            return standing.clone();
         }
-        if kind == StagedKind::Photo && !next_is(MediaAction::ToggleStagedHd(id)) {
-            return false;
+        None => seed_staged_prefix(standing, pos, None),
+    };
+    push_staged_tail(&mut stops, seen, first_kind, locale, sending);
+    stops.into()
+}
+
+/// Seed a build from the standing prefix the walk
+/// already matched: the prefix stops stand as the
+/// build would name them, same locale, same actions
+/// in painted order, so their interned ids and
+/// labels share whole, and the tile words among
+/// them seed the labels the tiles behind the moved
+/// leg share instead of interning fresh copies.
+fn seed_staged_prefix(
+    standing: &[StagedFocusStop],
+    pos: usize,
+    labels: Option<&mut StagedTileLabels>,
+) -> Vec<StagedFocusStop> {
+    if let Some(labels) = labels {
+        for stop in &standing[..pos] {
+            match &stop.action {
+                MediaAction::EditStaged(_) if labels.0.is_none() => {
+                    labels.0 = Some(stop.label.clone());
+                }
+                MediaAction::RemoveStaged(_) if labels.1.is_none() => {
+                    labels.1 = Some(stop.label.clone());
+                }
+                MediaAction::ToggleStagedHd(_) if labels.2.is_none() => {
+                    labels.2 = Some(stop.label.clone());
+                }
+                _ => {}
+            }
         }
     }
-    if seen == 0 || seen != count {
-        return false;
-    }
+    standing[..pos].to_vec()
+}
+
+/// Whether the standing tail is the tail the walk
+/// would build, read off the stops in painted
+/// order: the caption, the view-once toggle while a
+/// single photo or video stands, and Send while no
+/// send stands, with no stop left over.
+fn staged_tail_matches(
+    tail: &[StagedFocusStop],
+    seen: usize,
+    first_kind: Option<StagedKind>,
+    sending: bool,
+) -> bool {
+    let mut standing = tail.iter();
+    let mut next_is = |action: MediaAction| {
+        matches!(standing.next(), Some(stop) if stop.action == action)
+    };
     if !next_is(MediaAction::FocusField(FieldId::Caption)) {
         return false;
     }
@@ -1978,21 +2062,20 @@ thread_local! {
     > = const { std::cell::RefCell::new(None) };
 }
 
-/// Build the tray stops whole, on a cache miss,
-/// straight from the borrowed keys: the tile labels
-/// intern once and share across every tile that
-/// names them, so an album pays one edit, one remove
-/// and one HD label however many tiles stand, and
-/// no key list collects for the build to read back.
+/// Build the tray stops whole, with no standing
+/// stops to resolve against, straight from the
+/// borrowed keys: the tile labels intern once and
+/// share across every tile that names them, so an
+/// album pays one edit, one remove and one HD label
+/// however many tiles stand, and no key list
+/// collects for the build to read back.
 fn build_staged_focus_stops(
     keys: impl Iterator<Item = (u64, StagedKind)>,
     locale: Locale,
     sending: bool,
 ) -> std::rc::Rc<[StagedFocusStop]> {
     let mut stops = Vec::new();
-    let mut edit_label: Option<std::rc::Rc<str>> = None;
-    let mut remove_label: Option<std::rc::Rc<str>> = None;
-    let mut hd_label: Option<std::rc::Rc<str>> = None;
+    let mut labels: StagedTileLabels = (None, None, None);
     let mut seen = 0usize;
     let mut first_kind = None;
     for (id, kind) in keys {
@@ -2000,60 +2083,103 @@ fn build_staged_focus_stops(
             first_kind = Some(kind);
         }
         seen += 1;
-        // The editor and HD stops read the kind alone,
-        // the `staged_photo_editable` rule on it.
-        let editable = kind == StagedKind::Photo;
-        if editable {
-            stops.push(StagedFocusStop {
-                id: format!("staged-edit-{id}").into(),
-                label: edit_label
-                    .get_or_insert_with(|| i18n::t("composer.edit_photo", locale).into())
-                    .clone(),
-                action: MediaAction::EditStaged(id),
-            });
-        }
-        stops.push(StagedFocusStop {
-            id: format!("staged-remove-{id}").into(),
-            label: remove_label
-                .get_or_insert_with(|| i18n::t("common.remove", locale).into())
-                .clone(),
-            action: MediaAction::RemoveStaged(id),
-        });
-        if editable {
-            stops.push(StagedFocusStop {
-                id: format!("staged-hd-{id}").into(),
-                label: hd_label
-                    .get_or_insert_with(|| i18n::t("editor.hd", locale).into())
-                    .clone(),
-                action: MediaAction::ToggleStagedHd(id),
-            });
-        }
+        push_staged_tile(&mut stops, &mut labels, id, kind, locale);
     }
     if seen > 0 {
-        stops.push(StagedFocusStop {
-            id: "media-staged-caption".into(),
-            label: i18n::t("attach.caption_hint", locale).into(),
-            action: MediaAction::FocusField(FieldId::Caption),
-        });
-        if view_once_offered_for(seen, first_kind) {
-            stops.push(StagedFocusStop {
-                id: "media-staged-view-once".into(),
-                // The egui toggle's own accessible name,
-                // the long wording; the short label is
-                // only the painted row text.
-                label: i18n::t("attach.view_once", locale).into(),
-                action: MediaAction::ToggleStagedViewOnce,
-            });
-        }
-        if !sending {
-            stops.push(StagedFocusStop {
-                id: "media-staged-send".into(),
-                label: staged_send_label(seen, false, locale).into(),
-                action: MediaAction::SendStaged,
-            });
-        }
+        push_staged_tail(&mut stops, seen, first_kind, locale, sending);
     }
     stops.into()
+}
+
+/// Push one tile's stops in painted order, the edit
+/// surface and HD chip of an editable photo around
+/// its remove badge, interning each tile word once
+/// into `labels` and sharing it across the tiles.
+fn push_staged_tile(
+    stops: &mut Vec<StagedFocusStop>,
+    labels: &mut StagedTileLabels,
+    id: u64,
+    kind: StagedKind,
+    locale: Locale,
+) {
+    // The editor and HD stops read the kind alone,
+    // the `staged_photo_editable` rule on it.
+    let editable = kind == StagedKind::Photo;
+    if editable {
+        stops.push(StagedFocusStop {
+            id: format!("staged-edit-{id}").into(),
+            label: labels
+                .0
+                .get_or_insert_with(|| i18n::t("composer.edit_photo", locale).into())
+                .clone(),
+            action: MediaAction::EditStaged(id),
+        });
+    }
+    stops.push(StagedFocusStop {
+        id: format!("staged-remove-{id}").into(),
+        label: labels
+            .1
+            .get_or_insert_with(|| i18n::t("common.remove", locale).into())
+            .clone(),
+        action: MediaAction::RemoveStaged(id),
+    });
+    if editable {
+        stops.push(StagedFocusStop {
+            id: format!("staged-hd-{id}").into(),
+            label: labels
+                .2
+                .get_or_insert_with(|| i18n::t("editor.hd", locale).into())
+                .clone(),
+            action: MediaAction::ToggleStagedHd(id),
+        });
+    }
+}
+
+/// Push the tail stops in painted order: the
+/// caption field, the view-once toggle when a
+/// single photo or video stands, and Send while no
+/// send stands.
+fn push_staged_tail(
+    stops: &mut Vec<StagedFocusStop>,
+    seen: usize,
+    first_kind: Option<StagedKind>,
+    locale: Locale,
+    sending: bool,
+) {
+    stops.push(StagedFocusStop {
+        id: "media-staged-caption".into(),
+        label: i18n::t("attach.caption_hint", locale).into(),
+        action: MediaAction::FocusField(FieldId::Caption),
+    });
+    if view_once_offered_for(seen, first_kind) {
+        stops.push(StagedFocusStop {
+            id: "media-staged-view-once".into(),
+            // The egui toggle's own accessible name,
+            // the long wording; the short label is
+            // only the painted row text.
+            label: i18n::t("attach.view_once", locale).into(),
+            action: MediaAction::ToggleStagedViewOnce,
+        });
+    }
+    if !sending {
+        stops.push(StagedFocusStop {
+            id: "media-staged-send".into(),
+            label: staged_send_label(seen, false, locale).into(),
+            action: MediaAction::SendStaged,
+        });
+    }
+}
+
+/// The standing stop's own interned word for
+/// `action`, when that stop stands: the paint reads
+/// the caption and Send words off the standing
+/// stops it already resolved instead of building
+/// them again for the rows that paint them.
+fn staged_standing_label<'a>(
+    stops: &'a [StagedFocusStop],
+    action: &MediaAction,
+) -> Option<&'a std::rc::Rc<str>> {
+    stops.iter().find(|stop| &stop.action == action).map(|stop| &stop.label)
 }
 
 /// The action Enter and Space dispatch on the tray stop
@@ -7818,10 +7944,18 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
         props.locale,
         props.sending,
     );
-    let tiles: Vec<AnyElement> = props
-        .items
-        .iter()
-        .map(|entry| {
+    // The tile row stands as the iterator the row
+    // children read whole, no element list collecting
+    // between the standing entries and their tiles.
+    // The row builds before the caption row below, so
+    // the tile stops register in painted order ahead
+    // of the caption, view-once and Send stops, the
+    // order the collected list painted in.
+    let tile_row = div()
+        .flex()
+        .gap(px(theme.spacing.s3))
+        .overflow_hidden()
+        .children(props.items.iter().map(|entry| {
             let item = entry.as_ref();
             let content: AnyElement = match &item.thumb {
                 Some(source) => sized_image(
@@ -7971,8 +8105,7 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
                         .child(item.size_label.clone()),
                 )
                 .into_any_element()
-        })
-        .collect();
+        }));
     // The caption field, the view-once toggle and Send
     // paint below the tiles in that order and register
     // as focus stops in the same order, with the egui
@@ -7983,7 +8116,13 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
     // disabled, answering no click and leaving the
     // stops, while a send stands.
     register_staged_stop_id(&stops, "media-staged-caption");
-    let caption_hint = i18n::t("attach.caption_hint", props.locale);
+    // The caption word stands on the standing stop
+    // the paint already resolved; the locale word
+    // stands only as the fallback a stop set built
+    // from these same items cannot reach.
+    let caption_hint = staged_standing_label(&stops, &MediaAction::FocusField(FieldId::Caption))
+        .map(|label| &**label)
+        .unwrap_or_else(|| i18n::t("attach.caption_hint", props.locale));
     let caption_empty = props.caption.is_empty();
     let caption_ring = props.caption_focused || props.focused_stop == Some("media-staged-caption");
     let caption_field = a11y::text_input(caption_hint, props.caption, caption_hint)
@@ -8021,7 +8160,7 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s3))
-        .child(div().flex().gap(px(theme.spacing.s3)).overflow_hidden().children(tiles))
+        .child(tile_row)
         .child(caption_field);
     if view_once_offered_for(
         props.items.len(),
@@ -8074,7 +8213,18 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
         );
     }
     register_staged_stop_id(&stops, "media-staged-send");
-    let send_label = staged_send_label(props.items.len(), props.sending, props.locale);
+    // The Send word stands on the standing stop the
+    // same way, the count already riding it for an
+    // album, so the paint formats no send word of
+    // its own; while a send stands no Send stop
+    // stands and the sending word builds as before.
+    let send_label = if props.sending {
+        staged_send_label(props.items.len(), true, props.locale)
+    } else {
+        staged_standing_label(&stops, &MediaAction::SendStaged)
+            .map(|label| label.to_string())
+            .unwrap_or_else(|| staged_send_label(props.items.len(), false, props.locale))
+    };
     let send_ring = !props.sending && props.focused_stop == Some("media-staged-send");
     let send_button = a11y::button(send_label.clone())
         .with_disabled(props.sending)
@@ -11541,11 +11691,17 @@ mod tests {
         assert!(std::rc::Rc::ptr_eq(&first[0].label, &first[3].label));
         assert!(std::rc::Rc::ptr_eq(&first[1].label, &first[4].label));
         assert!(std::rc::Rc::ptr_eq(&first[2].label, &first[5].label));
-        // A moved leg rebuilds: Send leaves while a
-        // send stands, and no allocation replays.
+        // A moved tail rebuilds: Send leaves while a
+        // send stands, the matched tile prefix shares
+        // its standing allocations whole, and the
+        // rebuilt tail interns its own.
         let sending = staged_focus_stops(&album, Locale::En, true);
         assert!(!sending.iter().any(|stop| &*stop.id == "media-staged-send"));
-        assert!(!std::rc::Rc::ptr_eq(&first[0].id, &sending[0].id));
+        assert!(std::rc::Rc::ptr_eq(&first[0].id, &sending[0].id));
+        assert!(!std::rc::Rc::ptr_eq(
+            &first[first.len() - 2].id,
+            &sending[sending.len() - 1].id
+        ));
         // The locale leg rebuilds the labels whole.
         let localized = staged_focus_stops(&album, Locale::Id, false);
         assert!(!std::rc::Rc::ptr_eq(&first[0].label, &localized[0].label));
@@ -11631,6 +11787,71 @@ mod tests {
         let rebuilt = staged_focus_stops(&video, Locale::En, false);
         assert!(rebuilt.iter().any(|stop| &*stop.id == "media-staged-view-once"));
         assert!(!std::rc::Rc::ptr_eq(&standing, &rebuilt));
+    }
+
+    /// A cache miss walks the keys once: the matched
+    /// standing prefix and its tile words share whole
+    /// into the rebuilt stops, the moved tile builds
+    /// from the same walk, and the caption and Send
+    /// words the paint reads stand on the standing
+    /// stops themselves.
+    #[test]
+    fn staged_miss_walks_keys_once_and_shares_the_standing_prefix() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(6101, StagedKind::Photo), item(6102, StagedKind::Photo)];
+        let first = staged_focus_stops(&album, Locale::En, false);
+        let walks = std::cell::Cell::new(0usize);
+        let moved = [item(6101, StagedKind::Photo), item(6103, StagedKind::Photo)];
+        let rebuilt = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                moved.iter().map(|item| (item.id, item.kind))
+            },
+            moved.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a miss walks the keys once");
+        // The matched first tile shares its standing
+        // id and label allocations, and the moved tile
+        // shares the standing tile words behind it.
+        assert!(std::rc::Rc::ptr_eq(&first[0].id, &rebuilt[0].id));
+        assert!(std::rc::Rc::ptr_eq(&first[0].label, &rebuilt[0].label));
+        assert_eq!(&*rebuilt[3].id, "staged-edit-6103");
+        assert!(std::rc::Rc::ptr_eq(&first[0].label, &rebuilt[3].label));
+        assert!(std::rc::Rc::ptr_eq(&first[1].label, &rebuilt[4].label));
+        // The caption and Send words stand on the
+        // standing stops, the count riding Send.
+        let caption =
+            staged_standing_label(&rebuilt, &MediaAction::FocusField(FieldId::Caption))
+                .expect("caption stop stands");
+        assert!(std::rc::Rc::ptr_eq(caption, &rebuilt[rebuilt.len() - 2].label));
+        assert_eq!(&**caption, "Add a caption\u{2026}");
+        let send = staged_standing_label(&rebuilt, &MediaAction::SendStaged)
+            .expect("send stop stands");
+        assert!(std::rc::Rc::ptr_eq(send, &rebuilt[rebuilt.len() - 1].label));
+        assert_eq!(&**send, "Send 2");
+        // A hit walks once too and replays the buffer.
+        walks.set(0);
+        let replay = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                moved.iter().map(|item| (item.id, item.kind))
+            },
+            moved.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a hit walks the keys once");
+        assert!(std::rc::Rc::Rc::ptr_eq(&rebuilt, &replay));
     }
 
     #[test]
