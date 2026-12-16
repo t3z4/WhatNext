@@ -682,6 +682,21 @@ fn webp_frames_within_bound(bytes: &[u8]) -> bool {
     }
 }
 
+/// Whether a WebP is an animation whose frames
+/// together stand inside [`MAX_ANIMATED_FRAME_BYTES`]:
+/// the extended header's animation flag, which an
+/// animated file carries in its first chunk, over the
+/// frame scan a still WebP also passes. The display
+/// cap exemption reads this, so a still WebP over the
+/// cap still re-encodes and only an animation the
+/// loader may decode whole keeps its frames.
+fn webp_animated_within_bound(bytes: &[u8]) -> bool {
+    bytes.len() > 20
+        && &bytes[12..16] == b"VP8X"
+        && bytes[20] & 0x02 != 0
+        && webp_frames_within_bound(bytes)
+}
+
 /// Whether an image file may be handed to GPUI's
 /// asset loader by path: the same bound the byte
 /// sources stand under. The encoded size is read
@@ -734,13 +749,15 @@ fn byte_fingerprint(bytes: &[u8]) -> u64 {
 /// Media bytes re-encoded under the standing
 /// display-photo cap, or `None` when the original
 /// paints as it stands: already inside the cap, a
-/// GIF (capping would flatten the animation the tile
-/// plays), or bytes no decoder claims (the asset
-/// loader's own failure paint stands). The egui
-/// `decode_photo` rule carried to the source seam:
-/// GPUI decodes what it is handed, so the cap lands
-/// on the handed bytes. JPEG re-encodes as JPEG,
-/// everything else as PNG so alpha survives.
+/// GIF or an animated WebP whose frames stand inside
+/// the animated bound (capping would flatten the
+/// animation the tile plays to one PNG frame), or
+/// bytes no decoder claims (the asset loader's own
+/// failure paint stands). The egui `decode_photo`
+/// rule carried to the source seam: GPUI decodes
+/// what it is handed, so the cap lands on the handed
+/// bytes. JPEG re-encodes as JPEG, everything else
+/// as PNG so alpha survives.
 #[must_use]
 pub fn capped_media_bytes(bytes: &[u8], format: ImageFormat) -> Option<(ImageFormat, Vec<u8>)> {
     if matches!(format, ImageFormat::Gif) || bytes.len() as u64 > MAX_ENCODED_IMAGE_BYTES {
@@ -764,6 +781,19 @@ pub fn capped_media_bytes(bytes: &[u8], format: ImageFormat) -> Option<(ImageFor
         // past the decode bound nothing here may hand
         // the original on either, and the caller's
         // decode-bound gate refuses it outright.
+        return None;
+    }
+    if matches!(format, ImageFormat::Webp) && webp_animated_within_bound(bytes) {
+        // An animated WebP inside the frame bound
+        // keeps its animation at any canvas size, the
+        // GIF rule: the bound, not the display cap, is
+        // what sizes the loader's whole decode. Past
+        // the bound the exemption lapses and the
+        // caller's decode-bound gate refuses the
+        // original outright, so no unbounded animation
+        // is handed on from here either. A still WebP
+        // carries no animation to flatten and
+        // re-encodes below.
         return None;
     }
     let key = (byte_fingerprint(bytes), cap);
@@ -934,6 +964,10 @@ mod tests {
         // The second paint answers from the cache, byte
         // for byte.
         assert_eq!(capped_media_bytes(&png, ImageFormat::Png).unwrap().1, capped);
+        // An animated WebP over the cap keeps its
+        // frames inside the animated bound, the GIF
+        // exemption: no one-frame PNG flatten.
+        assert!(capped_media_bytes(&webp_bytes(600, 20, 2), ImageFormat::Webp).is_none());
         // A size the page never offers settles nothing.
         set_display_photo_cap(777);
         assert_eq!(display_photo_cap(), 512);
@@ -1130,6 +1164,16 @@ mod tests {
         let riff_len = u32::try_from(still.len() - 8).unwrap();
         still[4..8].copy_from_slice(&riff_len.to_le_bytes());
         assert!(webp_frames_within_bound(&still));
+        // The display-cap exemption is the animation
+        // flag over that bound: an animation inside it
+        // stands exempt, one past it and the still file
+        // above do not, so the still re-encodes under
+        // the cap and the past-bound original meets
+        // the caller's gate.
+        assert!(webp_animated_within_bound(&webp_bytes(512, 512, 96)));
+        assert!(!webp_animated_within_bound(&webp_bytes(512, 512, 97)));
+        assert!(!webp_animated_within_bound(&webp_bytes(2, 2, 0)));
+        assert!(!webp_animated_within_bound(&still));
     }
 
     #[test]
