@@ -312,9 +312,10 @@ fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
 /// caller paints the default form, the same honesty a
 /// failed decode gets from the facade's fallback. Bytes
 /// whose header stands past the egui decode bound, or
-/// whose GIF frames together stand past the animated
-/// frame cap, return `None` too: GPUI's loader takes no
-/// limits, so the bound the egui `decode_photo` set on
+/// whose GIF or animated WebP frames together stand
+/// past the animated frame cap, return `None` too:
+/// GPUI's loader takes no limits, so the bound the
+/// egui `decode_photo` set on
 /// its decoder lands here, before the bytes are copied
 /// and handed on, and a hostile profile picture cannot
 /// ask it for an unbounded bitmap.

@@ -15,9 +15,9 @@
 //! finishes, so the entry caps are the bound here. What
 //! does bound before a decode starts is the hand-off:
 //! byte and file-path sources alike stand inside the
-//! egui decode bound, and a GIF's frames together
-//! inside the animated frame cap, before either reaches
-//! the loader.
+//! egui decode bound, and a GIF's or animated WebP's
+//! frames together inside the animated frame cap,
+//! before either reaches the loader.
 //!
 //! Eviction takes both calls the locked crate source
 //! offers, in this order, because neither suffices alone:
@@ -42,10 +42,11 @@
 //! A path source is built only after the file stands
 //! inside the same decode bound the byte sources pass
 //! ([`image_bytes_within_decode_bound`]), header first
-//! and, for a GIF, every frame scanned under the
-//! animated cap: GPUI's loader takes no limits, so a
-//! sticker or staged file past the bound, or one whose
-//! header no decoder reads, builds no source at all and
+//! and, for a GIF or animated WebP, every frame scanned
+//! under the animated cap: GPUI's loader takes no
+//! limits, so a sticker or staged file past the bound,
+//! or one whose header no decoder reads, builds no
+//! source at all and
 //! the caller paints its fallback tile instead of
 //! handing the loader an unbounded bitmap.
 //!
@@ -332,36 +333,41 @@ fn trim_capped(cache: &mut Vec<CappedEntry>, max_entries: usize, max_bytes: usiz
 /// texture byte budget (`MAX_MEDIA_TEXTURE_BYTES`,
 /// the same 96 MiB [`MAX_CAPPED_BYTES`] carries). The
 /// per-frame decode bound alone does not bound an
-/// animation: GPUI's loader decodes every GIF frame
-/// into the cached `RenderImage`, so a small canvas
-/// repeated over enough frames, each frame inside
-/// the bound, still asks for an unbounded bitmap in
+/// animation: GPUI's loader decodes every GIF and
+/// animated WebP frame into the cached `RenderImage`,
+/// so a small canvas repeated over enough frames, each
+/// frame inside the bound, still asks for an unbounded
+/// bitmap in
 /// total. A 512 px square animation stands at 1 MiB
 /// a frame and keeps 96 frames under this cap; a
 /// 480x270 one keeps over 180.
 const MAX_ANIMATED_FRAME_BYTES: u64 = 96 * 1024 * 1024;
 
-/// How many encoded bytes a GIF file may carry into
-/// the frame scan below, the shell's GIF label cap:
-/// past it the file is not read whole for a bound
-/// check, and its preview paints the fallback while
-/// the file itself stays listed and sendable.
-const MAX_GIF_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// How many encoded bytes an animated image file may
+/// carry into the frame scan below, the shell's GIF
+/// label cap: past it the file is not read whole for a
+/// bound check, and its preview paints the fallback
+/// while the file itself stays listed and sendable.
+const MAX_ANIMATED_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Whether encoded image bytes may be handed to
 /// GPUI's asset loader at all: the header's
 /// dimensions stand inside the egui decode bound
 /// (8192 px a side, 64 MiB of RGBA), the bound
 /// `decode_photo` set on its decoder and this loader
-/// cannot be set, and a GIF's frames together stand
-/// inside [`MAX_ANIMATED_FRAME_BYTES`]. Bytes whose
-/// header no decoder reads stand outside too, so a
-/// truncated or hostile header paints the caller's
-/// fallback instead of asking the loader for an
-/// unbounded bitmap. The reads allocate nothing past
-/// the bytes already in hand: the GIF scan walks
-/// block headers and skips compressed data without
-/// decoding a pixel.
+/// cannot be set, and a GIF's or animated WebP's
+/// frames together stand inside
+/// [`MAX_ANIMATED_FRAME_BYTES`]. Bytes whose header no
+/// decoder reads stand outside too, so a truncated or
+/// hostile header paints the caller's fallback instead
+/// of asking the loader for an unbounded bitmap. The
+/// reads allocate nothing past the bytes already in
+/// hand: the frame scans walk block and chunk headers
+/// and skip compressed data without decoding a pixel.
+/// GPUI's loader animates GIF and WebP only, so a PNG,
+/// APNG included, decodes as the one still frame the
+/// header bound already caps and carries no frame
+/// scan.
 #[must_use]
 pub fn image_bytes_within_decode_bound(bytes: &[u8]) -> bool {
     let Some(dimensions) = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -374,7 +380,13 @@ pub fn image_bytes_within_decode_bound(bytes: &[u8]) -> bool {
     if !crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1) {
         return false;
     }
-    !bytes.starts_with(b"GIF8") || gif_frames_within_bound(bytes)
+    if bytes.starts_with(b"GIF8") {
+        gif_frames_within_bound(bytes)
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        webp_frames_within_bound(bytes)
+    } else {
+        true
+    }
 }
 
 /// Skips `len` bytes at `cursor`, or answers `false`
@@ -495,12 +507,172 @@ fn gif_frames_within_bound(bytes: &[u8]) -> bool {
     }
 }
 
+/// One 24-bit little-endian WebP header field.
+fn webp_u24(bytes: &[u8]) -> u32 {
+    u32::from(bytes[0]) | u32::from(bytes[1]) << 8 | u32::from(bytes[2]) << 16
+}
+
+/// The next RIFF chunk inside `end`: its FourCC and
+/// payload, with `cursor` advanced past the payload
+/// and its even-alignment pad. A payload ending
+/// exactly at `end` needs no pad byte in hand; a
+/// header or payload running past `end` answers
+/// `None`.
+fn webp_chunk<'a>(
+    bytes: &'a [u8],
+    cursor: &mut usize,
+    end: usize,
+) -> Option<(&'a [u8], &'a [u8])> {
+    let header = bytes.get(*cursor..cursor.checked_add(8)?)?;
+    let len = usize::try_from(u32::from_le_bytes([
+        header[4], header[5], header[6], header[7],
+    ]))
+    .ok()?;
+    let payload_start = cursor.checked_add(8)?;
+    let payload_end = payload_start.checked_add(len)?;
+    if payload_end > end {
+        return None;
+    }
+    *cursor = if payload_end < end {
+        payload_end.checked_add(len % 2)?
+    } else {
+        payload_end
+    };
+    if *cursor > end {
+        return None;
+    }
+    Some((&header[0..4], &bytes[payload_start..payload_end]))
+}
+
+/// Whether a WebP's decoded frames together stand
+/// inside [`MAX_ANIMATED_FRAME_BYTES`], read from
+/// the RIFF chunk structure alone. The decoder
+/// composites every `ANMF` frame onto the full
+/// `VP8X` canvas, so each frame charges the whole
+/// canvas in RGBA however small its own rectangle
+/// is, and the scan stops as soon as the running
+/// total passes the cap instead of walking a hostile
+/// file to its end. A still WebP, simple or extended,
+/// is the one frame the header bound already caps.
+/// An animated file with no `ANIM` or no frame, a
+/// frame rectangle reaching past the canvas, a
+/// truncated chunk and a frame carrying no image
+/// sub-chunk stand outside: the loader's decode of
+/// each either fails whole or hands the paint an
+/// empty animation, and the caller's fallback is the
+/// honest paint for both.
+fn webp_frames_within_bound(bytes: &[u8]) -> bool {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return false;
+    }
+    let riff_len = usize::try_from(u32::from_le_bytes([
+        bytes[4], bytes[5], bytes[6], bytes[7],
+    ]))
+    .unwrap_or(usize::MAX);
+    let Some(end) = 8usize.checked_add(riff_len) else {
+        return false;
+    };
+    if end < 12 || end > bytes.len() {
+        return false;
+    }
+    let mut cursor = 12usize;
+    let mut canvas: Option<(u32, u32)> = None;
+    let mut animated = false;
+    let mut seen_anim = false;
+    let mut still_image = false;
+    let mut frames = 0u64;
+    let mut first = true;
+    while cursor < end {
+        let Some((fourcc, payload)) = webp_chunk(bytes, &mut cursor, end) else {
+            return false;
+        };
+        match fourcc {
+            b"VP8X" => {
+                if !first || canvas.is_some() || payload.len() != 10 {
+                    return false;
+                }
+                animated = payload[0] & 0x02 != 0;
+                let width = webp_u24(&payload[4..7]) + 1;
+                let height = webp_u24(&payload[7..10]) + 1;
+                if !crate::photo_editor::dimensions_within_decode_bound(width, height) {
+                    return false;
+                }
+                canvas = Some((width, height));
+            }
+            b"ANIM" => {
+                if !animated || seen_anim || frames > 0 || payload.len() != 6 {
+                    return false;
+                }
+                seen_anim = true;
+            }
+            b"ANMF" => {
+                let Some((canvas_width, canvas_height)) = canvas else {
+                    return false;
+                };
+                if !animated || !seen_anim || payload.len() < 16 {
+                    return false;
+                }
+                let left = webp_u24(&payload[0..3]) * 2;
+                let top = webp_u24(&payload[3..6]) * 2;
+                let width = webp_u24(&payload[6..9]) + 1;
+                let height = webp_u24(&payload[9..12]) + 1;
+                if left + width > canvas_width || top + height > canvas_height {
+                    return false;
+                }
+                frames += 1;
+                let frame_bytes = u64::from(canvas_width) * u64::from(canvas_height) * 4;
+                if frames.saturating_mul(frame_bytes) > MAX_ANIMATED_FRAME_BYTES {
+                    return false;
+                }
+                let mut sub_cursor = 16usize;
+                let mut image = false;
+                while sub_cursor < payload.len() {
+                    let Some((sub_fourcc, _)) =
+                        webp_chunk(payload, &mut sub_cursor, payload.len())
+                    else {
+                        return false;
+                    };
+                    match sub_fourcc {
+                        b"VP8 " | b"VP8L" => image = true,
+                        b"ALPH" => {}
+                        _ => return false,
+                    }
+                }
+                if !image {
+                    return false;
+                }
+            }
+            b"VP8 " | b"VP8L" => {
+                if animated || still_image {
+                    return false;
+                }
+                still_image = true;
+            }
+            b"ALPH" => {
+                if animated {
+                    return false;
+                }
+            }
+            // Colour profile, metadata and any chunk a
+            // later revision adds carry no frame.
+            _ => {}
+        }
+        first = false;
+    }
+    if animated {
+        frames > 0
+    } else {
+        still_image
+    }
+}
+
 /// Whether an image file may be handed to GPUI's
 /// asset loader by path: the same bound the byte
 /// sources stand under, read from the file header,
-/// with a GIF's frames scanned whole under
-/// [`MAX_GIF_FILE_BYTES`]. A file no decoder header
-/// claims stands outside, the byte rule carried to
+/// with a GIF's or animated WebP's frames scanned
+/// whole under [`MAX_ANIMATED_FILE_BYTES`]. A file no
+/// decoder header claims stands outside, the byte rule
+/// carried to
 /// paths.
 fn image_file_within_decode_bound(path: &Path) -> bool {
     let Ok(reader) = image::ImageReader::open(path) else {
@@ -516,13 +688,16 @@ fn image_file_within_decode_bound(path: &Path) -> bool {
     if !crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1) {
         return false;
     }
-    if format != Some(image::ImageFormat::Gif) {
+    if !matches!(format, Some(image::ImageFormat::Gif | image::ImageFormat::WebP)) {
         return true;
     }
-    if !std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_GIF_FILE_BYTES) {
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_ANIMATED_FILE_BYTES) {
         return false;
     }
-    std::fs::read(path).is_ok_and(|bytes| gif_frames_within_bound(&bytes))
+    std::fs::read(path).is_ok_and(|bytes| match format {
+        Some(image::ImageFormat::Gif) => gif_frames_within_bound(&bytes),
+        _ => webp_frames_within_bound(&bytes),
+    })
 }
 
 /// The egui byte fingerprint (FNV-1a seeded with the
@@ -630,14 +805,14 @@ pub(crate) fn registered_count(class: ImageClass) -> usize {
 /// previews, whose paths decode through the same asset
 /// cache as the byte sources. `None` when the file
 /// stands past the decode bound, an oversize header or
-/// a GIF whose frames together pass the animated cap,
-/// or no decoder reads it, so the caller paints its
-/// fallback tile, the path never reaches GPUI's
-/// unbounded loader, and the file itself stays listed,
-/// staged and sendable exactly as before. Callers
-/// build these once per scan or stage, never per
-/// paint, so the header read and GIF frame scan never
-/// land on a frame.
+/// a GIF or animated WebP whose frames together pass
+/// the animated cap, or no decoder reads it, so the
+/// caller paints its fallback tile, the path never
+/// reaches GPUI's unbounded loader, and the file
+/// itself stays listed, staged and sendable exactly
+/// as before. Callers build these once per scan or
+/// stage, never per paint, so the header read and
+/// frame scan never land on a frame.
 #[must_use]
 pub fn resource_source(path: PathBuf, class: ImageClass) -> Option<ImageSource> {
     if !image_file_within_decode_bound(&path) {
@@ -827,6 +1002,97 @@ mod tests {
         // A canvas past the per-frame decode bound
         // stands outside on its first frame.
         assert!(!gif_frames_within_bound(&gif_bytes(8193, 1, 1)));
+    }
+
+    /// One hand-built animated WebP: an extended header
+    /// claiming the animation, the animation chunk and
+    /// `frames` full-canvas frame chunks, each carrying
+    /// a stub lossless sub-chunk. The bound scan reads
+    /// structure only, so the compressed payload stays
+    /// a stub.
+    fn webp_bytes(width: u32, height: u32, frames: usize) -> Vec<u8> {
+        fn chunk(out: &mut Vec<u8>, fourcc: &[u8; 4], payload: &[u8]) {
+            out.extend(fourcc);
+            out.extend(u32::try_from(payload.len()).unwrap().to_le_bytes());
+            out.extend(payload);
+            if payload.len() % 2 == 1 {
+                out.push(0);
+            }
+        }
+        fn u24(value: u32) -> [u8; 3] {
+            [
+                u8::try_from(value & 0xff).unwrap(),
+                u8::try_from((value >> 8) & 0xff).unwrap(),
+                u8::try_from((value >> 16) & 0xff).unwrap(),
+            ]
+        }
+        let mut chunks = Vec::new();
+        let mut vp8x = vec![0x02, 0, 0, 0];
+        vp8x.extend(u24(width - 1));
+        vp8x.extend(u24(height - 1));
+        chunk(&mut chunks, b"VP8X", &vp8x);
+        chunk(&mut chunks, b"ANIM", &[0; 6]);
+        for _ in 0..frames {
+            let mut frame = Vec::new();
+            frame.extend(u24(0));
+            frame.extend(u24(0));
+            frame.extend(u24(width - 1));
+            frame.extend(u24(height - 1));
+            frame.extend(u24(100));
+            frame.push(0);
+            chunk(&mut frame, b"VP8L", &[0x2f, 0, 0, 0, 0]);
+            chunk(&mut chunks, b"ANMF", &frame);
+        }
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend(u32::try_from(chunks.len() + 4).unwrap().to_le_bytes());
+        bytes.extend(b"WEBP");
+        bytes.extend(chunks);
+        bytes
+    }
+
+    #[test]
+    fn webp_frames_together_stand_inside_the_animated_cap() {
+        // The GIF arithmetic on the WebP canvas: a
+        // 512 px square frame decodes to 1 MiB of RGBA,
+        // so the 96 MiB cap holds 96 frames and refuses
+        // the 97th however small each frame is encoded;
+        // an ordinary 480x270 animation keeps far more
+        // frames than it carries.
+        assert!(webp_frames_within_bound(&webp_bytes(512, 512, 96)));
+        assert!(!webp_frames_within_bound(&webp_bytes(512, 512, 97)));
+        assert!(webp_frames_within_bound(&webp_bytes(480, 270, 180)));
+        assert!(webp_frames_within_bound(&webp_bytes(2, 2, 3)));
+        // No frame and a truncated tail stand outside,
+        // never a partial pass.
+        assert!(!webp_frames_within_bound(&webp_bytes(2, 2, 0)));
+        let mut truncated = webp_bytes(2, 2, 1);
+        truncated.truncate(truncated.len() - 3);
+        assert!(!webp_frames_within_bound(&truncated));
+        // A frame rectangle reaching past the canvas
+        // stands outside: the frame width field sits at
+        // byte 58 of the hand-built layout.
+        let mut past_canvas = webp_bytes(4, 4, 1);
+        past_canvas[58] = 4;
+        assert!(!webp_frames_within_bound(&past_canvas));
+        // A canvas past the per-frame decode bound
+        // stands outside on its first frame.
+        assert!(!webp_frames_within_bound(&webp_bytes(8193, 1, 1)));
+        // A still WebP is the one frame the header
+        // bound caps: clearing the animation flag and
+        // dropping the frame chunks leaves the extended
+        // header over a stub lossless chunk inside.
+        let mut still = webp_bytes(2, 2, 0);
+        still[20] = 0;
+        still.truncate(30);
+        let mut chunks = still[12..].to_vec();
+        chunks.extend(b"VP8L");
+        chunks.extend(5u32.to_le_bytes());
+        chunks.extend([0x2f, 0, 0, 0, 0, 0]);
+        still.truncate(12);
+        still.extend(&chunks);
+        let riff_len = u32::try_from(still.len() - 8).unwrap();
+        still[4..8].copy_from_slice(&riff_len.to_le_bytes());
+        assert!(webp_frames_within_bound(&still));
     }
 
     #[test]
