@@ -29677,3 +29677,37 @@ way; the ring itself still names its stop with an
 owned string, cloned once on a landing or a click,
 never per repaint. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 56 ring owned string intern lane
+
+The ring no longer names its stop with an owned
+string, closing the bound the batch 55 replay lane
+left. The standing ring and the captured focus
+return carry the stop id interned, so a Tab
+landing shares the registry entry allocation it
+landed on, a click on a harvested media, connect,
+bug, update or account stop shares that stop's
+allocation, and every capture, restore, re-park
+and activation read of the standing ring is a
+refcount instead of a string copy. The gallery
+menu step, the gallery opener return, the frame
+and editor resolves, the selection resolve, the
+viewer door handoff, the tray re-park and the
+dead-ring home hand the ring its next stop
+interned the same way, the registry-sourced
+homes sharing the entry allocation whole. One
+new test locks the shared allocation across a
+landing, a capture and return, and the dead-ring
+home. No copy, layout or stop changes, and the
+i18n pins stand at 3215 and 8174 with no i18n
+file touched. Bounds: a click on a plain-string
+stop, the drawer, business, status, channels,
+communities and calls stops among them, still
+allocates the one interned copy of its id, the
+count its owned clone paid before, and a literal
+home still allocates its interned id once on the
+landing that names it; the plain stop types
+themselves still clone id and label once per
+frame into the registry until a lane interns
+them the same way. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
