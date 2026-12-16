@@ -1725,6 +1725,40 @@ fn collecting_focused_stop() -> Option<String> {
     })
 }
 
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    stop.id.as_str(),
+                    stop.label.as_str(),
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
 /// Build one virtualized row inside a ring-only
 /// collection naming the captured shell ring, so the
 /// focused row paints its ring in the window paint.
@@ -3979,7 +4013,10 @@ fn overview_body<T: 'static>(
                 .and_then(|id| {
                     stops.iter().find(|(stop, _)| stop.id == id).map(|(_, block)| *block)
                 });
-            props.state.overview_scroll.reveal_focused(focused_block);
+            props
+            .state
+            .overview_scroll
+            .reveal_focused_named(focused_block, collecting_focused_name());
         }
         return (vec![body.into_any_element()], None, true);
     }
@@ -4969,7 +5006,10 @@ fn home_body<T: 'static>(
             let focused_item = focused
                 .as_deref()
                 .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
-            props.state.home_scroll.reveal_focused(focused_item);
+            props
+            .state
+            .home_scroll
+            .reveal_focused_named(focused_item, collecting_focused_name());
         }
         return (vec![body.into_any_element()], None, true);
     }
@@ -5276,7 +5316,10 @@ fn sheet<T: 'static>(
     let (body, focused_child) = body;
     props.state.sheet_scroll.reset_for(&props.state.sheet);
     if focus_collection_active() {
-        props.state.sheet_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .sheet_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let node = if alert { a11y::alert_dialog(title.clone()) } else { a11y::dialog(title.clone()) };
     let card = div()
@@ -6115,11 +6158,10 @@ pub fn render<T: 'static>(
         // rule; a virtualized body, the loading home
         // and a ring outside the children clear the
         // landing instead.
-        props.state.standing_scroll.reveal_focused_child(if virtualized {
-            None
-        } else {
-            focused_child
-        });
+        props.state.standing_scroll.reveal_focused_child_named(
+            if virtualized { None } else { focused_child },
+            collecting_focused_name(),
+        );
     }
     // A virtualized body owns its scroller; wrapping it
     // in the panel scroll would nest two scrollers and

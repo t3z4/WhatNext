@@ -28754,9 +28754,10 @@ queues no reveal until the landing moves; a panel
 that is not painting clears no landing, so
 returning to the same ring after leaving the
 panel queues no reveal until the ring moves or
-leaves the pieces while the panel stands. Still
-UNVERIFIED: no build, test, clippy, check or
-capture ran.
+leaves the pieces while the panel stands (all
+superseded by the batch 51 reveal latch identity
+lane below). Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
 
 ## Batch 50 drawer sub-page stops lane
 
@@ -28945,3 +28946,49 @@ flattening and the Recent snapshot cloning still
 stand each frame beside their harvest caches.
 Still UNVERIFIED: no build, test, clippy, check or
 capture ran.
+## Batch 51 reveal latch identity lane
+
+The Tab landing reveal latch now names the piece by
+the stop the ring stands on inside it, not by index
+alone, closing the batch 50 remaining reveal bounds.
+Every reveal on the standing, uniform and variable
+scrolls carries the ringed stop's identity hashed
+whole over its id, its name and its action, read
+from the standing collection at the reveal, so a
+piece swapped under the same index queues its
+reveal again: a search query reordering the picker
+or list rows, a post landing above the ring in the
+channel view, an emoji query swapping the sheet
+cells. Another stop inside the same piece queues
+it too, so a reaction row reveals per pill, a
+confirm button row per button and a dialpad key
+row per key, each landing scrolling its row into
+view under the pill, button or key the ring moved
+to, and the context menu latch names its
+highlighted row by its label the same way. The
+latch also stamps the shell paint generation it
+last painted in, advanced once per shell render,
+so a panel that stopped painting and returns under
+the same ring queues the reveal again instead of
+keeping the landing it latched before it left,
+while a continuous paint under the same stop
+queues nothing, so a hand scroll is never fought
+and leaving the pieces still clears the landing.
+No copy, layout, stop or scroll changes beyond the
+latch identity and generation, and the i18n pins
+stand at 3211 and 8166 with no i18n file touched.
+Bounds: the identity is the ringed stop's id, name
+and action, so a swap that keeps all three (the
+same stop standing for another piece with the same
+name and action) queues no reveal until the
+landing moves, and a name or action leg that moves
+under a standing ring (a reaction count, a toggle
+state) queues the least scroll again; a ring whose
+stop has not registered yet at the reveal names
+the landing by index alone; a panel that leaves
+and returns inside one shell render, or with no
+render between, keeps its landing, the generation
+answering only for paints the shell made; the
+chat list row and chip latches keep their own
+identity rules beside this one. Still UNVERIFIED:
+no build, test, clippy, check or capture ran.

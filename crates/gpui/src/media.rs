@@ -1977,6 +1977,40 @@ fn collecting_focused_stop() -> Option<String> {
     })
 }
 
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    stop.id.as_str(),
+                    stop.label.as_str(),
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
 /// Build one virtualized gallery item inside a
 /// ring-only collection naming the captured shell
 /// ring, so the focused cell or row paints its ring
@@ -5321,7 +5355,11 @@ fn gallery_grid<T: 'static>(
             props
                 .state
                 .grid_scroll
-                .reveal_focused(focused_item.map(|index| index / columns.max(1)), rows);
+                .reveal_focused_named(
+                    focused_item.map(|index| index / columns.max(1)),
+                    rows,
+                    collecting_focused_name(),
+                );
         }
         let focused_stop = collecting_focused_stop();
         let snapshot: std::rc::Rc<[MediaItem]> =
@@ -5985,7 +6023,10 @@ fn gallery_rows<T: 'static>(
         // so the reveal answers for the rows about to
         // paint.
         if focus_collection_active() {
-            props.state.rows_scroll.reveal_focused(focused_item);
+            props
+            .state
+            .rows_scroll
+            .reveal_focused_named(focused_item, collecting_focused_name());
         }
         return (
             div().flex_1().min_h(px(0.0)).py(px(theme.spacing.s2)).child(body).into_any_element(),
@@ -7237,7 +7278,9 @@ pub fn render_picker<T: 'static>(
         PickerTab::Gifs => gif_body(props, cx, on_action),
     };
     if focus_collection_active() {
-        state.scroll.reveal_focused_child(focused_child);
+        state
+            .scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let panel = surface(theme)
         .w(px(props.width))
@@ -8546,7 +8589,9 @@ pub fn render_contacts<T: 'static>(
             .then(|| crate::r#virtual::stop_suffix(focused.as_deref(), &["media-contact-row-"]))
             .flatten()
             .filter(|index| *index < visible.len());
-        state.scroll.reveal_focused_child(focused_child);
+        state
+            .scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let mut panel = surface(theme)
         .w(px(props.width))
@@ -8815,7 +8860,9 @@ pub fn render_forward<T: 'static>(
             .flatten()
             .filter(|index| *index < visible.len())
             .map(|index| index + usize::from(caption_stands));
-        state.scroll.reveal_focused_child(focused_child);
+        state
+            .scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let mut panel = surface(theme)
         .w(px(props.width))

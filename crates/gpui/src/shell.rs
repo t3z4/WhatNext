@@ -31163,12 +31163,20 @@ impl Shell {
                 ),
                 _ => 0,
             };
-            let focused_child = self
+            let highlighted = self
                 .menu_state
                 .highlighted
-                .filter(|index| *index < items.len())
-                .map(|index| index + header_offset);
-            self.menu_scroll.reveal_focused_child(focused_child);
+                .filter(|index| *index < items.len());
+            let focused_child = highlighted.map(|index| index + header_offset);
+            // The latch names the highlighted row by
+            // its label beside its index, so a menu
+            // whose rows swap under the same highlight
+            // reveals the row standing there now.
+            let identity = highlighted.map_or(0, |index| {
+                crate::r#virtual::key_hash(&(items[index].label.as_str(),))
+            });
+            self.menu_scroll
+                .reveal_focused_child_named(focused_child, identity);
         }
         let surface = match kind {
             MenuKind::Message(id) | MenuKind::FailedMessage(id) => {
@@ -34762,6 +34770,11 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // One paint generation per shell render, so a
+        // reveal latch answers whether its panel stood
+        // in the paint between: a panel returning after
+        // it stopped painting reveals its ring again.
+        crate::r#virtual::next_paint_generation();
         // The Advanced frame rate cap, the egui
         // throttle: hold this frame until the cap
         // interval since the last frame start passed.

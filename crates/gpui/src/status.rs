@@ -2724,6 +2724,40 @@ fn collecting_focused_stop() -> Option<String> {
     })
 }
 
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    stop.id.as_str(),
+                    stop.label.as_str(),
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
 /// Build one virtualized row inside a ring-only
 /// collection naming the captured shell ring, so the
 /// focused row paints its ring in the window paint.
@@ -3673,7 +3707,10 @@ pub fn render<T: 'static>(
             feed_ring.map(|index| index.saturating_add(1))
         };
         if focus_collection_active() {
-            props.state.standing_scroll.reveal_focused_child(focused_child);
+            props
+                .state
+                .standing_scroll
+                .reveal_focused_child_named(focused_child, collecting_focused_name());
         }
         root = root.child(
             div()
@@ -4103,7 +4140,10 @@ fn feed_list<T: 'static>(
         let focused_item = focused
             .as_deref()
             .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
-        props.state.feed_scroll.reveal_focused(focused_item);
+        props
+            .state
+            .feed_scroll
+            .reveal_focused_named(focused_item, collecting_focused_name());
     }
     let focused_stop = collecting_focused_stop();
     div().flex_1().min_h(px(0.0)).child(
@@ -4478,7 +4518,10 @@ fn privacy_page<T: 'static>(
     });
     props.state.privacy_scroll.reset_for("status-privacy");
     if focus_collection_active() {
-        props.state.privacy_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .privacy_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     div().flex_1().flex().flex_col().child(header).child(
         div()
@@ -4858,7 +4901,10 @@ fn picker_page<T: 'static>(
     let footer = picker_footer(props, cx, on_action);
     props.state.picker_scroll.reset_for((picker.mode, picker.origin == PickerOrigin::Panel));
     if focus_collection_active() {
-        props.state.picker_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .picker_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     div()
         .flex_1()
@@ -7215,7 +7261,10 @@ fn emoji_sheet<T: 'static>(
         .emoji_sheet_scroll
         .reset_for((composer.emoji_tab, composer.emoji_query.as_str()));
     if focus_collection_active() {
-        props.state.emoji_sheet_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .emoji_sheet_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let mut sheet = div()
         .absolute()
@@ -7337,7 +7386,10 @@ fn privacy_sheet<T: 'static>(
     });
     props.state.privacy_sheet_scroll.reset_for("status-privacy-sheet");
     if focus_collection_active() {
-        props.state.privacy_sheet_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .privacy_sheet_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let sheet = div()
         .id("status-privacy-sheet")
@@ -7488,7 +7540,10 @@ fn composer_picker<T: 'static>(
     let footer = picker_footer(props, cx, on_action);
     props.state.picker_scroll.reset_for((picker.mode, picker.origin == PickerOrigin::Panel));
     if focus_collection_active() {
-        props.state.picker_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .picker_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     div()
         .absolute()
