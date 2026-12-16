@@ -52,7 +52,7 @@ pub fn next_paint_generation() {
     PAINT_GENERATION.with(|generation| generation.set(generation.get().saturating_add(1)));
 }
 
-fn paint_generation() -> u64 {
+pub(crate) fn paint_generation() -> u64 {
     PAINT_GENERATION.with(Cell::get)
 }
 

@@ -1190,17 +1190,45 @@ pub enum FocusError {
 #[derive(Debug, Clone, Default)]
 pub struct FocusRegistry {
     entries: Vec<FocusEntry>,
+    /// The settlement index over the standing
+    /// entries, built on the first settle that asks
+    /// for it and dropped by every mutation, so the
+    /// resolve, the dead ring, a pick click and the
+    /// Tab step behind one registry frame answer off
+    /// the one index instead of each reading every
+    /// reachable entry to the standing end.
+    settlement: std::cell::RefCell<Option<FocusSettlement>>,
 }
 
-/// The slot a trapping group answers in the Tab
-/// step's per-trap seats, beside the untrapped
-/// whole-walk seat at index zero.
-fn trap_variant(group: FocusGroup) -> Option<usize> {
-    match group {
-        FocusGroup::Dialog => Some(1),
-        FocusGroup::AccountSwitcher => Some(2),
-        FocusGroup::Menu => Some(3),
-        _ => None,
+/// The settlement index over one standing registry:
+/// the trap the reachable stops settle, their Tab
+/// walk in order scoped to that trap, each
+/// reachable stop by its id, and the first settings
+/// stop, so a named home, a ring's liveness and a
+/// Tab successor answer by lookup and binary
+/// search instead of a pass over the entries. The
+/// first settle over a registry builds it in one
+/// pass with the walk sorted once; every mutation
+/// drops it whole.
+#[derive(Debug, Clone)]
+pub(crate) struct FocusSettlement {
+    /// The trapping group, while one stands.
+    pub(crate) trap: Option<FocusGroup>,
+    /// Reachable entry seats in Tab order, scoped
+    /// to the trap while one stands.
+    pub(crate) walk: Vec<usize>,
+    /// Each reachable stop's seat by its id.
+    pub(crate) by_id: std::collections::HashMap<std::rc::Rc<str>, usize>,
+    /// The first reachable settings stop's seat.
+    pub(crate) settings_first: Option<usize>,
+}
+
+impl FocusSettlement {
+    /// Whether the seat stands in the Tab walk:
+    /// reachable, and inside the trap while one
+    /// stands.
+    pub(crate) fn in_walk(&self, registry: &FocusRegistry, seat: usize) -> bool {
+        self.trap.is_none_or(|group| registry.entries[seat].group == group)
     }
 }
 
@@ -1239,11 +1267,13 @@ impl FocusRegistry {
             }
             None => self.entries.push(entry),
         }
+        *self.settlement.get_mut() = None;
         Ok(())
     }
 
     /// Drop a stop. Returns whether it was registered.
     pub fn unregister(&mut self, id: &str) -> bool {
+        *self.settlement.get_mut() = None;
         let before = self.entries.len();
         self.entries.retain(|e| e.id != id);
         self.entries.len() != before
@@ -1252,6 +1282,7 @@ impl FocusRegistry {
     /// Drop every stop in a group: a drawer closing, a dialog
     /// dismissing. Returns how many were dropped.
     pub fn clear_group(&mut self, group: FocusGroup) -> usize {
+        *self.settlement.get_mut() = None;
         let before = self.entries.len();
         self.entries.retain(|e| e.group != group);
         before - self.entries.len()
@@ -1262,6 +1293,7 @@ impl FocusRegistry {
     /// the whole body scopes the walk to its own stops
     /// without rebuilding the registry around it.
     pub fn retain(&mut self, keep: impl Fn(&FocusEntry) -> bool) {
+        *self.settlement.get_mut() = None;
         self.entries.retain(|entry| keep(entry));
     }
 
@@ -1271,6 +1303,7 @@ impl FocusRegistry {
         match self.entries.iter_mut().find(|e| e.id == id) {
             Some(entry) => {
                 entry.enabled = enabled;
+                *self.settlement.get_mut() = None;
                 true
             }
             None => false,
@@ -1282,6 +1315,7 @@ impl FocusRegistry {
         match self.entries.iter_mut().find(|e| e.id == id) {
             Some(entry) => {
                 entry.visible = visible;
+                *self.settlement.get_mut() = None;
                 true
             }
             None => false,
@@ -1422,6 +1456,69 @@ impl FocusRegistry {
         &self.entries
     }
 
+    /// The settlement index over the standing
+    /// entries, built on the first settle that asks
+    /// and standing until a mutation drops it: the
+    /// trap, the Tab walk scoped to it, each
+    /// reachable stop by id and the first settings
+    /// stop answer the resolve, the dead ring, a
+    /// pick click and the Tab step behind one frame
+    /// without each reading every reachable entry
+    /// to the standing end.
+    pub(crate) fn settlement(&self) -> std::cell::Ref<'_, FocusSettlement> {
+        if self.settlement.borrow().is_none() {
+            let mut dialog = false;
+            let mut account = false;
+            let mut menu = false;
+            let mut by_id = std::collections::HashMap::new();
+            let mut settings_first: Option<((i32, usize), usize)> = None;
+            let mut walk: Vec<usize> = Vec::new();
+            for (index, entry) in self.entries.iter().enumerate() {
+                if !entry.is_reachable() {
+                    continue;
+                }
+                match entry.group {
+                    FocusGroup::Dialog => dialog = true,
+                    FocusGroup::AccountSwitcher => account = true,
+                    FocusGroup::Menu => menu = true,
+                    _ => {}
+                }
+                by_id.insert(entry.id.clone(), index);
+                if entry.group == FocusGroup::Settings
+                    && settings_first.is_none_or(|(standing, _)| (entry.order, index) < standing)
+                {
+                    settings_first = Some(((entry.order, index), index));
+                }
+                walk.push(index);
+            }
+            let trap = if dialog {
+                Some(FocusGroup::Dialog)
+            } else if account {
+                Some(FocusGroup::AccountSwitcher)
+            } else if menu {
+                Some(FocusGroup::Menu)
+            } else {
+                None
+            };
+            if let Some(group) = trap {
+                walk.retain(|&index| self.entries[index].group == group);
+            }
+            walk.sort_by_key(|&index| {
+                let entry = &self.entries[index];
+                (entry.group, entry.order, index)
+            });
+            *self.settlement.borrow_mut() = Some(FocusSettlement {
+                trap,
+                walk,
+                by_id,
+                settings_first: settings_first.map(|(_, index)| index),
+            });
+        }
+        std::cell::Ref::map(self.settlement.borrow(), |standing| {
+            standing.as_ref().expect("the settlement stands built")
+        })
+    }
+
     /// First reachable stop, where focus lands when a surface
     /// opens: the first stop the ordered walk names,
     /// read off the borrowed entries with no ordered
@@ -1449,113 +1546,43 @@ impl FocusRegistry {
     /// or unreachable `current` (focus was on a control that just
     /// closed) resolves to the first stop, never to nothing,
     /// while any stop exists. The trap, the seat, the
-    /// wrap target and the successor settle in one
-    /// pass over the borrowed entries, by their Tab
-    /// key, group, order and registration, so a Tab
-    /// step pays no trap read ahead of its walk,
-    /// builds no ordered buffer and sorts nothing;
-    /// registration replaces by id, so the seat is
-    /// the one entry standing under its id. Each
-    /// entry answers the whole walk and its own trap
-    /// group alike, the dialog, switcher and menu
-    /// seats beside the untrapped one, so the trap
-    /// that settles at the standing end picks its
-    /// already-settled slots. A successor standing
-    /// registered ahead of its seat settles from the
-    /// pre-seat extremes while they stand wholly on
-    /// one side of the seat; only pre-seat stops
-    /// straddling the seat in Tab order, where the
-    /// extremes cannot name the least stop past it,
-    /// pay a second borrowed pass for that successor.
+    /// wrap target and the successor settle off the
+    /// settlement index, by Tab key, group, order and
+    /// registration: the first settle over the
+    /// registry builds the index in one pass, and the
+    /// Tab step behind it binary-searches the walk,
+    /// so pre-seat stops straddling the seat in Tab
+    /// order answer in the one settlement with no
+    /// second borrowed pass behind the seat.
     #[must_use]
     pub fn next(&self, current: Option<&str>) -> Option<&FocusEntry> {
-        type Slot<'a> = Option<((FocusGroup, i32, usize), &'a FocusEntry)>;
-        let mut first: [Slot<'_>; 4] = [None; 4];
-        let mut successor: [Slot<'_>; 4] = [None; 4];
-        let mut pre_min: [Slot<'_>; 4] = [None; 4];
-        let mut pre_max: [Option<(FocusGroup, i32, usize)>; 4] = [None; 4];
-        let mut seat: Option<((FocusGroup, i32, usize), FocusGroup)> = None;
-        let mut dialog = false;
-        let mut account = false;
-        let mut menu = false;
-        for (index, entry) in self.entries.iter().enumerate() {
-            if !entry.is_reachable() {
-                continue;
-            }
-            match entry.group {
-                FocusGroup::Dialog => dialog = true,
-                FocusGroup::AccountSwitcher => account = true,
-                FocusGroup::Menu => menu = true,
-                _ => {}
-            }
-            let key = (entry.group, entry.order, index);
-            let is_seat = seat.is_none() && current.is_some_and(|id| entry.id == id);
-            if is_seat {
-                seat = Some((key, entry.group));
-            }
-            let variants = [Some(0), trap_variant(entry.group)];
-            for variant in variants.into_iter().flatten() {
-                if first[variant].is_none_or(|(standing, _)| key < standing) {
-                    first[variant] = Some((key, entry));
-                }
-                match seat {
-                    _ if is_seat => {}
-                    None => {
-                        if pre_min[variant].is_none_or(|(standing, _)| key < standing) {
-                            pre_min[variant] = Some((key, entry));
-                        }
-                        if pre_max[variant].is_none_or(|standing| key > standing) {
-                            pre_max[variant] = Some(key);
-                        }
-                    }
-                    Some((seat_key, _)) if key > seat_key => {
-                        if successor[variant].is_none_or(|(standing, _)| key < standing) {
-                            successor[variant] = Some((key, entry));
-                        }
-                    }
-                    Some(_) => {}
-                }
-            }
-        }
-        let (variant, trap) = if dialog {
-            (1, Some(FocusGroup::Dialog))
-        } else if account {
-            (2, Some(FocusGroup::AccountSwitcher))
-        } else if menu {
-            (3, Some(FocusGroup::Menu))
-        } else {
-            (0, None)
-        };
-        let first = first[variant].map(|(_, entry)| entry);
-        let Some((seat_key, seat_group)) = seat else {
+        let settlement = self.settlement();
+        let first = settlement.walk.first().map(|&index| &self.entries[index]);
+        let Some(seat) = current.and_then(|id| settlement.by_id.get(id).copied()) else {
             return first;
         };
-        if trap.is_some_and(|group| group != seat_group) {
+        if !settlement.in_walk(self, seat) {
             return first;
         }
-        if pre_max[variant].is_none_or(|standing| standing <= seat_key) {
-            return successor[variant].map(|(_, entry)| entry).or(first);
-        }
-        if let Some((pre_key, pre_entry)) = pre_min[variant] {
-            if pre_key > seat_key {
-                return match successor[variant] {
-                    Some((standing, entry)) if standing < pre_key => Some(entry),
-                    _ => Some(pre_entry),
-                };
-            }
-        }
-        // Pre-seat stops straddle the seat: the least
-        // stop past it stands among them or behind
-        // the seat in registration, and only this
-        // second borrowed pass names it whole.
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.is_reachable())
-            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
-            .filter(|(index, entry)| (entry.group, entry.order, *index) > seat_key)
-            .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
-            .map(|(_, entry)| entry)
+        // The seat stands in the walk, so its Tab key
+        // binary-searches the walk whole: pre-seat
+        // stops straddling the seat in Tab order
+        // answer from the sorted walk in the one
+        // settlement, with no second borrowed pass
+        // behind the seat.
+        let entry = &self.entries[seat];
+        let key = (entry.group, entry.order, seat);
+        let at = settlement
+            .walk
+            .binary_search_by(|&index| {
+                let standing = &self.entries[index];
+                (standing.group, standing.order, index).cmp(&key)
+            })
+            .expect("the seat stands in its walk");
+        settlement
+            .walk
+            .get(at + 1)
+            .map(|&index| &self.entries[index])
             .or(first)
     }
 
@@ -1566,89 +1593,26 @@ impl FocusRegistry {
     /// way, mirrored.
     #[must_use]
     pub fn previous(&self, current: Option<&str>) -> Option<&FocusEntry> {
-        type Slot<'a> = Option<((FocusGroup, i32, usize), &'a FocusEntry)>;
-        let mut last: [Slot<'_>; 4] = [None; 4];
-        let mut predecessor: [Slot<'_>; 4] = [None; 4];
-        let mut pre_max: [Slot<'_>; 4] = [None; 4];
-        let mut pre_min: [Option<(FocusGroup, i32, usize)>; 4] = [None; 4];
-        let mut seat: Option<((FocusGroup, i32, usize), FocusGroup)> = None;
-        let mut dialog = false;
-        let mut account = false;
-        let mut menu = false;
-        for (index, entry) in self.entries.iter().enumerate() {
-            if !entry.is_reachable() {
-                continue;
-            }
-            match entry.group {
-                FocusGroup::Dialog => dialog = true,
-                FocusGroup::AccountSwitcher => account = true,
-                FocusGroup::Menu => menu = true,
-                _ => {}
-            }
-            let key = (entry.group, entry.order, index);
-            let is_seat = seat.is_none() && current.is_some_and(|id| entry.id == id);
-            if is_seat {
-                seat = Some((key, entry.group));
-            }
-            let variants = [Some(0), trap_variant(entry.group)];
-            for variant in variants.into_iter().flatten() {
-                if last[variant].is_none_or(|(standing, _)| key > standing) {
-                    last[variant] = Some((key, entry));
-                }
-                match seat {
-                    _ if is_seat => {}
-                    None => {
-                        if pre_max[variant].is_none_or(|(standing, _)| key > standing) {
-                            pre_max[variant] = Some((key, entry));
-                        }
-                        if pre_min[variant].is_none_or(|standing| key < standing) {
-                            pre_min[variant] = Some(key);
-                        }
-                    }
-                    Some((seat_key, _)) if key < seat_key => {
-                        if predecessor[variant].is_none_or(|(standing, _)| key > standing) {
-                            predecessor[variant] = Some((key, entry));
-                        }
-                    }
-                    Some(_) => {}
-                }
-            }
-        }
-        let (variant, trap) = if dialog {
-            (1, Some(FocusGroup::Dialog))
-        } else if account {
-            (2, Some(FocusGroup::AccountSwitcher))
-        } else if menu {
-            (3, Some(FocusGroup::Menu))
-        } else {
-            (0, None)
-        };
-        let last = last[variant].map(|(_, entry)| entry);
-        let Some((seat_key, seat_group)) = seat else {
+        let settlement = self.settlement();
+        let last = settlement.walk.last().map(|&index| &self.entries[index]);
+        let Some(seat) = current.and_then(|id| settlement.by_id.get(id).copied()) else {
             return last;
         };
-        if trap.is_some_and(|group| group != seat_group) {
+        if !settlement.in_walk(self, seat) {
             return last;
         }
-        if pre_min[variant].is_none_or(|standing| standing >= seat_key) {
-            return predecessor[variant].map(|(_, entry)| entry).or(last);
-        }
-        if let Some((pre_key, pre_entry)) = pre_max[variant] {
-            if pre_key < seat_key {
-                return match predecessor[variant] {
-                    Some((standing, entry)) if standing > pre_key => Some(entry),
-                    _ => Some(pre_entry),
-                };
-            }
-        }
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| entry.is_reachable())
-            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
-            .filter(|(index, entry)| (entry.group, entry.order, *index) < seat_key)
-            .max_by_key(|(index, entry)| (entry.group, entry.order, *index))
-            .map(|(_, entry)| entry)
+        let entry = &self.entries[seat];
+        let key = (entry.group, entry.order, seat);
+        let at = settlement
+            .walk
+            .binary_search_by(|&index| {
+                let standing = &self.entries[index];
+                (standing.group, standing.order, index).cmp(&key)
+            })
+            .expect("the seat stands in its walk");
+        at.checked_sub(1)
+            .and_then(|before| settlement.walk.get(before))
+            .map(|&index| &self.entries[index])
             .or(last)
     }
 
@@ -2610,6 +2574,19 @@ mod tests {
         assert_eq!(straddled.next(Some("seat")).map(|e| &*e.id), Some("dialog-close"));
         assert_eq!(straddled.previous(Some("seat")).map(|e| &*e.id), Some("dialog-close"));
         assert_eq!(straddled.next(Some("dialog-close")).map(|e| &*e.id), Some("dialog-close"));
+        // Every mutation drops the settlement whole:
+        // the walk behind a dropped trap, a disabled
+        // successor and a hidden predecessor answers
+        // the standing registry, never the index the
+        // last settle built.
+        assert!(straddled.unregister("dialog-close"));
+        assert_eq!(straddled.next(Some("seat")).map(|e| &*e.id), Some("last"));
+        assert!(straddled.set_enabled("last", false));
+        assert_eq!(straddled.next(Some("seat")).map(|e| &*e.id), Some("first"));
+        assert!(straddled.set_visible("first", false));
+        assert_eq!(straddled.previous(Some("seat")).map(|e| &*e.id), Some("seat"));
+        straddled.retain(|entry| entry.id != "seat");
+        assert_eq!(straddled.next(Some("seat")), None);
     }
 
     #[test]
