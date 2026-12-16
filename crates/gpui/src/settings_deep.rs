@@ -1495,15 +1495,16 @@ fn queue_pending_maintain(
 /// at most into the places the taken notes
 /// left and keeping their order in the
 /// standing list itself at its standing
-/// capacity, then copies the staged notes in
-/// their order into the buffer the last drain
-/// stood back beside the cache at its standing
-/// capacity, growing it exact to the staged
-/// count only where it stands narrower, no
-/// walk ahead of the compaction counting the
+/// capacity, then copies the staged notes
+/// in their order as the one slice into the
+/// buffer the last drain stood back beside
+/// the cache at its standing capacity,
+/// growing it exact to the staged count
+/// only where it stands narrower, no walk
+/// ahead of the compaction counting the
 /// notes owed first and no list allocating
-/// fresh behind a drain standing at the width
-/// an earlier drain already paid for.
+/// fresh behind a drain standing at the
+/// width an earlier drain already paid for.
 fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
     PENDING_MAINTAINS.with(|cell| {
         let Ok(mut pending) = cell.try_borrow_mut() else {
@@ -1514,15 +1515,16 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
         };
         // The cap bounds the notes standing at
         // sixteen, so the staged notes fit the
-        // stack array whole.
-        let mut staged = [None; PENDING_MAINTAIN_MAX];
-        staged[0] = Some(pending[first]);
+        // stack array whole, the places behind
+        // the taken count standing unread behind
+        // the slice the take copies out.
+        let mut staged = [pending[first]; PENDING_MAINTAIN_MAX];
         let mut taken = 1;
         let mut kept = first;
         for read in first + 1..pending.len() {
             let note = pending[read];
             if note.buffer == buffer {
-                staged[taken] = Some(note);
+                staged[taken] = note;
                 taken += 1;
             } else {
                 if kept != read {
@@ -1550,7 +1552,7 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
         if mine.capacity() < taken {
             mine.reserve_exact(taken - mine.len());
         }
-        mine.extend(staged.into_iter().take(taken).flatten());
+        mine.extend_from_slice(&staged[..taken]);
         mine
     })
 }
@@ -1594,7 +1596,11 @@ fn drain_pending_maintains(
     stops_version: u64,
 ) {
     let mut taken = take_pending_maintains(entry.buffer);
-    for note in taken.drain(..) {
+    // The notes copy out in their order and
+    // the buffer empties whole behind them,
+    // no drain iterator standing over the
+    // notes it already handed over.
+    for note in taken.iter().copied() {
         if note.version == entry.version {
             continue;
         }
@@ -1617,6 +1623,7 @@ fn drain_pending_maintains(
         entry.len = stops.len();
         entry.version = note.version;
     }
+    taken.clear();
     // The emptied buffer stands back beside
     // the cache for the next take naming
     // standing notes, the wider of it and any
@@ -13343,6 +13350,90 @@ mod tests {
             "the reused buffer keeps its capacity"
         );
         assert_eq!(owed_len(), 0, "no note stands behind the reuse");
+        // The drain itself stands its emptied
+        // buffer back beside the cache whole:
+        // a build note settles its entry and
+        // leaves the buffer empty at its paid
+        // capacity, an empty drain leaves that
+        // spare put, chained replace notes
+        // settle in their order behind a wider
+        // buffer, a narrower drain behind it
+        // lands in that same wider buffer and
+        // stands it back at its standing
+        // capacity, and a note chained on no
+        // standing stamp or naming the standing
+        // stamp drops whole with the entry and
+        // the spare standing put behind it.
+        PENDING_TAKEN_SPARE.with(|cell| *cell.borrow_mut() = Vec::new());
+        let drain_stops = vec![
+            stop("settings-deep-drain-a", "Drain A"),
+            stop("settings-deep-drain-b", "Drain B"),
+        ];
+        let mut drain_entry = FocusCache {
+            buffer: usize::MAX - 305,
+            len: drain_stops.len(),
+            version: 80,
+            spare: None,
+            index: StopIndex::over(&drain_stops),
+        };
+        let spare_state = || {
+            PENDING_TAKEN_SPARE.with(|cell| {
+                let spare = cell.borrow();
+                (spare.as_ptr(), spare.capacity(), spare.len())
+            })
+        };
+        queue_pending_maintain(usize::MAX - 305, 81, 2, None);
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 81);
+        assert_eq!(drain_entry.version, 81, "the build note settles its entry");
+        assert_eq!(drain_entry.len, 2, "the settled entry names its length");
+        assert_eq!(owed_len(), 0, "no note stands behind the drain");
+        let (drain_ptr, drain_capacity, drain_len) = spare_state();
+        assert!(drain_capacity >= 1, "the drain stands its buffer back");
+        assert_eq!(drain_len, 0, "the stood back buffer stands empty");
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 81);
+        assert_eq!(drain_entry.version, 81, "an empty drain settles nothing");
+        assert_eq!(
+            spare_state(),
+            (drain_ptr, drain_capacity, 0),
+            "an empty drain leaves the spare put"
+        );
+        queue_pending_maintain(usize::MAX - 305, 82, 2, Some((0, 81)));
+        queue_pending_maintain(usize::MAX - 305, 83, 2, Some((1, 82)));
+        queue_pending_maintain(usize::MAX - 305, 84, 2, Some((0, 83)));
+        assert_eq!(owed_len(), 3, "the chained notes stand whole");
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 84);
+        assert_eq!(drain_entry.version, 84, "the chained drain settles in order");
+        assert_eq!(owed_len(), 0, "no chained note stands behind the drain");
+        let (wide_ptr, wide_capacity, wide_len) = spare_state();
+        assert!(wide_capacity >= 3, "the wider drain stands its buffer back");
+        assert_eq!(wide_len, 0, "the wider buffer stands empty behind it");
+        queue_pending_maintain(usize::MAX - 305, 85, 2, None);
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 85);
+        assert_eq!(drain_entry.version, 85, "the narrower drain settles whole");
+        assert_eq!(
+            spare_state(),
+            (wide_ptr, wide_capacity, 0),
+            "the narrower drain stands the wider buffer back"
+        );
+        queue_pending_maintain(usize::MAX - 305, 90, 2, Some((0, 999)));
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 85);
+        assert_eq!(drain_entry.version, 85, "an unchained note settles nothing");
+        assert_eq!(owed_len(), 0, "the unchained note drops whole");
+        assert_eq!(
+            spare_state(),
+            (wide_ptr, wide_capacity, 0),
+            "the unchained drain stands the wider buffer back"
+        );
+        queue_pending_maintain(usize::MAX - 305, 85, 2, None);
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 85);
+        assert_eq!(drain_entry.version, 85, "the standing stamp settles nothing");
+        assert_eq!(owed_len(), 0, "the standing stamp note drops whole");
+        assert_eq!(
+            spare_state(),
+            (wide_ptr, wide_capacity, 0),
+            "the standing stamp drain leaves the spare put"
+        );
+        PENDING_TAKEN_SPARE.with(|cell| *cell.borrow_mut() = Vec::new());
         // Page after page of new ids at one page
         // size reuses and compacts the stale seats
         // the settles dropped instead of growing
