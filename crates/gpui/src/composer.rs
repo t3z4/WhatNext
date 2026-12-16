@@ -93,6 +93,13 @@ impl Format {
 /// active check so the two can never disagree. Empty when the
 /// selection holds whitespace alone.
 pub(crate) fn format_core_range(text: &str, selection: Range<usize>) -> Range<usize> {
+    // A stray selection rests clamped and snapped
+    // outward to grapheme boundaries, the snap_range
+    // rule, instead of panicking on a mid-character
+    // or out-of-bounds slice.
+    let start = snap_boundary_down(text, selection.start.min(text.len()));
+    let end = snap_boundary_up(text, selection.end.min(text.len()));
+    let selection = if start <= end { start..end } else { end..start };
     let inner = &text[selection.clone()];
     let start = selection.start + (inner.len() - inner.trim_start().len());
     let end = selection.end - (inner.len() - inner.trim_end().len());
