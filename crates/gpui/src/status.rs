@@ -2721,6 +2721,33 @@ fn register_focus_stop(id: &str, label: &str, action: StatusAction) -> bool {
     })
 }
 
+/// One transport gesture as the status action its
+/// click and its focus stop both dispatch, the seek
+/// carrying its target whole.
+fn transport_status_action(action: crate::video_stage::TransportAction) -> StatusAction {
+    match action {
+        crate::video_stage::TransportAction::TogglePlay => StatusAction::VideoTogglePlay,
+        crate::video_stage::TransportAction::Seek(target) => StatusAction::VideoSeek(target),
+        crate::video_stage::TransportAction::ToggleMute => StatusAction::VideoToggleMute,
+        crate::video_stage::TransportAction::ToggleFullscreen => {
+            StatusAction::VideoToggleFullscreen
+        }
+    }
+}
+
+/// Register one transport control as a viewer focus
+/// stop and answer whether the ring stands on it:
+/// the bar's painted id and accessible name whole,
+/// the gesture its click fires, the seek carrying
+/// the standing position the bar registered.
+fn register_viewer_transport_stop(
+    id: &str,
+    label: &str,
+    action: crate::video_stage::TransportAction,
+) -> bool {
+    register_focus_stop(id, label, transport_status_action(action))
+}
+
 /// Whether a focus collection stands open, so a
 /// virtualized list harvests its rows' stops only for
 /// the shell registry, never for an overlay or
@@ -6110,8 +6137,10 @@ fn viewer_stage<T: 'static>(
     }
     // The video transport stands over the tap zones at
     // the stage foot: its buttons and seek track own
-    // their gestures, the zones keep the rest. A failed
-    // stream states its line instead of a dead transport.
+    // their gestures and register their stops after
+    // the zones in painted order, the zones keep the
+    // rest. A failed stream states its line instead
+    // of a dead transport.
     if let Some(playback) = playback {
         if let Some(failed) = &playback.failed {
             stage = stage.child(
@@ -6147,22 +6176,9 @@ fn viewer_stage<T: 'static>(
                 stage_w,
                 cx,
                 move |this, action, cx| {
-                    let action = match action {
-                        crate::video_stage::TransportAction::TogglePlay => {
-                            StatusAction::VideoTogglePlay
-                        }
-                        crate::video_stage::TransportAction::Seek(target) => {
-                            StatusAction::VideoSeek(target)
-                        }
-                        crate::video_stage::TransportAction::ToggleMute => {
-                            StatusAction::VideoToggleMute
-                        }
-                        crate::video_stage::TransportAction::ToggleFullscreen => {
-                            StatusAction::VideoToggleFullscreen
-                        }
-                    };
-                    on_action(this, action, cx);
+                    on_action(this, transport_status_action(action), cx);
                 },
+                &mut |id, label, action| register_viewer_transport_stop(id, label, action),
             ));
             stage = stage.child(foot);
         }
@@ -8231,6 +8247,23 @@ mod tests {
         ] {
             assert!(!state.apply(&action, Locale::En), "{action:?}");
         }
+        // The click and the focus stop dispatch the
+        // one mapping, the seek target whole, and the
+        // stop registers under the bar's painted id.
+        assert_eq!(
+            transport_status_action(crate::video_stage::TransportAction::Seek(3.5)),
+            StatusAction::VideoSeek(3.5)
+        );
+        let (ring, stops) = collect_focus_stops(Some("video-transport-play"), || {
+            register_viewer_transport_stop(
+                "video-transport-play",
+                "Pause",
+                crate::video_stage::TransportAction::TogglePlay,
+            )
+        });
+        assert!(ring, "the ring answers its play toggle");
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].action, StatusAction::VideoTogglePlay);
     }
 
     #[test]
