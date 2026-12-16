@@ -3028,9 +3028,14 @@ where
 /// The row read clones the candidate stops
 /// the direct key leaves standing alone,
 /// compacted in seat order with no direct
-/// key field copied beside them, and the
-/// seed shape's stops only where the seed
-/// stands outside those candidates, a seed
+/// key field copied beside them and their
+/// seats standing in one mask beside them,
+/// the seed and recent candidate reads
+/// answering off that mask's bits alone with
+/// no scan over the compacted entries behind
+/// the row read, and the seed shape's stops
+/// only where the seed stands outside those
+/// candidates, a seed
 /// naming a candidate answering off that
 /// candidate entry itself and leaving it by
 /// move where a rebuild still names it, so
@@ -3147,12 +3152,16 @@ where
     // candidate shape's stops clone out of the
     // row, one refcount compacted in seat order
     // beside its seat with no direct key field
-    // copied, and the seed shape's stops clone
-    // only where the seed stands outside the
-    // candidates, so a repaint clones no seat
-    // the direct key settled apart, no shape
-    // whole and no seed stops twice, and
-    // allocates no list to read them.
+    // copied, their seats standing in one mask
+    // beside them so the seed and recent
+    // candidate reads answer off its bits with
+    // no scan over the compacted entries, and
+    // the seed shape's stops clone only where
+    // the seed stands outside the candidates,
+    // so a repaint clones no seat the direct
+    // key settled apart, no shape whole and no
+    // seed stops twice, and allocates no list
+    // to read them.
     // The seed is the recent shape in the
     // locale while its leading tile and photo
     // legs stand for the tray naming now, and
@@ -3175,13 +3184,13 @@ where
         recent_candidate,
     ) = STAGED_STOP_CACHE.with(|row| {
         let row = row.borrow();
-        let mut retained: [Option<(usize, std::rc::Rc<[StagedFocusStop]>)>;
+        let mut retained: [Option<std::rc::Rc<[StagedFocusStop]>>;
             STAGED_SHAPE_SEATS] =
             [None, None, None, None, None, None, None, None];
         let mut candidate_count = 0usize;
+        let mut candidate_mask = 0u8;
         let mut recent_at = None;
         let mut recent_head_stands = false;
-        let mut candidate_at = None;
         for (seat, standing) in row.iter().enumerate() {
             let Some(shape) = standing else {
                 continue;
@@ -3198,23 +3207,32 @@ where
                 && shape.tile_photo == tile_photo
                 && shape.view_once == view_once
             {
-                retained[candidate_count] = Some((seat, shape.stops.clone()));
+                retained[candidate_count] = Some(shape.stops.clone());
                 candidate_count += 1;
-                candidate_at = Some(seat);
+                candidate_mask |= 1u8 << seat;
             }
         }
+        // The most recent candidate stands at
+        // the mask's highest set bit, and a seed
+        // seat naming a candidate stands at the
+        // count of candidate bits below it, the
+        // compacted entries standing in seat
+        // order beside the mask, so neither the
+        // seed nor the recent candidate read
+        // scans those entries behind the row
+        // read.
+        let candidate_at = (candidate_mask != 0).then(|| {
+            (u8::BITS - 1 - candidate_mask.leading_zeros()) as usize
+        });
         let seed_at = match candidate_at {
             Some(seat) if !recent_head_stands => Some(seat),
             _ => recent_at,
         };
         let seed_candidate = seed_at.and_then(|seat| {
-            retained[..candidate_count]
-                .iter()
-                .position(|standing| {
-                    standing
-                        .as_ref()
-                        .is_some_and(|(candidate, _)| *candidate == seat)
-                })
+            (candidate_mask & (1u8 << seat) != 0).then(|| {
+                (candidate_mask & ((1u16 << seat) - 1) as u8).count_ones()
+                    as usize
+            })
         });
         let seed_stops = match (seed_at, seed_candidate) {
             (Some(seat), None) => Some(
@@ -3226,13 +3244,8 @@ where
             ),
             _ => None,
         };
-        let recent_candidate = recent_at.is_some_and(|seat| {
-            retained[..candidate_count].iter().any(|standing| {
-                standing
-                    .as_ref()
-                    .is_some_and(|(candidate, _)| *candidate == seat)
-            })
-        });
+        let recent_candidate = recent_at
+            .is_some_and(|seat| candidate_mask & (1u8 << seat) != 0);
         (
             retained,
             candidate_count,
@@ -3262,9 +3275,7 @@ where
     // walk beside the resolve walk alone.
     if candidate_count > 1 || (candidate_count == 1 && !recent_candidate) {
         let seed_lane = match seed_candidate {
-            Some(at) => retained[at]
-                .as_ref()
-                .map(|(_, stops)| stops),
+            Some(at) => retained[at].as_ref(),
             None => seed_stops.as_ref(),
         };
         let (matched, deepest, seed_depth) = staged_shapes_match(
@@ -3279,7 +3290,7 @@ where
             sending,
         );
         if let Some(at) = matched {
-            let (_, stops) = retained[at]
+            let stops = retained[at]
                 .take()
                 .expect("the matched candidate stands");
             // The candidate direct key already
@@ -3314,21 +3325,21 @@ where
         // standing whole.
         if let Some((depth, at)) = deepest {
             if depth > STAGED_DIRECT_TILES && depth >= seed_depth {
-                if let Some((_, stops)) = retained[at].take() {
+                if let Some(stops) = retained[at].take() {
                     seed_stops = Some(stops);
                 }
             }
         }
         if seed_stops.is_none() {
             if let Some(at) = seed_candidate {
-                if let Some((_, stops)) = retained[at].take() {
+                if let Some(stops) = retained[at].take() {
                     seed_stops = Some(stops);
                 }
             }
         }
     } else if seed_stops.is_none() {
         if let Some(at) = seed_candidate {
-            if let Some((_, stops)) = retained[at].take() {
+            if let Some(stops) = retained[at].take() {
                 seed_stops = Some(stops);
             }
         }
@@ -3373,9 +3384,15 @@ where
 /// it, and the deepest candidate stands
 /// beside either miss, the most recent of
 /// them where depths tie, the candidates
-/// standing compacted in seat order so no
-/// settled or empty seat answers a tile
-/// beside them, so a rebuild seeds
+/// standing compacted in seat order under
+/// one alive mask so a candidate the walk
+/// settled leaves that mask and no later
+/// tile visits it beside the standing
+/// candidates, the deepest candidate reading
+/// off the mask's highest set bit beside the
+/// tile that left it standing with no
+/// deepest compare a candidate tile, so a
+/// rebuild seeds
 /// from its proven prefix with no walk again
 /// to name it. The standing seed stops answer
 /// the same walk as one lane more, a tile
@@ -3387,20 +3404,22 @@ where
 /// and no candidate shallower than it takes
 /// the seed over a deeper standing prefix.
 fn staged_shapes_match(
-    retained: &[Option<(usize, std::rc::Rc<[StagedFocusStop]>)>],
+    retained: &[Option<std::rc::Rc<[StagedFocusStop]>>],
     seed_stops: Option<&std::rc::Rc<[StagedFocusStop]>>,
     keys: impl Iterator<Item = (u64, StagedKind)>,
     count: usize,
     sending: bool,
 ) -> (Option<usize>, Option<(usize, usize)>, usize) {
     // The candidates stand compacted in seat
-    // order ahead of the walk, so each tile
-    // answers the candidate entries alone and
-    // no settled or empty seat scans beside
-    // them, the seat each entry names keeping
+    // order ahead of the walk under one alive
+    // mask, one bit a candidate entry, so each
+    // tile answers the standing candidates
+    // alone, a settled candidate leaving the
+    // mask and standing in no later tile, and
+    // the seat order the entries keep naming
     // the recent order the tie and tail reads
     // answer by.
-    let mut alive = [true; STAGED_SHAPE_SEATS];
+    let mut alive_mask = ((1u16 << retained.len()) - 1) as u8;
     let mut pos = 0usize;
     let mut seen = 0usize;
     let mut first_kind = None;
@@ -3414,15 +3433,14 @@ fn staged_shapes_match(
         }
         seen += 1;
         let width = if kind == StagedKind::Photo { 3 } else { 1 };
-        for (at, standing) in retained.iter().enumerate() {
-            if !alive[at] {
-                continue;
-            }
-            let standing = &standing
+        let mut standing_mask = alive_mask;
+        while standing_mask != 0 {
+            let at = standing_mask.trailing_zeros() as usize;
+            standing_mask &= standing_mask - 1;
+            let standing = retained[at]
                 .as_ref()
-                .expect("the alive candidate stands")
-                .1;
-            alive[at] = match standing.get(pos..pos + width) {
+                .expect("the alive candidate stands");
+            let stands = match standing.get(pos..pos + width) {
                 Some([edit, remove, hd]) if kind == StagedKind::Photo => {
                     edit.action == MediaAction::EditStaged(id)
                         && remove.action == MediaAction::RemoveStaged(id)
@@ -3431,17 +3449,25 @@ fn staged_shapes_match(
                 Some([remove]) => remove.action == MediaAction::RemoveStaged(id),
                 _ => false,
             };
-            if alive[at] {
-                let deeper = match deepest {
-                    Some((depth, standing)) => {
-                        seen > depth || (seen == depth && at > standing)
-                    }
-                    None => true,
-                };
-                if deeper {
-                    deepest = Some((seen, at));
-                }
+            if !stands {
+                alive_mask &= !(1u8 << at);
             }
+        }
+        // Every candidate still standing matched
+        // this tile whole, deeper than any depth
+        // an earlier tile left standing, so the
+        // deepest candidate stands at the mask's
+        // highest set bit beside this tile, the
+        // most recent of them where depths tie,
+        // with no deepest compare a candidate
+        // tile, and a tile settling every
+        // candidate leaves the deepest standing
+        // as the earlier tile named it.
+        if alive_mask != 0 {
+            deepest = Some((
+                seen,
+                (u8::BITS - 1 - alive_mask.leading_zeros()) as usize,
+            ));
         }
         if seed_alive {
             let standing = seed_stops.expect("the seed lane stands");
@@ -3459,10 +3485,7 @@ fn staged_shapes_match(
                 seed_pos += width;
             }
         }
-        if !alive[..retained.len()]
-            .iter()
-            .any(|standing| *standing)
-        {
+        if alive_mask == 0 {
             return (None, deepest, seed_depth);
         }
         pos += width;
@@ -3471,13 +3494,12 @@ fn staged_shapes_match(
         return (None, deepest, seed_depth);
     }
     for at in (0..retained.len()).rev() {
-        if !alive[at] {
+        if alive_mask & (1u8 << at) == 0 {
             continue;
         }
-        let standing = &retained[at]
+        let standing = retained[at]
             .as_ref()
-            .expect("the alive candidate stands")
-            .1;
+            .expect("the alive candidate stands");
         if staged_tail_matches(&standing[pos..], seen, first_kind, sending) {
             return (Some(at), deepest, seed_depth);
         }
@@ -14963,11 +14985,16 @@ mod tests {
     /// five tiles against a recent shape matching
     /// six, leave the recent seed standing,
     /// candidates tied deepest off sparse seats
-    /// compacted in seat order name the most
-    /// recent of them beside the seed depth the
-    /// same walk measured and a candidate off a
-    /// sparse seat matching whole stands named
-    /// off its compacted entry,
+    /// compacted in seat order under the seat
+    /// and alive masks name the most recent of
+    /// them beside the seed depth the same walk
+    /// measured, a candidate settling shallower
+    /// between tied candidates and a walk
+    /// settling every candidate leave the
+    /// deepest standing as named, and a
+    /// candidate off a sparse seat matching
+    /// whole stands named off its compacted
+    /// entry,
     /// same-length captions sharing their head and
     /// tail samples stand apart on their middles
     /// and a caption inside its samples shares
@@ -15318,15 +15345,12 @@ mod tests {
         let tied_seed = tied_shape(9_680_840).stops;
         // The candidates stand compacted in seat
         // order off sparse seats, their stops
-        // alone beside the seat each names, so
-        // the tie still names the candidate off
-        // the later seat whole.
-        let tied_retained: [Option<(
-            usize,
-            std::rc::Rc<[StagedFocusStop]>,
-        )>; 2] = [
-            Some((1, tied_shape(9_680_820).stops)),
-            Some((3, tied_shape(9_680_830).stops)),
+        // alone under the alive mask, so the tie
+        // still names the candidate off the later
+        // seat whole.
+        let tied_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(tied_shape(9_680_820).stops),
+            Some(tied_shape(9_680_830).stops),
         ];
         let (tied_matched, tied_deepest, tied_seed_depth) =
             staged_shapes_match(
@@ -15356,12 +15380,9 @@ mod tests {
                 action,
             ));
         }
-        let whole_retained: [Option<(
-            usize,
-            std::rc::Rc<[StagedFocusStop]>,
-        )>; 2] = [
-            Some((2, whole_stops.into())),
-            Some((5, tied_shape(9_680_830).stops)),
+        let whole_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(whole_stops.into()),
+            Some(tied_shape(9_680_830).stops),
         ];
         let (whole_matched, whole_deepest, _) = staged_shapes_match(
             &whole_retained,
@@ -15373,6 +15394,85 @@ mod tests {
         );
         assert_eq!(whole_matched, Some(0));
         assert_eq!(whole_deepest, Some((7, 0)));
+        // A candidate settling shallower between
+        // two tied deepest candidates leaves the
+        // alive mask at its tile, so the tie
+        // still names the most recent standing
+        // candidate, and a walk settling every
+        // candidate leaves the deepest standing
+        // as the tile before it named it, no
+        // shallower candidate behind it taking
+        // the deepest over the deeper one.
+        let seated_shape = |ids: [u64; 7]| {
+            let mut stops = Vec::new();
+            for id in ids {
+                for action in [
+                    MediaAction::EditStaged(id),
+                    MediaAction::RemoveStaged(id),
+                    MediaAction::ToggleStagedHd(id),
+                ] {
+                    stops.push(staged_stop(
+                        StagedWord::new("tied"),
+                        StagedWord::new("tied"),
+                        action,
+                    ));
+                }
+            }
+            staged_shape(
+                Locale::En,
+                stops.into(),
+                7,
+                false,
+                [
+                    Some((9_680_800, StagedKind::Photo)),
+                    Some((9_680_801, StagedKind::Photo)),
+                    Some((9_680_802, StagedKind::Photo)),
+                    Some((9_680_803, StagedKind::Photo)),
+                ],
+            )
+            .stops
+        };
+        let shallow_ids = [
+            9_680_800, 9_680_801, 9_680_802, 9_680_803, 9_680_820, 9_680_821,
+            9_680_822,
+        ];
+        let masked_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 3] = [
+            Some(tied_shape(9_680_820).stops),
+            Some(seated_shape(shallow_ids)),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (masked_matched, masked_deepest, masked_seed_depth) =
+            staged_shapes_match(
+                &masked_retained,
+                Some(&tied_seed),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(masked_matched, None);
+        assert_eq!(masked_deepest, Some((6, 2)));
+        assert_eq!(masked_seed_depth, 6);
+        let fallen_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 3] = [
+            Some(tied_shape(9_680_820).stops),
+            Some(seated_shape(shallow_ids)),
+            Some(seated_shape([
+                9_680_800, 9_680_801, 9_680_802, 9_680_803, 9_680_830,
+                9_680_831, 9_680_832,
+            ])),
+        ];
+        let (fallen_matched, fallen_deepest, fallen_seed_depth) =
+            staged_shapes_match(
+                &fallen_retained,
+                Some(&tied_seed),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(fallen_matched, None);
+        assert_eq!(fallen_deepest, Some((6, 0)));
+        assert_eq!(fallen_seed_depth, 6);
         // Same-length captions sharing their head
         // and tail samples stand apart on the
         // middle byte between them, each sharing
