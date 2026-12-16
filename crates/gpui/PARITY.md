@@ -29609,3 +29609,37 @@ compensate from, still grows by its ring when the
 ring lands, its words moving with it and nothing
 behind it shifting. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 55 caption retry band lane
+
+The status caption band no longer eats the retry
+tap at the stage foot. While the shown item's
+fetch stands failed, the band paints its words
+and status node over the retry zone as before,
+but its click fires the retry whole for the
+shown item instead of the caption claim, so the
+foot the band covers retries like the rest of
+the stage the failure line promises, and the
+click claims the retry door behind it. No
+caption stop registers while the fetch stands
+failed: the retry zone is the one Tab door
+there, named by the retry word, its Enter and
+Space firing the same retry the band's click
+fires, and a ring standing on the caption as
+the fetch fails hands to that successor through
+the standing stage-door handoff instead of
+parking on words whose activation would claim
+instead of retrying. Once the fetch leaves
+failed the band registers its stop and claims
+as before, named by the caption trimmed whole,
+ahead of the disc and transport painted over
+it. No copy or layout changes, and the i18n
+pins stand at 3215 and 8174 with no i18n file
+touched. Bounds: the caption words carry no Tab
+stop while the fetch stands failed, their
+status node alone standing there beside the
+retry door; a sheet standing over the viewer
+keeps a caption ring resting under it as
+before, no handoff borrowing a door through
+the sheet. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
