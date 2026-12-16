@@ -547,12 +547,9 @@ impl NewChatProps {
 // Strings
 // ----------------------------------------------------------------
 
-/// Page wording in one locale. Catalog-backed fields name
-/// their key and resolve through it in
-/// [`Strings::for_locale`]; the rest are marked "No
-/// catalog key yet" and follow WhatsApp's own wording, so
-/// the eventual catalog copy is a move, not a
-/// re-translation.
+/// Page wording in one locale. Every field names its
+/// catalog key and resolves through it in
+/// [`Strings::for_locale`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strings {
     /// `groups.add_participants`.
@@ -615,78 +612,77 @@ pub struct Strings {
     pub block_picker_none: &'static str,
     /// `profile.block_named`.
     pub block_named: &'static str,
-    /// No catalog key yet: the broadcast entry row and the
+    /// `chats.broadcast_new`: the broadcast entry row and the
     /// lists page title, WhatsApp's wording.
     pub new_broadcast: &'static str,
-    /// No catalog key yet: the broadcast lists page title.
+    /// `chats.broadcast_lists`: the broadcast lists page title.
     pub broadcast_lists: &'static str,
-    /// No catalog key yet: the recipient picker's title.
+    /// `chats.broadcast_recipients`: the recipient picker's title.
     pub broadcast_recipients: &'static str,
-    /// No catalog key yet: the recipient counter,
+    /// `chats.broadcast_count`: the recipient counter,
     /// `{count}` of `{max}`.
     pub broadcast_count: &'static str,
-    /// No catalog key yet: the broadcast empty state.
+    /// `chats.broadcast_empty`: the broadcast empty state.
     pub broadcast_empty: &'static str,
-    /// No catalog key yet: the broadcast empty caption.
+    /// `chats.broadcast_empty_caption`: the broadcast empty caption.
     pub broadcast_empty_caption: &'static str,
-    /// No catalog key yet: editing a list's recipients.
+    /// `chats.broadcast_edit`: editing a list's recipients.
     pub broadcast_edit: &'static str,
-    /// No catalog key yet: deleting a broadcast list.
+    /// `chats.broadcast_delete_title`: deleting a broadcast list.
     pub broadcast_delete_title: &'static str,
-    /// No catalog key yet: one recipient in a count line.
+    /// `chats.recipient_one`: one recipient in a count line.
     pub recipient_one: &'static str,
-    /// No catalog key yet: counted recipients.
+    /// `chats.recipient_many`: counted recipients.
     pub recipient_many: &'static str,
-    /// No catalog key yet: the participant counter,
+    /// `groups.participants_count`: the participant counter,
     /// `{count}` of `{max}`.
     pub participants_count: &'static str,
-    /// No catalog key yet: the group cap refusal.
+    /// `groups.full`: the group cap refusal.
     pub group_full: &'static str,
-    /// No catalog key yet: the broadcast cap refusal.
+    /// `chats.broadcast_full`: the broadcast cap refusal.
     pub broadcast_full: &'static str,
-    /// No catalog key yet: a picked contact the caller no
+    /// `chats.unavailable_contact`: a picked contact the caller no
     /// longer supplies, named honestly on its chip.
     pub unavailable_contact: &'static str,
-    /// No catalog key yet: a standing pick that cannot be
+    /// `chats.unavailable_picks`: a standing pick that cannot be
     /// added here, and what unblocks the step.
     pub unavailable_picks: &'static str,
-    /// No catalog key yet: discard a standing draft.
+    /// `chats.discard_title`: discard a standing draft.
     pub discard_title: &'static str,
-    /// No catalog key yet: the discard confirmation body.
+    /// `chats.discard_body`: the discard confirmation body.
     pub discard_body: &'static str,
-    /// No catalog key yet: report alongside a block.
+    /// `profile.report_contact`: report alongside a block.
     pub report_contact: &'static str,
-    /// No catalog key yet: what blocking does, the native
+    /// `privacy.block_body`: what blocking does, the native
     /// confirmation body.
     pub block_body: &'static str,
-    /// No catalog key yet: what unblocking does.
+    /// `privacy.unblock_body`: what unblocking does.
     pub unblock_body: &'static str,
-    /// No catalog key yet: unstar a starred message.
+    /// `menu.unstar`: unstar a starred message.
     pub unstar: &'static str,
-    /// No catalog key yet: remove a chat from its label.
+    /// `labels.remove_from_label`: remove a chat from its label.
     pub remove_from_label: &'static str,
-    /// No catalog key yet: a label page with no chats.
+    /// `labels.no_chats`: a label page with no chats.
     pub label_no_chats: &'static str,
-    /// No catalog key yet: the phone the form cannot use.
+    /// `chats.phone_invalid`: the phone the form cannot use.
     pub phone_invalid: &'static str,
-    /// No catalog key yet: the next disc's accessible name.
+    /// `common.next`: the next disc's accessible name.
     pub next: &'static str,
-    /// No catalog key yet: the create disc's accessible
+    /// `groups.create`: the create disc's accessible
     /// name on the group-info page.
     pub create_group: &'static str,
-    /// No catalog key yet: loading rows' status line.
+    /// `common.loading`: loading rows' status line.
     pub loading: &'static str,
-    /// No catalog key yet: the failed load's retry verb.
+    /// `common.retry`: the failed load's retry verb.
     pub retry: &'static str,
-    /// No catalog key yet: the session-only scope caption
+    /// `starred.session_only`: the session-only scope caption
     /// over the starred page.
     pub session_only_starred: &'static str,
 }
 
 impl Strings {
-    /// The table for a locale: catalog fields resolve
-    /// through their keys, the rest pick between the
-    /// two wordings below.
+    /// The table for a locale: every field resolves
+    /// through its catalog key.
     #[must_use]
     pub fn for_locale(locale: Locale) -> Self {
         Self {
@@ -720,94 +716,36 @@ impl Strings {
             blocked_empty_caption: i18n::t("privacy.blocked_none_caption", locale),
             block_picker_none: i18n::t("privacy.block_picker_none", locale),
             block_named: i18n::t("profile.block_named", locale),
-            new_broadcast: pick(locale, "New broadcast list", "Daftar siaran baru"),
-            broadcast_lists: pick(locale, "Broadcast lists", "Daftar siaran"),
-            broadcast_recipients: pick(locale, "Add recipients", "Tambah penerima"),
-            broadcast_count: pick(
-                locale,
-                "{count} of {max} recipients",
-                "{count} dari {max} penerima",
-            ),
-            broadcast_empty: pick(locale, "No broadcast lists yet", "Belum ada daftar siaran"),
-            broadcast_empty_caption: pick(
-                locale,
-                "Send a message to many people at once. Only people who have saved your number will receive it.",
-                "Kirim pesan ke banyak orang sekaligus. Hanya orang yang menyimpan nomor Anda yang akan menerimanya.",
-            ),
-            broadcast_edit: pick(locale, "Edit broadcast list", "Edit daftar siaran"),
-            broadcast_delete_title: pick(locale, "Delete broadcast list?", "Hapus daftar siaran?"),
-            recipient_one: pick(locale, "1 recipient", "1 penerima"),
-            recipient_many: pick(locale, "{count} recipients", "{count} penerima"),
-            participants_count: pick(
-                locale,
-                "{count} of {max} participants",
-                "{count} dari {max} peserta",
-            ),
-            group_full: pick(
-                locale,
-                "A group can have up to {max} participants.",
-                "Grup dapat memiliki hingga {max} peserta.",
-            ),
-            broadcast_full: pick(
-                locale,
-                "A broadcast list can have up to {max} recipients.",
-                "Daftar siaran dapat memiliki hingga {max} penerima.",
-            ),
-            unavailable_contact: pick(locale, "Unavailable contact", "Kontak tidak tersedia"),
-            unavailable_picks: pick(
-                locale,
-                "Some selected contacts cannot be added here. Remove them to continue.",
-                "Sebagian kontak terpilih tidak dapat ditambahkan di sini. Hapus untuk melanjutkan.",
-            ),
-            discard_title: pick(locale, "Discard changes?", "Buang perubahan?"),
-            discard_body: pick(
-                locale,
-                "Your picks on this page will be lost.",
-                "Pilihan Anda di halaman ini akan hilang.",
-            ),
-            report_contact: pick(locale, "Report contact", "Laporkan kontak"),
-            block_body: pick(
-                locale,
-                "Blocked contacts will no longer be able to call you or send you messages. This contact will not be notified.",
-                "Kontak yang diblokir tidak akan bisa lagi menelepon atau mengirim pesan kepada Anda. Kontak ini tidak akan diberi tahu.",
-            ),
-            unblock_body: pick(
-                locale,
-                "This contact will be able to call you and send you messages again.",
-                "Kontak ini akan bisa menelepon dan mengirim pesan kepada Anda lagi.",
-            ),
-            unstar: pick(locale, "Unstar", "Hapus bintang"),
-            remove_from_label: pick(locale, "Remove from label", "Hapus dari label"),
-            label_no_chats: pick(
-                locale,
-                "No chats with this label",
-                "Tidak ada chat dengan label ini",
-            ),
-            phone_invalid: pick(
-                locale,
-                "Enter a valid phone number.",
-                "Masukkan nomor telepon yang valid.",
-            ),
-            next: pick(locale, "Next", "Berikutnya"),
-            create_group: pick(locale, "Create group", "Buat grup"),
-            loading: pick(locale, "Loading...", "Memuat..."),
-            retry: pick(locale, "Retry", "Coba lagi"),
-            session_only_starred: pick(
-                locale,
-                "Showing this session only. Older starred messages are not included.",
-                "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk.",
-            ),
+            new_broadcast: i18n::t("chats.broadcast_new", locale),
+            broadcast_lists: i18n::t("chats.broadcast_lists", locale),
+            broadcast_recipients: i18n::t("chats.broadcast_recipients", locale),
+            broadcast_count: i18n::t("chats.broadcast_count", locale),
+            broadcast_empty: i18n::t("chats.broadcast_empty", locale),
+            broadcast_empty_caption: i18n::t("chats.broadcast_empty_caption", locale),
+            broadcast_edit: i18n::t("chats.broadcast_edit", locale),
+            broadcast_delete_title: i18n::t("chats.broadcast_delete_title", locale),
+            recipient_one: i18n::t("chats.recipient_one", locale),
+            recipient_many: i18n::t("chats.recipient_many", locale),
+            participants_count: i18n::t("groups.participants_count", locale),
+            group_full: i18n::t("groups.full", locale),
+            broadcast_full: i18n::t("chats.broadcast_full", locale),
+            unavailable_contact: i18n::t("chats.unavailable_contact", locale),
+            unavailable_picks: i18n::t("chats.unavailable_picks", locale),
+            discard_title: i18n::t("chats.discard_title", locale),
+            discard_body: i18n::t("chats.discard_body", locale),
+            report_contact: i18n::t("profile.report_contact", locale),
+            block_body: i18n::t("privacy.block_body", locale),
+            unblock_body: i18n::t("privacy.unblock_body", locale),
+            unstar: i18n::t("menu.unstar", locale),
+            remove_from_label: i18n::t("labels.remove_from_label", locale),
+            label_no_chats: i18n::t("labels.no_chats", locale),
+            phone_invalid: i18n::t("chats.phone_invalid", locale),
+            next: i18n::t("common.next", locale),
+            create_group: i18n::t("groups.create", locale),
+            loading: i18n::t("common.loading", locale),
+            retry: i18n::t("common.retry", locale),
+            session_only_starred: i18n::t("starred.session_only", locale),
         }
-    }
-}
-
-/// One line with no catalog key yet, in the locale
-/// asked for: WhatsApp's own wording in both, kept
-/// side by side so the pair cannot drift apart.
-fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
-    match locale {
-        Locale::En => en,
-        Locale::Id => id,
     }
 }
 

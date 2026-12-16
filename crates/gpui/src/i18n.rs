@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1858 keys) and the module tables in
+//! this central catalog (1886 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (234
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 610 keys only
+//! keys resolves in both locales, plus 638 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -72,7 +72,12 @@
 //! the surface-copy audit, ten GPUI-only keys whose
 //! English and Indonesian are the standing paint, the
 //! status and channel counts authored in the catalogs'
-//! style where the paint carried English only.
+//! style where the paint carried English only. The
+//! new-chat broadcast, picker, block and starred lines
+//! joined the same way in the settings-copy audit, 28
+//! GPUI-only keys whose English and Indonesian are both
+//! the standing paint, beside the unstar line resolving
+//! through the catalog key it already carried.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -855,11 +860,22 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.archived_empty", "No archived chats"),
     ("chats.archived_explainer", "These chats stay archived when new messages are received. To change this experience, go to Settings > Chats on your phone."),
     ("chats.archived_explainer_unarchive", "These chats move back to your chat list when new messages are received. To change this experience, go to Settings > Chats on your phone."),
+    ("chats.broadcast_count", "{count} of {max} recipients"),
+    ("chats.broadcast_delete_title", "Delete broadcast list?"),
+    ("chats.broadcast_edit", "Edit broadcast list"),
+    ("chats.broadcast_empty", "No broadcast lists yet"),
+    ("chats.broadcast_empty_caption", "Send a message to many people at once. Only people who have saved your number will receive it."),
+    ("chats.broadcast_full", "A broadcast list can have up to {max} recipients."),
+    ("chats.broadcast_lists", "Broadcast lists"),
+    ("chats.broadcast_new", "New broadcast list"),
+    ("chats.broadcast_recipients", "Add recipients"),
     ("chats.checking_username", "Checking the username..."),
     ("chats.connection_stopped", "Connection stopped."),
     ("chats.country", "Country"),
     ("chats.delete_selected", "Delete selected"),
     ("chats.delete_selected_confirm", "Delete selected chats?"),
+    ("chats.discard_body", "Your picks on this page will be lost."),
+    ("chats.discard_title", "Discard changes?"),
     ("chats.draft", "Draft:"),
     ("chats.filter_all", "All"),
     ("chats.filter_archived", "Archived"),
@@ -889,7 +905,10 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.none_yet", "No chats yet. Start a new one."),
     ("chats.not_on_whatsapp", "{phone} is not on WhatsApp."),
     ("chats.phone", "Phone"),
+    ("chats.phone_invalid", "Enter a valid phone number."),
     ("chats.phone_number", "Phone number"),
+    ("chats.recipient_many", "{count} recipients"),
+    ("chats.recipient_one", "1 recipient"),
     ("chats.row_mentioned", "mentioned"),
     ("chats.row_muted", "muted"),
     ("chats.row_pinned", "pinned"),
@@ -905,6 +924,8 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.typing_named", "{name} is typing..."),
     ("chats.unarchive_chat", "Unarchive chat"),
     ("chats.unarchive_selected", "Unarchive selected"),
+    ("chats.unavailable_contact", "Unavailable contact"),
+    ("chats.unavailable_picks", "Some selected contacts cannot be added here. Remove them to continue."),
     ("chats.unmute_chat", "Unmute"),
     ("chats.username_key_required", "{username} asks for a username key before it can be found."),
     ("chats.username_not_found", "No WhatsApp account uses {username}."),
@@ -975,11 +996,14 @@ pub const EN: &[(&str, &str)] = &[
     ("common.delete", "Delete"),
     ("common.done", "Done"),
     ("common.edit", "Edit"),
+    ("common.loading", "Loading..."),
     ("common.mute", "Mute"),
+    ("common.next", "Next"),
     ("common.ok", "OK"),
     ("common.open", "Open"),
     ("common.remove", "Remove"),
     ("common.remove_named", "Remove {name}"),
+    ("common.retry", "Retry"),
     ("common.save", "Save"),
     ("common.saving", "Saving…"),
     ("common.send", "Send"),
@@ -1351,9 +1375,12 @@ pub const EN: &[(&str, &str)] = &[
     ("group.report_sent", "Reported to the group admins."),
     ("groups.add_participants", "Add participants"),
     ("groups.add_photo", "Add photo"),
+    ("groups.create", "Create group"),
+    ("groups.full", "A group can have up to {max} participants."),
     ("groups.name_label", "Group subject"),
     ("groups.name_required", "Give the group a name first."),
     ("groups.new_title", "New group"),
+    ("groups.participants_count", "{count} of {max} participants"),
     ("help_page.about_row", "About"),
     ("help_page.contact_us", "Contact us"),
     ("help_page.group_project", "The WhatNext project"),
@@ -1378,6 +1405,8 @@ pub const EN: &[(&str, &str)] = &[
     ("labels.name_in_use", "This name is in use. Choose a different name."),
     ("labels.name_required", "Choose a name for your label."),
     ("labels.new", "New label"),
+    ("labels.no_chats", "No chats with this label"),
+    ("labels.remove_from_label", "Remove from label"),
     ("labels.title", "Labels"),
     ("lists.add_people", "Add people or groups"),
     ("lists.add_to_list", "Add to list"),
@@ -1579,6 +1608,7 @@ pub const EN: &[(&str, &str)] = &[
     ("presence.online", "online"),
     ("privacy.about_row", "About"),
     ("privacy.advanced_group", "Advanced"),
+    ("privacy.block_body", "Blocked contacts will no longer be able to call you or send you messages. This contact will not be notified."),
     ("privacy.block_contact", "Block a contact"),
     ("privacy.block_picker_none", "No direct chats left to block"),
     ("privacy.blocked", "Blocked contacts"),
@@ -1634,6 +1664,7 @@ pub const EN: &[(&str, &str)] = &[
     ("privacy.status_share_instagram", "Share to Instagram"),
     ("privacy.status_share_with", "Only share with"),
     ("privacy.status_shared_count", "Only share with {count} contacts"),
+    ("privacy.unblock_body", "This contact will be able to call you and send you messages again."),
     ("privacy.who_can_see", "Who can see my personal information"),
     ("profile.about", "About"),
     ("profile.add", "Add"),
@@ -1795,6 +1826,7 @@ pub const EN: &[(&str, &str)] = &[
     ("profile.remove_group_photo_title", "Remove group photo?"),
     ("profile.remove_member_title", "Remove {name} from {group}?"),
     ("profile.remove_photo", "Remove photo"),
+    ("profile.report_contact", "Report contact"),
     ("profile.report_named", "Report {name}"),
     ("profile.reported_by", "Reported by {names}"),
     ("profile.reported_empty", "No messages have been reported in this group."),
@@ -2122,6 +2154,7 @@ pub const EN: &[(&str, &str)] = &[
     ("starred.kind_sticker", "Sticker"),
     ("starred.kind_video", "Video"),
     ("starred.kind_voice", "Voice message"),
+    ("starred.session_only", "Showing this session only. Older starred messages are not included."),
     ("stickers.in_favorites", "In favorites"),
     ("stickers.pack_count", "{count} stickers"),
     ("stickers.sticker", "Sticker"),
@@ -2731,11 +2764,22 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.archived_empty", "Tidak ada chat yang diarsipkan"),
     ("chats.archived_explainer", "Chat ini tetap diarsipkan ketika pesan baru diterima. Untuk mengubah pengalaman ini, buka Pengaturan > Chat di telepon Anda."),
     ("chats.archived_explainer_unarchive", "Chat ini kembali ke daftar chat ketika pesan baru diterima. Untuk mengubah pengalaman ini, buka Pengaturan > Chat di telepon Anda."),
+    ("chats.broadcast_count", "{count} dari {max} penerima"),
+    ("chats.broadcast_delete_title", "Hapus daftar siaran?"),
+    ("chats.broadcast_edit", "Edit daftar siaran"),
+    ("chats.broadcast_empty", "Belum ada daftar siaran"),
+    ("chats.broadcast_empty_caption", "Kirim pesan ke banyak orang sekaligus. Hanya orang yang menyimpan nomor Anda yang akan menerimanya."),
+    ("chats.broadcast_full", "Daftar siaran dapat memiliki hingga {max} penerima."),
+    ("chats.broadcast_lists", "Daftar siaran"),
+    ("chats.broadcast_new", "Daftar siaran baru"),
+    ("chats.broadcast_recipients", "Tambah penerima"),
     ("chats.checking_username", "Memeriksa nama pengguna..."),
     ("chats.connection_stopped", "Koneksi berhenti."),
     ("chats.country", "Negara"),
     ("chats.delete_selected", "Hapus yang dipilih"),
     ("chats.delete_selected_confirm", "Hapus chat yang dipilih?"),
+    ("chats.discard_body", "Pilihan Anda di halaman ini akan hilang."),
+    ("chats.discard_title", "Buang perubahan?"),
     ("chats.draft", "Draf:"),
     ("chats.filter_all", "Semua"),
     ("chats.filter_archived", "Diarsipkan"),
@@ -2765,7 +2809,10 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.none_yet", "Belum ada chat. Mulai yang baru."),
     ("chats.not_on_whatsapp", "{phone} tidak menggunakan WhatsApp."),
     ("chats.phone", "Telepon"),
+    ("chats.phone_invalid", "Masukkan nomor telepon yang valid."),
     ("chats.phone_number", "Nomor telepon"),
+    ("chats.recipient_many", "{count} penerima"),
+    ("chats.recipient_one", "1 penerima"),
     ("chats.row_mentioned", "disebut"),
     ("chats.row_muted", "dibisukan"),
     ("chats.row_pinned", "disematkan"),
@@ -2781,6 +2828,8 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.typing_named", "{name} sedang mengetik..."),
     ("chats.unarchive_chat", "Buka arsip chat"),
     ("chats.unarchive_selected", "Buka arsip yang dipilih"),
+    ("chats.unavailable_contact", "Kontak tidak tersedia"),
+    ("chats.unavailable_picks", "Sebagian kontak terpilih tidak dapat ditambahkan di sini. Hapus untuk melanjutkan."),
     ("chats.unmute_chat", "Bunyikan"),
     ("chats.username_key_required", "{username} meminta kunci nama pengguna sebelum dapat ditemukan."),
     ("chats.username_not_found", "Tidak ada akun WhatsApp yang menggunakan {username}."),
@@ -2851,11 +2900,14 @@ pub const ID: &[(&str, &str)] = &[
     ("common.delete", "Hapus"),
     ("common.done", "Selesai"),
     ("common.edit", "Edit"),
+    ("common.loading", "Memuat..."),
     ("common.mute", "Bisukan"),
+    ("common.next", "Berikutnya"),
     ("common.ok", "OKE"),
     ("common.open", "Buka"),
     ("common.remove", "Hapus"),
     ("common.remove_named", "Hapus {name}"),
+    ("common.retry", "Coba lagi"),
     ("common.save", "Simpan"),
     ("common.saving", "Menyimpan…"),
     ("common.send", "Kirim"),
@@ -3227,9 +3279,12 @@ pub const ID: &[(&str, &str)] = &[
     ("group.report_sent", "Dilaporkan ke admin grup."),
     ("groups.add_participants", "Tambah peserta"),
     ("groups.add_photo", "Tambah foto"),
+    ("groups.create", "Buat grup"),
+    ("groups.full", "Grup dapat memiliki hingga {max} peserta."),
     ("groups.name_label", "Subjek grup"),
     ("groups.name_required", "Beri nama grup terlebih dahulu."),
     ("groups.new_title", "Grup baru"),
+    ("groups.participants_count", "{count} dari {max} peserta"),
     ("help_page.about_row", "Tentang"),
     ("help_page.contact_us", "Hubungi kami"),
     ("help_page.group_project", "Proyek WhatNext"),
@@ -3254,6 +3309,8 @@ pub const ID: &[(&str, &str)] = &[
     ("labels.name_in_use", "Nama ini sudah dipakai. Pilih nama lain."),
     ("labels.name_required", "Pilih nama untuk label Anda."),
     ("labels.new", "Label baru"),
+    ("labels.no_chats", "Tidak ada chat dengan label ini"),
+    ("labels.remove_from_label", "Hapus dari label"),
     ("labels.title", "Label"),
     ("lists.add_people", "Tambah orang atau grup"),
     ("lists.add_to_list", "Tambah ke daftar"),
@@ -3455,6 +3512,7 @@ pub const ID: &[(&str, &str)] = &[
     ("presence.online", "online"),
     ("privacy.about_row", "Info"),
     ("privacy.advanced_group", "Lanjutan"),
+    ("privacy.block_body", "Kontak yang diblokir tidak akan bisa lagi menelepon atau mengirim pesan kepada Anda. Kontak ini tidak akan diberi tahu."),
     ("privacy.block_contact", "Blokir kontak"),
     ("privacy.block_picker_none", "Tidak ada chat langsung tersisa untuk diblokir"),
     ("privacy.blocked", "Kontak yang diblokir"),
@@ -3510,6 +3568,7 @@ pub const ID: &[(&str, &str)] = &[
     ("privacy.status_share_instagram", "Bagikan ke Instagram"),
     ("privacy.status_share_with", "Hanya bagikan kepada"),
     ("privacy.status_shared_count", "Hanya bagikan kepada {count} kontak"),
+    ("privacy.unblock_body", "Kontak ini akan bisa menelepon dan mengirim pesan kepada Anda lagi."),
     ("privacy.who_can_see", "Siapa yang dapat melihat info pribadi saya"),
     ("profile.about", "Tentang"),
     ("profile.add", "Tambah"),
@@ -3671,6 +3730,7 @@ pub const ID: &[(&str, &str)] = &[
     ("profile.remove_group_photo_title", "Hapus foto grup?"),
     ("profile.remove_member_title", "Keluarkan {name} dari {group}?"),
     ("profile.remove_photo", "Hapus foto"),
+    ("profile.report_contact", "Laporkan kontak"),
     ("profile.report_named", "Laporkan {name}"),
     ("profile.reported_by", "Dilaporkan oleh {names}"),
     ("profile.reported_empty", "Tidak ada pesan yang dilaporkan di grup ini."),
@@ -3998,6 +4058,7 @@ pub const ID: &[(&str, &str)] = &[
     ("starred.kind_sticker", "Stiker"),
     ("starred.kind_video", "Video"),
     ("starred.kind_voice", "Pesan suara"),
+    ("starred.session_only", "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk."),
     ("stickers.in_favorites", "Di favorit"),
     ("stickers.pack_count", "{count} stiker"),
     ("stickers.sticker", "Stiker"),
@@ -4124,7 +4185,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1858, "central catalog key count");
+            assert_eq!(table.len(), 1886, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4157,7 +4218,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (610), with no key in two tables: a duplicate would
+        // (638), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4177,7 +4238,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2092, "1482 egui keys plus 610 GPUI-only");
+        assert_eq!(seen.len(), 2120, "1482 egui keys plus 638 GPUI-only");
     }
 
     #[test]
@@ -5376,8 +5437,20 @@ mod tests {
         // photo, record, pause, play, speed, seek, scroll
         // and empty keys (+10), and the chat-list loading
         // line names its key (+1), eight catalog rows
-        // added.
-        assert_eq!(checked, 3134, "statically named lookup keys scanned");
+        // added. 3163 at the settings-copy lane: the
+        // new-chat strings table names its 29 keys at
+        // their field sites (+29), 28 catalog rows added
+        // and the unstar line over the key the catalog
+        // already carried. 3177 at the surface-copy
+        // integration: the connect strings table names
+        // its ten keys at their field sites, the channel
+        // row label names its unread count and muted
+        // keys, and the status row and viewer labels
+        // name their count and position keys (+14), ten
+        // catalog rows added and the loading, banned,
+        // crashed and muted lines over keys the catalog
+        // already carried.
+        assert_eq!(checked, 3177, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17495,6 +17568,14 @@ mod tests {
         // guard, whose own pattern and allowance literals
         // would otherwise inventory themselves.
         const NON_CATALOG: &[(&str, &str, usize)] = &[
+            ("asset_cache.rs", "garbage.png", 1),
+            ("asset_cache.rs", "inside.gif", 1),
+            ("asset_cache.rs", "missing.gif", 1),
+            ("asset_cache.rs", "missing.png", 1),
+            ("asset_cache.rs", "padded.png", 1),
+            ("asset_cache.rs", "past.gif", 1),
+            ("asset_cache.rs", "sound.png", 1),
+            ("asset_cache.rs", "wide.png", 1),
             ("backend.rs", "archive.db", 7),
             ("backend.rs", "db.key", 8),
             ("backend.rs", "look.png", 1),
@@ -17504,17 +17585,21 @@ mod tests {
             ("calls.rs", "call.whatsapp.com", 1),
             ("calls.rs", "no.such.key", 2),
             ("calls.rs", "wa.me", 1),
+            ("channels.rs", "draft.pending", 1),
             ("channels.rs", "s.whatsapp.net", 1),
+            ("communities.rs", "colors.badge_bg", 1),
             ("communities.rs", "no.such.key", 2),
             ("conversation.rs", "blog.example.com", 1),
             ("conversation.rs", "example.com", 3),
             ("conversation.rs", "report.pdf", 2),
             ("desktop.rs", "instance.lock", 2),
             ("desktop.rs", "org.freedesktop.appearance", 1),
+            ("desktop.rs", "whatnext.tmp", 1),
             ("diagnostics.rs", "dump.json", 1),
             ("diagnostics.rs", "timeline.json", 1),
             ("diagnostics.rs", "unrelated.txt", 2),
             ("i18n.rs", "no.such.key", 5),
+            ("info_dock.rs", "report.pdf", 3),
             ("live.rs", "archive.db", 4),
             ("live.rs", "emma.wilson", 2),
             ("live.rs", "g.us", 1),
@@ -17538,6 +17623,7 @@ mod tests {
             ("photo_editor.rs", "dot.png", 1),
             ("photo_editor.rs", "holiday.png", 1),
             ("photo_editor.rs", "s.webp", 1),
+            ("photo_editor.rs", "wide.png", 1),
             ("platform.rs", "a.gif", 1),
             ("platform.rs", "a.opus", 1),
             ("platform.rs", "a.pdf", 1),
@@ -17588,6 +17674,7 @@ mod tests {
             ("storage.rs", "loose.bin", 1),
             ("storage.rs", "session.db", 3),
             ("storage.rs", "settings.json", 3),
+            ("update.rs", "whatnext.exe", 1),
         ];
         let catalog: Vec<&str> =
             all_tables().iter().flat_map(|(_, en, _)| en.iter().map(|(key, _)| *key)).collect();
@@ -17877,8 +17964,19 @@ mod tests {
         // pick lane: the attach send names the contact
         // unavailable key literal (+1) over the key
         // the catalog already carried, no catalog row
-        // added.
-        assert_eq!(checked, 7398, "key-shaped literal sites scanned");
+        // added. 7663 at the settings-copy lane, a
+        // recount over the lanes merged since the stale
+        // contact pin: the new-chat strings table names
+        // its 29 key literals and the 28 new catalog
+        // rows stand in both tables (+85), and the
+        // filename and fixture literals those lanes
+        // landed stand in the allowance above. 7707 at
+        // the surface-copy integration: the ten new
+        // catalog rows stand in both tables (+20), the
+        // connect strings table and its mapping rows
+        // name their ten keys (+20), and the channel and
+        // status labels name their four keys (+4).
+        assert_eq!(checked, 7707, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18492,7 +18590,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 610 GPUI-only keys have no file to lock
+        // keys; the 638 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18516,6 +18614,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x40d7_bc47_c840_a5ad, "a table value changed; see the test note");
+        assert_eq!(hash, 0x81e5_f4ac_6b2d_57a7, "a table value changed; see the test note");
     }
 }
