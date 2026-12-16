@@ -521,8 +521,11 @@ pub fn format_active(state: &ComposerState, format: Format) -> bool {
     let selection = state.selection();
     let text = state.text();
     if selection.is_empty() {
-        return text[..selection.start].ends_with(marker)
-            && text[selection.start..].starts_with(marker);
+        // A stray caret rests clamped and snapped to a
+        // boundary, the format_core_range rule, instead
+        // of panicking on a mid-character slice.
+        let caret = snap_boundary_down(text, selection.start);
+        return text[..caret].ends_with(marker) && text[caret..].starts_with(marker);
     }
     let selection = format_core_range(text, selection);
     if selection.is_empty() {
@@ -1886,7 +1889,9 @@ impl ComposerView {
     fn approximate_point(&self, byte_offset: usize, bounds: Bounds<Pixels>) -> Point<Pixels> {
         let theme = self.theme();
         let text = self.state.text();
-        let offset = byte_offset.min(text.len());
+        // A stray offset rests clamped and snapped to a
+        // boundary instead of panicking mid-character.
+        let offset = snap_boundary_down(text, byte_offset);
         let before = &text[..offset];
         let line = before.matches('\n').count();
         let column = before.rsplit('\n').next().map_or(0, |tail| tail.chars().count());
@@ -2472,7 +2477,12 @@ impl ComposerView {
         }
         for range in misspelled {
             for edge in [range.start, range.end] {
-                if line_range.contains(&edge) || edge == line_range.end {
+                // A checker edge off a character boundary
+                // rests dropped instead of panicking the
+                // segment slice below.
+                if (line_range.contains(&edge) || edge == line_range.end)
+                    && text.is_char_boundary(edge)
+                {
                     cuts.push(edge);
                 }
             }
