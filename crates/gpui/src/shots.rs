@@ -605,6 +605,37 @@ impl Canvas {
         dst[3] = alpha + dst[3] * keep;
     }
 
+    /// Per-channel source-over blend for subpixel
+    /// coverage, blended straight because
+    /// premultiplied storage cannot carry three
+    /// alphas; the alpha channel follows the
+    /// strongest coverage.
+    fn blend_subpixel(&mut self, x: u32, y: u32, color: Rgba, coverage: [f32; 3]) {
+        // Same finite guard as blend: a NaN alpha
+        // or coverage slips past the clamp and
+        // would poison the premultiplied pixel for
+        // every later blend, and an infinite alpha
+        // would clamp to a false opaque.
+        if !color.iter().all(|channel| channel.is_finite())
+            || !coverage.iter().all(|channel| channel.is_finite())
+        {
+            return;
+        }
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let index = y as usize * self.width as usize + x as usize;
+        let Some(pixel) = self.pixels.get_mut(index) else {
+            return;
+        };
+        for channel in 0..3 {
+            let alpha = (color[3] * coverage[channel]).clamp(0.0, 1.0);
+            pixel[channel] = color[channel] * alpha + pixel[channel] * (1.0 - alpha);
+        }
+        let alpha = (color[3] * coverage.iter().copied().fold(0.0, f32::max)).clamp(0.0, 1.0);
+        pixel[3] = alpha + pixel[3] * (1.0 - alpha);
+    }
+
     /// Pixel range a primitive can touch: its bounds grown
     /// by `pad`, clipped to the content mask and the canvas.
     fn span(
@@ -858,28 +889,13 @@ impl Canvas {
                 let Some(bgra) = bytes.get(index * 4..index * 4 + 4) else {
                     continue;
                 };
-                // Per-channel coverage from the BGRA tile,
-                // blended straight because premultiplied
-                // storage cannot carry three alphas.
+                // Per-channel coverage from the BGRA tile.
                 let coverage = [
                     f32::from(bgra[2]) / 255.0,
                     f32::from(bgra[1]) / 255.0,
                     f32::from(bgra[0]) / 255.0,
                 ];
-                if x >= self.width || y >= self.height {
-                    continue;
-                }
-                let index = y as usize * self.width as usize + x as usize;
-                let Some(pixel) = self.pixels.get_mut(index) else {
-                    continue;
-                };
-                for channel in 0..3 {
-                    let alpha = (color[3] * coverage[channel]).clamp(0.0, 1.0);
-                    pixel[channel] = color[channel] * alpha + pixel[channel] * (1.0 - alpha);
-                }
-                let alpha =
-                    (color[3] * coverage.iter().copied().fold(0.0, f32::max)).clamp(0.0, 1.0);
-                pixel[3] = alpha + pixel[3] * (1.0 - alpha);
+                self.blend_subpixel(x, y, color, coverage);
             }
         }
     }
@@ -1074,6 +1090,29 @@ mod tests {
         // A later finite blend still lands.
         canvas.blend(0, 0, [0.0, 1.0, 0.0, 1.0], 1.0);
         assert_eq!(canvas.pixels[0], [0.0, 1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn blend_subpixel_rests_unpainted_on_non_finite_alpha_or_channel() {
+        let mut canvas = Canvas::new(1, 1);
+        canvas.blend_subpixel(0, 0, [1.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]);
+        assert_eq!(canvas.pixels[0], [1.0, 0.0, 0.0, 1.0]);
+        // A NaN or infinite alpha, channel or
+        // coverage leaves the painted pixel standing
+        // instead of poisoning it for every later
+        // blend.
+        canvas.blend_subpixel(0, 0, [0.0, 1.0, 0.0, f32::NAN], [1.0, 1.0, 1.0]);
+        canvas.blend_subpixel(0, 0, [0.0, 1.0, 0.0, f32::INFINITY], [1.0, 1.0, 1.0]);
+        canvas.blend_subpixel(0, 0, [f32::NAN, 1.0, 0.0, 1.0], [1.0, 1.0, 1.0]);
+        canvas.blend_subpixel(0, 0, [0.0, f32::INFINITY, 0.0, 1.0], [1.0, 1.0, 1.0]);
+        canvas.blend_subpixel(0, 0, [0.0, 1.0, 0.0, 1.0], [f32::NAN, 1.0, 1.0]);
+        canvas.blend_subpixel(0, 0, [0.0, 1.0, 0.0, 1.0], [1.0, f32::INFINITY, 1.0]);
+        assert_eq!(canvas.pixels[0], [1.0, 0.0, 0.0, 1.0]);
+        // A later finite blend still lands, per
+        // channel: green coverage alone paints
+        // green and leaves the red standing.
+        canvas.blend_subpixel(0, 0, [0.0, 1.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+        assert_eq!(canvas.pixels[0], [1.0, 1.0, 0.0, 1.0]);
     }
 
     #[test]
