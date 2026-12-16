@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1886 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (234
+//! this central catalog (1895 keys) and the module tables in
+//! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 638 keys only
+//! keys resolves in both locales, plus 649 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -77,7 +77,13 @@
 //! joined the same way in the settings-copy audit, 28
 //! GPUI-only keys whose English and Indonesian are both
 //! the standing paint, beside the unstar line resolving
-//! through the catalog key it already carried.
+//! through the catalog key it already carried. The debug
+//! inspector, overlay and export dialog lines joined the
+//! same way in the media-copy audit, nine GPUI-only keys
+//! whose English is the standing paint and whose
+//! Indonesian is authored here in the catalogs' style,
+//! beside the update failure sentences resolving through
+//! the `about_page.failure_*` keys they already carried.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -1204,6 +1210,15 @@ pub const EN: &[(&str, &str)] = &[
     ("custom_theme.theme_sub", "Chat color and wallpaper will change."),
     ("custom_theme.title", "Custom theme"),
     ("custom_theme.wallpaper", "Wallpaper"),
+    ("debug.count_showing", "{title} (showing {shown} of {total})"),
+    ("debug.export_contents", "The bundle contains: the redacted debug logs, the event timeline (JSON), a state summary (counts and mode only, no names or bodies), app/build info, and the latest crash report if one exists. It is written to the app data dir under debug/, nothing is uploaded anywhere; attach it to a GitHub issue yourself if you want to share it."),
+    ("debug.export_timeline", "Timeline right now: {entries} entries, none carrying a message body."),
+    ("debug.live_logs", "Live logs"),
+    ("debug.no_log_entries", "(no log entries match)"),
+    ("debug.overlay_backend", "backend events {rate}/s \u{b7} queued {queued}"),
+    ("debug.overlay_frame", "frame p95 {p95} ms \u{b7} {fps} fps over {measured} frames \u{b7} budget 16.7 ms"),
+    ("debug.overlay_frame_none", "frame: no frames measured yet"),
+    ("debug.overlay_memory", "memory {rss} \u{b7} archive {archive}"),
     ("e2ee.communities_prefix", "Your personal messages in communities are "),
     ("editor.add_text", "Add"),
     ("editor.apply", "Apply"),
@@ -3108,6 +3123,15 @@ pub const ID: &[(&str, &str)] = &[
     ("custom_theme.theme_sub", "Warna dan wallpaper chat akan berubah."),
     ("custom_theme.title", "Tema Kustom"),
     ("custom_theme.wallpaper", "Wallpaper"),
+    ("debug.count_showing", "{title} (menampilkan {shown} dari {total})"),
+    ("debug.export_contents", "Bundle ini berisi: log debug yang sudah disensor, linimasa event (JSON), ringkasan status (hanya hitungan dan mode, tanpa nama atau isi pesan), info aplikasi/build, dan laporan crash terbaru jika ada. Bundle ditulis ke folder data aplikasi di bawah debug/, tidak ada yang diunggah ke mana pun; lampirkan sendiri ke issue GitHub jika ingin membagikannya."),
+    ("debug.export_timeline", "Linimasa saat ini: {entries} entri, tidak ada yang membawa isi pesan."),
+    ("debug.live_logs", "Log langsung"),
+    ("debug.no_log_entries", "(tidak ada entri log yang cocok)"),
+    ("debug.overlay_backend", "event backend {rate}/s \u{b7} antre {queued}"),
+    ("debug.overlay_frame", "frame p95 {p95} ms \u{b7} {fps} fps dari {measured} frame \u{b7} anggaran 16.7 ms"),
+    ("debug.overlay_frame_none", "frame: belum ada frame yang terukur"),
+    ("debug.overlay_memory", "memori {rss} \u{b7} arsip {archive}"),
     ("e2ee.communities_prefix", "Pesan pribadi Anda di komunitas "),
     ("editor.add_text", "Tambah"),
     ("editor.apply", "Terapkan"),
@@ -4185,7 +4209,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1886, "central catalog key count");
+            assert_eq!(table.len(), 1895, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4218,7 +4242,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (638), with no key in two tables: a duplicate would
+        // (649), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4238,7 +4262,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2120, "1482 egui keys plus 638 GPUI-only");
+        assert_eq!(seen.len(), 2131, "1482 egui keys plus 649 GPUI-only");
     }
 
     #[test]
@@ -18590,7 +18614,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 638 GPUI-only keys have no file to lock
+        // keys; the 649 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18614,6 +18638,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x81e5_f4ac_6b2d_57a7, "a table value changed; see the test note");
+        assert_eq!(hash, 0x1d12_03aa_deeb_9989, "a table value changed; see the test note");
     }
 }

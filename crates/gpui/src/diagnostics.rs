@@ -21,6 +21,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n::{self, Locale};
+
 /// The one-shot diagnostic flags a launch carried. Parsed in
 /// `main` before the instance lock, consumed by the shell on
 /// its first frame (the egui first-frame rule), then empty.
@@ -268,11 +270,20 @@ pub const LOG_SEVERITIES: [(&str, Option<u8>); 5] = [
 
 /// A section heading with an honest count: a capped list
 /// says how much of the whole it shows instead of looking
-/// complete, the egui `count_heading`.
+/// complete, the egui `count_heading`, the capped line
+/// resolving through the catalog in the caller's locale.
 #[must_use]
-pub fn count_heading(title: &str, shown: usize, total: usize) -> String {
+pub fn count_heading(title: &str, shown: usize, total: usize, locale: Locale) -> String {
     if shown < total {
-        format!("{title} (showing {shown} of {total})")
+        i18n::tf(
+            "debug.count_showing",
+            locale,
+            &[
+                ("title", title),
+                ("shown", &shown.to_string()),
+                ("total", &total.to_string()),
+            ],
+        )
     } else {
         format!("{title} ({total})")
     }
@@ -294,6 +305,7 @@ pub fn inspector_log_lines(
     entries: &[core::debug::LogEntry],
     max_rank: Option<u8>,
     needle: &str,
+    locale: Locale,
 ) -> (String, Vec<String>) {
     let needle = needle.to_ascii_lowercase();
     let matching: Vec<&core::debug::LogEntry> = entries
@@ -306,9 +318,10 @@ pub fn inspector_log_lines(
         })
         .collect();
     let shown = matching.len().min(100);
-    let heading = count_heading("Live logs", shown, matching.len());
+    let heading =
+        count_heading(i18n::t("debug.live_logs", locale), shown, matching.len(), locale);
     if matching.is_empty() {
-        return (heading, vec!["(no log entries match)".to_owned()]);
+        return (heading, vec![i18n::t("debug.no_log_entries", locale).to_owned()]);
     }
     let lines = matching
         .iter()
@@ -427,6 +440,7 @@ pub fn overlay_lines(
     archive: Option<u64>,
     event_rate: f32,
     queued: usize,
+    locale: Locale,
 ) -> [String; 3] {
     let (fps, p95) = frame_stats(frames);
     // The count names the measured frames the stats
@@ -435,30 +449,49 @@ pub fn overlay_lines(
         frames.iter().filter(|frame| frame.is_finite() && **frame > 0.0).count();
     [
         if measured == 0 {
-            "frame: no frames measured yet".to_owned()
+            i18n::t("debug.overlay_frame_none", locale).to_owned()
         } else {
-            format!(
-                "frame p95 {p95:.1} ms \u{b7} {fps:.0} fps over {measured} frames \u{b7} budget 16.7 ms"
+            i18n::tf(
+                "debug.overlay_frame",
+                locale,
+                &[
+                    ("p95", &format!("{p95:.1}")),
+                    ("fps", &format!("{fps:.0}")),
+                    ("measured", &measured.to_string()),
+                ],
             )
         },
-        format!(
-            "memory {} \u{b7} archive {}",
-            rss.map_or_else(|| "n/a".to_owned(), format_bytes),
-            archive.map_or_else(|| "n/a".to_owned(), format_bytes),
+        i18n::tf(
+            "debug.overlay_memory",
+            locale,
+            &[
+                ("rss", &rss.map_or_else(|| "n/a".to_owned(), format_bytes)),
+                (
+                    "archive",
+                    &archive.map_or_else(|| "n/a".to_owned(), format_bytes),
+                ),
+            ],
         ),
-        format!("backend events {event_rate:.1}/s \u{b7} queued {queued}"),
+        i18n::tf(
+            "debug.overlay_backend",
+            locale,
+            &[
+                ("rate", &format!("{event_rate:.1}")),
+                ("queued", &queued.to_string()),
+            ],
+        ),
     ]
 }
 
 /// The export dialog's contents paragraph, the egui
-/// `draw_debug_export` wording whole: every member it
-/// names is a member `export_bundle` writes, and the
-/// no-upload rule is the bundle's own.
-pub const EXPORT_DIALOG_CONTENTS: &str = "The bundle contains: the redacted debug logs, the \
-    event timeline (JSON), a state summary (counts and mode only, no names or bodies), \
-    app/build info, and the latest crash report if one exists. It is written to the app \
-    data dir under debug/, nothing is uploaded anywhere; attach it to a GitHub issue \
-    yourself if you want to share it.";
+/// `draw_debug_export` wording whole in the caller's
+/// locale: every member it names is a member
+/// `export_bundle` writes, and the no-upload rule is the
+/// bundle's own.
+#[must_use]
+pub fn export_dialog_contents(locale: Locale) -> &'static str {
+    i18n::t("debug.export_contents", locale)
+}
 
 /// The export dialog's timeline line over the timeline
 /// this shell holds: the in-app log ring `export_bundle`
@@ -467,8 +500,12 @@ pub const EXPORT_DIALOG_CONTENTS: &str = "The bundle contains: the redacted debu
 /// offering the egui bodies checkbox over data nothing
 /// records.
 #[must_use]
-pub fn export_timeline_line(entries: usize) -> String {
-    format!("Timeline right now: {entries} entries, none carrying a message body.")
+pub fn export_timeline_line(entries: usize, locale: Locale) -> String {
+    i18n::tf(
+        "debug.export_timeline",
+        locale,
+        &[("entries", &entries.to_string())],
+    )
 }
 
 /// Entries standing in the timeline the bundle writes,
@@ -691,7 +728,7 @@ mod tests {
         // An empty ring and no platform numbers say so
         // instead of painting placeholders.
         assert_eq!(
-            overlay_lines(&[], None, None, 0.0, 0),
+            overlay_lines(&[], None, None, 0.0, 0, Locale::En),
             [
                 "frame: no frames measured yet",
                 "memory n/a \u{b7} archive n/a",
@@ -702,7 +739,8 @@ mod tests {
         // the p95 lands on a spike, fps reads the mean.
         let mut frames = vec![10.0; 94];
         frames.extend([50.0; 6]);
-        let lines = overlay_lines(&frames, Some(1536), Some(2 * 1024 * 1024), 2.5, 3);
+        let lines =
+            overlay_lines(&frames, Some(1536), Some(2 * 1024 * 1024), 2.5, 3, Locale::En);
         assert_eq!(
             lines[0],
             "frame p95 50.0 ms \u{b7} 81 fps over 100 frames \u{b7} budget 16.7 ms"
@@ -714,7 +752,7 @@ mod tests {
         assert_eq!(frame_stats(&[f32::NAN, f32::INFINITY, -1.0, 0.0]), (0.0, 0.0));
         assert_eq!(frame_stats(&[10.0, f32::NAN]), (100.0, 10.0));
         assert_eq!(
-            overlay_lines(&[f32::NAN], None, None, 0.0, 0)[0],
+            overlay_lines(&[f32::NAN], None, None, 0.0, 0, Locale::En)[0],
             "frame: no frames measured yet"
         );
         // The VmRSS parse reads kB into bytes and refuses
@@ -878,13 +916,13 @@ mod tests {
             (1..=105).map(|seq| entry(seq, if seq % 5 == 0 { "error" } else { "info" })).collect();
         // All admits every entry; the newest hundred paint
         // newest first and the heading says what it caps.
-        let (heading, lines) = inspector_log_lines(&entries, None, "");
+        let (heading, lines) = inspector_log_lines(&entries, None, "", Locale::En);
         assert_eq!(heading, "Live logs (showing 100 of 105)");
         assert_eq!(lines.len(), 100);
         assert_eq!(lines[0], "#105 error shell line 105");
         assert_eq!(lines[99], "#6 info  shell line 6");
         // Error admits the severe rank alone.
-        let (heading, lines) = inspector_log_lines(&entries, Some(0), "");
+        let (heading, lines) = inspector_log_lines(&entries, Some(0), "", Locale::En);
         assert_eq!(heading, "Live logs (21)");
         assert!(lines.iter().all(|line| line.contains(" error ")));
         // The substring reads target and message
@@ -892,19 +930,19 @@ mod tests {
         // severity: "LINE 10" admits the entries whose
         // message carries it (10 and 100 to 105), and
         // Error narrows those to the three severe ones.
-        let (heading, lines) = inspector_log_lines(&entries, None, "LINE 10");
+        let (heading, lines) = inspector_log_lines(&entries, None, "LINE 10", Locale::En);
         assert_eq!(heading, "Live logs (7)");
         assert_eq!(lines[0], "#105 error shell line 105");
-        let (heading, lines) = inspector_log_lines(&entries, Some(0), "line 10");
+        let (heading, lines) = inspector_log_lines(&entries, Some(0), "line 10", Locale::En);
         assert_eq!(heading, "Live logs (3)");
         assert!(lines.iter().all(|line| line.contains(" error ")));
-        let (heading, _) = inspector_log_lines(&entries, None, "SHELL");
+        let (heading, _) = inspector_log_lines(&entries, None, "SHELL", Locale::En);
         assert_eq!(heading, "Live logs (showing 100 of 105)");
-        let (heading, lines) = inspector_log_lines(&entries, None, "no such text");
+        let (heading, lines) = inspector_log_lines(&entries, None, "no such text", Locale::En);
         assert_eq!(heading, "Live logs (0)");
         assert_eq!(lines, ["(no log entries match)"]);
         // An empty match says so under a zero heading.
-        let (heading, lines) = inspector_log_lines(&[], None, "");
+        let (heading, lines) = inspector_log_lines(&[], None, "", Locale::En);
         assert_eq!(heading, "Live logs (0)");
         assert_eq!(lines, ["(no log entries match)"]);
         // The severity labels are the egui five, in order.
@@ -927,14 +965,17 @@ mod tests {
             "latest crash report",
             "nothing is uploaded anywhere",
         ] {
-            assert!(EXPORT_DIALOG_CONTENTS.contains(member), "{member} stands named");
+            assert!(
+                export_dialog_contents(Locale::En).contains(member),
+                "{member} stands named"
+            );
         }
         assert_eq!(
-            export_timeline_line(7),
+            export_timeline_line(7, Locale::En),
             "Timeline right now: 7 entries, none carrying a message body."
         );
         assert_eq!(
-            export_timeline_line(0),
+            export_timeline_line(0, Locale::En),
             "Timeline right now: 0 entries, none carrying a message body."
         );
     }
