@@ -1965,8 +1965,8 @@ thread_local! {
     /// whole instead of formatting it again, an
     /// album standing between two single trays
     /// evicting neither and another album count
-    /// evicting only the oldest album word past
-    /// the row's bound. A plain gain no standing
+    /// evicting only the least recent album
+    /// word past the row's bound. A plain gain no standing
     /// tail named shares the locale words' own
     /// base word, so the first gain builds
     /// nothing.
@@ -1984,12 +1984,15 @@ thread_local! {
 
     /// The tile id words already interned, by
     /// control and staging id, beside the order
-    /// they first stood in: a tile that moved,
+    /// they last stood in, a hit moving its id
+    /// to the back most recent whole: a tile
+    /// that moved,
     /// left and staged again, or stands behind a
     /// moved leg shares its id word whole instead
     /// of formatting it fresh. Past its bound the
-    /// map evicts the oldest id alone, so a long
-    /// session staging file after file holds no
+    /// map evicts the least recent id alone, so
+    /// a long session staging file after file
+    /// holds no
     /// more than the bound however many ids stood
     /// and the ids still standing keep sharing
     /// whole instead of formatting again behind a
@@ -2011,7 +2014,9 @@ thread_local! {
     /// standing again behind a tray shape move or
     /// another caption shares its allocation whole
     /// while it stands in the row. Past the row's
-    /// bound the oldest caption alone leaves.
+    /// bound the least recent caption alone leaves,
+    /// a hit moving its caption to the back most
+    /// recent whole.
     static STAGED_CAPTION_VALUES: std::cell::RefCell<
         std::collections::VecDeque<SharedString>,
     > = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
@@ -2052,7 +2057,7 @@ fn staged_locale_words(locale: Locale) -> std::rc::Rc<StagedLocaleWords> {
 /// standing again behind another album count
 /// while its count stands in the bounded row.
 fn staged_send_word(count: usize, locale: Locale) -> StagedWord {
-    if count == 1 {
+    if count <= 1 {
         let remembered = STAGED_SEND_WORDS.with(|slots| {
             slots.borrow()[staged_locale_slot(locale)].0.clone()
         });
@@ -2061,8 +2066,14 @@ fn staged_send_word(count: usize, locale: Locale) -> StagedWord {
     STAGED_SEND_WORDS.with(|slots| {
         let mut slots = slots.borrow_mut();
         let album = &mut slots[staged_locale_slot(locale)].1;
-        if let Some((_, word)) = album.iter().find(|(standing, _)| *standing == count) {
-            return word.clone();
+        if let Some(at) = album.iter().position(|(standing, _)| *standing == count) {
+            // A hit stands most recent whole, so
+            // the count the paint keeps naming is
+            // the last the row evicts past its bound.
+            let entry = album.remove(at).expect("the hit seat stands");
+            let word = entry.1.clone();
+            album.push_back(entry);
+            return word;
         }
         let word = StagedWord::new(&staged_send_label(count, false, locale));
         album.push_back((count, word.clone()));
@@ -2086,12 +2097,18 @@ fn staged_remember_send_word(count: usize, locale: Locale, stop: &StagedFocusSto
     STAGED_SEND_WORDS.with(|slots| {
         let mut slots = slots.borrow_mut();
         let slot = &mut slots[staged_locale_slot(locale)];
-        if count == 1 {
+        if count <= 1 {
             slot.0 = Some(word);
             return;
         }
-        match slot.1.iter_mut().find(|(standing, _)| *standing == count) {
-            Some((_, standing)) => *standing = word,
+        match slot.1.iter().position(|(standing, _)| *standing == count) {
+            Some(at) => {
+                // A remembered count stands most
+                // recent whole behind its new word.
+                let mut entry = slot.1.remove(at).expect("the hit seat stands");
+                entry.1 = word;
+                slot.1.push_back(entry);
+            }
             None => {
                 slot.1.push_back((count, word));
                 while slot.1.len() > 8 {
@@ -2131,8 +2148,15 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
     STAGED_TILE_IDS.with(|standing| {
         let mut standing = standing.borrow_mut();
         let (map, order) = &mut *standing;
-        if let Some(word) = map.get(&(control, id)) {
-            return word.clone();
+        if let Some(word) = map.get(&(control, id)).cloned() {
+            // A hit stands most recent whole, so
+            // the id the paint keeps naming is the
+            // last the map evicts past its bound.
+            if let Some(at) = order.iter().position(|standing| *standing == (control, id)) {
+                order.remove(at);
+                order.push_back((control, id));
+            }
+            return word;
         }
         let word = StagedWord::new(&format!("{prefix}{id}"));
         map.insert((control, id), word.clone());
@@ -2163,11 +2187,16 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
 fn staged_caption_value(caption: &str) -> SharedString {
     STAGED_CAPTION_VALUES.with(|row| {
         let mut row = row.borrow_mut();
-        if let Some(value) = row
+        if let Some(at) = row
             .iter()
-            .find(|value| value.len() == caption.len() && &**value == caption)
+            .position(|value| value.len() == caption.len() && &**value == caption)
         {
-            return value.clone();
+            // A hit stands most recent whole, so
+            // the caption the paint keeps naming is
+            // the last the row evicts past its bound.
+            let value = row.remove(at).expect("the hit seat stands");
+            row.push_back(value.clone());
+            return value;
         }
         let value = SharedString::from(caption);
         row.push_back(value.clone());
@@ -2445,6 +2474,47 @@ fn staged_tail_direct(
         }
     }
     Some((caption, view_once, send))
+}
+
+/// Which direct tail slots stand for the tray the
+/// paint names now, in painted order: the caption
+/// while its label is the locale word, the
+/// view-once toggle while it stands offered for
+/// the count and first kind and its label is the
+/// locale word, and Send while no send stands and
+/// its label names the count standing now. A slot
+/// that does not stand, a toggle the tray no longer
+/// offers, a Send behind a standing send or a Send
+/// word another count named among them, registers
+/// nothing from the direct tail: the paint builds
+/// the missing slot direct instead and drops the
+/// slot the tray no longer names. An empty tray
+/// stands no slot at all.
+fn staged_direct_tail_stands(
+    direct: Option<(
+        Option<&StagedFocusStop>,
+        Option<&StagedFocusStop>,
+        Option<&StagedFocusStop>,
+    )>,
+    count: usize,
+    first_kind: Option<StagedKind>,
+    sending: bool,
+    locale: Locale,
+) -> [bool; 3] {
+    if count == 0 {
+        return [false; 3];
+    }
+    let Some((caption, view_once, send)) = direct else {
+        return [false; 3];
+    };
+    let words = staged_locale_words(locale);
+    [
+        caption.is_some_and(|stop| stop.label == words.caption.text),
+        view_once_offered_for(count, first_kind)
+            && view_once.is_some_and(|stop| stop.label == words.view_once.text),
+        !sending
+            && send.is_some_and(|stop| staged_send_word_matches(&stop.label, count, locale)),
+    ]
 }
 
 /// Resolve the stops the borrowed keys name against
@@ -2811,7 +2881,13 @@ thread_local! {
     /// painted stops however long the tray stands.
     /// Rendering is single-threaded per window; the
     /// collector stands only for the one render
-    /// call.
+    /// call. The set is the probe's own bound: it
+    /// allocates on the first registration and grows
+    /// with the stops that one render collects, each
+    /// registration cloning its id refcount into it
+    /// and an admitted stop cloning whole into the
+    /// painted list beside it, and both leave whole
+    /// when the render returns.
     static STAGED_FOCUS_STOPS: std::cell::RefCell<
         Option<(
             Vec<StagedFocusStop>,
@@ -8835,46 +8911,52 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
     } else {
         staged_tail_direct(&stops[tail_pos..])
     };
-    // The drifted tail built direct, standing
-    // beside the rows that read it: the caption
-    // always, the view-once toggle while it
-    // stands offered and Send while no send
-    // stands, each word shared whole.
-    let drift_tail = match direct_tail {
-        Some(_) => None,
-        None => Some((
+    // The direct tail validates slot by slot
+    // against the tray standing now, the view-once
+    // offer, the sending leg and the Send count
+    // among them: a slot that stands registers its
+    // standing stop whole, a missing slot builds
+    // direct beside the rows that read it, and a
+    // slot the tray no longer names, a toggle no
+    // longer offered or a Send behind a standing
+    // send, registers nothing. An empty tray
+    // builds no tail slot at all.
+    let first_kind = props.items.first().map(|entry| entry.as_ref().kind);
+    let stands = staged_direct_tail_stands(
+        direct_tail,
+        props.items.len(),
+        first_kind,
+        props.sending,
+        props.locale,
+    );
+    let (direct_caption, direct_view_once, direct_send) =
+        direct_tail.unwrap_or((None, None, None));
+    let built_caption = (!props.items.is_empty() && !stands[0]).then(|| {
+        staged_stop(
+            staged_caption_id(),
+            words.caption.clone(),
+            MediaAction::FocusField(FieldId::Caption),
+        )
+    });
+    let built_view_once =
+        (view_once_offered_for(props.items.len(), first_kind) && !stands[1]).then(|| {
             staged_stop(
-                staged_caption_id(),
-                words.caption.clone(),
-                MediaAction::FocusField(FieldId::Caption),
-            ),
-            view_once_offered_for(
-                props.items.len(),
-                props.items.first().map(|entry| entry.as_ref().kind),
+                staged_view_once_id(),
+                words.view_once.clone(),
+                MediaAction::ToggleStagedViewOnce,
             )
-            .then(|| {
-                staged_stop(
-                    staged_view_once_id(),
-                    words.view_once.clone(),
-                    MediaAction::ToggleStagedViewOnce,
-                )
-            }),
-            (!props.sending).then(|| {
-                staged_stop(
-                    staged_send_id(),
-                    staged_send_word(props.items.len(), props.locale),
-                    MediaAction::SendStaged,
-                )
-            }),
-        )),
-    };
-    let (caption_stop, view_once_stop, send_stop) = match (&direct_tail, &drift_tail) {
-        (Some(tail), _) => *tail,
-        (None, Some((caption, view_once, send))) => {
-            (Some(caption), view_once.as_ref(), send.as_ref())
-        }
-        (None, None) => (None, None, None),
-    };
+        });
+    let built_send = (!props.items.is_empty() && !props.sending && !stands[2]).then(|| {
+        staged_stop(
+            staged_send_id(),
+            staged_send_word(props.items.len(), props.locale),
+            MediaAction::SendStaged,
+        )
+    });
+    let caption_stop = if stands[0] { direct_caption } else { built_caption.as_ref() };
+    let view_once_stop =
+        if stands[1] { direct_view_once } else { built_view_once.as_ref() };
+    let send_stop = if stands[2] { direct_send } else { built_send.as_ref() };
     if let Some(stop) = caption_stop {
         register_staged_stop(stop);
     }
@@ -12853,7 +12935,7 @@ mod tests {
     /// The drift and bound legs answer direct: the
     /// probe dedupe keeps the first stop under one
     /// id, tile ids past the map bound evict the
-    /// oldest alone while the standing ids share
+    /// least recent alone while the standing ids share
     /// whole, the plain Send word shares the locale
     /// base word on its first gain and an album
     /// word shares behind another album count, and
@@ -12882,7 +12964,7 @@ mod tests {
         assert_eq!(collected.len(), 2);
         assert!(std::rc::Rc::ptr_eq(&collected[0].id, &standing[0].id));
         assert!(std::rc::Rc::ptr_eq(&collected[1].id, &standing[1].id));
-        // Past the tile id bound the oldest id alone
+        // Past the tile id bound the least recent id alone
         // leaves: a recent id still shares whole
         // after the map fills past its bound.
         for id in 9_650_100..9_650_100 + 96 {
@@ -12898,6 +12980,23 @@ mod tests {
         ));
         let standing_ids = STAGED_TILE_IDS.with(|standing| standing.borrow().0.len());
         assert!(standing_ids <= 96, "the tile id map stands at its bound");
+        // A hit stands most recent whole: the id
+        // the paint keeps naming survives a fill
+        // that evicts every other standing id, the
+        // least recent leaving first.
+        let evicted = staged_tile_id(1, "staged-remove-", 9_650_307);
+        let _ = staged_tile_id(1, "staged-remove-", 9_650_001);
+        for id in 9_650_400..9_650_400 + 95 {
+            let _ = staged_tile_id(1, "staged-remove-", id);
+        }
+        assert!(std::rc::Rc::ptr_eq(
+            &recent.text,
+            &staged_tile_id(1, "staged-remove-", 9_650_001).text
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &evicted.text,
+            &staged_tile_id(1, "staged-remove-", 9_650_307).text
+        ));
         // The plain Send word is the locale base
         // word whole, and an album word standing
         // again behind another album count shares.
@@ -12923,6 +13022,96 @@ mod tests {
         assert!(std::rc::Rc::ptr_eq(&standing, &album_again));
         let single_again = staged_focus_stops(&single, Locale::En, false);
         assert!(std::rc::Rc::ptr_eq(&single_stops, &single_again));
+        // The direct tail validates slot by slot
+        // against the tray standing now: the
+        // view-once toggle only while it stands
+        // offered, Send only while no send stands
+        // and its word names the count standing
+        // now, and an empty tray stands no slot.
+        let single_tail = staged_tail_direct(&single_stops[3..]);
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                1,
+                Some(StagedKind::Photo),
+                false,
+                Locale::En
+            ),
+            [true, true, true]
+        );
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                1,
+                Some(StagedKind::Photo),
+                true,
+                Locale::En
+            ),
+            [true, true, false],
+            "a Send behind a standing send registers nothing"
+        );
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                2,
+                Some(StagedKind::Photo),
+                false,
+                Locale::En
+            ),
+            [true, false, false],
+            "a toggle no longer offered and a Send word another count named stand nowhere"
+        );
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                0,
+                None,
+                false,
+                Locale::En
+            ),
+            [false, false, false],
+            "an empty tray stands no tail slot"
+        );
+        // An album word hit stands most recent
+        // whole: the count the paint keeps naming
+        // survives the fill that evicts the count
+        // behind it.
+        let mut album_words = Vec::new();
+        for count in 20..28 {
+            album_words.push(staged_send_word(count, Locale::En));
+        }
+        let _ = staged_send_word(20, Locale::En);
+        let _ = staged_send_word(28, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &album_words[0].text,
+            &staged_send_word(20, Locale::En).text
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &album_words[1].text,
+            &staged_send_word(21, Locale::En).text
+        ));
+        // A caption hit stands most recent whole
+        // the same way, the caption behind it
+        // leaving first past the row's bound.
+        let captions: Vec<SharedString> = [
+            "caption alpha standing",
+            "caption bravo standing",
+            "caption charlie standing",
+            "caption delta standing",
+        ]
+        .into_iter()
+        .map(staged_caption_value)
+        .collect();
+        let _ = staged_caption_value("caption alpha standing");
+        let _ = staged_caption_value("caption echo standing");
+        assert!(std::ptr::eq(
+            captions[0].as_ptr(),
+            staged_caption_value("caption alpha standing").as_ptr()
+        ));
+        assert!(!std::ptr::eq(
+            captions[1].as_ptr(),
+            staged_caption_value("caption bravo standing").as_ptr()
+        ));
     }
 
     #[test]

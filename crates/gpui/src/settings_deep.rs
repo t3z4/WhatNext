@@ -244,10 +244,12 @@ impl SettingsFocusStop {
 /// that allocation on its first paint instead of
 /// interning a second copy. The index and the spare
 /// fresh buffer stand per surface between
-/// collections, keyed by the standing buffer they
-/// answer for, so an About collection leaves the
-/// largest settings buffer and index standing whole
-/// and the next settings collection grows neither.
+/// collections, keyed by the standing buffer alone
+/// they answer for, so an About collection leaves
+/// the largest settings buffer and index standing
+/// whole, a surface cleared while closed takes its
+/// own pair back whole on reopen, and the next
+/// settings collection grows neither.
 struct FocusCollect {
     fresh: Vec<SettingsFocusStop>,
     standing: Vec<SettingsFocusStop>,
@@ -312,26 +314,56 @@ impl StopIndex {
     /// One index built over `standing` whole, for
     /// a registry no collection indexed yet.
     fn over(standing: &[SettingsFocusStop]) -> Self {
-        let mut seats = std::collections::HashMap::with_capacity(standing.len());
+        let mut index = Self::default();
+        index.refresh(standing);
+        index
+    }
+
+    /// Size the map for `stops` seats ahead of the
+    /// collection that records them, growing only
+    /// where the standing capacity falls short, so
+    /// recording a standing page churns no rehash
+    /// behind the reserve.
+    fn reserve(&mut self, stops: usize) {
+        self.seats.reserve(stops.saturating_sub(self.seats.len()));
+    }
+
+    /// Reseat the index over `standing` whole in
+    /// place, the map keeping the capacity its
+    /// surface sized: a standing buffer cleared and
+    /// refilled, or standing again under other
+    /// stops, answers its seats from the stops it
+    /// names now, and the refresh itself grows
+    /// nothing the standing capacity already holds.
+    fn refresh(&mut self, standing: &[SettingsFocusStop]) {
+        self.seats.clear();
+        self.reserve(standing.len());
         for (index, stop) in standing.iter().enumerate() {
-            seats.entry(stop.id.clone()).or_insert(Seat::Standing(index));
+            self.seats.entry(stop.id.clone()).or_insert(Seat::Standing(index));
         }
-        Self { seats }
     }
 }
 
 /// One surface's standing cache between
-/// collections: the buffer and length of the stops
-/// it answers for, the emptied buffer the next
-/// collection of that surface paints into at the
-/// capacity that surface sized, and its index.
-/// Keyed by the standing buffer itself, so the
-/// settings pair and the About pair stand apart
-/// and an About collection never takes, clears or
-/// shrinks the largest settings pair. A seat read
-/// back validates the whole id at that seat, so a
-/// buffer address standing again under other stops
-/// shares nothing it does not name.
+/// collections: the buffer of the stops it answers
+/// for, how many stops it last seated, the emptied
+/// buffer the next collection of that surface
+/// paints into at the capacity that surface sized,
+/// and its index. Keyed by the standing buffer
+/// alone, never the length beside it, so the
+/// settings pair and the About pair stand apart, an
+/// About collection never takes, clears or shrinks
+/// the largest settings pair, and a surface cleared
+/// while it stood closed and reopened behind the
+/// other surface still takes its own spare and
+/// index whole instead of leaving a stale entry
+/// behind to evict the other pair. A seat read
+/// back validates the whole id at that seat, and a
+/// length the cache did not seat or a seat naming
+/// another stop refreshes the index over the stops
+/// standing now, so a buffer address standing again
+/// under other stops shares nothing it does not
+/// name and a literal landing still hits direct.
 struct FocusCache {
     buffer: usize,
     len: usize,
@@ -358,11 +390,13 @@ thread_local! {
 }
 
 /// Take the cache answering for the standing buffer
-/// at `buffer` with `len` stops, where one stands.
-fn take_focus_cache(buffer: usize, len: usize) -> Option<FocusCache> {
+/// at `buffer`, where one stands: the buffer alone
+/// keys it, so a surface cleared while closed takes
+/// its spare and index back whole on reopen.
+fn take_focus_cache(buffer: usize) -> Option<FocusCache> {
     FOCUS_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        let at = cache.iter().position(|entry| entry.buffer == buffer && entry.len == len)?;
+        let at = cache.iter().position(|entry| entry.buffer == buffer)?;
         Some(cache.remove(at))
     })
 }
@@ -373,7 +407,7 @@ fn take_focus_cache(buffer: usize, len: usize) -> Option<FocusCache> {
 fn stand_focus_cache(entry: FocusCache) {
     FOCUS_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        cache.retain(|standing| standing.buffer != entry.buffer || standing.len != entry.len);
+        cache.retain(|standing| standing.buffer != entry.buffer);
         while cache.len() >= FOCUS_CACHE_MAX {
             cache.remove(0);
         }
@@ -387,7 +421,15 @@ fn stand_focus_cache(entry: FocusCache) {
 /// literal landing answers from the index its
 /// collection settled. A registry no collection
 /// indexed yet builds its index once on that first
-/// read and answers direct behind it.
+/// read and answers direct behind it. The buffer
+/// alone keys the cache, so a registry cleared and
+/// refilled in its standing buffer still answers
+/// from its own entry: a length the entry did not
+/// seat, or a seat whose stop no longer names the
+/// id, refreshes the index over the stops standing
+/// now in place, its capacity and spare whole, and
+/// the refreshed seat answers the literal hit
+/// direct behind the validation.
 #[must_use]
 pub fn standing_stop_id(stops: &[SettingsFocusStop], id: &str) -> Option<std::rc::Rc<str>> {
     if stops.is_empty() {
@@ -396,9 +438,17 @@ pub fn standing_stop_id(stops: &[SettingsFocusStop], id: &str) -> Option<std::rc
     let buffer = stops.as_ptr() as usize;
     let seat = FOCUS_CACHE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        if let Some(entry) =
-            cache.iter().find(|entry| entry.buffer == buffer && entry.len == stops.len())
-        {
+        if let Some(entry) = cache.iter_mut().find(|entry| entry.buffer == buffer) {
+            let stale = entry.len != stops.len()
+                || matches!(
+                    entry.index.seat(id),
+                    Some(Seat::Standing(index))
+                        if stops.get(index).is_none_or(|stop| &*stop.id != id)
+                );
+            if stale {
+                entry.index.refresh(stops);
+                entry.len = stops.len();
+            }
             return entry.index.seat(id);
         }
         let entry = FocusCache {
@@ -444,13 +494,26 @@ pub fn collect_focus_stops<R>(
     render: impl FnOnce() -> R,
 ) -> (R, Vec<SettingsFocusStop>) {
     FOCUS_STOPS.with(|cell| {
-        let cached = take_focus_cache(standing.as_ptr() as usize, standing.len());
-        let (mut fresh, index) = match cached {
-            Some(entry) => (entry.spare.unwrap_or_default(), entry.index),
+        let cached = take_focus_cache(standing.as_ptr() as usize);
+        let (mut fresh, mut index) = match cached {
+            Some(mut entry) => {
+                // A surface cleared while it stood
+                // closed hands back its standing
+                // buffer at another length: the spare
+                // and the index capacity stand whole,
+                // and the seats refresh over the stops
+                // standing now instead of seating the
+                // stops the clear dropped.
+                if entry.len != standing.len() {
+                    entry.index.refresh(&standing);
+                }
+                (entry.spare.unwrap_or_default(), entry.index)
+            }
             None => (Vec::new(), StopIndex::over(&standing)),
         };
         fresh.clear();
         fresh.reserve(standing.len().saturating_sub(fresh.len()));
+        index.reserve(standing.len());
         *cell.borrow_mut() =
             Some(FocusCollect { fresh, standing, index, ring: ring.cloned() });
     });
@@ -660,7 +723,10 @@ impl StopLabel<'_> {
 /// The shared wording converts only where `stamp`
 /// names a row stamping it, once where that stop
 /// interns or its words move, a stop no row stamps
-/// carrying none.
+/// carrying none: a stop whose row stops stamping
+/// it drops the standing wording whole on that
+/// transition, and a stop a row starts stamping
+/// builds it once there and shares it behind.
 fn register_stop<'a>(
     id: &str,
     label: impl FnOnce() -> StopLabel<'a>,
@@ -687,8 +753,9 @@ fn register_stop<'a>(
     let (id, label, word) = match shared {
         Some((id, standing_label, word)) if label.matches(&standing_label) => {
             let word = match (stamp, word) {
+                (false, _) => None,
                 (true, None) => Some(SharedString::from(&*standing_label)),
-                (_, word) => word,
+                (true, word) => word,
             };
             (id, standing_label, word)
         }
@@ -704,7 +771,7 @@ fn register_stop<'a>(
                 cell.borrow()
                     .as_ref()
                     .and_then(|collect| collect.ring.clone())
-                    .filter(|ring| &***ring == id)
+                    .filter(|ring| &**ring == id)
             });
             (ring.unwrap_or_else(|| id.into()), label, word)
         }
@@ -10810,7 +10877,7 @@ mod tests {
         // whole instead of interning a second copy,
         // the stops behind it standing as they did.
         let ring: std::rc::Rc<str> = "settings-deep-search".into();
-        let ((), landed_ring) = collect_focus_stops(Vec::new(), Some(&ring), || {
+        let ((), mut landed_ring) = collect_focus_stops(Vec::new(), Some(&ring), || {
             register_button_stop("settings-deep-back", || "Back", SettingsAction::Back);
             register_button_stop("settings-deep-search", || "Search", SettingsAction::Back);
         });
@@ -10826,6 +10893,23 @@ mod tests {
             .expect("the standing stop answers");
         assert!(std::rc::Rc::ptr_eq(&landed_id, &ring));
         assert!(standing_stop_id(&landed_ring, "settings-deep-nowhere").is_none());
+        // A stop replaced in the standing buffer
+        // leaves its old seat naming another stop:
+        // the seat validation refreshes the index
+        // over the stops standing now, the dropped
+        // literal answers none, and the literal
+        // standing there hits its allocation direct
+        // behind the refresh.
+        landed_ring[0] = SettingsFocusStop::new(
+            "settings-deep-other".into(),
+            "Other".into(),
+            SettingsAction::Back,
+            None,
+        );
+        assert!(standing_stop_id(&landed_ring, "settings-deep-back").is_none());
+        let other_id = standing_stop_id(&landed_ring, "settings-deep-other")
+            .expect("the refreshed index seats the standing stop");
+        assert!(std::rc::Rc::ptr_eq(&other_id, &landed_ring[0].id));
         // A hash hit answers its one seat direct,
         // with no collision chain behind it: each id
         // seats whole under its own spelling, an id
@@ -10916,7 +11000,7 @@ mod tests {
             register_button_stop("about-save", || "Save", SettingsAction::Back);
         };
         let ((), about_first) = collect_focus_stops(Vec::new(), None, paint_about);
-        let ((), about_replay) = collect_focus_stops(about_first, None, paint_about);
+        let ((), mut about_replay) = collect_focus_stops(about_first, None, paint_about);
         assert_eq!(about_replay.len(), 3);
         let ((), buffer_through_about) = collect_focus_stops(buffer_again, None, || {
             let _ = paint_long();
@@ -10931,6 +11015,82 @@ mod tests {
             spare_buffer,
             "the next settings collection grows no buffer"
         );
+        // The About dialog cleared while it stood
+        // closed and reopened behind the settings
+        // page takes its own spare back whole, the
+        // buffer alone keying the cache where its
+        // cleared length names no seated length,
+        // and the largest settings spare stands
+        // through the clear and the reopen alike:
+        // the next settings collection paints into
+        // that spare at its standing capacity and
+        // grows neither buffer nor index.
+        let spare_of = |buffer: *const SettingsFocusStop| {
+            FOCUS_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|entry| entry.buffer == buffer as usize)
+                    .map(|entry| {
+                        (
+                            entry.spare.as_ref().map_or(std::ptr::null(), Vec::as_ptr),
+                            entry.spare.as_ref().map_or(0, Vec::capacity),
+                            entry.index.seats.capacity(),
+                        )
+                    })
+                    .expect("the surface cache stands")
+            })
+        };
+        let (about_spare_ptr, _, _) = spare_of(about_replay.as_ptr());
+        let (settings_spare_ptr, settings_spare_buffer, settings_spare_index) =
+            spare_of(buffer_through_about.as_ptr());
+        about_replay.clear();
+        let ((), about_reopened) = collect_focus_stops(about_replay, None, paint_about);
+        assert_eq!(about_reopened.len(), 3);
+        assert!(
+            std::ptr::eq(about_spare_ptr, about_reopened.as_ptr()),
+            "the reopened About paints into its standing spare"
+        );
+        let ((), buffer_through_reopen) = collect_focus_stops(buffer_through_about, None, || {
+            let _ = paint_long();
+        });
+        assert_eq!(buffer_through_reopen.len(), 41);
+        assert!(
+            std::ptr::eq(settings_spare_ptr, buffer_through_reopen.as_ptr()),
+            "the largest settings buffer stands through the About clear and reopen"
+        );
+        assert_eq!(
+            buffer_through_reopen.capacity(),
+            settings_spare_buffer,
+            "the settings collection behind the reopen grows no buffer"
+        );
+        assert_eq!(
+            spare_of(buffer_through_reopen.as_ptr()).2,
+            settings_spare_index,
+            "the settings collection behind the reopen grows no index"
+        );
+        // A row that stops stamping its stop drops
+        // the standing wording whole on that
+        // transition, and the row stamping it again
+        // builds the wording once there.
+        let long_label = format!("{long_name}: Block");
+        let ((), unstamped) = collect_focus_stops(buffer_through_reopen, None, || {
+            register_button_stop("person-long", || long_label.as_str(), SettingsAction::Back);
+        });
+        assert_eq!(unstamped.len(), 1);
+        assert!(unstamped[0].word.is_none(), "a stop no row stamps carries no wording");
+        let (restamped_wording, restamped) = collect_focus_stops(unstamped, None, || {
+            register_joined_button_stop(
+                "person-long",
+                &[long_name.as_str(), ": ", "Block"],
+                SettingsAction::Back,
+            )
+        });
+        assert_eq!(&*restamped_wording, long_label.as_str());
+        assert!(std::ptr::eq(
+            restamped_wording.as_ptr(),
+            restamped[0].word.as_ref().expect("the stamped row").as_ptr()
+        ));
         let group = SettingsFocusStop::new(
             "group".into(),
             "Group".into(),

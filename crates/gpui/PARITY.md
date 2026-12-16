@@ -31073,12 +31073,15 @@ the batch 64 settings index share lane left.
 
 The spare buffer and the index stand per surface
 between collections, keyed by the standing buffer
-they answer for, the settings pair and the About
-pair apart, so an About collection takes, clears
-and shrinks neither the largest settings buffer
-nor its index and the next settings collection
-grows neither where the page stands at its
-standing size. One index seats each id direct
+alone, never the length beside it, the settings
+pair and the About pair apart, so an About
+collection takes, clears and shrinks neither the
+largest settings buffer nor its index, a surface
+cleared while it stood closed takes its own spare
+and index back whole on reopen instead of leaving
+a stale entry to evict the other pair, and the
+next settings collection grows neither where the
+page stands at its standing size. One index seats each id direct
 under its whole spelling, the standing seat
 answering a replay, a stop landing ahead of the
 standing stops, a page step naming them in another
@@ -31091,7 +31094,13 @@ the plain walk did, the stops behind a landing
 sharing their standing pair whole that frame. A
 literal landing reads the About index first and
 the settings index behind it, sharing the standing
-allocation by refcount, and otherwise the
+allocation by refcount, a seat read back
+validating the whole id at that seat and a length
+the cache did not seat or a seat naming another
+stop refreshing the index over the stops standing
+now in place, its capacity and spare whole, so
+the refreshed seat answers the literal hit direct
+behind the validation, and otherwise the
 literal's one interned allocation, whose first
 paint shares it through the collector as before.
 The shared wording stands only where a row stamps
@@ -31100,6 +31109,10 @@ the linked device row and the person row, built
 once where that stop interns or its words move
 and cloned by refcount on a replay, a stop no row
 stamps carrying none and converting nothing, a
+stop whose row stops stamping it dropping the
+standing wording whole on that transition and a
+stop a row starts stamping building it once
+there, a
 duplicate and a paint collecting nothing joining
 their own parts whole as the formatted wording
 did.
@@ -31108,11 +31121,15 @@ Tests lock a landing ahead of the standing stops
 and a page step in another order sharing each
 pair whole, the index seating each id direct and
 a dropped stop leaving it, a literal landing
-reading its standing allocation direct, an
-unstamped stop converting no wording beside a
-stamped row sharing its wording by refcount, and
-the largest settings buffer standing through an
-About collection at its standing capacity. No
+reading its standing allocation direct and
+hitting direct behind a seat validation refresh,
+an unstamped stop converting no wording beside a
+stamped row sharing its wording by refcount, the
+wording dropping and building across the stamp
+transition, and the largest settings buffer and
+index standing through an About collection and
+through the About clear and reopen at their
+standing capacities. No
 copy, layout or stop changes, and the i18n pins
 stand at 3214 and 8173 with no i18n file touched
 and the dotted key literals in the diff standing
@@ -31124,13 +31141,20 @@ recording its fresh seat, the index settling at
 each collection's end reading its entries once to
 drop the ids the paint no longer names; the
 buffer and index still build on a surface's first
-collection and grow where a page outgrows that
-surface's standing capacity, the per-surface cache
-standing four surfaces at most, the oldest leaving
-whole past it, and a surface whose standing stops
-were cleared or built outside the collector
-building its fresh buffer or its index once on
-that read; the shared wording still converts once
+collection, the index reserving the standing page
+ahead of the collection that records it so a
+standing page churns no rehash behind the reserve,
+and both grow where a page outgrows that surface's
+standing capacity, the per-surface cache standing
+four surfaces at most, the oldest leaving whole
+past it, a surface cleared while closed refreshing
+its seats over the stops standing now in place at
+its standing capacity on reopen, and a registry
+built outside the collector building its index
+once on that first read, a same-length replace in
+a standing buffer sharing nothing its seat
+validation does not name and interning fresh once
+where its seat stood stale; the shared wording still converts once
 where a stamped stop interns or its words move,
 and the strings the paint itself reads still
 build for the paint; a stop standing nowhere
@@ -31346,34 +31370,49 @@ the bounds the batch 64 staged tray tail direct
 lane left. A drifted tile control builds its
 stop direct, its id word shared from the
 standing tile ids and its label the locale
-word, and registers that stop whole; a drifted
-tail builds the caption, view-once and Send
-stops direct from the literal ids and the
-standing locale or Send words whole, so no
-control or row scans the standing stops and no
-formatted tile id stands on the drift leg. The
+word, and registers that stop whole; the
+direct tail validates slot by slot against the
+tray standing now, the caption and view-once
+labels against the locale words, the view-once
+toggle only while it stands offered, and Send
+only while no send stands and its word names
+the count standing now, a standing slot
+registering its stop whole, a missing slot
+building direct from the literal id and the
+standing locale or Send word whole, a slot the
+tray no longer names registering nothing, and
+an empty tray building no tail slot at all, so
+no control or row scans the standing stops and
+no formatted tile id stands on the drift leg. The
 collector carries the ids already standing in
 a set beside the painted stops, so a second
 registration under one id keeps the first with
 no walk over the painted stops however long
 the tray stands. The tile id map carries the
-order its ids first stood in and evicts the
-oldest id alone past its bound of 96 entries,
-so the ids still standing share whole instead
-of formatting again behind a whole clear. The
+order its ids stand in, a hit moving its id to
+the back most recent whole, and evicts the
+least recent id alone past its bound of 96
+entries, so the ids still standing share whole
+instead of formatting again behind a whole
+clear and the id the paint keeps naming is the
+last the map evicts. The
 plain Send word a first gain names shares the
 locale words' base word whole where no standing
 tail named it, a standing plain word still
 remembered whole, and the album Send words
 stand in a bounded row of eight counts per
-locale, so an album count standing again
-behind another album count shares whole and
-only the oldest album word leaves past the
-row. The caption values stand in a bounded row
-of four, answering on length before a byte
-read, so a caption standing again behind
-another caption or a tray shape move shares
-its allocation whole. The stop cache stands
+locale, a hit moving its count to the back
+most recent whole, so an album count standing
+again behind another album count shares whole
+and only the least recent album word leaves
+past the row. The caption values stand in a
+bounded row of four, answering on length before
+a byte read and a hit moving its caption to the
+back most recent whole, so a caption standing
+again behind another caption or a tray shape
+move shares its allocation whole and the
+caption the paint keeps naming is the last the
+row evicts. The stop cache stands
 in a bounded row of four shapes, so a tray
 shape standing again behind another shape or
 a locale move, an album behind a single or a
@@ -31384,33 +31423,49 @@ older shape stands and the resolve walk alone
 answering hit and miss while one shape stands.
 Tests lock the probe keeping the first stop
 under one id, a recent tile id sharing whole
-past the map bound with the map at its bound,
-the plain Send word sharing the locale base
-word and an album word sharing behind another
-album count, a shape standing again behind
-another shape replaying its buffer whole, and
-the caption value sharing again behind another
-caption. No copy, layout or stop changes, and
+past the map bound with the map at its bound
+and a hit tile id surviving the fill that
+evicts the id behind it, the plain Send word
+sharing the locale base word, an album word
+sharing behind another album count and a hit
+album count and caption surviving the fill
+that evicts the one behind each, the direct
+tail standing slot by slot against the
+view-once offer, the sending leg, the Send
+count and an empty tray, a shape standing
+again behind another shape replaying its
+buffer whole, and the caption value sharing
+again behind another caption. No copy, layout or stop changes, and
 the i18n pins stand at 3214 and 8173 with no
 i18n file touched and the dotted key literals
 in the diff standing at net zero. Bounds: a
-drifted tile label still builds its locale
-word once per drifted control, a stop set
-built from the same items cannot reach that
-leg; the collector still hashes each id it
-registers while a probe collects, and holds
-the id set beside the painted stops for that
-one render; a tile id still formats once where
-it first stands and again where it stands
-again behind its eviction past the bound; an
-album Send word still builds once on the gain
-that first names its count, and an album count
-standing again behind eight newer album counts
+drifted control still builds its stop whole on
+the drift leg, its id word shared, its label
+word, the HD chip's label included, building
+once per drifted control, and the collected
+stop cloning whole into a probe beside its id
+refcount, a stop set built from the same items
+cannot reach that leg; the
+collector still hashes each id it registers
+while a probe collects, its id set allocating
+on the first registration and growing with the
+stops that one render collects beside the
+painted stops, both leaving whole when the
+render returns; a tile id still formats once
+where it first stands and again where it stands
+again behind its eviction past the bound, a hit
+walking the standing order, 96 entries at most,
+to stand most recent; an album Send word still
+builds once on the gain that first names its
+count, a hit walking its row of eight to stand
+most recent, and an album count standing again
+behind eight counts named since it last stood
 in its locale rebuilds once; the caption row
 still reads the bytes of a standing caption of
-the same length per paint, and a caption
-standing again behind four newer captions
-rebuilds once; a tray shape still rebuilds
+the same length per paint, a hit walking its
+row of four to stand most recent, and a caption
+standing again behind four captions named since
+it last stood rebuilds once; a tray shape still rebuilds
 once where no standing shape names it, the
 matched prefix and standing words sharing into
 the rebuild, a shape standing again behind
