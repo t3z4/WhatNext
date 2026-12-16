@@ -514,27 +514,16 @@ struct StopIndex {
     version: u64,
     standing_slots: Vec<usize>,
     admitted_slots: Vec<usize>,
-    /// Whether two standing stops name one id and
-    /// share its seat, read where a refresh seats
-    /// the standing stops whole and where a
-    /// reseat lands a duplicate, and cleared
-    /// where a settle seats the deduplicated
-    /// fresh stops as the standing ones, and kept
-    /// exact by the share counts where a replace
-    /// behind standing duplicates removes or
-    /// lands a share: a standing seat names its
-    /// stop alone only while no duplicate stands,
-    /// and a shared seat names its first share
-    /// while the rest stand beside it in the
-    /// standing slot list.
-    standing_duplicates: bool,
     /// How many standing seats duplicates share,
     /// read beside each seat's share count where
     /// a replace behind standing duplicates
-    /// removes or lands a share, so the flag
-    /// above stands exact behind that replace
-    /// with no count over the standing seats
-    /// whole.
+    /// removes or lands a share, standing exact
+    /// behind that replace with no count over
+    /// the standing seats whole: a standing seat
+    /// names its stop alone only while no
+    /// duplicate stands, and a shared seat names
+    /// its first share while the rest stand
+    /// beside it in the standing slot list.
     duplicate_seats: usize,
 }
 
@@ -821,7 +810,6 @@ impl StopIndex {
         // the guard that admitted them, so no two
         // standing stops share a seat behind the
         // settle.
-        self.standing_duplicates = false;
         self.duplicate_seats = 0;
     }
 
@@ -879,7 +867,6 @@ impl StopIndex {
         self.version = self.version.wrapping_add(1);
         self.standing_slots.clear();
         self.admitted_slots.clear();
-        self.standing_duplicates = false;
         self.duplicate_seats = 0;
         self.ensure_capacity(standing.len() + fresh.len());
         for (index, stop) in standing.iter().enumerate() {
@@ -892,7 +879,6 @@ impl StopIndex {
                 // share count and the duplicate seat
                 // count standing beside it for a
                 // replace behind the duplicates.
-                self.standing_duplicates = true;
                 if let Some(slot) = &mut self.slots[at] {
                     slot.shares += 1;
                     if slot.shares == 2 {
@@ -946,7 +932,7 @@ impl StopIndex {
     /// duplicates where it did not, the next of
     /// them naming the seat where the replaced
     /// index named it first, and the duplicate
-    /// seat count and flag standing exact behind
+    /// seat count standing exact behind
     /// the removal with no refresh whole.
     fn remove_standing_share(
         &mut self,
@@ -974,7 +960,6 @@ impl StopIndex {
                 old.shares = 1;
             }
         }
-        self.standing_duplicates = self.duplicate_seats > 0;
     }
 
     /// Reseat the one standing index a replace
@@ -1089,7 +1074,6 @@ impl StopIndex {
                             }
                         }
                         self.standing_slots[index] = at;
-                        self.standing_duplicates = self.duplicate_seats > 0;
                     }
                     true
                 }
@@ -12666,7 +12650,7 @@ mod tests {
                             entry.version,
                             entry.index.occupied,
                             entry.index.duplicate_seats,
-                            entry.index.standing_duplicates,
+                            entry.index.duplicate_seats > 0,
                         )
                     })
                     .expect("the duplicate cache stands")
