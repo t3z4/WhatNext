@@ -397,6 +397,15 @@ pub struct ChatListState {
     /// so a hand scroll of the strip is not fought by
     /// the ring it already shows.
     chip_revealed: RefCell<Option<ChipRevealLatch>>,
+    /// The focused row landing last revealed in the row
+    /// list, its chat and standing index: Tab lands on
+    /// the one list stop, not on a row stop, so the
+    /// landing queues the reveal the arrow walk queues
+    /// for itself, and a reorder that moves the focused
+    /// row to another index queues it again, never while
+    /// both stand unchanged, so a hand scroll of the
+    /// list is not fought by the ring it already shows.
+    row_revealed: RefCell<Option<(ChatId, usize)>>,
 }
 
 /// The chip landing one reveal queued against: the chip
@@ -431,6 +440,46 @@ impl ChatListState {
     /// row already fully visible does not move the list.
     pub fn reveal(&self, index: usize) {
         self.scroll.reveal(index);
+    }
+
+    /// Reveal the keyboard-focused row inside the
+    /// virtual list, the chip strip's rule carried to
+    /// the rows: the list stands one Tab stop for every
+    /// row, so landing on it queues the least scroll
+    /// that shows the focused row and its ring, however
+    /// far a hand scroll, a filter or a reorder left it
+    /// outside the viewport, and Enter never opens a
+    /// row the ring does not show. `row_ids` are the
+    /// painted rows in list order. A reorder moving the
+    /// focused row to another index under a standing
+    /// landing queues the reveal again; an unchanged
+    /// landing queues nothing, so a hand scroll stands.
+    /// Focus outside the list, no focused row, or a
+    /// focused row the standing rows no longer carry
+    /// clears the landing, so tabbing back reveals
+    /// again. Returns the row index queued, or `None`
+    /// while nothing queues. Call after the scroll
+    /// state syncs to the standing row count, so the
+    /// reveal answers for the rows about to paint.
+    pub fn reveal_focused_row(
+        &self,
+        focused_stop: Option<&str>,
+        row_ids: &[ChatId],
+    ) -> Option<usize> {
+        let index = (focused_stop == Some(FOCUS_LIST))
+            .then_some(self.focused)
+            .flatten()
+            .and_then(|id| row_ids.iter().position(|held| *held == id).map(|index| (id, index)));
+        let Some((id, index)) = index else {
+            *self.row_revealed.borrow_mut() = None;
+            return None;
+        };
+        if *self.row_revealed.borrow() == Some((id, index)) {
+            return None;
+        }
+        *self.row_revealed.borrow_mut() = Some((id, index));
+        self.reveal(index);
+        Some(index)
     }
 
     /// Reveal the keyboard-focused filter chip inside
@@ -676,6 +725,14 @@ pub fn render_localized<T: 'static>(
                 ))
             });
     }
+    if rows.is_empty() {
+        // No row paints to reveal, and the standing
+        // landing leaves with the rows: when they return
+        // under the same focus, the focused row reveals
+        // again instead of resting wherever the empty
+        // frame left the scroll.
+        state.reveal_focused_row(focused_stop, &[]);
+    }
     if rows.is_empty() && loading_stands(loading, model) {
         // Loading, not empty: the spinner stands where
         // the empty state would, and no empty link is
@@ -690,6 +747,7 @@ pub fn render_localized<T: 'static>(
             state,
             locale,
             Rc::from(model.search_query()),
+            focused_stop,
             cx,
             on_action,
         ))
@@ -1768,6 +1826,7 @@ fn row_list<T: 'static>(
     state: &ChatListState,
     locale: Locale,
     query: Rc<str>,
+    focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -1782,6 +1841,14 @@ fn row_list<T: 'static>(
     let revision: Vec<(u32, bool)> =
         rows.iter().map(|row| (row.id.0, row.parent.is_some())).collect();
     state.scroll.sync_keyed(count, "chat-list-rows", revision);
+    // Tab lands on the one list stop, not on a row
+    // stop, so the landing reveals the focused row
+    // here, against the count just synced: a row a hand
+    // scroll or a reorder left outside the viewport
+    // scrolls into view under its ring, the arrow
+    // walk's reveal for the Tab door.
+    let row_ids: Vec<ChatId> = rows.iter().map(|row| row.id).collect();
+    state.reveal_focused_row(focused_stop, &row_ids);
     // The captured bottoms describe the last painted frame
     // alone: a row scrolled away since must not anchor a
     // menu at its stale position, so each render starts the
@@ -3410,6 +3477,48 @@ mod tests {
         // here; the list walk owns its Enter.
         assert_eq!(control_action(FOCUS_LIST), None);
         assert_eq!(control_action("nav-chats"), None);
+    }
+
+    #[test]
+    fn focused_row_reveals_once_per_landing() {
+        // Tab lands on the one list stop, not on a row
+        // stop: the landing queues the focused row's
+        // reveal however far a hand scroll left it
+        // outside the viewport, staying on the list over
+        // unchanged rows never queues it again, so the
+        // hand scroll stands, and leaving the list resets
+        // the landing, so tabbing back reveals it again.
+        let mut state = ChatListState::new();
+        let rows = [ChatId(1), ChatId(2), ChatId(3), ChatId(4)];
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &rows), None, "no focused row");
+        state.focused = Some(ChatId(3));
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &rows), Some(2));
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &rows), None, "same landing");
+        // A reorder moving the focused row under the
+        // standing landing queues the reveal again, at
+        // its new index.
+        let reordered = [ChatId(3), ChatId(1), ChatId(2), ChatId(4)];
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &reordered), Some(0));
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &reordered), None);
+        // The arrow walk moving the focused row queues
+        // its own landing the same way.
+        state.focused = Some(ChatId(4));
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &reordered), Some(3));
+        // Leaving the list resets the landing, so
+        // tabbing back to the same row reveals it again.
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_SEARCH), &reordered), None);
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &reordered), Some(3));
+        // A focused row the standing rows no longer
+        // carry reveals nothing and clears the landing,
+        // so its return under the same focus reveals
+        // again; the empty frame clears it the same way.
+        let filtered = [ChatId(3), ChatId(1)];
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &filtered), None);
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &reordered), Some(3));
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &[]), None);
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &reordered), Some(3));
+        assert_eq!(state.reveal_focused_row(None, &reordered), None);
+        assert_eq!(state.reveal_focused_row(Some(FOCUS_LIST), &reordered), Some(3));
     }
 
     #[test]

@@ -27973,3 +27973,26 @@ the status author context menu still opens by
 right-click only, its rows registering once open.
 Still UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 43 focus scroll lane
+
+Tab landing on the chat list stop reveals the focused
+row inside the virtual row list, the filter chip
+strip's render-time latch carried to the rows: the
+landing queues the least scroll that shows the row and
+its ring however far a hand scroll, a filter or a
+reorder left it outside the viewport, a reorder moving
+the focused row to another index queues it again, and
+an unchanged landing queues nothing, so a hand scroll
+is never fought. Leaving the list, an empty frame, or
+the focused row leaving the standing rows clears the
+landing, so tabbing back reveals again. The audit
+found the conversation side already covered: Tab
+landing on a Select messages pick reveals its stream
+row in the shell focus walk, the only in-stream focus
+stops the registry carries, and the chat list arrow,
+Home and End walk already revealed its landing. Bound:
+virtualized rows on the secondary panels still register
+no per-row focus stops, so no Tab landing stands there
+to reveal. Still UNVERIFIED: no build, test, clippy,
+check or capture ran.
