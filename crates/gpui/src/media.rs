@@ -2863,72 +2863,86 @@ pub fn staged_focus_stops(
     )
 }
 
+/// How many leading tiles the tray direct key
+/// names whole, the first tile and the three
+/// later tiles behind it: a move on any of
+/// them settles a standing shape apart before
+/// any shapes walk stands, and a move past
+/// them still answers in that walk.
+const STAGED_DIRECT_TILES: usize = 4;
+
 /// One standing tray shape whole: its interned
 /// stops beside the direct key the caller names
-/// before any key walk, the locale its labels
-/// read, the tile count its stops name, whether
-/// a send stood over it, and the first tile leg
-/// the one peeked key names, its staging id,
-/// whether its kind is a photo and whether the
-/// view-once toggle stands offered for it, so a
-/// shape a moved count, sending, first tile,
-/// first photo or view-once leg already settles
-/// answers apart with no walk over the keys and
-/// no stop reading. The first kind stands by
-/// those two legs alone, never whole, so a kind
-/// move no stop reads, a document standing where
-/// a video stood behind the first tile or an
-/// audio file where a GIF stood alone, still
-/// replays the standing buffer whole. The stops
+/// before any shapes walk, the locale its
+/// labels read, the tile count its stops name,
+/// whether a send stood over it, the leading
+/// tile legs the peeked keys name, each tile
+/// staging id and whether its kind is a photo
+/// for the first four tiles, and whether the
+/// view-once toggle stands offered for the
+/// first of them, so a shape a moved count,
+/// sending, leading tile, leading photo or
+/// view-once leg already settles answers apart
+/// with no shapes walk over the keys and no
+/// stop reading. No kind stands whole in the
+/// key, so a kind move no stop reads, a
+/// document standing where a video stood, an
+/// audio file where a GIF stood, on the first
+/// tile or a later one alike, still replays
+/// the standing buffer whole. The stops
 /// themselves carry every other leg the hit
-/// walk reads.
+/// walk reads, the tiles past the fourth
+/// among them.
 #[derive(Clone)]
 struct StagedShape {
     locale: Locale,
     stops: std::rc::Rc<[StagedFocusStop]>,
     tiles: usize,
     sending: bool,
-    first_id: Option<u64>,
-    first_photo: bool,
+    tile_ids: [Option<u64>; STAGED_DIRECT_TILES],
+    tile_photo: [bool; STAGED_DIRECT_TILES],
     view_once: bool,
 }
 
 /// One standing shape whole off its stops and
-/// the first key its walk named, the direct key
-/// legs settling beside the stops in the one
-/// place every build and resolve stands them.
+/// the leading keys its walk named, the direct
+/// key legs settling beside the stops in the
+/// one place every build and resolve stands
+/// them.
 fn staged_shape(
     locale: Locale,
     stops: std::rc::Rc<[StagedFocusStop]>,
     tiles: usize,
     sending: bool,
-    first: Option<(u64, StagedKind)>,
+    head: [Option<(u64, StagedKind)>; STAGED_DIRECT_TILES],
 ) -> StagedShape {
     StagedShape {
         locale,
         stops,
         tiles,
         sending,
-        first_id: first.map(|(id, _)| id),
-        first_photo: matches!(first, Some((_, StagedKind::Photo))),
-        view_once: view_once_offered_for(tiles, first.map(|(_, kind)| kind)),
+        tile_ids: head.map(|key| key.map(|(id, _)| id)),
+        tile_photo: head.map(|key| matches!(key, Some((_, StagedKind::Photo)))),
+        view_once: view_once_offered_for(tiles, head[0].map(|(_, kind)| kind)),
     }
 }
 
 /// The keys walk a resolve or build stands on:
-/// the peeked first key chained ahead of the
-/// walk it was peeked from where no shapes walk
-/// consumed that walk, so the peek reads no key
-/// twice, or a fresh walk where the shapes walk
-/// stood and missed beside it. The peeked answer
-/// stands as its own state ahead of the fused
-/// rest, so a walk that answered empty at the
-/// peek stays empty behind it however the walk
-/// behind it would answer a later read. No list
-/// collects and no box stands beside either leg.
+/// the peeked leading keys chained ahead of
+/// the walk they were peeked from where no
+/// shapes walk consumed that walk, so the peek
+/// reads no key twice, or a fresh walk where
+/// the shapes walk stood and missed beside it.
+/// The peeked answers stand as their own state
+/// ahead of the fused rest, and an empty answer
+/// among them latches the walk empty behind it
+/// however the walk behind it would answer a
+/// later read. No list collects and no box
+/// stands beside either leg.
 enum StagedKeysWalk<I> {
     Peeked {
-        first: Option<Option<(u64, StagedKind)>>,
+        head: [Option<(u64, StagedKind)>; STAGED_DIRECT_TILES],
+        at: usize,
         rest: std::iter::Fuse<I>,
     },
     Fresh(I),
@@ -2942,10 +2956,19 @@ where
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
-            Self::Peeked { first, rest } => match first.take() {
-                Some(first) => first,
-                None => rest.next(),
-            },
+            Self::Peeked { head, at, rest } => {
+                if *at < head.len() {
+                    match head[*at].take() {
+                        Some(key) => {
+                            *at += 1;
+                            Some(key)
+                        }
+                        None => None,
+                    }
+                } else {
+                    rest.next()
+                }
+            }
             Self::Fresh(walk) => walk.next(),
         }
     }
@@ -2965,9 +2988,10 @@ where
 /// and first kind give, and Send while no send
 /// stands, so the cache holds the direct key the
 /// caller already names, the locale, the tile
-/// count, the sending leg and the first tile,
-/// first photo and view-once legs the one
-/// peeked key names, beside the stops alone
+/// count, the sending leg, the leading tile
+/// and photo legs the peeked keys name for the
+/// first four tiles and the view-once leg the
+/// first of them names, beside the stops alone
 /// and no key list collects. A kind move
 /// no stop reads, a document standing where a video
 /// stood behind the first tile or an audio file
@@ -2987,20 +3011,21 @@ where
 /// album behind a single, a settled Send behind
 /// a sending tray, replays its buffer whole
 /// instead of rebuilding it. The direct key
-/// answers first, off the one peeked first key
+/// answers first, off the peeked leading keys
 /// alone: a shape whose locale, tile count,
-/// sending leg, first tile id, first photo leg
-/// or view-once leg moves from the tray standing
-/// now cannot name it whole, so it leaves the
-/// shapes walk before that walk stands, and
-/// where no shape's direct key stands, or the
-/// one standing shape is the recent shape the
-/// resolve walk answers whole, no shapes walk
-/// stands at all and a count, sending, first
-/// tile or view-once move pays the resolve walk
-/// alone instead of both walks over the keys,
-/// the peeked key chaining into that walk so
-/// it reads no key twice. The shapes the direct
+/// sending leg, leading tile id, leading photo
+/// leg or view-once leg moves from the tray
+/// standing now cannot name it whole, so it
+/// leaves the shapes walk before that walk
+/// stands, and where no shape's direct key
+/// stands, or the one standing shape is the
+/// recent shape the resolve walk answers
+/// whole, no shapes walk stands at all and a
+/// count, sending, leading tile or view-once
+/// move pays the resolve walk alone instead of
+/// both walks over the keys, the peeked keys
+/// chaining into that walk so it reads no key
+/// twice. The shapes the direct
 /// key leaves standing answer in the one walk
 /// over the keys with no walk again for each
 /// standing shape, a miss there paying that
@@ -3031,25 +3056,36 @@ where
     let recent_at = (0..retained.len()).rev().find(|&seat| {
         matches!(&retained[seat], Some(shape) if shape.locale == locale)
     });
-    // The one peeked first key, chained back
-    // into whichever walk stands behind it below
-    // so no key reads twice: its id, photo leg
-    // and view-once leg stand beside the locale,
-    // tile count and sending leg in the direct
-    // key each standing shape answers by.
+    // The peeked leading keys, chained back
+    // into whichever walk stands behind them
+    // below so no key reads twice: their ids
+    // and photo legs, and the view-once leg the
+    // first of them names, stand beside the
+    // locale, tile count and sending leg in the
+    // direct key each standing shape answers
+    // by. An empty answer ends the peek where
+    // it stands, the fused walk behind it
+    // latching empty the same way.
     let mut peeked = keys().fuse();
-    let first = peeked.next();
-    let first_photo = matches!(first, Some((_, StagedKind::Photo)));
-    let view_once = view_once_offered_for(count, first.map(|(_, kind)| kind));
+    let mut head = [None; STAGED_DIRECT_TILES];
+    for slot in &mut head {
+        *slot = peeked.next();
+        if slot.is_none() {
+            break;
+        }
+    }
+    let tile_ids = head.map(|key| key.map(|(id, _)| id));
+    let tile_photo = head.map(|key| matches!(key, Some((_, StagedKind::Photo))));
+    let view_once = view_once_offered_for(count, head[0].map(|(_, kind)| kind));
     let mut peeked = Some(peeked);
     // The shapes whose direct key stands for the
     // tray naming now: a shape the locale, the
-    // tile count, the sending leg, the first
-    // tile id, the first photo leg or the
+    // tile count, the sending leg, a leading
+    // tile id, a leading photo leg or the
     // view-once leg already settles cannot name
-    // the tray whole, whatever its later tiles
-    // read, so it stands in no walk. The first
-    // kind itself stands in no leg whole, so a
+    // the tray whole, whatever its tiles past
+    // the fourth read, so it stands in no walk.
+    // No kind itself stands in a leg whole, so a
     // kind move no stop reads leaves the shape
     // standing candidate whole.
     let mut candidates = [false; 4];
@@ -3060,8 +3096,8 @@ where
                 if shape.locale == locale
                     && shape.tiles == count
                     && shape.sending == sending
-                    && shape.first_id == first.map(|(id, _)| id)
-                    && shape.first_photo == first_photo
+                    && shape.tile_ids == tile_ids
+                    && shape.tile_photo == tile_photo
                     && shape.view_once == view_once
         );
     }
@@ -3069,13 +3105,14 @@ where
     // The standing shapes answer whole before any
     // build only where a shape past the recent
     // one could name the tray: where no direct
-    // key stands, a count, sending, first tile
-    // or view-once move among them, and where
-    // the one candidate is the recent shape the
-    // resolve walk answers hit and miss whole,
-    // no shapes walk stands and the keys walk
-    // the resolve leg alone, the peeked first
-    // key chaining into that walk. Past
+    // key stands, a count, sending, leading
+    // tile or view-once move among them, and
+    // where the one candidate is the recent
+    // shape the resolve walk answers hit and
+    // miss whole, no shapes walk stands and the
+    // keys walk the resolve leg alone, the
+    // peeked leading keys chaining into that
+    // walk. Past
     // that the candidate shapes answer in the one
     // walk over the keys, each beside the others
     // instead of the keys walking again for each
@@ -3092,7 +3129,8 @@ where
             &retained,
             candidates,
             StagedKeysWalk::Peeked {
-                first: Some(first),
+                head,
+                at: 0,
                 rest: peeked.take().expect("the peeked walk stands"),
             },
             count,
@@ -3110,13 +3148,11 @@ where
     // consumed the peeked walk whole and the
     // resolve leg walks the keys fresh beside
     // it; where no shapes walk stood, the peeked
-    // first key chains into the resolve or build
-    // walk and the keys walk that leg alone.
+    // leading keys chain into the resolve or
+    // build walk and the keys walk that leg
+    // alone.
     let walk = match peeked {
-        Some(rest) => StagedKeysWalk::Peeked {
-            first: Some(first),
-            rest,
-        },
+        Some(rest) => StagedKeysWalk::Peeked { head, at: 0, rest },
         None => StagedKeysWalk::Fresh(keys()),
     };
     let shape = match recent_at {
@@ -3397,12 +3433,12 @@ fn resolve_staged_stops(
 ) -> StagedShape {
     let mut pos = 0usize;
     let mut seen = 0usize;
-    let mut first = None;
+    let mut head = [None; STAGED_DIRECT_TILES];
     let mut built: Option<Vec<StagedFocusStop>> = None;
     let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
     for (id, kind) in keys {
-        if seen == 0 {
-            first = Some((id, kind));
+        if seen < head.len() {
+            head[seen] = Some((id, kind));
         }
         seen += 1;
         if built.is_none() {
@@ -3430,16 +3466,16 @@ fn resolve_staged_stops(
         let words = words.get_or_insert_with(|| staged_locale_words(locale));
         push_staged_tile(stops, id, kind, &**words);
     }
-    let first_kind = first.map(|(_, kind)| kind);
+    let first_kind = head[0].map(|(_, kind)| kind);
     if seen == 0 {
-        return staged_shape(locale, Vec::new().into(), 0, sending, first);
+        return staged_shape(locale, Vec::new().into(), 0, sending, head);
     }
     let mut stops = match built {
         Some(stops) => stops,
         None if seen == count
             && staged_tail_matches(&standing[pos..], seen, first_kind, sending) =>
         {
-            return staged_shape(locale, standing.clone(), seen, sending, first);
+            return staged_shape(locale, standing.clone(), seen, sending, head);
         }
         None => standing[..pos].to_vec(),
     };
@@ -3460,7 +3496,7 @@ fn resolve_staged_stops(
         Some(&tail),
         &**words,
     );
-    staged_shape(locale, stops.into(), seen, sending, first)
+    staged_shape(locale, stops.into(), seen, sending, head)
 }
 
 /// Whether the standing tail is the tail the walk
@@ -3494,16 +3530,17 @@ thread_local! {
     /// The standing staged trays' shapes in a
     /// bounded row of four fixed seats, oldest to
     /// recent: the direct key each shape stands
-    /// by, the locale, tile count, sending leg
-    /// and first tile, first photo and view-once
-    /// legs, beside its interned stops, so a frame
+    /// by, the locale, tile count, sending leg,
+    /// the leading tile and photo legs for the
+    /// first four tiles and the view-once leg,
+    /// beside its interned stops, so a frame
     /// that repaints the standing tray, and a tray
     /// shape standing again behind another shape
     /// or a locale move, replays its buffer
     /// instead of deriving every tile id and label
     /// again, and a shape a moved count, sending,
-    /// first tile or view-once leg settles
-    /// answers apart before any key walk. The
+    /// leading tile or view-once leg settles
+    /// answers apart before any shapes walk. The
     /// stops themselves carry every other leg
     /// the hit walk reads, so no
     /// key list stands beside them and no list
@@ -3533,11 +3570,11 @@ fn build_staged_focus_stops(
 ) -> StagedShape {
     let mut stops = Vec::new();
     let mut seen = 0usize;
-    let mut first = None;
+    let mut head = [None; STAGED_DIRECT_TILES];
     let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
     for (id, kind) in keys {
-        if seen == 0 {
-            first = Some((id, kind));
+        if seen < head.len() {
+            head[seen] = Some((id, kind));
         }
         seen += 1;
         let words = words.get_or_insert_with(|| staged_locale_words(locale));
@@ -3548,14 +3585,14 @@ fn build_staged_focus_stops(
         push_staged_tail(
             &mut stops,
             seen,
-            first.map(|(_, kind)| kind),
+            head[0].map(|(_, kind)| kind),
             locale,
             sending,
             None,
             &**words,
         );
     }
-    staged_shape(locale, stops.into(), seen, sending, first)
+    staged_shape(locale, stops.into(), seen, sending, head)
 }
 
 /// Push one tile's stops in painted order, the edit
@@ -14116,7 +14153,8 @@ mod tests {
     /// kind move no stop reads still replays the
     /// standing buffer whole in the shapes walk,
     /// and a later tile move under a standing
-    /// first tile still pays both walks.
+    /// first tile settles on its own direct leg
+    /// the same way.
     #[test]
     fn staged_direct_key_first_tile_and_view_once_legs_settle_the_miss() {
         let walks = std::cell::Cell::new(0usize);
@@ -14177,14 +14215,14 @@ mod tests {
             "a kind move no stop reads replays the standing buffer"
         );
         // A later tile move under the standing
-        // first tile settles on no direct leg: the
-        // shapes walk misses beside the resolve
-        // walk, both walks standing whole.
+        // first tile settles on its own direct
+        // leg: no shapes walk stands beside the
+        // resolve walk.
         let (moved, walked) = call(&[
             (9_730_201, StagedKind::Photo),
             (9_730_299, StagedKind::Photo),
         ]);
-        assert_eq!(walked, 2, "a later tile move still pays both walks");
+        assert_eq!(walked, 1, "a later tile move walks the resolve leg alone");
         assert_eq!(&*moved[3].id, "staged-edit-9730299");
         // An album first kind move no stop reads
         // replays whole the same way: a document
@@ -14204,6 +14242,135 @@ mod tests {
             std::rc::Rc::ptr_eq(&video_first, &replay),
             "an album first kind move no stop reads replays whole"
         );
+    }
+
+    /// The direct key names the later tile legs
+    /// behind the first, each leading tile id and
+    /// photo leg for the first four tiles: a
+    /// second, third or fourth tile move settles
+    /// the standing shape apart behind another
+    /// shape and walks the resolve leg alone, a
+    /// kind move no stop reads on a later tile
+    /// still replays the standing buffer whole
+    /// in the one shapes walk, and a fifth tile
+    /// move past the direct legs still pays both
+    /// walks where the candidate stands past the
+    /// recent shape.
+    #[test]
+    fn staged_direct_key_later_tile_legs_settle_the_miss() {
+        let walks = std::cell::Cell::new(0usize);
+        let call = |standing: &[(u64, StagedKind)]| {
+            walks.set(0);
+            let stops = staged_focus_stops_by(
+                || {
+                    walks.set(walks.get() + 1);
+                    standing.iter().copied()
+                },
+                standing.len(),
+                Locale::En,
+                false,
+            );
+            (stops, walks.get())
+        };
+        // A four photo album stands behind a
+        // single, then its second tile moves: the
+        // second tile leg alone settles the album
+        // apart, so the miss walks the resolve leg
+        // alone.
+        let album = [
+            (9_740_101, StagedKind::Photo),
+            (9_740_102, StagedKind::Photo),
+            (9_740_103, StagedKind::Photo),
+            (9_740_104, StagedKind::Photo),
+        ];
+        let (album_stops, _) = call(&album);
+        let (_, _) = call(&[(9_740_201, StagedKind::Audio)]);
+        let (moved, walked) = call(&[
+            (9_740_101, StagedKind::Photo),
+            (9_740_199, StagedKind::Photo),
+            (9_740_103, StagedKind::Photo),
+            (9_740_104, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "a second tile move walks the resolve leg alone");
+        assert_eq!(&*moved[3].id, "staged-edit-9740199");
+        // The album standing again behind the
+        // moved shape replays its buffer whole in
+        // the one shapes walk.
+        let (replay, walked) = call(&album);
+        assert_eq!(walked, 1, "the album hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&album_stops, &replay));
+        // The third tile standing as a video on
+        // the same id: its photo leg settles the
+        // album apart the same way, and the tile
+        // names its remove stop alone.
+        let (moved, walked) = call(&[
+            (9_740_101, StagedKind::Photo),
+            (9_740_102, StagedKind::Photo),
+            (9_740_103, StagedKind::Video),
+            (9_740_104, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "a third photo move walks the resolve leg alone");
+        assert_eq!(moved.len(), 12, "the video tile names one stop");
+        assert_eq!(&*moved[6].id, "staged-remove-9740103");
+        // A kind move no stop reads on a later
+        // tile replays whole: an audio tile behind
+        // a photo standing again as a GIF behind
+        // another shape replays its buffer in the
+        // one shapes walk.
+        let (pair, _) = call(&[
+            (9_740_301, StagedKind::Photo),
+            (9_740_302, StagedKind::Audio),
+        ]);
+        let (_, _) = call(&[(9_740_401, StagedKind::Audio)]);
+        let (replay, walked) = call(&[
+            (9_740_301, StagedKind::Photo),
+            (9_740_302, StagedKind::Gif),
+        ]);
+        assert_eq!(walked, 1, "the later kind move hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&pair, &replay),
+            "a later kind move no stop reads replays the standing buffer"
+        );
+        // A five photo album behind a single: its
+        // fourth tile move settles on the last
+        // direct leg and walks the resolve leg
+        // alone, the album standing again replays
+        // whole, and its fifth tile move past the
+        // direct legs still pays the shapes walk
+        // beside the resolve walk.
+        let five = [
+            (9_740_501, StagedKind::Photo),
+            (9_740_502, StagedKind::Photo),
+            (9_740_503, StagedKind::Photo),
+            (9_740_504, StagedKind::Photo),
+            (9_740_505, StagedKind::Photo),
+        ];
+        let (five_stops, _) = call(&five);
+        let (single, _) = call(&[(9_740_601, StagedKind::Audio)]);
+        let (moved, walked) = call(&[
+            (9_740_501, StagedKind::Photo),
+            (9_740_502, StagedKind::Photo),
+            (9_740_503, StagedKind::Photo),
+            (9_740_599, StagedKind::Photo),
+            (9_740_505, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "a fourth tile move walks the resolve leg alone");
+        assert_eq!(&*moved[9].id, "staged-edit-9740599");
+        let (replay, walked) = call(&five);
+        assert_eq!(walked, 1, "the five album hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&five_stops, &replay));
+        let (replay, walked) = call(&[(9_740_601, StagedKind::Audio)]);
+        assert_eq!(walked, 1, "the single hit walks the keys once");
+        assert!(std::rc::Rc::Rc::ptr_eq(&single, &replay));
+        let (moved, walked) = call(&[
+            (9_740_501, StagedKind::Photo),
+            (9_740_502, StagedKind::Photo),
+            (9_740_503, StagedKind::Photo),
+            (9_740_504, StagedKind::Photo),
+            (9_740_598, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 2, "a fifth tile move still pays both walks");
+        assert_eq!(&*moved[12].id, "staged-edit-9740598");
     }
 
     /// A keys walk that answers empty at the
