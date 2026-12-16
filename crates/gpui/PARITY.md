@@ -30059,3 +30059,35 @@ homes outside the emptied path still allocate once
 on the click or exit that names them, never per
 repaint. Still UNVERIFIED: no build, test, clippy,
 check or capture ran.
+
+## Batch 59 staged tray paint clone lane
+
+The tray paint no longer clones the staged items
+into the props list the render reads, and each tile
+no longer clones its name and size label as fresh
+strings into the paint, closing that bound the
+batch 58 staged tray buffer share lane left. The
+props list borrows the standing staged items by
+reference, the shell and the screenshot fixtures
+collecting references instead of item copies, name,
+thumbnail and size label included, and the render
+reads its stops and its view-once answer from the
+staging keys and the first kind in place. A staged
+item carries its name and size label shared, so a
+tile paints both words by cloning the refcount
+instead of copying either string per repaint; the
+send path still names a file with one owned copy
+where it always paid one. One new test locks the
+borrowed props identity and the shared tile words.
+No copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched.
+Bounds: the props reference list buffer is fresh
+per paint, one pointer per tile where a whole item
+copy stood; the one-entry stop cache still rebuilds
+once when the tray shape moves or another shape
+evicts it, a miss collecting its key list and
+building the one buffer; the caption and send words
+still build for the paint that reads them, and the
+element id still materialises from the borrowed
+stop id inside gpui per paint. Still UNVERIFIED:
+no build, test, clippy, check or capture ran.

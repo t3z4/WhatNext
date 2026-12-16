@@ -802,7 +802,7 @@ fn settle_staged_send(
         let (data, mime) = match result {
             Ok((data, mime)) => (data, mime.unwrap_or_else(|| entry.mime.clone())),
             Err(reason) => {
-                outcome.failed.push((entry.item.name.clone(), reason));
+                outcome.failed.push((entry.item.name.to_string(), reason));
                 outcome.remaining.push(entry);
                 continue;
             }
@@ -816,7 +816,7 @@ fn settle_staged_send(
             } else {
                 String::new()
             },
-            file_name: Some(entry.item.name.clone()),
+            file_name: Some(entry.item.name.to_string()),
             seconds: 0,
             view_once,
             waveform: None,
@@ -834,7 +834,7 @@ fn settle_staged_send(
                 photo_editor::discard_pasted_temp(&entry.path, data_dir);
             }
             Err(reason) => {
-                outcome.failed.push((entry.item.name.clone(), reason));
+                outcome.failed.push((entry.item.name.to_string(), reason));
                 outcome.remaining.push(entry);
             }
         }
@@ -857,7 +857,7 @@ fn repoint_staged_entry(
     entry.mime = "image/jpeg".to_owned();
     entry.item.thumb =
         crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media);
-    entry.item.size_label = format_bytes(size);
+    entry.item.size_label = format_bytes(size).into();
     photo_editor::discard_pasted_temp(&old_path, data_dir);
 }
 
@@ -21735,10 +21735,12 @@ impl Shell {
             self.staged.push(StagedEntry {
                 item: media::StagedItem {
                     id,
-                    name,
+                    name: name.into(),
                     kind,
                     thumb,
-                    size_label: file.size_bytes.map_or_else(String::new, format_bytes),
+                    size_label: file
+                        .size_bytes
+                        .map_or_else(|| "".into(), |bytes| format_bytes(bytes).into()),
                     view_once: false,
                     hd: false,
                 },
@@ -30840,8 +30842,8 @@ impl Shell {
                 column
             };
             if !self.staged.is_empty() {
-                let items: Vec<media::StagedItem> =
-                    self.staged.iter().map(|entry| entry.item.clone()).collect();
+                let items: Vec<&media::StagedItem> =
+                    self.staged.iter().map(|entry| &entry.item).collect();
                 let props = media::StagedProps {
                     theme,
                     locale: self.locale,
@@ -38982,10 +38984,10 @@ mod tests {
         StagedEntry {
             item: media::StagedItem {
                 id,
-                name: name.to_owned(),
+                name: name.into(),
                 kind,
                 thumb: None,
-                size_label: String::new(),
+                size_label: "".into(),
                 view_once: false,
                 hd: false,
             },
@@ -39039,7 +39041,7 @@ mod tests {
             "every failure named, first and last"
         );
         assert_eq!(
-            outcome.remaining.iter().map(|entry| entry.item.name.as_str()).collect::<Vec<_>>(),
+            outcome.remaining.iter().map(|entry| &*entry.item.name).collect::<Vec<_>>(),
             ["empty.png", "boom.png"],
             "refused files return in staging order"
         );
@@ -39177,7 +39179,7 @@ mod tests {
         assert_eq!(entry.path, edited);
         assert_eq!(entry.mime, "image/jpeg");
         assert!(entry.item.thumb.is_some(), "the thumbnail follows the edit");
-        assert_eq!(entry.item.size_label, format_bytes(2048));
+        assert_eq!(&*entry.item.size_label, format_bytes(2048).as_str());
         assert!(!old_temp.exists(), "the replaced temp is discarded");
         let picked = dir.join("holiday.png");
         std::fs::write(&picked, b"x").expect("write");
