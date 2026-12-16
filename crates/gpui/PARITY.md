@@ -30346,3 +30346,61 @@ borrowed keys against the standing stops until
 the moved leg and again to build, neither walk
 collecting a list. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 61 chat selection share lane
+
+The chat-list selection bar stops no longer intern
+their literal pair per frame, and the selection
+resolve and the viewer door handoff no longer build
+the ordered buffer and sort behind a ring naming
+their stops, closing the bounds the batch 60 trap
+read share lane left. A bar stop standing in the
+previous registry keeps its interned id and label
+pair whole, its id alone while the words moved, a
+locale change, the archive wording or the delete
+arming, on one forward scan in registration order,
+the Select messages bar rule. The resolve settles
+the trap once and reads each landing, the bar
+close, the conversation and the frame's first stop
+in turn, from the borrowed entries for the first
+stop the ordered walk would name, and the handoff
+reads both registries the same borrowed way by Tab
+key, group, order and registration, the last
+surviving predecessor and the fresh successor after
+it, so neither caller collects an ordered buffer
+or sorts the registry. A pick click settles the
+trap and its candidate in one pass over the
+borrowed entries instead of a trap read ahead of
+its find scan, the dialog winning over the
+switcher and the menu as the trap read settled.
+Tests lock the bar pair shared across a replay, the
+archive and armed delete words moving under the
+shared id, the close sharing across the first pick
+landing, a pick inside the dialog trap sharing
+whole, a stranded ring resolving inside that trap,
+and the handoff reading Tab order over
+registration order. No copy, layout or stop
+changes, and the i18n pins stand at 3215 and 8174
+with no i18n file touched and the dotted key
+literals in the diff standing at net zero. Bounds:
+a bar stop on its first frame and a bulk stop on
+the frame the first pick lands still intern their
+pair fresh that frame, the scan spending itself to
+the standing end once on that landing, a changed
+bar label still interns its new words, and the
+other literal stops the base entries name still
+intern their pair per frame; the resolve still
+pays a find scan per landing candidate until one
+answers, the handoff still reads the fresh entries
+for each predecessor candidate's survival and
+again for the successor or first stop, and a pick
+click still scans the borrowed entries once,
+reading the pick prefix off each reachable stop
+until the candidate stands, a trapped, unreachable
+or absent pick still formatting its id whole; the
+ordered buffer and sort still build for the
+callers that walk the whole registry, and a frame
+where the ring and the return both stand dead
+still reads the trap once per ring. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
