@@ -3037,6 +3037,277 @@ fn register_history_disc_stops(
     );
 }
 
+/// The raw name leg a favorite stop label reads: the
+/// contact name whole, or empty when it stands blank,
+/// so the label falls to the no-caller-ID wording
+/// under the locale and a blank-to-whitespace move
+/// never invalidates a standing harvest.
+fn favorite_name_leg(contact: &Contact) -> &str {
+    if contact.name.trim().is_empty() {
+        ""
+    } else {
+        &contact.name
+    }
+}
+
+/// The duration leg a Recent row label reads: the
+/// talk time stands only on a connected row, so a
+/// missed row's recorded seconds never invalidate.
+fn recent_duration_leg(row: &GroupedRow) -> u32 {
+    if row.entry.missed {
+        0
+    } else {
+        row.entry.duration_secs
+    }
+}
+
+/// The count leg a Recent row label reads: the
+/// grouped suffix stands only past one call, so a
+/// single row's count never invalidates.
+fn recent_count_leg(row: &GroupedRow) -> usize {
+    if row.count > 1 {
+        row.count
+    } else {
+        0
+    }
+}
+
+/// The calls harvest cache key: every input a
+/// virtualized calls row's stops read, one variant
+/// per list shape, in painted order. A Recent row
+/// reads its position (the order here), the peer id
+/// and kind (its actions), and the row label: the
+/// resolved name leg, the grouped count leg, the
+/// missed flag, the start second and the duration
+/// leg under the locale, the zone offset and the
+/// standing local day, the one leg the clock feeds
+/// the relative day, so a repaint inside the day
+/// replays and midnight rebuilds once. A favorite
+/// row reads its position, the contact id (its
+/// actions) and the name leg under the locale, the
+/// disc kinds standing constant. Paint-only legs
+/// (avatars, addresses, subtitles, direction, the
+/// group flag, the entry id) never invalidate. The
+/// key stands whole and compares whole, never
+/// hashed, so a hit replays exactly the stops the
+/// standing rows would register. Each shape answers
+/// the standing key through a borrowed match, cheap
+/// legs first, and builds its owned key only on a
+/// miss, only past the virtualization line inside a
+/// collection, so a repaint clones no string and a
+/// short list or a sheet paint clones nothing.
+#[derive(Debug, Clone, PartialEq)]
+enum CallsHarvestKey {
+    Recent {
+        locale: Locale,
+        today: i64,
+        tz_offset_minutes: i32,
+        rows: Vec<RecentHarvestRow>,
+    },
+    Favorites {
+        locale: Locale,
+        contacts: Vec<FavoriteHarvestContact>,
+    },
+}
+
+/// One Recent row as the harvest cache key reads it.
+#[derive(Debug, Clone, PartialEq)]
+struct RecentHarvestRow {
+    peer_id: String,
+    name: String,
+    kind: CallKind,
+    missed: bool,
+    started_at: i64,
+    duration_secs: u32,
+    count: usize,
+}
+
+/// One favorite contact as the harvest cache key
+/// reads it.
+#[derive(Debug, Clone, PartialEq)]
+struct FavoriteHarvestContact {
+    id: String,
+    name: String,
+}
+
+thread_local! {
+    /// The last calls harvest: one list shape's key
+    /// and its stops, so a frame that repaints the
+    /// standing list (scroll, hover, ring move)
+    /// replays the stops instead of deriving every
+    /// row and disc label again beside the window
+    /// paint. One entry bounds it; the other shape
+    /// or a moved key leg evicts and rebuilds once,
+    /// the gallery harvest's rule.
+    static CALLS_HARVEST: std::cell::RefCell<
+        Option<(CallsHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn recent_harvest_key(
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    rows: &[GroupedRow],
+    resolved: &[Option<&Contact>],
+) -> CallsHarvestKey {
+    CallsHarvestKey::Recent {
+        locale,
+        today: local_day(now_unix, tz_offset_minutes),
+        tz_offset_minutes,
+        rows: rows
+            .iter()
+            .zip(resolved.iter())
+            .map(|(row, contact)| RecentHarvestRow {
+                peer_id: row.entry.peer_id.clone(),
+                name: history_avatar_name(*contact, Some(&row.entry)).to_owned(),
+                kind: row.entry.kind,
+                missed: row.entry.missed,
+                started_at: row.entry.started_at,
+                duration_secs: recent_duration_leg(row),
+                count: recent_count_leg(row),
+            })
+            .collect(),
+    }
+}
+
+fn favorites_harvest_key(locale: Locale, favorites: &[&Contact]) -> CallsHarvestKey {
+    CallsHarvestKey::Favorites {
+        locale,
+        contacts: favorites
+            .iter()
+            .map(|contact| FavoriteHarvestContact {
+                id: contact.id.clone(),
+                name: favorite_name_leg(contact).to_owned(),
+            })
+            .collect(),
+    }
+}
+
+fn recent_harvest_matches(
+    key: &CallsHarvestKey,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    rows: &[GroupedRow],
+    resolved: &[Option<&Contact>],
+) -> bool {
+    let CallsHarvestKey::Recent {
+        locale: key_locale,
+        today,
+        tz_offset_minutes: key_tz,
+        rows: cached,
+    } = key
+    else {
+        return false;
+    };
+    // Cheap legs first, whole list: locale, the
+    // standing local day, the zone, length, the
+    // scalar legs and the string lengths answer
+    // before any string content compares, so a moved
+    // kind or start misses without walking a name.
+    // The string pass then compares whole, never
+    // hashed.
+    *key_locale == locale
+        && *today == local_day(now_unix, tz_offset_minutes)
+        && *key_tz == tz_offset_minutes
+        && cached.len() == rows.len()
+        && resolved.len() == rows.len()
+        && cached
+            .iter()
+            .zip(rows.iter().zip(resolved.iter()))
+            .all(|(cached, (row, contact))| {
+                cached.kind == row.entry.kind
+                    && cached.missed == row.entry.missed
+                    && cached.started_at == row.entry.started_at
+                    && cached.duration_secs == recent_duration_leg(row)
+                    && cached.count == recent_count_leg(row)
+                    && cached.peer_id.len() == row.entry.peer_id.len()
+                    && cached.name.len()
+                        == history_avatar_name(*contact, Some(&row.entry)).len()
+            })
+        && cached
+            .iter()
+            .zip(rows.iter().zip(resolved.iter()))
+            .all(|(cached, (row, contact))| {
+                cached.peer_id == row.entry.peer_id
+                    && cached.name == history_avatar_name(*contact, Some(&row.entry))
+            })
+}
+
+fn favorites_harvest_matches(
+    key: &CallsHarvestKey,
+    locale: Locale,
+    favorites: &[&Contact],
+) -> bool {
+    let CallsHarvestKey::Favorites { locale: key_locale, contacts } = key else {
+        return false;
+    };
+    // Cheap legs first, whole list, the Recent
+    // match's shape over the favorite legs: locale,
+    // length and the string lengths before any
+    // string content.
+    *key_locale == locale
+        && contacts.len() == favorites.len()
+        && contacts.iter().zip(favorites.iter()).all(|(cached, contact)| {
+            cached.id.len() == contact.id.len()
+                && cached.name.len() == favorite_name_leg(contact).len()
+        })
+        && contacts.iter().zip(favorites.iter()).all(|(cached, contact)| {
+            cached.id == contact.id && cached.name == favorite_name_leg(contact)
+        })
+}
+
+/// Harvest one virtualized calls list's stops into
+/// the standing collection, building each of the
+/// `items` items through `build` only when the cache
+/// key moved, the gallery harvest whole: `matches`
+/// answers the standing key against the borrowed
+/// item legs, cheap legs first, so a repaint builds
+/// no owned key and clones no string; `key` builds
+/// the owned key only on a miss. A miss harvests
+/// inside a nested collection and replays, so the
+/// standing collection sees the same sequence
+/// either way and a stop the chrome already
+/// registered keeps its first place. Each stop
+/// carries its item index, so the caller reveals
+/// the row a Tab landing rings however far
+/// off-screen it stands.
+fn harvest_calls_stops(
+    matches: impl Fn(&CallsHarvestKey) -> bool,
+    key: impl FnOnce() -> CallsHarvestKey,
+    items: usize,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = CALLS_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((standing, stops)) if matches(standing) => Some(stops.clone()),
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            CALLS_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((key(), stops.clone()));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+    stops
+}
+
 /// Register one portrait filter chip as a focus
 /// stop and answer whether the ring stands on it.
 /// The position is the chip's one-based place in
@@ -3982,35 +4253,62 @@ fn list_body<T: 'static>(
         body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
     let total = rows.len();
     if crate::r#virtual::virtualizes(total) {
+        // Resolve each row's contact seat once: the
+        // harvest key, the harvest build and the
+        // window snapshot all read the same seat, so
+        // no frame scans the roster twice a row.
+        let resolved: Vec<Option<&Contact>> =
+            rows.iter().map(|row| props.contact(&row.entry.peer_id)).collect();
         // The list closure runs after the shell
         // collection closes, so harvest every Recent
         // row and disc stop here in painted order,
         // off-screen rows included, and reveal the
         // row a Tab landing rings, its discs included.
         // Registration is data only, no row element
-        // builds off-screen.
+        // builds off-screen. The harvest cache replays
+        // the standing rows' stops, so a repaint
+        // derives no label again.
         if focus_collection_active() {
-            let mut focused_row = None;
-            for (index, row) in rows.iter().enumerate() {
-                let contact = props.contact(&row.entry.peer_id);
-                let row_focused = register_history_row_stop(
-                    index + 1,
-                    row,
-                    contact,
-                    locale,
-                    props.now_unix,
-                    props.tz_offset_minutes,
-                );
-                register_history_disc_stops(index + 1, row, contact, locale);
-                if row_focused
-                    || collecting_focused_stop().is_some_and(|stop| {
-                        stop == format!("calls-recent-info-{}", index + 1)
-                            || stop == format!("calls-recent-back-{}", index + 1)
-                    })
-                {
-                    focused_row = Some(index);
-                }
-            }
+            let stops = harvest_calls_stops(
+                |key| {
+                    recent_harvest_matches(
+                        key,
+                        locale,
+                        props.now_unix,
+                        props.tz_offset_minutes,
+                        &rows,
+                        &resolved,
+                    )
+                },
+                || {
+                    recent_harvest_key(
+                        locale,
+                        props.now_unix,
+                        props.tz_offset_minutes,
+                        &rows,
+                        &resolved,
+                    )
+                },
+                rows.len(),
+                |index| {
+                    let _ = register_history_row_stop(
+                        index + 1,
+                        &rows[index],
+                        resolved[index],
+                        locale,
+                        props.now_unix,
+                        props.tz_offset_minutes,
+                    );
+                    register_history_disc_stops(index + 1, &rows[index], resolved[index], locale);
+                },
+            );
+            let focused = collecting_focused_stop();
+            let focused_row = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
             state.history_scroll.reveal_focused(focused_row, total);
         }
         let focused_stop = collecting_focused_stop();
@@ -4020,10 +4318,8 @@ fn list_body<T: 'static>(
         // stand pinned while history scrolls under them.
         let snapshot: Rc<[(GroupedRow, Option<Contact>)]> = rows
             .into_iter()
-            .map(|row| {
-                let contact = props.contact(&row.entry.peer_id).cloned();
-                (row, contact)
-            })
+            .zip(resolved)
+            .map(|(row, contact)| (row, contact.cloned()))
             .collect::<Vec<_>>()
             .into();
         let (now_unix, tz) = (props.now_unix, props.tz_offset_minutes);
@@ -4116,26 +4412,25 @@ fn favorites_page<T: 'static>(
     if crate::r#virtual::virtualizes(total) {
         // Harvest every favorite row and disc stop in
         // painted order and reveal the row a Tab
-        // landing rings, the Recent harvest's twin.
+        // landing rings, the Recent harvest's twin,
+        // cache replay included.
         if focus_collection_active() {
-            let mut focused_row = None;
-            for (index, contact) in favorites.iter().enumerate() {
-                let row_focused = register_favorite_row_stop(index + 1, contact, locale);
-                register_favorite_disc_stops(index + 1, contact, locale);
-                if row_focused
-                    || collecting_focused_stop().is_some_and(|stop| {
-                        FAVORITE_CALL_KINDS.iter().any(|kind| {
-                            stop
-                                == format!(
-                                    "calls-favorite-call-{}",
-                                    (index + 1) * 2 + usize::from(kind.is_video())
-                                )
-                        })
-                    })
-                {
-                    focused_row = Some(index);
-                }
-            }
+            let stops = harvest_calls_stops(
+                |key| favorites_harvest_matches(key, locale, &favorites),
+                || favorites_harvest_key(locale, &favorites),
+                favorites.len(),
+                |index| {
+                    let _ = register_favorite_row_stop(index + 1, favorites[index], locale);
+                    register_favorite_disc_stops(index + 1, favorites[index], locale);
+                },
+            );
+            let focused = collecting_focused_stop();
+            let focused_row = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
             props.state.favorites_scroll.reveal_focused(focused_row, total);
         }
         let focused_stop = collecting_focused_stop();
@@ -4182,10 +4477,11 @@ fn favorites_page<T: 'static>(
 /// a blank favorite never paints an empty row or an
 /// empty accessibility label.
 fn favorite_name(contact: &Contact, locale: Locale) -> String {
-    if contact.name.trim().is_empty() {
+    let name = favorite_name_leg(contact);
+    if name.is_empty() {
         s("call.unknown_caller", locale).to_owned()
     } else {
-        contact.name.clone()
+        name.to_owned()
     }
 }
 
@@ -8640,6 +8936,142 @@ mod tests {
         assert_eq!(stops[4].action, CallsAction::OpenHistoryDetail("sofia".to_owned()));
         assert!(stops[3].label.starts_with("Sofia (2), "), "{}", stops[3].label);
         assert!(!register_favorite_row_stop(1, &favorite, Locale::En), "no collection");
+    }
+
+    #[test]
+    fn calls_harvest_cache_replays_until_the_key_moves() {
+        // The standing Recent rows replay their
+        // harvested stops frame after frame, a clock
+        // move inside the local day included; a moved
+        // name, locale or list shape rebuilds once,
+        // and a replay into a collection that already
+        // holds a row id keeps the first stop, the
+        // direct harvest's rule.
+        let builds = std::cell::Cell::new(0usize);
+        let mut contacts = vec![contact("sofia", "Sofia"), contact("emma", "Emma")];
+        let rows = vec![
+            GroupedRow {
+                entry: entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45),
+                count: 2,
+            },
+            GroupedRow {
+                entry: entry("2", "emma", CallKind::Video, Direction::Incoming, true, 90, 0),
+                count: 1,
+            },
+        ];
+        let harvest_recent = |contacts: &[Contact], now_unix: i64, locale: Locale| {
+            let resolved: Vec<Option<&Contact>> = rows
+                .iter()
+                .map(|row| contacts.iter().find(|c| c.id == row.entry.peer_id))
+                .collect();
+            collect_focus_stops(None, || {
+                harvest_calls_stops(
+                    |key| recent_harvest_matches(key, locale, now_unix, 0, &rows, &resolved),
+                    || recent_harvest_key(locale, now_unix, 0, &rows, &resolved),
+                    rows.len(),
+                    |index| {
+                        builds.set(builds.get() + 1);
+                        let _ = register_history_row_stop(
+                            index + 1,
+                            &rows[index],
+                            resolved[index],
+                            locale,
+                            now_unix,
+                            0,
+                        );
+                        register_history_disc_stops(
+                            index + 1,
+                            &rows[index],
+                            resolved[index],
+                            locale,
+                        );
+                    },
+                )
+            })
+            .1
+        };
+        let first = harvest_recent(&contacts, 200, Locale::En);
+        assert_eq!(builds.get(), 2, "one build per row on a miss");
+        assert_eq!(first.len(), 6);
+        assert_eq!(harvest_recent(&contacts, 200, Locale::En), first);
+        assert_eq!(harvest_recent(&contacts, 3_600, Locale::En), first, "same local day");
+        assert_eq!(builds.get(), 2);
+        contacts[0].name = "Sofie".to_owned();
+        let moved = harvest_recent(&contacts, 200, Locale::En);
+        assert_eq!(builds.get(), 4);
+        assert_ne!(moved[0].label, first[0].label);
+        let resolved: Vec<Option<&Contact>> = rows
+            .iter()
+            .map(|row| contacts.iter().find(|c| c.id == row.entry.peer_id))
+            .collect();
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop("calls-recent-1", "Chrome first", CallsAction::Back);
+            harvest_calls_stops(
+                |key| recent_harvest_matches(key, Locale::En, 200, 0, &rows, &resolved),
+                || recent_harvest_key(Locale::En, 200, 0, &rows, &resolved),
+                rows.len(),
+                |_| builds.set(builds.get() + 1),
+            );
+        });
+        assert_eq!(builds.get(), 4);
+        assert_eq!(deduped.len(), moved.len());
+        assert_eq!(deduped[0].label, "Chrome first");
+        let _ = harvest_recent(&contacts, 200, Locale::Id);
+        assert_eq!(builds.get(), 6);
+        // The favorites shape evicts the Recent entry,
+        // one entry bounding the cache, and replays
+        // its own rows until a name leg moves.
+        let favorites: Vec<&Contact> = contacts.iter().collect();
+        let harvest_favorites = |favorites: &[&Contact]| {
+            collect_focus_stops(None, || {
+                harvest_calls_stops(
+                    |key| favorites_harvest_matches(key, Locale::En, favorites),
+                    || favorites_harvest_key(Locale::En, favorites),
+                    favorites.len(),
+                    |index| {
+                        builds.set(builds.get() + 1);
+                        let _ = register_favorite_row_stop(index + 1, favorites[index], Locale::En);
+                        register_favorite_disc_stops(index + 1, favorites[index], Locale::En);
+                    },
+                )
+            })
+            .1
+        };
+        let favorite_stops = harvest_favorites(&favorites);
+        assert_eq!(builds.get(), 8);
+        assert_eq!(favorite_stops.len(), 6);
+        assert_eq!(harvest_favorites(&favorites), favorite_stops);
+        assert_eq!(builds.get(), 8);
+        let _ = harvest_recent(&contacts, 200, Locale::En);
+        assert_eq!(builds.get(), 10, "the other shape evicted the entry");
+        // The keys answer their own legs whole: a
+        // missed row's duration and a single row's
+        // count stand behind no label, a blank name
+        // and a whitespace name read the one unknown
+        // wording, while the start second, the local
+        // day, the zone and a same-length name move
+        // each miss.
+        let resolved: Vec<Option<&Contact>> = rows
+            .iter()
+            .map(|row| contacts.iter().find(|c| c.id == row.entry.peer_id))
+            .collect();
+        let key = recent_harvest_key(Locale::En, 200, 0, &rows, &resolved);
+        assert!(recent_harvest_matches(&key, Locale::En, 200, 0, &rows, &resolved));
+        assert!(!recent_harvest_matches(&key, Locale::En, 86_400, 0, &rows, &resolved));
+        assert!(!recent_harvest_matches(&key, Locale::En, 200, 480, &rows, &resolved));
+        let mut standing = rows.clone();
+        standing[1].entry.duration_secs = 99;
+        standing[1].count = 0;
+        assert!(recent_harvest_matches(&key, Locale::En, 200, 0, &standing, &resolved));
+        standing[0].entry.started_at = 101;
+        assert!(!recent_harvest_matches(&key, Locale::En, 200, 0, &standing, &resolved));
+        let blank = contact("blank", "");
+        let spaced = contact("blank", "  ");
+        let favorites_key = favorites_harvest_key(Locale::En, &[&blank]);
+        assert!(favorites_harvest_matches(&favorites_key, Locale::En, &[&spaced]));
+        let renamed = contact("blank", "Sofia");
+        assert!(!favorites_harvest_matches(&favorites_key, Locale::En, &[&renamed]));
+        assert!(!recent_harvest_matches(&favorites_key, Locale::En, 200, 0, &rows, &resolved));
     }
 
     #[test]

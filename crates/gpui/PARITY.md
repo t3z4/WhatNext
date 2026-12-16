@@ -28678,9 +28678,10 @@ register no stop, so Tab reaches the cells without
 that door (superseded by the batch 49 chrome stops
 lane above); the calls and drawer virtual harvests
 still derive every label each collected frame, only
-the gallery harvest caching here, and its replay
-still registers and clones each stop through the one
-registry rule, the key walk standing on a hit
+the gallery harvest caching here (superseded by the
+batch 50 virtual harvest cache lane below), and its
+replay still registers and clones each stop through
+the one registry rule, the key walk standing on a hit
 because the caller rebuilds the items each frame
 with no snapshot identity to answer for them; a
 composer-held Tab beside the panel stands outside
@@ -28691,3 +28692,67 @@ click on a control whose action another stop in the
 standing layer shares moves the ring to the first
 stop with that action. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 50 virtual harvest cache lane
+
+The calls and drawer virtual harvests now cache
+their stops the gallery harvest way, closing the
+batch 49 bound that left both deriving every label
+each collected frame. The calls cache holds one
+entry for the standing list shape, Recent or
+Favorites, the other shape evicting it: the Recent
+key stands whole over every leg a row or disc stop
+reads (position, peer id, kind, the resolved name
+leg, the grouped count leg, the missed flag, the
+start second and the duration leg, under the
+locale, the zone offset and the standing local
+day, the one leg the clock feeds the relative day,
+so a repaint inside the day replays and midnight
+rebuilds once), the Favorites key over position,
+contact id and the name leg under the locale, and
+paint-only legs (avatars, addresses, subtitles,
+direction, the group flag, the entry id) never
+invalidate; each Recent row's contact seat now
+resolves once a frame for the key, the harvest
+build and the window snapshot together, where the
+harvest and the snapshot each scanned the roster
+before. The drawer cache holds one entry for the
+standing flattened root: the key stands whole over
+the locale, the group and own-admin gates, the
+member search label and every root item's stop
+legs in flattened order (an entry row's id, id
+index, label and action whole, a member's index,
+name, subtitle, admin and self flags, the See all
+label with its count already spelled inside), the
+stop-free items standing as one no-stop shape
+whose count and order move the reveal indices
+while their words move no stop, and paint-only
+legs (row icons, subtitles, trailing values,
+danger and accent, the header count wording)
+never invalidate. Both caches answer the standing
+key through a borrowed match, cheap legs and
+string lengths before any string content or row
+action, build the owned key only on a miss past
+the virtualization line inside a collection, and
+replay the stops on a hit with no label derived
+again beside the window paint, each stop carrying
+its item index so the Tab landing reveal answers
+the same. The batch 48 root chrome fixture in the
+drawer tests also gains the member search label
+field that lane added. No copy or layout changes,
+and the i18n pins stand at 3211 and 8166. Bounds:
+each cache holds one entry, so switching calls
+shapes or drawer roots rebuilds once; the replay
+still registers and clones each stop through the
+one registry rule, and the key walk stands on a
+hit because the caller rebuilds the rows and the
+flattened root each frame with no snapshot
+identity to answer for them, the Recent contact
+resolution and the root flattening standing each
+frame beside it; short lists, the collapsed
+favorites section, the history detail, the sheets
+and the drawer sub-pages paint their stops direct
+as before, only the virtualized Recent, Favorites
+and drawer root harvests caching here. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
