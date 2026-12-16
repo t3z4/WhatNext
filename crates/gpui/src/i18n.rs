@@ -4637,7 +4637,7 @@ mod tests {
                         depth = depth.saturating_add(1);
                         end = end.saturating_add(2);
                     } else if source[end..].starts_with("*/") {
-                        depth -= 1;
+                        depth = depth.saturating_sub(1);
                         end = end.saturating_add(2);
                     } else {
                         end = end.saturating_add(1);
@@ -7599,7 +7599,7 @@ mod tests {
                 match slot {
                     PatternSlot::Fixed(name) => {
                         if seen_repeat {
-                            back -= 1;
+                            back = back.saturating_sub(1);
                             bindings.insert(name.clone(), vec![args[back].clone()]);
                         } else {
                             bindings.insert(name.clone(), vec![args[front].clone()]);
@@ -9345,7 +9345,7 @@ mod tests {
             }
             self.depth = self.depth.saturating_add(1);
             let result = self.callees_for_expr_inner(func, arg_count);
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
             result
         }
 
@@ -9972,7 +9972,7 @@ mod tests {
             }
             self.depth = self.depth.saturating_add(1);
             let result = self.eval_key_inner(expr);
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
             if let Some(key) = cache_key {
                 if self.eval_cache.len() > 32768 {
                     self.eval_cache.clear();
@@ -13222,7 +13222,7 @@ mod tests {
             }
             self.depth = self.depth.saturating_add(1);
             let bound = self.classify_inner(expr);
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
             if let Some(key) = cache_key {
                 if self.classify_cache.len() > 32768 {
                     self.classify_cache.clear();
@@ -17554,7 +17554,7 @@ mod tests {
                 match allowance.iter_mut().find(|(name_file, name, left)| {
                     name_file == file && *name == literal && *left > 0
                 }) {
-                    Some((_, _, left)) => *left -= 1,
+                    Some((_, _, left)) => *left = (*left).saturating_sub(1),
                     None => panic!(
                         "{file} names {literal}, which no GPUI table carries; \
                          a dynamic lookup through it would paint the raw key"
@@ -18401,7 +18401,7 @@ mod tests {
                                 && *left > 0
                         },
                     ) {
-                        *left -= 1;
+                        *left = (*left).saturating_sub(1);
                         continue;
                     }
                     central = central.saturating_add(1);
