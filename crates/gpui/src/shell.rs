@@ -16467,7 +16467,7 @@ impl Shell {
             .status_overlay_focus_stops
             .iter()
             .chain(self.status_focus_stops.iter())
-            .find(|stop| stop.action == action)
+            .find(|stop| status_stop_claims(&stop.action, &action))
         {
             self.focus_stop = Some(stop.id.clone());
         }
@@ -20067,7 +20067,7 @@ impl Shell {
             if let Some(stop) = layers
                 .iter()
                 .flat_map(|stops| stops.iter())
-                .find(|stop| stop.action == action)
+                .find(|stop| media_stop_claims(&stop.action, &action))
             {
                 self.focus_stop = Some(stop.id.clone());
             }
@@ -20346,16 +20346,23 @@ impl Shell {
                     // instead of resurrecting it with
                     // the header's return.
                     viewer.overflow_open = false;
-                    // Hiding the chrome unpaints every
-                    // viewer control stop, so a ring on
-                    // one parks on the whole-viewer stop
-                    // the trap then names.
+                    // Hiding the chrome unpaints the
+                    // header, zoom, strip and overflow
+                    // stops, so a ring on one parks on
+                    // the whole-viewer stop the trap then
+                    // names; a ring on the stage, an
+                    // arrow or the transport stands,
+                    // those doors painting either way,
+                    // the stage toggle's own ring first
+                    // among them.
                     if !viewer.chrome
                         && self.focus_stop.as_deref().is_some_and(|stop| {
-                            self.gallery_viewer_focus_stops
-                                .iter()
-                                .chain(self.gallery_viewer_overflow_focus_stops.iter())
-                                .any(|candidate| candidate.id == stop)
+                            !viewer_stage_stop_stands(stop)
+                                && self
+                                    .gallery_viewer_focus_stops
+                                    .iter()
+                                    .chain(self.gallery_viewer_overflow_focus_stops.iter())
+                                    .any(|candidate| candidate.id == stop)
                         })
                     {
                         self.focus_stop = Some("media-viewer".to_owned());
@@ -27673,6 +27680,70 @@ impl Shell {
             }
         }
 
+        // The seek ring owns the slider keys on either
+        // viewer stage: Left and Right step the
+        // position and Home and End reach the ends
+        // instead of stepping the viewer or the run,
+        // the egui slider rule. A stream with no
+        // duration asks for nothing and the viewer's
+        // own keys keep the press, as does a sheet
+        // standing over the stage, whose trap names
+        // its own rows instead.
+        if matches!(key, "left" | "right" | "home" | "end")
+            && self.focus_stop.as_deref() == Some("video-transport-seek")
+        {
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            if top_layer.is_none()
+                && self.gallery_state.viewer.is_some()
+                && !overflow_open
+                && !self.viewer_gif_loop()
+            {
+                let target = self.conv_video.as_ref().and_then(|stage| {
+                    let transport = stage.transport();
+                    video_stage::seek_key_target(
+                        key,
+                        transport.position_secs,
+                        transport.duration_secs,
+                    )
+                });
+                if let Some(target) = target {
+                    self.on_media_action(
+                        MediaAction::ViewerTransport(video_stage::TransportAction::Seek(target)),
+                        cx,
+                    );
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+            if top_layer == Some(EscapeLayer::StatusOverlay)
+                && self.status_state.viewer.is_some()
+                && status_sublayer(&self.status_state).is_none()
+                && self.text_target != TextTarget::Status(status::Field::Reply)
+            {
+                let target = self
+                    .status_video
+                    .as_ref()
+                    .filter(|stage| stage.has_frame())
+                    .and_then(|stage| {
+                        let transport = stage.transport();
+                        video_stage::seek_key_target(
+                            key,
+                            transport.position_secs,
+                            transport.duration_secs,
+                        )
+                    });
+                if let Some(target) = target {
+                    self.on_status_action(StatusAction::VideoSeek(target), cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+
         // The gallery viewer is a body layer: it takes
         // its keys only while no deferred overlay
         // stands over it.
@@ -33617,11 +33688,12 @@ impl Shell {
         // so the invariant below reads its live ring as
         // live instead of re-parking it on the gallery
         // under it. The overflow sheet traps on its own
-        // rows while it stands over the viewer, and a
-        // viewer painting no control stop (chrome
-        // hidden) names one whole-viewer stop so the
-        // trap holds. Off the Media panel the viewer
-        // paints nowhere and registers nothing.
+        // rows while it stands over the viewer, and the
+        // whole-viewer stop stands ahead of the painted
+        // controls either way, the stage doors among
+        // them with the chrome hidden, so the trap
+        // holds. Off the Media panel the viewer paints
+        // nowhere and registers nothing.
         if self.photo_editor.is_none()
             && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
             && !self.modal_focus_trap(top_layer)
@@ -36595,11 +36667,11 @@ fn popover_focus_entries<'a>(
 /// viewer's own painted controls, all in dialog
 /// group in painted order. The whole-viewer stop is
 /// where opening lands and where Enter and Space
-/// keep toggling play, the stage arrows and play
-/// disc keeping their viewer keys beside it; a
-/// viewer painting no control stop (chrome hidden)
-/// traps on that stop alone instead of walking the
-/// gallery behind it.
+/// keep toggling play; the header, stage, arrows,
+/// transport or play disc, zoom and strip stops
+/// follow it, the stage doors standing with the
+/// chrome hidden too, so the trap never walks the
+/// gallery behind the viewer.
 fn gallery_viewer_trap_entries(
     viewer_stops: &[media::FocusStop],
     overflow_stops: &[media::FocusStop],
@@ -36622,6 +36694,47 @@ fn gallery_viewer_trap_entries(
         ));
         entries
     }
+}
+
+/// Whether one gallery viewer stop stands with the
+/// chrome hidden: the stage, its arrows and the
+/// transport or play disc paint either way, while
+/// the header, zoom, strip and overflow stops
+/// unpaint with the chrome, so hiding it parks a
+/// ring on those alone.
+fn viewer_stage_stop_stands(id: &str) -> bool {
+    matches!(
+        id,
+        "media-viewer-stage"
+            | "media-viewer-previous"
+            | "media-viewer-next"
+            | "media-viewer-play-disc"
+    ) || id.starts_with("video-transport-")
+}
+
+/// Whether a media click claims one focus stop: the
+/// same action whole, a seek click claiming the
+/// seek stop whatever target it landed on, the stop
+/// carrying the standing position it registered at.
+fn media_stop_claims(stop: &MediaAction, action: &MediaAction) -> bool {
+    stop == action
+        || matches!(
+            (stop, action),
+            (
+                MediaAction::ViewerTransport(video_stage::TransportAction::Seek(_)),
+                MediaAction::ViewerTransport(video_stage::TransportAction::Seek(_)),
+            )
+        )
+}
+
+/// The status twin of [`media_stop_claims`]: a seek
+/// click claims the seek stop whatever its target.
+fn status_stop_claims(stop: &StatusAction, action: &StatusAction) -> bool {
+    stop == action
+        || matches!(
+            (stop, action),
+            (StatusAction::VideoSeek(_), StatusAction::VideoSeek(_))
+        )
 }
 
 /// One arrow step inside a gallery menu trap, the
@@ -49011,6 +49124,49 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].id, "media-viewer");
         assert_eq!(entries[0].group, FocusGroup::Dialog);
+        // The stage doors stand with the chrome
+        // hidden, so hiding it parks no ring on them;
+        // the header, zoom, strip and overflow stops
+        // unpaint and park.
+        for id in [
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+            "media-viewer-play-disc",
+            "video-transport-play",
+            "video-transport-seek",
+            "video-transport-mute",
+            "video-transport-fullscreen",
+        ] {
+            assert!(viewer_stage_stop_stands(id), "{id} stands");
+        }
+        for id in [
+            "media-viewer-close",
+            "media-viewer-zoom-in",
+            "media-viewer-strip-0",
+            "media-viewer-overflow-row-0",
+        ] {
+            assert!(!viewer_stage_stop_stands(id), "{id} unpaints");
+        }
+        // A seek click claims the seek stop whatever
+        // target it landed on, on either viewer; a
+        // toggle click claims only its own stop.
+        assert!(media_stop_claims(
+            &MediaAction::ViewerTransport(video_stage::TransportAction::Seek(12.5)),
+            &MediaAction::ViewerTransport(video_stage::TransportAction::Seek(40.0)),
+        ));
+        assert!(!media_stop_claims(
+            &MediaAction::ViewerTransport(video_stage::TransportAction::TogglePlay),
+            &MediaAction::ViewerTransport(video_stage::TransportAction::Seek(40.0)),
+        ));
+        assert!(status_stop_claims(
+            &StatusAction::VideoSeek(12.5),
+            &StatusAction::VideoSeek(40.0),
+        ));
+        assert!(!status_stop_claims(
+            &StatusAction::VideoTogglePlay,
+            &StatusAction::VideoSeek(40.0),
+        ));
     }
 
     /// A conversation picker pick hands typing and

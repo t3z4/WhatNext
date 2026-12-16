@@ -2189,6 +2189,66 @@ fn register_viewer_strip_stop(index: usize, entry: &MediaItem, locale: Locale) -
     )
 }
 
+/// Register the viewer stage itself as a focus stop
+/// and answer whether the ring stands on it: the
+/// stage click's chrome toggle, named for the way it
+/// flips, so hiding the chrome by keyboard lands on
+/// the same door that shows it again. The label is
+/// the stop's and the stage node's one derivation.
+fn register_viewer_stage_stop(chrome: bool, locale: Locale) -> (bool, &'static str) {
+    let label = i18n::t(
+        if chrome { "viewer.hide_controls" } else { "viewer.show_controls" },
+        locale,
+    );
+    let focused =
+        register_focus_stop("media-viewer-stage", label, MediaAction::ViewerToggleChrome);
+    (focused, label)
+}
+
+/// Register one viewer stage arrow as a focus stop
+/// and answer whether the ring stands on it, with
+/// its label: the arrow click whole, stepping the
+/// strip the way Left and Right already do. An arrow
+/// paints only while its step stands, so no stop
+/// ever names a step the walk cannot take.
+fn register_viewer_arrow_stop(previous: bool, locale: Locale) -> (bool, &'static str) {
+    let (id, label, action) = if previous {
+        (
+            "media-viewer-previous",
+            i18n::t("viewer.previous", locale),
+            MediaAction::ViewerPrevious,
+        )
+    } else {
+        ("media-viewer-next", i18n::t("viewer.next", locale), MediaAction::ViewerNext)
+    };
+    (register_focus_stop(id, label, action), label)
+}
+
+/// Register the poster play disc as a focus stop and
+/// answer whether the ring stands on it, with its
+/// label: the disc click whole, fetching or retrying
+/// the shown video, named by the transport play
+/// toggle's own derivation.
+fn register_viewer_play_stop(locale: Locale) -> (bool, String) {
+    let label = crate::video_stage::play_label(false, locale);
+    let focused =
+        register_focus_stop("media-viewer-play-disc", &label, MediaAction::ViewerTogglePlay);
+    (focused, label)
+}
+
+/// Register one transport control as a viewer focus
+/// stop and answer whether the ring stands on it:
+/// the bar's painted id and accessible name whole,
+/// the gesture its click fires, the seek carrying
+/// the standing position the bar registered.
+fn register_viewer_transport_stop(
+    id: &str,
+    label: &str,
+    action: crate::video_stage::TransportAction,
+) -> bool {
+    register_focus_stop(id, label, MediaAction::ViewerTransport(action))
+}
+
 /// The gallery harvest cache key: every input a
 /// virtualized gallery item's stop reads, one variant
 /// per list shape, in painted order. A cell stop reads
@@ -4474,7 +4534,10 @@ pub struct EventProps<'a> {
 /// A round icon control: hit target, hover wash, one action,
 /// painting a WDS vector icon through the facade so the
 /// chrome never falls back to tofu. `selected` paints the
-/// filled variant (the starred state).
+/// filled variant (the starred state). The click stops
+/// at the disc, never falling through to a clickable
+/// parent behind it, the viewer's zoom discs over the
+/// stage toggle among them.
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
@@ -4511,6 +4574,7 @@ fn icon_button<T: 'static>(
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(mark)
         .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
             on_action(this, action.clone(), cx);
         }))
 }
@@ -6128,9 +6192,11 @@ fn item_menu<T: 'static>(
 /// and [`GalleryState::escape`]. Its images scope their own
 /// `image_cache(retain_all("media-viewer"))`, nested inside
 /// the gallery cache when embedded, so closing the viewer
-/// drops the full-size decode. The header, zoom and strip
-/// controls register focus stops in painted order while the
-/// shell collects, so Tab traps inside the viewer; the
+/// drops the full-size decode. The header, stage, arrows,
+/// transport or play disc, zoom and strip controls
+/// register focus stops in painted order while the shell
+/// collects, so Tab traps inside the viewer, the stage
+/// doors standing with the chrome hidden too; the
 /// overflow sheet collects apart and parks, so the shell
 /// traps Tab on the sheet while it stands.
 pub fn render_viewer<T: 'static>(
@@ -6546,25 +6612,34 @@ fn viewer_stage<T: 'static>(
             .into_any_element(),
         }
     };
-    let mut stage = div()
-        .id("media-viewer-stage")
-        .w_full()
-        .flex_1()
-        .relative()
-        .flex()
-        .items_center()
-        .justify_center()
-        .overflow_hidden()
-        .cursor_pointer()
-        .child(media)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, MediaAction::ViewerToggleChrome, cx);
-        }));
+    // The stage registers ahead of the doors painted
+    // over it, its click's chrome toggle in painted
+    // order, and paints the ring on its own edge.
+    let (stage_focused, stage_label) = register_viewer_stage_stop(state.chrome, props.locale);
+    let mut stage = a11y::button(stage_label).apply(
+        div()
+            .id("media-viewer-stage")
+            .w_full()
+            .flex_1()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .when(stage_focused, |stage| {
+                stage.border_2().border_color(theme.colors.focus_ring.gpui())
+            })
+            .cursor_pointer()
+            .child(media)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, MediaAction::ViewerToggleChrome, cx);
+            })),
+    );
     if state.has_previous(viewable) {
-        stage = stage.child(viewer_arrow(theme, true, cx, on_action));
+        stage = stage.child(viewer_arrow(theme, true, props.locale, cx, on_action));
     }
     if state.has_next(viewable) {
-        stage = stage.child(viewer_arrow(theme, false, cx, on_action));
+        stage = stage.child(viewer_arrow(theme, false, props.locale, cx, on_action));
     }
     match viewer_video_chrome(item.kind.has_playback(), item.view_once, props.playback) {
         ViewerVideoChrome::Transport => {
@@ -6594,6 +6669,7 @@ fn viewer_stage<T: 'static>(
                     move |this, action, cx| {
                         on_action(this, MediaAction::ViewerTransport(action), cx);
                     },
+                    &mut |id, label, action| register_viewer_transport_stop(id, label, action),
                 ));
             if let Some(note) = playback.failed.as_deref().or(playback.audio_note.as_deref()) {
                 foot = foot.child(crate::video_stage::render_audio_note(theme, note));
@@ -6632,24 +6708,30 @@ fn viewer_stage<T: 'static>(
         ViewerVideoChrome::PlayDisc => {
             // No player yet: the poster stage's play
             // disc is the fetch (or retry) gesture.
+            let (play_focused, play_label) = register_viewer_play_stop(props.locale);
             stage = stage.child(
-                div()
-                    .id("media-viewer-play-disc")
-                    .absolute()
-                    .left(px((props.width - 64.0) / 2.0))
-                    .top(px(180.0))
-                    .size(px(64.0))
-                    .rounded_full()
-                    .bg(theme.colors.modal_backdrop.gpui())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .child(icons::element_resting(Icon::Play, icons::SIZE_LARGE, ON_SCRIM))
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        cx.stop_propagation();
-                        on_action(this, MediaAction::ViewerTogglePlay, cx);
-                    })),
+                a11y::button(play_label).apply(
+                    div()
+                        .id("media-viewer-play-disc")
+                        .absolute()
+                        .left(px((props.width - 64.0) / 2.0))
+                        .top(px(180.0))
+                        .size(px(64.0))
+                        .rounded_full()
+                        .bg(theme.colors.modal_backdrop.gpui())
+                        .when(play_focused, |disc| {
+                            disc.border_2().border_color(theme.colors.focus_ring.gpui())
+                        })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(icons::element_resting(Icon::Play, icons::SIZE_LARGE, ON_SCRIM))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, MediaAction::ViewerTogglePlay, cx);
+                        })),
+                ),
             );
         }
         ViewerVideoChrome::None => {}
@@ -6700,35 +6782,48 @@ fn viewer_stage<T: 'static>(
     stage
 }
 
+/// One stage arrow disc, stepping the strip the way
+/// its click and its focus stop both dispatch. The
+/// click stops at the disc, never falling through to
+/// the stage's chrome toggle behind it, the play
+/// disc's nested-control rule.
 fn viewer_arrow<T: 'static>(
     theme: Theme,
     previous: bool,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
-    let arrow = div()
-        .id(if previous { "media-viewer-previous" } else { "media-viewer-next" })
-        .absolute()
-        .top(px(180.0))
-        .size(px(44.0))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme.colors.modal_backdrop.gpui())
-        .cursor_pointer()
-        .child(icons::element_resting(
-            if previous { Icon::ChevronLeft } else { Icon::ChevronRight },
-            icons::SIZE_LARGE,
-            ON_SCRIM,
-        ))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(
-                this,
-                if previous { MediaAction::ViewerPrevious } else { MediaAction::ViewerNext },
-                cx,
-            );
-        }));
+    let (focused, label) = register_viewer_arrow_stop(previous, locale);
+    let arrow = a11y::button(label).apply(
+        div()
+            .id(if previous { "media-viewer-previous" } else { "media-viewer-next" })
+            .absolute()
+            .top(px(180.0))
+            .size(px(44.0))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.colors.modal_backdrop.gpui())
+            .when(focused, |disc| {
+                disc.border_2().border_color(theme.colors.focus_ring.gpui())
+            })
+            .cursor_pointer()
+            .child(icons::element_resting(
+                if previous { Icon::ChevronLeft } else { Icon::ChevronRight },
+                icons::SIZE_LARGE,
+                ON_SCRIM,
+            ))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                cx.stop_propagation();
+                on_action(
+                    this,
+                    if previous { MediaAction::ViewerPrevious } else { MediaAction::ViewerNext },
+                    cx,
+                );
+            })),
+    );
     if previous {
         arrow.left(px(theme.spacing.s4))
     } else {
@@ -10791,6 +10886,67 @@ mod modal_focus_tests {
         assert!(take_gallery_viewer_focus_stops().is_empty());
         assert_eq!(take_gallery_viewer_overflow_focus_stops().len(), 3);
         assert!(take_gallery_viewer_overflow_focus_stops().is_empty());
+    }
+
+    #[test]
+    fn viewer_stage_doors_register_in_painted_order() {
+        // The stage chrome toggle stands ahead of the
+        // arrows and the transport it carries, each
+        // stop dispatching its click whole, the seek
+        // carrying the standing position it registered.
+        let (rings, stops) = collect_focus_stops(Some("video-transport-seek"), || {
+            let stage = register_viewer_stage_stop(true, Locale::En);
+            let previous = register_viewer_arrow_stop(true, Locale::En);
+            let next = register_viewer_arrow_stop(false, Locale::En);
+            let play = register_viewer_transport_stop(
+                "video-transport-play",
+                "Pause",
+                crate::video_stage::TransportAction::TogglePlay,
+            );
+            let seek = register_viewer_transport_stop(
+                "video-transport-seek",
+                "Seek",
+                crate::video_stage::TransportAction::Seek(12.5),
+            );
+            (stage, previous, next, play, seek)
+        });
+        assert_eq!(
+            (rings.0.0, rings.1.0, rings.2.0, rings.3, rings.4),
+            (false, false, false, false, true),
+            "the ring answers its seek track"
+        );
+        assert_eq!(rings.0.1, "Hide controls");
+        assert_eq!(rings.1.1, "Previous");
+        assert_eq!(rings.2.1, "Next");
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "media-viewer-stage",
+                "media-viewer-previous",
+                "media-viewer-next",
+                "video-transport-play",
+                "video-transport-seek",
+            ]
+        );
+        assert_eq!(stops[0].action, MediaAction::ViewerToggleChrome);
+        assert_eq!(stops[1].action, MediaAction::ViewerPrevious);
+        assert_eq!(stops[2].action, MediaAction::ViewerNext);
+        assert_eq!(
+            stops[4].action,
+            MediaAction::ViewerTransport(crate::video_stage::TransportAction::Seek(12.5))
+        );
+        // The hidden chrome names the way back, and
+        // the poster disc names the transport's play.
+        let (doors, stops) = collect_focus_stops(Some("media-viewer-play-disc"), || {
+            (
+                register_viewer_stage_stop(false, Locale::Id),
+                register_viewer_play_stop(Locale::Id),
+            )
+        });
+        assert_eq!(doors.0, (false, "Tampilkan kontrol"));
+        assert_eq!(doors.1, (true, "Putar".to_owned()));
+        assert_eq!(stops[1].action, MediaAction::ViewerTogglePlay);
     }
 
     #[test]

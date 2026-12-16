@@ -28674,9 +28674,10 @@ stand at 3211 and 8166. Bounds: the viewer stage
 arrows, play disc, transport and stage chrome toggle
 register no stop, keeping Left and Right, the
 whole-viewer Enter and Space and the stage click as
-their keyboard and pointer doors; strip cells
-outside the painted window register no stop, so Tab
-reaches only the window the strip paints while the
+their keyboard and pointer doors (superseded by the
+batch 52 viewer transport stops lane below); strip
+cells outside the painted window register no stop,
+so Tab reaches only the window the strip paints while the
 arrows step the whole strip; the gallery tabs still
 register no stop, so Tab reaches the cells without
 that door (superseded by the batch 49 chrome stops
@@ -29097,4 +29098,64 @@ click on a control whose action another stop
 shares moves the ring to the first stop with that
 action in sheet, stage and panel order.
 Still UNVERIFIED: no build, test, clippy, check or
+capture ran.
+
+## Batch 52 viewer transport stops lane
+
+The viewer stage doors the batch 49 bound left
+stop-free now register focus stops in painted
+order, closing that bound. In the gallery viewer
+the whole-viewer stop still stands first, then the
+header actions, the stage itself named for the
+chrome flip it dispatches, the previous and next
+arrows while their step stands, the transport play
+toggle, seek track, mute toggle while sound plays
+and fullscreen toggle, or the poster play disc
+while no player stands, then the zoom controls and
+the thumbnail strip, all in the dialog trap; the
+stage, arrows and transport or disc stand with the
+chrome hidden too, so Tab walks them behind no
+header, and hiding the chrome parks a ring on the
+header, zoom, strip or overflow stops alone, a
+stage, arrow or transport ring standing through
+the flip that names its own way back. The status
+viewer transport registers the same four stops
+after its tap zones in painted order, inside the
+overlay trap and outside every sub-layer sheet
+standing over it. Enter and Space dispatch the
+ringed door whole, the seek stop carrying the
+standing position so activating it claims the ring
+and seeks nowhere; while the seek ring stands,
+Left and Right step the position by the slider
+step and Home and End reach the ends on either
+stage instead of stepping the viewer or the run,
+a stream with no duration keeping the viewer's own
+keys, and the track takes no native tab stop
+beside the shell ring. Every door paints its focus
+ring, the arrows, disc and stage carrying button
+nodes under the same names their stops register,
+and a click rings the door used, a seek click
+claiming the seek stop whatever target it landed
+on. The arrow, zoom and transport bar clicks stop
+at their control, never falling through to the
+stage chrome toggle or the status tap zone behind
+them. Two catalog rows join for the chrome flip
+names and the arrows name the previous and next
+keys the catalog already carried, so the i18n pins
+move from 3211 and 8166 to 3215 and 8174, the
+transport play label moving into its one helper
+at no net site. Bounds: a ring on an arrow that
+steps out of painting, a mute toggle whose sound
+track ends, or a play disc whose player lands
+unpaints with its door and the registry resolve
+parks it as before, no door handing its ring to
+its successor; the audio note line under the
+transport registers no stop and its click still
+falls through to the stage or tap zone behind it;
+the status poster play disc paints inside the tap
+zones and registers no stop of its own, the zones
+and transport naming its doors; a seek activation
+takes playback back from the viewer freeze the
+transport gesture rule already kept. Still
+UNVERIFIED: no build, test, clippy, check or
 capture ran.

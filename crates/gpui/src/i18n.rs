@@ -2350,11 +2350,13 @@ pub const EN: &[(&str, &str)] = &[
         "view_once.voice",
         "View once voice message. For your privacy, it opens only on your phone.",
     ),
+    ("viewer.hide_controls", "Hide controls"),
     ("viewer.next", "Next"),
     ("viewer.photo_failed", "This photo could not be loaded."),
     ("viewer.position", "{date} · {position} of {total}"),
     ("viewer.previous", "Previous"),
     ("viewer.reset_zoom", "Reset zoom"),
+    ("viewer.show_controls", "Show controls"),
     ("viewer.video_failed", "This video could not be loaded."),
     ("viewer.you", "You"),
     ("voice.decode_failed", "That voice note could not be decoded."),
@@ -4352,11 +4354,13 @@ pub const ID: &[(&str, &str)] = &[
         "view_once.voice",
         "Pesan suara lihat sekali. Demi privasi Anda, pesan ini hanya terbuka di telepon Anda.",
     ),
+    ("viewer.hide_controls", "Sembunyikan kontrol"),
     ("viewer.next", "Berikutnya"),
     ("viewer.photo_failed", "Foto ini tidak dapat dimuat."),
     ("viewer.position", "{date} · {position} dari {total}"),
     ("viewer.previous", "Sebelumnya"),
     ("viewer.reset_zoom", "Atur ulang zoom"),
+    ("viewer.show_controls", "Tampilkan kontrol"),
     ("viewer.video_failed", "Video ini tidak dapat dimuat."),
     ("viewer.you", "Anda"),
     ("voice.decode_failed", "Pesan suara tersebut tidak dapat didekode."),
@@ -5700,8 +5704,14 @@ mod tests {
         // the pin limit lookup moves from the shell row
         // refusal into the localized refusal (-6 net),
         // 56 catalog rows added and the voice failures
-        // over keys the catalog already carried.
-        assert_eq!(checked, 3211, "statically named lookup keys scanned");
+        // over keys the catalog already carried. 3215 at
+        // the batch 52 viewer transport stops lane: the
+        // stage chrome toggle names its two new keys
+        // and the stage arrows name the previous and
+        // next keys the catalog already carried (+4),
+        // two catalog rows added, the transport play
+        // label moving into its helper at no net site.
+        assert_eq!(checked, 3215, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18249,8 +18259,13 @@ mod tests {
         // and live refusal sites name their keys (+198),
         // and the voice failure sites name theirs (+22),
         // over the retired channel mapping and
-        // lists-create key literals (-4).
-        assert_eq!(checked, 8166, "key-shaped literal sites scanned");
+        // lists-create key literals (-4). 8174 at the
+        // batch 52 viewer transport stops lane: the two
+        // new catalog rows stand in both tables (+4)
+        // and the stage toggle and arrow sites name
+        // their four keys (+4), the transport play and
+        // seek label literals moving at no net site.
+        assert_eq!(checked, 8174, "key-shaped literal sites scanned");
     }
 
     #[test]
