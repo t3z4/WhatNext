@@ -37747,33 +37747,99 @@ fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -
     if !is_selection_stop(id) {
         return SelectionFocus::Keep;
     }
-    // The trap settles once for the liveness read and
-    // every landing candidate in turn, and each find
-    // reads the borrowed entries in place for the
-    // first stop the ordered walk would name, so a
-    // stranded ring builds no ordered buffer and sorts
+    // One pass over the borrowed entries settles the
+    // trap, the ring's liveness and every landing
+    // candidate together, the selection pick ring
+    // rule: the dialog wins over the switcher and the
+    // menu as the trap read settled, each named stop
+    // keeps the first entry the ordered walk would
+    // name under its id, and the first stop stands
+    // ready for the trap that settles and for no trap
+    // alike, so a stranded ring pays no trap scan, no
+    // liveness find and no find per landing ahead of
+    // the answer, builds no ordered buffer and sorts
     // nothing. Every landing stands in the registry
     // by construction, so the ring shares that entry
     // allocation whole instead of copying its id, and
     // it is the one refcount the resolve clones.
-    let trap = registry.trap_group();
-    let live = |landing: &str| {
-        registry
-            .ordered_find_with_trap(trap, |entry| entry.id == landing)
-            .map(|entry| entry.id.clone())
+    let mut dialog = false;
+    let mut account = false;
+    let mut menu = false;
+    let mut ring: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+    let mut close: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+    let mut conversation_stop: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+    let mut first: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+    let mut first_dialog: Option<((i32, usize), &FocusEntry)> = None;
+    let mut first_account: Option<((i32, usize), &FocusEntry)> = None;
+    let mut first_menu: Option<((i32, usize), &FocusEntry)> = None;
+    for (index, entry) in registry.entries().iter().enumerate() {
+        if !entry.is_reachable() {
+            continue;
+        }
+        match entry.group {
+            FocusGroup::Dialog => dialog = true,
+            FocusGroup::AccountSwitcher => account = true,
+            FocusGroup::Menu => menu = true,
+            _ => {}
+        }
+        let key = (entry.group, entry.order, index);
+        let mut keep = |slot: &mut Option<((FocusGroup, i32, usize), &FocusEntry)>| {
+            if slot.is_none_or(|(standing, _)| key < standing) {
+                *slot = Some((key, entry));
+            }
+        };
+        if entry.id == id {
+            keep(&mut ring);
+        }
+        if entry.id == conversation::FOCUS_SELECTION_CLOSE {
+            keep(&mut close);
+        }
+        if entry.id == "conversation" {
+            keep(&mut conversation_stop);
+        }
+        keep(&mut first);
+        let seat = (entry.order, index);
+        let trapped = match entry.group {
+            FocusGroup::Dialog => Some(&mut first_dialog),
+            FocusGroup::AccountSwitcher => Some(&mut first_account),
+            FocusGroup::Menu => Some(&mut first_menu),
+            _ => None,
+        };
+        if let Some(slot) = trapped {
+            if slot.is_none_or(|(standing, _)| seat < standing) {
+                *slot = Some((seat, entry));
+            }
+        }
+    }
+    let trap = if dialog {
+        Some(FocusGroup::Dialog)
+    } else if account {
+        Some(FocusGroup::AccountSwitcher)
+    } else if menu {
+        Some(FocusGroup::Menu)
+    } else {
+        None
     };
-    if registry
-        .ordered_find_with_trap(trap, |entry| entry.id == id)
-        .is_some()
-    {
+    let in_walk = |candidate: Option<((FocusGroup, i32, usize), &FocusEntry)>| {
+        candidate
+            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
+            .map(|(_, entry)| entry.id.clone())
+    };
+    if in_walk(ring).is_some() {
         return SelectionFocus::Keep;
     }
-    for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
-        if let Some(standing) = live(landing) {
+    for landing in [close, conversation_stop] {
+        if let Some(standing) = in_walk(landing) {
             return SelectionFocus::Move(standing);
         }
     }
-    match registry.ordered_find_with_trap(trap, |_| true) {
+    let first = match trap {
+        Some(FocusGroup::Dialog) => first_dialog.map(|(_, entry)| entry),
+        Some(FocusGroup::AccountSwitcher) => first_account.map(|(_, entry)| entry),
+        Some(FocusGroup::Menu) => first_menu.map(|(_, entry)| entry),
+        _ => first.map(|(_, entry)| entry),
+    };
+    match first {
         Some(first) => SelectionFocus::Move(first.id.clone()),
         None => SelectionFocus::Clear,
     }
@@ -38251,6 +38317,96 @@ fn conversation_column_painted(
         && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation)
 }
 
+/// The standing entry under one literal stop id, read
+/// off the one forward scan the base entries share:
+/// the literal stops stand in the previous registry
+/// in the order they register here, the base entries
+/// ahead of every fold the last frame appended, so
+/// the scan answers each stop in turn and reaches
+/// the chat-list selection bar already standing at
+/// the bar, past the rail and header stops it
+/// answered on its way, instead of starting over at
+/// the registry's first entry. A stop standing
+/// nowhere yet, a bar bulk stop on the frame the
+/// first pick lands or a clear disc on the frame a
+/// search opens among them, interns fresh that
+/// frame: the base seats stand in group and order
+/// as they register, so the scan stops at the first
+/// standing seat past the stop it names, the search
+/// pill behind a landing bulk stop or the composer
+/// behind a conversation stop a fold removed,
+/// leaving the cursor on that seat for the stop
+/// behind it to share from, instead of spending
+/// itself through the folds the last frame appended.
+/// The next frame the stop stands in the registry
+/// and shares again.
+fn standing_literal<'a>(
+    standing: &'a [FocusEntry],
+    scan: &mut usize,
+    id: &str,
+    group: FocusGroup,
+    order: i32,
+) -> Option<&'a FocusEntry> {
+    while *scan < standing.len() {
+        let entry = &standing[*scan];
+        if entry.id == id {
+            *scan += 1;
+            return Some(entry);
+        }
+        if (entry.group, entry.order) > (group, order) {
+            return None;
+        }
+        *scan += 1;
+    }
+    None
+}
+
+/// One literal base stop, sharing the standing
+/// interned id and label pair whole while the words
+/// stand unchanged, its id alone while they moved, a
+/// locale change, the archive wording or the delete
+/// arming among them, instead of interning the
+/// literal pair fresh every frame, the Select
+/// messages bar rule read over every literal stop
+/// the base entries name.
+fn literal_stop(
+    standing: &[FocusEntry],
+    scan: &mut usize,
+    id: &str,
+    label: &str,
+    group: FocusGroup,
+    order: i32,
+) -> FocusEntry {
+    match standing_literal(standing, scan, id, group, order) {
+        Some(entry) if &*entry.label == label => {
+            FocusEntry::new(entry.id.clone(), entry.label.clone(), group, order)
+        }
+        Some(entry) => FocusEntry::new(entry.id.clone(), label, group, order),
+        None => FocusEntry::new(id, label, group, order),
+    }
+}
+
+/// The owned-label leg of [`literal_stop`]: a
+/// chip, label chip, archived entry or empty link
+/// whose words moved keeps its standing id and pays
+/// only the label string it already built.
+fn owned_literal_stop(
+    standing: &[FocusEntry],
+    scan: &mut usize,
+    id: &str,
+    label: String,
+    group: FocusGroup,
+    order: i32,
+) -> FocusEntry {
+    match standing_literal(standing, scan, id, group, order) {
+        Some(entry) if &*entry.label == label.as_str() => {
+            FocusEntry::new(entry.id.clone(), entry.label.clone(), group, order)
+        }
+        Some(entry) => FocusEntry::new(entry.id.clone(), label, group, order),
+        None => FocusEntry::new(id, label, group, order),
+    }
+}
+
 /// Focus stops for one frame, in registry order, scoped to
 /// what the layout actually paints: the rail (or the portrait
 /// bottom bar, never both), the standing panel, the
@@ -38260,10 +38416,12 @@ fn conversation_column_painted(
 /// surfaces the frame does not paint would let Tab walk
 /// invisible controls, so they are not registered at all.
 /// `standing` is the previous registry's entries in
-/// registration order: a chat-list selection bar stop
-/// standing there keeps its interned id and label pair
-/// whole instead of interning the literal pair fresh
-/// every frame, the Select messages bar rule.
+/// registration order: a literal stop standing there
+/// keeps its interned id and label pair whole instead
+/// of interning the literal pair fresh every frame,
+/// the Select messages bar rule, on the one forward
+/// scan that reaches the selection bar already
+/// standing at the bar.
 #[allow(clippy::too_many_arguments)]
 fn focus_entries(
     destination: Destination,
@@ -38281,6 +38439,11 @@ fn focus_entries(
     standing: &[FocusEntry],
 ) -> Vec<FocusEntry> {
     let mut entries: Vec<FocusEntry> = Vec::new();
+    // The one forward scan every literal stop shares,
+    // standing at the selection bar when the bar
+    // registers, the rail and header stops answered
+    // on its way.
+    let mut scan = 0;
     let connect = destination == Destination::Connect;
     // A whole-window screen paints no rail, bottom
     // bar, panel, conversation or drawer stop; the
@@ -38298,7 +38461,9 @@ fn focus_entries(
         // stands): its four tabs are the navigation stops, in
         // painted order.
         for (order, item) in bottom_items().iter().enumerate() {
-            entries.push(FocusEntry::new(
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
                 item.id,
                 item.label(locale),
                 FocusGroup::Rail,
@@ -38315,14 +38480,18 @@ fn focus_entries(
         // avatar at the foot.
         let rail = NAV_ITEMS.iter().chain(RAIL_LOWER.iter());
         for (index, item) in rail.enumerate() {
-            entries.push(FocusEntry::new(
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
                 item.id,
                 item.label(locale),
                 FocusGroup::Rail,
                 index as i32,
             ));
         }
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "nav-profile",
             i18n::try_t("nav.account", locale).unwrap_or("Account"),
             FocusGroup::Rail,
@@ -38390,20 +38559,26 @@ fn focus_entries(
         if destination == Destination::Chats {
             if let Some(controls) = chat_controls {
                 if controls.archived {
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_BACK,
                         i18n::t("common.back", locale),
                         FocusGroup::ChatList,
                         -24,
                     ));
                 } else {
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_KEBAB,
                         i18n::t("conversation.more_options", locale),
                         FocusGroup::ChatList,
                         -23,
                     ));
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_NEW_CHAT,
                         i18n::t("chats.new_chat", locale),
                         FocusGroup::ChatList,
@@ -38411,68 +38586,48 @@ fn focus_entries(
                     ));
                 }
                 if let Some(count) = controls.selection_count {
-                    // A bar stop standing in the previous
-                    // registry keeps its interned id and
-                    // label pair whole, its id alone while
-                    // the words moved, a locale change, the
-                    // archive wording or the delete arming.
-                    // The bar stops stand in the standing
-                    // registry in the order they register
-                    // here, so one forward scan answers
-                    // each in turn; a stop standing nowhere
-                    // yet, the close on the frame the mode
-                    // opens or a bulk stop on the frame the
-                    // first pick lands, spends that scan to
-                    // the standing end once and interns
-                    // fresh, the stops behind it paying no
-                    // scan of their own that frame. The
-                    // next frame the stop stands in the
-                    // registry and shares again.
-                    let mut scan = 0;
-                    let mut bar = |id: &str, label: &str, order: i32| {
-                        let mut shared = None;
-                        while scan < standing.len() {
-                            let entry = &standing[scan];
-                            scan += 1;
-                            if entry.id == id {
-                                shared = Some(entry);
-                                break;
-                            }
-                        }
-                        entries.push(match shared {
-                            Some(entry) if &*entry.label == label => FocusEntry::new(
-                                entry.id.clone(),
-                                entry.label.clone(),
-                                FocusGroup::ChatList,
-                                order,
-                            ),
-                            Some(entry) => FocusEntry::new(
-                                entry.id.clone(),
-                                label,
-                                FocusGroup::ChatList,
-                                order,
-                            ),
-                            None => FocusEntry::new(id, label, FocusGroup::ChatList, order),
-                        });
-                    };
-                    bar(chat_list::FOCUS_SELECTION_CLOSE, i18n::t("common.close", locale), -21);
+                    // The scan stands at the bar here,
+                    // the rail and header stops answered
+                    // on its way, so the bar stops share
+                    // their standing pair without
+                    // reading the registry entries ahead
+                    // of the close again.
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
+                        chat_list::FOCUS_SELECTION_CLOSE,
+                        i18n::t("common.close", locale),
+                        FocusGroup::ChatList,
+                        -21,
+                    ));
                     if count > 0 {
-                        bar(
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_ARCHIVE,
                             i18n::t(rowmenu::archive_label_key(controls.all_archived), locale),
+                            FocusGroup::ChatList,
                             -20,
-                        );
-                        bar(
+                        ));
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_MUTE,
                             i18n::t("chats.mute_selected", locale),
+                            FocusGroup::ChatList,
                             -19,
-                        );
-                        bar(
+                        ));
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_READ,
                             i18n::t("chats.mark_read_selected", locale),
+                            FocusGroup::ChatList,
                             -18,
-                        );
-                        bar(
+                        ));
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_DELETE,
                             i18n::t(
                                 if controls.delete_armed {
@@ -38482,19 +38637,24 @@ fn focus_entries(
                                 },
                                 locale,
                             ),
+                            FocusGroup::ChatList,
                             -17,
-                        );
+                        ));
                     }
                 }
                 if !controls.archived {
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_SEARCH,
                         i18n::t("profile.search", locale),
                         FocusGroup::ChatList,
                         -16,
                     ));
                     if controls.search_clear {
-                        entries.push(FocusEntry::new(
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SEARCH_CLEAR,
                             i18n::t("search.clear", locale),
                             FocusGroup::ChatList,
@@ -38511,7 +38671,9 @@ fn focus_entries(
                     .zip(controls.chip_labels)
                     .enumerate()
                     {
-                        entries.push(FocusEntry::new(
+                        entries.push(owned_literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::chip_focus_stop(filter)
                                 .expect("a chip filter stands a stop"),
                             label,
@@ -38520,21 +38682,27 @@ fn focus_entries(
                         ));
                     }
                     if let Some(label) = controls.label_chip {
-                        entries.push(FocusEntry::new(
+                        entries.push(owned_literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_LABEL_CHIP,
                             label,
                             FocusGroup::ChatList,
                             -10,
                         ));
                     }
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_FILTER_CHEVRON,
                         i18n::t("lists.filter_by_list", locale),
                         FocusGroup::ChatList,
                         -9,
                     ));
                     if let Some(label) = controls.archived_entry {
-                        entries.push(FocusEntry::new(
+                        entries.push(owned_literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_ARCHIVED_ENTRY,
                             label,
                             FocusGroup::ChatList,
@@ -38543,7 +38711,9 @@ fn focus_entries(
                     }
                 }
                 if let Some(label) = controls.empty_link {
-                    entries.push(FocusEntry::new(
+                    entries.push(owned_literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_EMPTY_LINK,
                         label,
                         FocusGroup::ChatList,
@@ -38552,7 +38722,7 @@ fn focus_entries(
                 }
             }
         }
-        entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
+        entries.push(literal_stop(standing, &mut scan, panel_id, panel_label, panel_group, 0));
     }
     let conversation_painted =
         conversation_column_painted(destination, mode, mobile_page, chat_open, drawer_open);
@@ -38561,20 +38731,26 @@ fn focus_entries(
         // conversation it leaves, in painted order,
         // only in the single-pane modes that paint it.
         if mode.is_single_pane() {
-            entries.push(FocusEntry::new(
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
                 "shell-back",
                 i18n::t("common.back", locale),
                 FocusGroup::Conversation,
                 -1,
             ));
         }
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "conversation",
             i18n::t("shell.focus_conversation", locale),
             FocusGroup::Conversation,
             0,
         ));
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "composer",
             i18n::t("shell.focus_message", locale),
             FocusGroup::Composer,
@@ -38591,7 +38767,9 @@ fn focus_entries(
         && !whole_window
         && !(mode == LayoutMode::TwoPane && destination == Destination::Surface(Surface::Status))
     {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "info-drawer",
             i18n::t("shell.focus_chat_info", locale),
             FocusGroup::Drawer,
@@ -38599,7 +38777,9 @@ fn focus_entries(
         ));
     }
     if menu_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "shell-menu",
             i18n::t("shell.focus_menu", locale),
             FocusGroup::Menu,
@@ -38607,7 +38787,9 @@ fn focus_entries(
         ));
     }
     if attach_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "media-attach",
             i18n::t("shell.focus_attach", locale),
             FocusGroup::Menu,
@@ -38615,7 +38797,9 @@ fn focus_entries(
         ));
     }
     if account_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "account-switcher",
             i18n::t("shell.focus_account", locale),
             FocusGroup::AccountSwitcher,
@@ -38623,7 +38807,9 @@ fn focus_entries(
         ));
     }
     if modal_overlay_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "media-picker",
             i18n::t("shell.focus_picker", locale),
             FocusGroup::Dialog,
@@ -38631,7 +38817,9 @@ fn focus_entries(
         ));
     }
     if dialog_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "shell-dialog",
             i18n::t("shell.focus_dialog", locale),
             FocusGroup::Dialog,
@@ -49371,6 +49559,48 @@ mod tests {
             SelectionFocus::Move(pick.clone()),
             "the resolve lands inside the trap, on its first stop"
         );
+        // One pass settles the trap, liveness and the
+        // landing together: a menu trap names its
+        // first stop by order, not registration, a ring
+        // standing live in that menu still resolves
+        // into a dialog standing over it, and a ring
+        // standing inside the dialog keeps its seat.
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            (conversation::FOCUS_SELECTION_CLOSE, FocusGroup::Conversation, 0),
+            ("menu-second", FocusGroup::Menu, 2),
+            ("menu-first", FocusGroup::Menu, 1),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("standing stop");
+        }
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Move("menu-first".into()),
+            "the resolve lands on the menu trap first stop by order"
+        );
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Menu,
+                4,
+            ))
+            .expect("pick stop");
+        assert_eq!(
+            resolve_selection_focus(Some(&*pick), &registry),
+            SelectionFocus::Keep,
+            "a ring standing inside the menu trap keeps its seat"
+        );
+        registry
+            .register(FocusEntry::new("dialog-row", "Row", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        assert_eq!(
+            resolve_selection_focus(Some(&*pick), &registry),
+            SelectionFocus::Move("dialog-row".into()),
+            "a dialog over the menu resolves the ring into the dialog"
+        );
     }
 
     #[test]
@@ -51118,6 +51348,103 @@ mod tests {
             landed.iter().any(|entry| entry.id == chat_list::FOCUS_SELECTION_DELETE),
             "the bulk stops stand on the landing frame"
         );
+        // The scan stops at the search seat behind the
+        // landing bulk stops instead of spending itself
+        // to the standing end, so the stops behind the
+        // bar share on the landing frame itself.
+        assert!(
+            Rc::ptr_eq(
+                &bar_entry(&landed, chat_list::FOCUS_SEARCH).id,
+                &bar_entry(&empty, chat_list::FOCUS_SEARCH).id
+            ),
+            "the search stop shares across the first pick landing"
+        );
+    }
+
+    #[test]
+    fn literal_focus_stops_share_the_standing_pair() {
+        // A replay over the standing registry shares
+        // every literal base stop's interned id and
+        // label pair whole, the rail, header, bar,
+        // search, chips, panel, conversation, composer,
+        // drawer and overlay stops alike, on the one
+        // forward scan that reaches the selection bar
+        // already standing at the bar; a locale change
+        // moves the words under the shared ids alone.
+        let controls = || {
+            Some(ChatListControls {
+                archived: false,
+                selection_count: Some(2),
+                all_archived: false,
+                delete_armed: false,
+                chip_labels: [
+                    "All".to_owned(),
+                    "Unread".to_owned(),
+                    "Favorites".to_owned(),
+                    "Groups".to_owned(),
+                ],
+                label_chip: Some("Family".to_owned()),
+                archived_entry: Some("Archived".to_owned()),
+                search_clear: true,
+                empty_link: Some("Start a chat".to_owned()),
+            })
+        };
+        let entries = |locale, standing: &[FocusEntry]| {
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                true,
+                locale,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                controls(),
+                standing,
+            )
+        };
+        let first = entries(Locale::En, &[]);
+        let replay = entries(Locale::En, &first);
+        assert_eq!(replay.len(), first.len(), "the replay stands the same stops");
+        for (standing, shared) in first.iter().zip(&replay) {
+            assert_eq!(shared.id, standing.id, "the replay stands the same stop in turn");
+            assert!(
+                Rc::ptr_eq(&shared.id, &standing.id),
+                "a standing literal stop shares its id allocation across frames"
+            );
+            assert!(
+                Rc::ptr_eq(&shared.label, &standing.label),
+                "an unchanged literal label shares its allocation across frames"
+            );
+        }
+        let moved = entries(Locale::Id, &first);
+        for (standing, shared) in first.iter().zip(&moved) {
+            assert!(
+                Rc::ptr_eq(&shared.id, &standing.id),
+                "a moved literal label still shares the standing id"
+            );
+        }
+        // A fold removed the conversation stop from the
+        // standing registry, the Select messages frame:
+        // the scan stops at the composer seat behind it
+        // instead of spending itself through the picks
+        // the fold appended, so the composer and the
+        // stops behind it share on that frame itself.
+        let folded: Vec<FocusEntry> =
+            first.iter().filter(|entry| entry.id != "conversation").cloned().collect();
+        let behind = entries(Locale::En, &folded);
+        let stop = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| entry.id == id).expect("the stop stands").clone()
+        };
+        for id in ["composer", "info-drawer", "shell-dialog"] {
+            assert!(
+                Rc::ptr_eq(&stop(&behind, id).id, &stop(&first, id).id),
+                "a stop behind a fold-removed seat shares across the fold frame"
+            );
+        }
     }
 
     #[test]

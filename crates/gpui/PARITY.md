@@ -30577,3 +30577,79 @@ gpui per paint, and the one-entry stop cache
 still rebuilds once when the tray shape moves
 or another shape evicts it. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
+
+## Batch 62 selection scan start lane
+
+The chat-list selection bar scan no longer starts
+at the standing registry's first entry, the
+selection resolve no longer pays its trap, liveness
+and landing scans apart, and the other literal
+stops the base entries name no longer intern their
+pair per frame, closing the bounds the batch 61
+chat selection share lane left. Every literal base
+stop, the rail and bottom bar, the header, the
+selection bar, the search pill and clear disc, the
+chips, the label chip, the chevron, the archived
+entry, the empty link, the panel, the conversation
+and composer, the drawer and the overlay stops
+among them, shares its standing interned id and
+label pair whole, its id alone while the words
+moved, on the one forward scan the base entries
+share in registration order, so the scan reaches
+the selection bar already standing at the bar, past
+the rail and header stops it answered on its way,
+instead of reading the entries ahead of the close
+again. The base seats stand in group and order as
+they register, so a stop standing nowhere yet, a
+bulk stop on the frame the first pick lands or a
+clear disc on the frame a search opens, stops the
+scan at the first standing seat past its own and
+interns fresh that frame, leaving the cursor on
+that seat for the stops behind the bar to share
+from, and a conversation or settings panel stop a
+fold removed from the standing registry stops the
+scan at the composer or conversation seat behind
+it instead of spending it through the picks or
+settings rows the fold appended. The resolve reads
+the borrowed entries once, settling the trap, the
+ring's liveness, the bar close, the conversation
+and the first stop for the trap that settles and
+for no trap alike in that one pass, the dialog
+winning over the switcher and the menu as the trap
+read settled and each named stop keeping the first
+entry the ordered walk would name under its id, so
+a stranded ring pays no trap scan, no liveness
+find and no find per landing ahead of the answer.
+Tests lock every literal stop sharing across a
+replay, a locale change moving the words under the
+shared ids, the stops behind a fold-removed
+conversation seat and behind a landing bulk stop
+sharing on that frame itself, and the resolve
+landing on a menu trap's first stop by order, a
+ring inside that trap keeping its seat, and a
+dialog over the menu resolving it into the dialog.
+No copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched
+and the dotted key literals in the diff standing
+at net zero. Bounds: a literal stop on its first
+frame, on a shape-change frame whose standing
+seats moved under it, the rail standing where the
+bottom bar stood among them, and a changed literal
+label still intern fresh that frame, the owned
+chip, label chip, archived entry and empty link
+words still building in the controls ahead of the
+share read; the scan still reads the standing
+entries between the literal stops it answers, and
+a missing tail literal can read the fold entries
+standing at or under its seat behind the base
+entries; the resolve still reads every reachable
+entry once while the ring names a selection stop,
+comparing each id against the ring, the close and
+the conversation in turn, a pick click still scans
+the borrowed entries once to the standing end, and
+the ordered buffer and sort still build for the
+callers that walk the whole registry, a frame
+where the ring and the return both stand dead
+still reading the trap once per ring. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
