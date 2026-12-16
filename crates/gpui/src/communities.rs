@@ -1784,16 +1784,25 @@ fn group_harvest_key(group: &GroupRow) -> GroupHarvestKey {
 }
 
 fn group_harvest_matches(key: &GroupHarvestKey, group: &GroupRow) -> bool {
-    key.id == group.id
-        && key.title == group.title
-        && key.preview == group.preview
-        && key.time == group.time
-        && key.unread == group.unread
+    // Cheap legs first: the scalar legs and the string
+    // lengths answer before any string content
+    // compares, so a moved count misses without walking
+    // a title. The string pass then compares whole,
+    // never hashed.
+    key.unread == group.unread
         && key.mentions == group.mentions
         && key.muted == group.muted
         && key.pinned == group.pinned
         && key.archived == group.archived
         && key.member_count == group.member_count
+        && key.id.len() == group.id.len()
+        && key.title.len() == group.title.len()
+        && key.preview.as_ref().map(String::len) == group.preview.as_ref().map(String::len)
+        && key.time.len() == group.time.len()
+        && key.id == group.id
+        && key.title == group.title
+        && key.preview == group.preview
+        && key.time == group.time
 }
 
 /// One member row as the home harvest key reads it, the
@@ -1817,10 +1826,17 @@ fn member_harvest_key(member: &MemberRow) -> MemberHarvestKey {
 }
 
 fn member_harvest_matches(key: &MemberHarvestKey, member: &MemberRow) -> bool {
-    key.address == member.address
+    // The group rule: cheap legs and string lengths
+    // first, string content whole after.
+    key.admin == member.admin
+        && key.address.len() == member.address.len()
+        && key.label.len() == member.label.len()
+        && key.detail.as_ref().map(String::len) == member.detail.as_ref().map(String::len)
+        && key.member_label.as_ref().map(String::len)
+            == member.member_label.as_ref().map(String::len)
+        && key.address == member.address
         && key.label == member.label
         && key.detail == member.detail
-        && key.admin == member.admin
         && key.member_label == member.member_label
 }
 
@@ -1847,20 +1863,38 @@ struct OverviewBlockKey {
 }
 
 thread_local! {
-    /// The last overview harvest: one list's key and its
-    /// stops, so a frame that repaints the standing
+    /// The last overview harvest: one list's key, the
+    /// snapshot allocation the key was read from, and
+    /// its stops, so a frame that repaints the standing
     /// overview (scroll, hover, ring move) replays the
     /// stops instead of building every block element
-    /// again. One entry bounds it; another list evicts
-    /// and rebuilds once.
+    /// again. The snapshot identity is the cheap leg:
+    /// the snapshot cache already walked its superset
+    /// key against the standing blocks this frame, so
+    /// the same allocation under the same locale proves
+    /// every harvest leg stands and the key walk below
+    /// never runs. Holding the allocation keeps its
+    /// address from standing for another list. One
+    /// entry bounds it; another list evicts and
+    /// rebuilds once.
     static OVERVIEW_HARVEST: std::cell::RefCell<
-        Option<(OverviewHarvestKey, std::rc::Rc<[FocusStop]>)>,
+        Option<(
+            OverviewHarvestKey,
+            std::rc::Rc<[Community]>,
+            std::rc::Rc<[FocusStop]>,
+        )>,
     > = const { std::cell::RefCell::new(None) };
 
     /// The last home harvest, the overview cache's twin
-    /// for the flattened home items.
-    static HOME_HARVEST: std::cell::RefCell<Option<(HomeHarvestKey, std::rc::Rc<[FocusStop]>)>> =
-        const { std::cell::RefCell::new(None) };
+    /// for the flattened home items, identity leg and
+    /// all.
+    static HOME_HARVEST: std::cell::RefCell<
+        Option<(
+            HomeHarvestKey,
+            std::rc::Rc<[HomeItem]>,
+            std::rc::Rc<[FocusStop]>,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
 }
 
 fn overview_harvest_key(locale: Locale, communities: &[Community]) -> OverviewHarvestKey {
@@ -1888,13 +1922,29 @@ fn overview_harvest_matches(
     locale: Locale,
     communities: &[Community],
 ) -> bool {
+    // Cheap legs first, whole list: locale, block
+    // count, and per block the See all gate, the
+    // announcement shape, the preview count and the
+    // string lengths answer before any string content
+    // compares. The active run is counted and walked
+    // in place, so the fallback walk allocates no
+    // preview vector. The string pass then compares
+    // whole, never hashed.
     key.locale == locale
         && key.blocks.len() == communities.len()
         && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
-            if cached.id != community.id
-                || cached.name != community.name
-                || cached.has_more != community.has_more_groups()
-            {
+            let active = community.groups.iter().filter(|group| !group.archived);
+            cached.has_more
+                == (active.clone().take(INLINE_GROUP_PREVIEW + 1).count()
+                    > INLINE_GROUP_PREVIEW)
+                && cached.announcement.is_some() == community.announcement.is_some()
+                && cached.preview.len()
+                    == active.clone().take(INLINE_GROUP_PREVIEW).count()
+                && cached.id.len() == community.id.len()
+                && cached.name.len() == community.name.len()
+        })
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            if cached.id != community.id || cached.name != community.name {
                 return false;
             }
             let announcement = match (&cached.announcement, &community.announcement) {
@@ -1902,33 +1952,50 @@ fn overview_harvest_matches(
                 (Some(cached), Some(group)) => group_harvest_matches(cached, group),
                 _ => false,
             };
-            if !announcement {
-                return false;
-            }
-            let preview = community.preview_groups();
-            cached.preview.len() == preview.len()
+            announcement
                 && cached
                     .preview
                     .iter()
-                    .zip(preview.iter())
+                    .zip(
+                        community
+                            .groups
+                            .iter()
+                            .filter(|group| !group.archived)
+                            .take(INLINE_GROUP_PREVIEW),
+                    )
                     .all(|(cached, group)| group_harvest_matches(cached, group))
         })
 }
 
-/// Harvest the overview blocks' stops into the standing
-/// collection, building every block through `build`
-/// only when the cache key moved. A miss harvests
-/// inside a nested collection and replays, so the
-/// standing collection sees the same sequence either
-/// way: the replay registers through the one registry
-/// rule, and a stop the chrome already registered keeps
-/// its first place exactly as a direct harvest would
-/// leave it.
-fn harvest_overview_stops(locale: Locale, communities: &[Community], build: impl FnOnce()) {
+/// Harvest the overview snapshot's stops into the
+/// standing collection, building every block through
+/// `build` only when the cache key moved. The snapshot
+/// identity and locale answer first; a fresh snapshot
+/// allocation (a photo seat moved) still replays when
+/// the whole key stands, and its identity then stands
+/// for the next frame. A miss harvests inside a nested
+/// collection and replays, so the standing collection
+/// sees the same sequence either way: the replay
+/// registers through the one registry rule, and a stop
+/// the chrome already registered keeps its first place
+/// exactly as a direct harvest would leave it.
+fn harvest_overview_stops(
+    locale: Locale,
+    snapshot: &std::rc::Rc<[Community]>,
+    build: impl FnOnce(),
+) {
     let cached = OVERVIEW_HARVEST.with(|slot| {
-        let slot = slot.borrow();
-        match &*slot {
-            Some((key, stops)) if overview_harvest_matches(key, locale, communities) => {
+        let mut slot = slot.borrow_mut();
+        match &mut *slot {
+            Some((key, standing, stops))
+                if key.locale == locale && std::rc::Rc::ptr_eq(standing, snapshot) =>
+            {
+                Some(stops.clone())
+            }
+            Some((key, standing, stops))
+                if overview_harvest_matches(key, locale, snapshot) =>
+            {
+                *standing = snapshot.clone();
                 Some(stops.clone())
             }
             _ => None,
@@ -1940,8 +2007,11 @@ fn harvest_overview_stops(locale: Locale, communities: &[Community], build: impl
             let (_, harvested) = collect_focus_stops(None, build);
             let stops: std::rc::Rc<[FocusStop]> = harvested.into();
             OVERVIEW_HARVEST.with(|slot| {
-                *slot.borrow_mut() =
-                    Some((overview_harvest_key(locale, communities), stops.clone()));
+                *slot.borrow_mut() = Some((
+                    overview_harvest_key(locale, snapshot),
+                    snapshot.clone(),
+                    stops.clone(),
+                ));
             });
             stops
         }
@@ -2167,12 +2237,22 @@ fn home_harvest_matches(key: &HomeHarvestKey, locale: Locale, items: &[HomeItem]
 /// Harvest the home items' stops into the standing
 /// collection, building every item through `build` only
 /// when the cache key moved, the overview harvest's
-/// rule whole.
-fn harvest_home_stops(locale: Locale, items: &[HomeItem], build: impl FnOnce()) {
+/// rule whole, identity leg included.
+fn harvest_home_stops(
+    locale: Locale,
+    items: &std::rc::Rc<[HomeItem]>,
+    build: impl FnOnce(),
+) {
     let cached = HOME_HARVEST.with(|slot| {
-        let slot = slot.borrow();
-        match &*slot {
-            Some((key, stops)) if home_harvest_matches(key, locale, items) => {
+        let mut slot = slot.borrow_mut();
+        match &mut *slot {
+            Some((key, standing, stops))
+                if key.locale == locale && std::rc::Rc::ptr_eq(standing, items) =>
+            {
+                Some(stops.clone())
+            }
+            Some((key, standing, stops)) if home_harvest_matches(key, locale, items) => {
+                *standing = items.clone();
                 Some(stops.clone())
             }
             _ => None,
@@ -2184,7 +2264,11 @@ fn harvest_home_stops(locale: Locale, items: &[HomeItem], build: impl FnOnce()) 
             let (_, harvested) = collect_focus_stops(None, build);
             let stops: std::rc::Rc<[FocusStop]> = harvested.into();
             HOME_HARVEST.with(|slot| {
-                *slot.borrow_mut() = Some((home_harvest_key(locale, items), stops.clone()));
+                *slot.borrow_mut() = Some((
+                    home_harvest_key(locale, items),
+                    items.clone(),
+                    stops.clone(),
+                ));
             });
             stops
         }
@@ -3697,8 +3781,10 @@ fn overview_body<T: 'static>(
         // focus stops here in painted order, off-screen
         // blocks included. The harvest cache builds each
         // block once per standing overview and replays
-        // its stops on later frames; the window paint
-        // then only answers the captured ring. The New
+        // its stops on later frames, the snapshot
+        // identity answering before any key walk; the
+        // window paint then only answers the captured
+        // ring. The New
         // community row above registered first, as it
         // paints.
         if focus_collection_active() {
@@ -4682,8 +4768,9 @@ fn home_body<T: 'static>(
         // focus stops here in painted order, off-screen
         // items included. The harvest cache builds each
         // item once per standing home and replays its
-        // stops on later frames; the window paint then
-        // only answers the captured ring.
+        // stops on later frames, the items identity
+        // answering before any key walk; the window
+        // paint then only answers the captured ring.
         if focus_collection_active() {
             let build_items = harvest.clone();
             harvest_home_stops(locale, &harvest, move || {
@@ -6731,14 +6818,17 @@ mod tests {
     #[test]
     fn overview_and_home_harvest_caches_replay_until_the_key_moves() {
         // The standing overview and home replay their
-        // harvested stops frame after frame; a block name
-        // or preview unread, a home item standing
-        // differently, and the locale each rebuild once.
+        // harvested stops frame after frame, the
+        // snapshot and items identities answering first
+        // and a fresh allocation over the same legs
+        // replaying through the whole key; a preview
+        // unread, a home item standing differently, and
+        // the locale each rebuild once.
         let builds = std::cell::Cell::new(0usize);
         let mut block = community();
         block.id = "cache-community".to_owned();
         block.name = "Cache Weekend".to_owned();
-        let harvest_overview = |locale: Locale, blocks: &[Community]| {
+        let harvest_overview = |locale: Locale, blocks: &std::rc::Rc<[Community]>| {
             collect_focus_stops(None, || {
                 harvest_overview_stops(locale, blocks, || {
                     builds.set(builds.get() + 1);
@@ -6751,19 +6841,22 @@ mod tests {
             })
             .1
         };
-        let blocks = vec![block.clone()];
+        let blocks: std::rc::Rc<[Community]> = vec![block.clone()].into();
         let first = harvest_overview(Locale::En, &blocks);
         assert_eq!(builds.get(), 1);
         assert_eq!(harvest_overview(Locale::En, &blocks), first);
         assert_eq!(builds.get(), 1);
+        let fresh: std::rc::Rc<[Community]> = vec![block.clone()].into();
+        assert_eq!(harvest_overview(Locale::En, &fresh), first);
+        assert_eq!(builds.get(), 1);
         block.groups[0].unread = 9;
-        let blocks = vec![block];
+        let blocks: std::rc::Rc<[Community]> = vec![block].into();
         let _ = harvest_overview(Locale::En, &blocks);
         assert_eq!(builds.get(), 2);
         let _ = harvest_overview(Locale::Id, &blocks);
         assert_eq!(builds.get(), 3);
 
-        let harvest_home = |locale: Locale, items: &[HomeItem]| {
+        let harvest_home = |locale: Locale, items: &std::rc::Rc<[HomeItem]>| {
             collect_focus_stops(None, || {
                 harvest_home_stops(locale, items, || {
                     builds.set(builds.get() + 1);
@@ -6776,20 +6869,30 @@ mod tests {
             })
             .1
         };
-        let items = vec![
+        let items: std::rc::Rc<[HomeItem]> = vec![
             HomeItem::Section("Cache section".to_owned()),
             HomeItem::ArchiveToggle { open: false },
             HomeItem::Exit,
-        ];
+        ]
+        .into();
         let first = harvest_home(Locale::En, &items);
         assert_eq!(builds.get(), 4);
         assert_eq!(harvest_home(Locale::En, &items), first);
         assert_eq!(builds.get(), 4);
-        let items = vec![
+        let fresh: std::rc::Rc<[HomeItem]> = vec![
+            HomeItem::Section("Cache section".to_owned()),
+            HomeItem::ArchiveToggle { open: false },
+            HomeItem::Exit,
+        ]
+        .into();
+        assert_eq!(harvest_home(Locale::En, &fresh), first);
+        assert_eq!(builds.get(), 4);
+        let items: std::rc::Rc<[HomeItem]> = vec![
             HomeItem::Section("Cache section".to_owned()),
             HomeItem::ArchiveToggle { open: true },
             HomeItem::Exit,
-        ];
+        ]
+        .into();
         let _ = harvest_home(Locale::En, &items);
         assert_eq!(builds.get(), 5);
         let _ = harvest_home(Locale::Id, &items);

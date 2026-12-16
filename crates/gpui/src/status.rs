@@ -2725,14 +2725,27 @@ struct FeedHarvestKey {
 }
 
 thread_local! {
-    /// The last feed harvest: one list's key and its
-    /// stops, so a frame that repaints the standing feed
+    /// The last feed harvest: one list's key, the items
+    /// allocation the key was read from, and its stops,
+    /// so a frame that repaints the standing feed
     /// (scroll, hover, ring move) replays the stops
-    /// instead of building every row element again. One
-    /// entry bounds it; another list evicts and rebuilds
-    /// once.
-    static FEED_HARVEST: std::cell::RefCell<Option<(FeedHarvestKey, std::rc::Rc<[FocusStop]>)>> =
-        const { std::cell::RefCell::new(None) };
+    /// instead of building every row element again. The
+    /// items identity is the cheap leg: the flattening
+    /// cache already walked its key against the standing
+    /// feed this frame, so the same allocation under
+    /// the same locale, timezone and local day proves
+    /// every harvest leg stands and the key walk below
+    /// never runs. Holding the allocation keeps its
+    /// address from standing for another list. One
+    /// entry bounds it; another list evicts and
+    /// rebuilds once.
+    static FEED_HARVEST: std::cell::RefCell<
+        Option<(
+            FeedHarvestKey,
+            std::rc::Rc<[FeedItem]>,
+            std::rc::Rc<[FocusStop]>,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
 }
 
 fn feed_harvest_key(
@@ -2770,6 +2783,12 @@ fn feed_harvest_matches(
     now_unix: i64,
     items: &[FeedItem],
 ) -> bool {
+    // Cheap legs first, whole list: locale, timezone,
+    // local day, length, the item shapes, the scalar
+    // legs and the string lengths answer before any
+    // string content compares, so a moved count misses
+    // without walking a name. The string pass then
+    // compares whole, never hashed.
     key.locale == locale
         && key.tz_offset_minutes == tz_offset_minutes
         && key.local_day == local_day(now_unix, tz_offset_minutes)
@@ -2780,39 +2799,60 @@ fn feed_harvest_matches(
                 FeedHarvestItem::Row { author_id, name, latest, unviewed, open_index, position },
                 FeedItem::Row { row, position: standing, .. },
             ) => {
-                author_id == &row.author_id
-                    && name == &row.name
-                    && *latest == row.latest
+                *latest == row.latest
                     && *unviewed == row.unviewed
                     && *open_index == row.open_index
                     && position == standing
+                    && author_id.len() == row.author_id.len()
+                    && name.len() == row.name.len()
             }
             (FeedHarvestItem::Hidden, FeedItem::Hidden) => true,
             _ => false,
+        })
+        && key.items.iter().zip(items.iter()).all(|(cached, item)| match (cached, item) {
+            (
+                FeedHarvestItem::Row { author_id, name, .. },
+                FeedItem::Row { row, .. },
+            ) => author_id == &row.author_id && name == &row.name,
+            _ => true,
         })
 }
 
 /// Harvest the feed items' stops into the standing
 /// collection, building every item through `build` only
-/// when the cache key moved. A miss harvests inside a
-/// nested collection and replays, so the standing
-/// collection sees the same sequence either way: the
-/// replay registers through the one registry rule, and
-/// a stop the chrome already registered keeps its first
-/// place exactly as a direct harvest would leave it.
+/// when the cache key moved. The items identity under
+/// the locale, timezone and local day answers first; a
+/// fresh items allocation (a paint-only leg moved)
+/// still replays when the whole key stands, and its
+/// identity then stands for the next frame. A miss
+/// harvests inside a nested collection and replays, so
+/// the standing collection sees the same sequence
+/// either way: the replay registers through the one
+/// registry rule, and a stop the chrome already
+/// registered keeps its first place exactly as a direct
+/// harvest would leave it.
 fn harvest_feed_stops(
     locale: Locale,
     tz_offset_minutes: i32,
     now_unix: i64,
-    items: &[FeedItem],
+    items: &std::rc::Rc<[FeedItem]>,
     build: impl FnOnce(),
 ) {
     let cached = FEED_HARVEST.with(|slot| {
-        let slot = slot.borrow();
-        match &*slot {
-            Some((key, stops))
+        let mut slot = slot.borrow_mut();
+        match &mut *slot {
+            Some((key, standing, stops))
+                if key.locale == locale
+                    && key.tz_offset_minutes == tz_offset_minutes
+                    && key.local_day == local_day(now_unix, tz_offset_minutes)
+                    && std::rc::Rc::ptr_eq(standing, items) =>
+            {
+                Some(stops.clone())
+            }
+            Some((key, standing, stops))
                 if feed_harvest_matches(key, locale, tz_offset_minutes, now_unix, items) =>
             {
+                *standing = items.clone();
                 Some(stops.clone())
             }
             _ => None,
@@ -2826,6 +2866,7 @@ fn harvest_feed_stops(
             FEED_HARVEST.with(|slot| {
                 *slot.borrow_mut() = Some((
                     feed_harvest_key(locale, tz_offset_minutes, now_unix, items),
+                    items.clone(),
                     stops.clone(),
                 ));
             });
@@ -3860,7 +3901,8 @@ fn feed_list<T: 'static>(
     // closes, so harvest every row's focus stop here in
     // painted order, off-screen rows included. The
     // harvest cache builds each item once per standing
-    // feed and replays its stops on later frames; the
+    // feed and replays its stops on later frames, the
+    // items identity answering before any key walk; the
     // window paint then only answers the captured ring.
     if focus_collection_active() {
         let harvest_items = items.clone();
@@ -8228,10 +8270,13 @@ mod batch11_chip_tests {
     #[test]
     fn feed_harvest_cache_replays_until_the_key_moves() {
         // The standing feed replays its harvested stops
-        // frame after frame and through the local day;
-        // the unviewed count inside the row label, the
-        // next local day under the age subtitle, and the
-        // locale each rebuild once.
+        // frame after frame and through the local day,
+        // the items identity answering first and a fresh
+        // allocation over the same legs replaying
+        // through the whole key; the unviewed count
+        // inside the row label, the next local day under
+        // the age subtitle, and the locale each rebuild
+        // once.
         let builds = std::cell::Cell::new(0usize);
         let now = 1_796_900_000;
         let row = |unviewed: usize| FeedItem::Row {
@@ -8248,7 +8293,7 @@ mod batch11_chip_tests {
             photo: None,
             position: 1,
         };
-        let harvest = |locale: Locale, now_unix: i64, items: &[FeedItem]| {
+        let harvest = |locale: Locale, now_unix: i64, items: &std::rc::Rc<[FeedItem]>| {
             collect_focus_stops(None, || {
                 harvest_feed_stops(locale, 480, now_unix, items, || {
                     builds.set(builds.get() + 1);
@@ -8266,12 +8311,18 @@ mod batch11_chip_tests {
             })
             .1
         };
-        let items = vec![FeedItem::Section("Recent".to_owned()), row(1), FeedItem::Hidden];
+        let items: std::rc::Rc<[FeedItem]> =
+            vec![FeedItem::Section("Recent".to_owned()), row(1), FeedItem::Hidden].into();
         let first = harvest(Locale::En, now, &items);
         assert_eq!(builds.get(), 1);
         assert_eq!(harvest(Locale::En, now + 3_600, &items), first);
         assert_eq!(builds.get(), 1);
-        let items = vec![FeedItem::Section("Recent".to_owned()), row(2), FeedItem::Hidden];
+        let fresh: std::rc::Rc<[FeedItem]> =
+            vec![FeedItem::Section("Recent".to_owned()), row(1), FeedItem::Hidden].into();
+        assert_eq!(harvest(Locale::En, now, &fresh), first);
+        assert_eq!(builds.get(), 1);
+        let items: std::rc::Rc<[FeedItem]> =
+            vec![FeedItem::Section("Recent".to_owned()), row(2), FeedItem::Hidden].into();
         let _ = harvest(Locale::En, now, &items);
         assert_eq!(builds.get(), 2);
         let _ = harvest(Locale::En, now + 86_400, &items);

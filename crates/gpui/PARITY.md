@@ -28263,3 +28263,44 @@ based and tabbing still does not scroll an off-screen
 cell into view; the lookup pin stays 3211 and the
 literal pin stays 8166. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 47 harvest key walk lane
+
+The harvest caches no longer walk their whole key on
+every repaint frame. On the Channels followed list,
+the Communities overview and home, and the Status
+feed, the snapshot or flattened items allocation the
+key was read from stands beside the key as the cheap
+leg: the snapshot and flattening caches already
+walked their superset keys against the standing rows
+this frame, so the same allocation under the same
+locale (the feed also under its timezone and standing
+local day) proves every harvest leg stands, and the
+stops replay with no key walk at all. Holding the
+allocation keeps its address from standing for
+another list. A fresh allocation over the same legs
+(a paint-only leg moved) still replays through the
+whole key, cheap legs first (locale, lengths, scalar
+legs and string lengths before any string content),
+and its identity then stands for the next frame; the
+overview fallback counts and walks its active run in
+place, allocating no preview vector. The Business
+list pages had no snapshot allocation to stand on
+and cloned every key string into an owned key each
+frame before comparing: each page now answers the
+standing key through a borrowed match, cheap legs
+first, and builds the owned key only on a miss, the
+catalog query fold standing only past the cheap pass.
+No copy, layout or behaviour changes: every match
+answers exactly the owned key equality it replaces,
+the key still compares whole and never hashed, one
+entry still bounds each cache, and the i18n pins
+stand at 3211 and 8166. Bounds: the snapshot and
+flattening key walks in front of the harvests still
+read every leg each frame, so the saving is the
+harvest walk and the Business key cloning, not those
+comparisons; a fresh allocation still pays one whole
+harvest key walk before its identity stands; tabbing
+still does not scroll an off-screen row into view.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran.
