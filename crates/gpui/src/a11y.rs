@@ -2043,7 +2043,15 @@ impl FocusRegistry {
     /// Ids in Tab order, the shape tests and debug dumps want.
     #[must_use]
     pub fn ordered_ids(&self) -> Vec<&str> {
-        self.ordered().iter().map(|e| &*e.id).collect()
+        // The walk seats answer direct: no
+        // ordered entry buffer stands between
+        // the walk and the ids it names.
+        let settlement = self.settlement();
+        settlement
+            .walk
+            .iter()
+            .map(|&seat| &*self.entries[seat].id)
+            .collect()
     }
 
     /// Every registered stop in registration order, trap

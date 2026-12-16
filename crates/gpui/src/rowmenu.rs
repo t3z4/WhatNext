@@ -24,6 +24,7 @@
 //! kebab stands as the native menu alone.
 
 use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::icons::Icon;
 use crate::model::{Chat, ChatId, ChatKind};
@@ -610,6 +611,42 @@ impl PendingBusy {
     }
 }
 
+/// The picked set's hasher: a chat id folds
+/// by one multiply and shift instead of the
+/// default keyed hash, so a roster scan
+/// hashing each chat id into the picked set
+/// pays arithmetic alone per chat. The ids
+/// stand untrusted in no way the fold must
+/// defend: they name roster rows the account
+/// already holds, and a crafted collision
+/// slows one tally, never another account.
+#[derive(Debug, Default)]
+struct PickHasher(u64);
+
+impl Hasher for PickHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x9e37_79b1_85eb_ca87);
+        }
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.0 = u64::from(value).wrapping_mul(0x9e37_79b1_85eb_ca87) >> 16;
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value.wrapping_mul(0x9e37_79b1_85eb_ca87) >> 16;
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.write_u64(value as u64);
+    }
+}
+
 /// The standing Select chats mode: the picked chats and
 /// the delete arm. Transient UI state; it never outlives
 /// the list it was made in, and the arm belongs to one
@@ -618,7 +655,7 @@ impl PendingBusy {
 /// unconfirmed on the next one.
 #[derive(Debug, Eq)]
 pub struct ChatSelection {
-    picked: HashSet<ChatId>,
+    picked: HashSet<ChatId, BuildHasherDefault<PickHasher>>,
     delete_armed: bool,
     /// Which selection this is, minted fresh where
     /// a mode stands up and where one clones, so a
@@ -639,7 +676,7 @@ static SELECTION_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::Ato
 impl Default for ChatSelection {
     fn default() -> Self {
         Self {
-            picked: HashSet::new(),
+            picked: HashSet::default(),
             delete_armed: false,
             instance: SELECTION_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             revision: 0,
