@@ -29775,3 +29775,47 @@ pair before the dedup check, so a duplicate there
 pays the pair it built. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 57 staged tray intern lane
+
+The staged tray stops no longer stand plain and
+build fresh each frame, closing the bound the
+batch 56 registry intern rest lane left, and the
+tray re-park no longer copies the plain staged
+stop id it lands on, closing the bound the batch
+56 ring owned string intern lane left. Each tray
+stop carries its id and label interned the way
+the media stop and the registry entry already
+did, and the standing tray replays the one
+interned stop list its key names: the locale,
+the sending flag, and each tile's staging id and
+kind in painted order, every input a tray stop
+reads and no paint-only leg beside them. The
+tray paint, the shell registry walk and the
+activation resolve share the harvested
+allocations frame after frame instead of
+formatting a tile id and cloning a label per
+stop per repaint, the tile labels intern once
+and share across every tile that names them,
+and the registry entry takes the interned pair
+whole. A ring on a standing tray stop or
+outside the tray keeps its interned allocation
+whole across a stop-set change, and a dead tray
+ring re-parks sharing the first standing tray
+stop's allocation. One new test locks the
+shared pair across a replay, the shared tile
+labels, and a rebuild on a moved sending,
+locale or kind leg, and the re-park test locks
+the shared landing. No copy, layout or stop
+changes, and the i18n pins stand at 3215 and
+8174 with no i18n file touched. Bounds: the
+returned stop list's own buffer is fresh per
+call, the one-entry cache rebuilds once when
+the tray shape moves or another shape evicts
+it, the shell still clones the staged items
+into a list for its registry walk, the tile
+element ids still format per paint, and a
+staged edit or HD click still formats its
+interned stop id once on the click that names
+it, never per repaint. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.

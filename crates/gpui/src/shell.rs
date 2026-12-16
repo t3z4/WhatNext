@@ -720,24 +720,26 @@ fn caption_edit_after_landing(
 /// composer when the tray emptied, never on a dead stop
 /// whose next Tab would resolve out of the tray to the
 /// rail. A ring on a standing stop, or anywhere outside
-/// the tray, does not move.
+/// the tray, does not move and keeps its interned
+/// allocation whole; a re-parked ring shares the
+/// standing tray stop's allocation it lands on.
 fn tray_ring_after_stop_change(
-    ring: Option<&str>,
+    ring: Option<Rc<str>>,
     items: &[media::StagedItem],
     locale: Locale,
     sending: bool,
 ) -> Option<Rc<str>> {
     let stop = ring?;
     if !stop.starts_with("staged-") && !stop.starts_with("media-staged-") {
-        return Some(stop.into());
+        return Some(stop);
     }
     let stops = media::staged_focus_stops(items, locale, sending);
     if stops.iter().any(|standing| standing.id == stop) {
-        return Some(stop.into());
+        return Some(stop);
     }
     stops
         .first()
-        .map(|standing| standing.id.as_str().into())
+        .map(|standing| standing.id.clone())
         .or_else(|| Some("composer".into()))
 }
 
@@ -21655,7 +21657,7 @@ impl Shell {
         let items: Vec<media::StagedItem> =
             self.staged.iter().map(|entry| entry.item.clone()).collect();
         self.focus_stop = tray_ring_after_stop_change(
-            self.focus_stop.as_deref(),
+            self.focus_stop.clone(),
             &items,
             self.locale,
             self.staged_sending,
@@ -39012,7 +39014,7 @@ mod tests {
         ];
         let stops = media::staged_focus_stops(&items, Locale::En, false);
         assert_eq!(
-            stops.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            stops.iter().map(|stop| &*stop.id).collect::<Vec<_>>(),
             [
                 "staged-edit-7",
                 "staged-remove-7",
@@ -39082,7 +39084,7 @@ mod tests {
             vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item];
         let stops = media::staged_focus_stops(&items, Locale::Id, false);
         assert_eq!(
-            stops.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            stops.iter().map(|stop| &*stop.id).collect::<Vec<_>>(),
             [
                 "staged-edit-3",
                 "staged-remove-3",
@@ -39176,35 +39178,68 @@ mod tests {
             staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png")).item,
         ];
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-view-once"), &album, Locale::En, false)
-                .as_deref(),
+            tray_ring_after_stop_change(
+                Some("media-staged-view-once".into()),
+                &album,
+                Locale::En,
+                false,
+            )
+            .as_deref(),
             Some("staged-edit-3"),
             "the dead view-once ring lands on the first tray stop"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-caption"), &album, Locale::En, true)
-                .as_deref(),
+            tray_ring_after_stop_change(
+                Some("media-staged-caption".into()),
+                &album,
+                Locale::En,
+                true,
+            )
+            .as_deref(),
             Some("media-staged-caption"),
             "a standing stop keeps its ring while a send stands"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-send"), &album, Locale::En, true)
+            tray_ring_after_stop_change(Some("media-staged-send".into()), &album, Locale::En, true)
                 .as_deref(),
             Some("staged-edit-3"),
             "disabled Sending leaves no ring on a dead stop"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("rail-chats"), &album, Locale::En, false).as_deref(),
+            tray_ring_after_stop_change(Some("rail-chats".into()), &album, Locale::En, false)
+                .as_deref(),
             Some("rail-chats"),
             "a ring outside the tray does not move"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-view-once"), &[], Locale::En, false)
-                .as_deref(),
+            tray_ring_after_stop_change(
+                Some("media-staged-view-once".into()),
+                &[],
+                Locale::En,
+                false,
+            )
+            .as_deref(),
             Some("composer"),
             "an emptied tray parks the ring on the composer"
         );
         assert_eq!(tray_ring_after_stop_change(None, &album, Locale::En, false), None);
+        // The re-park shares allocations: a standing
+        // ring keeps its own interned id whole, and a
+        // dead ring lands sharing the tray stop's.
+        let standing: Rc<str> = "media-staged-caption".into();
+        let kept =
+            tray_ring_after_stop_change(Some(standing.clone()), &album, Locale::En, false)
+                .expect("standing ring");
+        assert!(Rc::ptr_eq(&standing, &kept));
+        let parked = tray_ring_after_stop_change(
+            Some("media-staged-view-once".into()),
+            &album,
+            Locale::En,
+            false,
+        )
+        .expect("re-parked ring");
+        let stops = media::staged_focus_stops(&album, Locale::En, false);
+        assert!(Rc::ptr_eq(&parked, &stops[0].id));
     }
 
     /// Run `run` against a real shell in a headless

@@ -4680,7 +4680,7 @@ mod capture_tests {
         let painted = tray_painted_focus_stops(single.clone(), false);
         assert_eq!(painted, staged_focus_stops(&single, Locale::En, false));
         assert_eq!(
-            painted.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            painted.iter().map(|stop| &*stop.id).collect::<Vec<_>>(),
             [
                 "staged-edit-3",
                 "staged-remove-3",

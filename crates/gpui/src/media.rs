@@ -1795,10 +1795,14 @@ pub fn staged_photo_editable(item: &StagedItem) -> bool {
 /// view-once toggle and send disc.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StagedFocusStop {
-    /// Stable stop id, the element's own id key.
-    pub id: String,
-    /// Accessible name for the registry.
-    pub label: String,
+    /// Stable stop id, the element's own id key,
+    /// interned so the standing tray replays its stops
+    /// by sharing the allocation instead of cloning
+    /// the string into the registry each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name for the registry, interned
+    /// the same way.
+    pub label: std::rc::Rc<str>,
     /// What Enter and Space dispatch.
     pub action: MediaAction,
 }
@@ -1828,54 +1832,157 @@ pub fn staged_send_label(count: usize, sending: bool, locale: Locale) -> String 
 /// dispatch a second send behind the first. The tile
 /// ids name the staging id, never the row index, so
 /// removing a tile cannot move another tile's ring.
+/// The standing tray replays the one interned stop
+/// list its key names, so a repaint, the shell
+/// registry walk and an activation resolve share the
+/// id and label allocations instead of building them
+/// fresh from the staged items each frame; only the
+/// returned list's own buffer is fresh per call.
 #[must_use]
 pub fn staged_focus_stops(
     items: &[StagedItem],
     locale: Locale,
     sending: bool,
 ) -> Vec<StagedFocusStop> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let cached = STAGED_STOP_CACHE.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, stops)) if staged_stop_key_matches(key, items, locale, sending) => {
+                Some(stops.to_vec())
+            }
+            _ => None,
+        }
+    });
+    if let Some(stops) = cached {
+        return stops;
+    }
+    let stops = build_staged_focus_stops(items, locale, sending);
+    let key = StagedStopKey {
+        locale,
+        sending,
+        items: items.iter().map(|item| (item.id, item.kind)).collect(),
+    };
+    STAGED_STOP_CACHE.with(|slot| {
+        *slot.borrow_mut() = Some((key, stops.clone().into()));
+    });
+    stops
+}
+
+/// The staged stop cache key: every input a tray stop
+/// reads, in painted order. A tile stop reads the
+/// staging id its stop id and action name and the
+/// kind that decides the editor and HD stops; the
+/// caption, view-once and Send stops read the item
+/// count the order here carries, the single photo or
+/// video the kind leg answers, the locale every label
+/// reads, and the sending flag that drops Send.
+/// Paint-only legs (names, thumbnails, sizes, the
+/// view-once and HD flags) never invalidate. The key
+/// stands whole and compares whole against the
+/// borrowed items, cheap legs first, and builds its
+/// owned form only on a miss, so a repaint clones no
+/// string. One entry bounds it; another tray shape
+/// or a moved leg evicts and rebuilds once.
+struct StagedStopKey {
+    locale: Locale,
+    sending: bool,
+    items: Vec<(u64, StagedKind)>,
+}
+
+/// Whether the standing key still answers `items`
+/// under `locale` and `sending`, the scalar legs
+/// before the per-item walk.
+fn staged_stop_key_matches(
+    key: &StagedStopKey,
+    items: &[StagedItem],
+    locale: Locale,
+    sending: bool,
+) -> bool {
+    key.locale == locale
+        && key.sending == sending
+        && key.items.len() == items.len()
+        && key
+            .items
+            .iter()
+            .zip(items.iter())
+            .all(|((id, kind), item)| *id == item.id && *kind == item.kind)
+}
+
+thread_local! {
+    /// The last staged tray's stops: one tray shape's
+    /// key and its interned stops, so a frame that
+    /// repaints the standing tray replays them instead
+    /// of deriving every tile id and label again. One
+    /// entry bounds it, the harvest cache rule.
+    static STAGED_STOP_CACHE: std::cell::RefCell<
+        Option<(StagedStopKey, std::rc::Rc<[StagedFocusStop]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// Build the tray stops whole, on a cache miss: the
+/// tile labels intern once and share across every
+/// tile that names them, so an album pays one edit,
+/// one remove and one HD label however many tiles
+/// stand.
+fn build_staged_focus_stops(
+    items: &[StagedItem],
+    locale: Locale,
+    sending: bool,
+) -> Vec<StagedFocusStop> {
     let mut stops = Vec::new();
+    let mut edit_label: Option<std::rc::Rc<str>> = None;
+    let mut remove_label: Option<std::rc::Rc<str>> = None;
+    let mut hd_label: Option<std::rc::Rc<str>> = None;
     for item in items {
         if staged_photo_editable(item) {
             stops.push(StagedFocusStop {
-                id: format!("staged-edit-{}", item.id),
-                label: i18n::t("composer.edit_photo", locale).to_owned(),
+                id: format!("staged-edit-{}", item.id).into(),
+                label: edit_label
+                    .get_or_insert_with(|| i18n::t("composer.edit_photo", locale).into())
+                    .clone(),
                 action: MediaAction::EditStaged(item.id),
             });
         }
         stops.push(StagedFocusStop {
-            id: format!("staged-remove-{}", item.id),
-            label: i18n::t("common.remove", locale).to_owned(),
+            id: format!("staged-remove-{}", item.id).into(),
+            label: remove_label
+                .get_or_insert_with(|| i18n::t("common.remove", locale).into())
+                .clone(),
             action: MediaAction::RemoveStaged(item.id),
         });
         if staged_photo_editable(item) {
             stops.push(StagedFocusStop {
-                id: format!("staged-hd-{}", item.id),
-                label: i18n::t("editor.hd", locale).to_owned(),
+                id: format!("staged-hd-{}", item.id).into(),
+                label: hd_label
+                    .get_or_insert_with(|| i18n::t("editor.hd", locale).into())
+                    .clone(),
                 action: MediaAction::ToggleStagedHd(item.id),
             });
         }
     }
     if !items.is_empty() {
         stops.push(StagedFocusStop {
-            id: "media-staged-caption".to_owned(),
-            label: i18n::t("attach.caption_hint", locale).to_owned(),
+            id: "media-staged-caption".into(),
+            label: i18n::t("attach.caption_hint", locale).into(),
             action: MediaAction::FocusField(FieldId::Caption),
         });
         if view_once_offered(items) {
             stops.push(StagedFocusStop {
-                id: "media-staged-view-once".to_owned(),
+                id: "media-staged-view-once".into(),
                 // The egui toggle's own accessible name,
                 // the long wording; the short label is
                 // only the painted row text.
-                label: i18n::t("attach.view_once", locale).to_owned(),
+                label: i18n::t("attach.view_once", locale).into(),
                 action: MediaAction::ToggleStagedViewOnce,
             });
         }
         if !sending {
             stops.push(StagedFocusStop {
-                id: "media-staged-send".to_owned(),
-                label: staged_send_label(items.len(), false, locale),
+                id: "media-staged-send".into(),
+                label: staged_send_label(items.len(), false, locale).into(),
                 action: MediaAction::SendStaged,
             });
         }
@@ -11244,6 +11351,52 @@ mod tests {
         assert_eq!(staged_reorder_target(&album, "media-staged-send", -1), None);
         assert_eq!(staged_reorder_target(&album, "staged-edit-99", 1), None, "unknown id");
         assert_eq!(staged_reorder_target(&album, "staged-edit-x", 1), None, "unparsable id");
+    }
+
+    /// The standing tray replays its interned stops:
+    /// a second derivation under the same key shares
+    /// every id and label allocation, the tile labels
+    /// share across tiles, and a moved key leg (the
+    /// sending flag, the locale, a tile kind) rebuilds
+    /// instead of replaying the standing words.
+    #[test]
+    fn staged_focus_stops_replay_the_interned_pair() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".to_string(),
+            kind,
+            thumb: None,
+            size_label: String::new(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(5701, StagedKind::Photo), item(5702, StagedKind::Photo)];
+        let first = staged_focus_stops(&album, Locale::En, false);
+        let replay = staged_focus_stops(&album, Locale::En, false);
+        assert_eq!(first, replay);
+        for (standing, replayed) in first.iter().zip(replay.iter()) {
+            assert!(std::rc::Rc::ptr_eq(&standing.id, &replayed.id));
+            assert!(std::rc::Rc::ptr_eq(&standing.label, &replayed.label));
+        }
+        // The edit, remove and HD labels intern once
+        // and share across the album's tiles.
+        assert!(std::rc::Rc::ptr_eq(&first[0].label, &first[3].label));
+        assert!(std::rc::Rc::ptr_eq(&first[1].label, &first[4].label));
+        assert!(std::rc::Rc::ptr_eq(&first[2].label, &first[5].label));
+        // A moved leg rebuilds: Send leaves while a
+        // send stands, and no allocation replays.
+        let sending = staged_focus_stops(&album, Locale::En, true);
+        assert!(!sending.iter().any(|stop| &*stop.id == "media-staged-send"));
+        assert!(!std::rc::Rc::ptr_eq(&first[0].id, &sending[0].id));
+        // The locale leg rebuilds the labels whole.
+        let localized = staged_focus_stops(&album, Locale::Id, false);
+        assert!(!std::rc::Rc::ptr_eq(&first[0].label, &localized[0].label));
+        // A kind leg rebuilds the tile stops: a GIF
+        // tile offers its badge alone.
+        let gif = [item(5701, StagedKind::Gif), item(5702, StagedKind::Photo)];
+        let rebuilt = staged_focus_stops(&gif, Locale::En, false);
+        assert_eq!(&*rebuilt[0].id, "staged-remove-5701");
+        assert!(!std::rc::Rc::ptr_eq(&first[0].id, &rebuilt[0].id));
     }
 
     #[test]
