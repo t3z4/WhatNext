@@ -6425,7 +6425,7 @@ mod tests {
                     builds.set(builds.get() + 1);
                     let _ = register_focus_stop(
                         "communities-exit",
-                        s("profile.exit_community", locale),
+                        "Exit community",
                         CommunitiesAction::AskExit,
                     );
                 });
@@ -6521,5 +6521,4 @@ mod batch12_child_width_tests {
             register_focus_stop("communities-header-41", "Row 41", CommunitiesAction::Back)
         }));
     }
-
 }

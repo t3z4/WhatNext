@@ -8095,7 +8095,7 @@ mod batch11_chip_tests {
                     );
                     let _ = register_focus_stop(
                         "status-hidden-toggle",
-                        s("updates.hidden", locale),
+                        "Hidden",
                         StatusAction::ToggleMutedSection,
                     );
                 });
@@ -8183,5 +8183,4 @@ mod batch12_status_stage_tests {
             register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed)
         }));
     }
-
 }

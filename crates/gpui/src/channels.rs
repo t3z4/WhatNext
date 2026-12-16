@@ -7479,5 +7479,4 @@ mod batch12_guest_notice_tests {
             register_focus_stop("channels-followed-row-41", "Row 41", ChannelsAction::Back)
         }));
     }
-
 }
