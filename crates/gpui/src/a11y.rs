@@ -1132,11 +1132,14 @@ pub enum FocusGroup {
 /// registry and the element tree cannot disagree about identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FocusEntry {
-    /// Stable control id.
-    pub id: String,
-    /// Accessible name, kept here so a nameless stop is caught
-    /// at registration, not by a screen reader.
-    pub label: String,
+    /// Stable control id, interned so a replayed stop
+    /// registers by sharing its allocation instead of
+    /// cloning the string into the registry each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, interned the same way, kept here
+    /// so a nameless stop is caught at registration, not
+    /// by a screen reader.
+    pub label: std::rc::Rc<str>,
     /// Region the control belongs to.
     pub group: FocusGroup,
     /// Order within the group. Lower tabs first; ties keep
@@ -1154,8 +1157,8 @@ impl FocusEntry {
     /// An enabled, visible stop.
     #[must_use]
     pub fn new(
-        id: impl Into<String>,
-        label: impl Into<String>,
+        id: impl Into<std::rc::Rc<str>>,
+        label: impl Into<std::rc::Rc<str>>,
         group: FocusGroup,
         order: i32,
     ) -> Self {
@@ -1207,7 +1210,21 @@ impl FocusRegistry {
             return Err(FocusError::EmptyLabel);
         }
         match self.entries.iter_mut().find(|e| e.id == entry.id) {
-            Some(slot) => *slot = entry,
+            Some(slot) => {
+                // The standing id allocation stays, and a
+                // label that stands unchanged keeps its
+                // allocation too, so a replay registers
+                // against the interned pair the registry
+                // already holds instead of swapping in a
+                // fresh copy of the same words.
+                if slot.label != entry.label {
+                    slot.label = entry.label;
+                }
+                slot.group = entry.group;
+                slot.order = entry.order;
+                slot.enabled = entry.enabled;
+                slot.visible = entry.visible;
+            }
             None => self.entries.push(entry),
         }
         Ok(())
@@ -1302,7 +1319,7 @@ impl FocusRegistry {
     /// Ids in Tab order, the shape tests and debug dumps want.
     #[must_use]
     pub fn ordered_ids(&self) -> Vec<&str> {
-        self.ordered().iter().map(|e| e.id.as_str()).collect()
+        self.ordered().iter().map(|e| &*e.id).collect()
     }
 
     /// First reachable stop, where focus lands when a surface
@@ -2271,12 +2288,12 @@ mod tests {
             registry.ordered_ids(),
             vec!["rail-chats", "rail-settings", "search", "chat-ana", "composer"]
         );
-        assert_eq!(registry.next(Some("rail-settings")).map(|e| e.id.as_str()), Some("search"));
-        assert_eq!(registry.next(Some("composer")).map(|e| e.id.as_str()), Some("rail-chats"));
-        assert_eq!(registry.previous(Some("rail-chats")).map(|e| e.id.as_str()), Some("composer"));
+        assert_eq!(registry.next(Some("rail-settings")).map(|e| &*e.id), Some("search"));
+        assert_eq!(registry.next(Some("composer")).map(|e| &*e.id), Some("rail-chats"));
+        assert_eq!(registry.previous(Some("rail-chats")).map(|e| &*e.id), Some("composer"));
         // Focus was on something that closed: land somewhere real.
-        assert_eq!(registry.next(Some("gone")).map(|e| e.id.as_str()), Some("rail-chats"));
-        assert_eq!(registry.previous(None).map(|e| e.id.as_str()), Some("composer"));
+        assert_eq!(registry.next(Some("gone")).map(|e| &*e.id), Some("rail-chats"));
+        assert_eq!(registry.previous(None).map(|e| &*e.id), Some("composer"));
     }
 
     #[test]
@@ -2301,14 +2318,14 @@ mod tests {
         assert!(!registry.contains_reachable("search"));
         assert!(!registry.contains_reachable("gone"));
         assert_eq!(
-            registry.next(Some("dialog-delete")).map(|e| e.id.as_str()),
+            registry.next(Some("dialog-delete")).map(|e| &*e.id),
             Some("dialog-cancel"),
             "trap wraps inside the dialog"
         );
 
         assert_eq!(registry.clear_group(FocusGroup::Dialog), 2);
         assert!(!registry.is_trapped());
-        assert_eq!(registry.first().map(|e| e.id.as_str()), Some("rail-chats"));
+        assert_eq!(registry.first().map(|e| &*e.id), Some("rail-chats"));
 
         // The account switcher traps under a dialog: its
         // rows alone walk while it stands over the connect
@@ -2344,12 +2361,12 @@ mod tests {
         assert!(registry.is_trapped());
         assert_eq!(registry.ordered_ids(), vec!["media-picker-tab-0", "media-picker-search"]);
         assert_eq!(
-            registry.next(Some("media-picker-search")).map(|e| e.id.as_str()),
+            registry.next(Some("media-picker-search")).map(|e| &*e.id),
             Some("media-picker-tab-0"),
             "trap wraps inside the popover"
         );
         assert_eq!(
-            registry.previous(Some("media-picker-tab-0")).map(|e| e.id.as_str()),
+            registry.previous(Some("media-picker-tab-0")).map(|e| &*e.id),
             Some("media-picker-search"),
             "Shift+Tab wraps back inside the popover"
         );
@@ -2367,6 +2384,17 @@ mod tests {
             .expect("replace is an update");
         assert_eq!(registry.len(), 5);
         assert_eq!(registry.ordered()[2].label, "Search or start a chat");
+        // A replay of the standing stop keeps the
+        // interned id and label allocations the registry
+        // already holds, so registering it again clones
+        // no string into the registry.
+        let standing_id = registry.ordered()[2].id.clone();
+        let standing_label = registry.ordered()[2].label.clone();
+        registry
+            .register(FocusEntry::new("search", "Search or start a chat", FocusGroup::ChatList, 0))
+            .expect("replay is an update");
+        assert!(std::rc::Rc::ptr_eq(&standing_id, &registry.ordered()[2].id));
+        assert!(std::rc::Rc::ptr_eq(&standing_label, &registry.ordered()[2].label));
 
         assert_eq!(
             registry.register(FocusEntry::new("", "Chats", FocusGroup::Rail, 0)),

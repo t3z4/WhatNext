@@ -29572,3 +29572,37 @@ a player that neither presents nor fails keeps
 the disc and its toggle until the viewer steps
 or closes. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 55 replay clone intern lane
+
+The harvest replay no longer clones each stop's id
+and label into the registry, closing the clone bound
+the batch 54 strip lane left. A media focus stop
+carries its id and label interned, and the registry
+entry carries its pair interned the same way, so the
+viewer strip replay, the gallery harvest replay and
+the shell registration of the gallery, viewer,
+overflow, item menu, camera, media picker and emoji
+picker stops share the harvested allocations frame
+after frame instead of cloning two strings per stop
+per repaint, however long the strip or gallery list
+stands. A blank label shares its id allocation, a
+stop the registry already holds keeps its standing
+id and unchanged label allocations on re-register,
+and a painted control outside a collection or under
+a duplicate id still allocates nothing. The connect,
+account, bug and update stops register through the
+same interned entry, and the surfaces whose stops
+still carry plain strings register by borrowing
+them into the one interned allocation, the count
+they paid before. No copy, layout or stop changes,
+and the i18n pins stand at 3215 and 8174 with no
+i18n file touched. Bounds: the status, channels,
+communities, calls, business, drawer, settings and
+editor stops still clone their id and label once
+per frame into the registry, their stop types
+standing plain until a lane interns them the same
+way; the ring itself still names its stop with an
+owned string, cloned once on a landing or a click,
+never per repaint. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.

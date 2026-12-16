@@ -1145,8 +1145,8 @@ pub struct ConnectFocusStop {
 fn focus_stop(
     stops: &mut Vec<ConnectFocusStop>,
     group: a11y::FocusGroup,
-    id: impl Into<String>,
-    label: impl Into<String>,
+    id: impl Into<std::rc::Rc<str>>,
+    label: impl Into<std::rc::Rc<str>>,
     action: ConnectAction,
 ) {
     let order = i32::try_from(stops.len()).unwrap_or(i32::MAX);
@@ -1474,9 +1474,9 @@ fn register_focus_stop(id: &str, label: &str, action: ConnectAction) -> Option<C
     FOCUS_COLLECT.with(|slot| {
         let mut slot = slot.borrow_mut();
         let (focused, ring, stops, index) = slot.as_mut()?;
-        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.entry.id.as_str())) {
+        if index.admits(id, stops.len(), stops.iter().map(|stop| &*stop.entry.id)) {
             let label = if label.trim().is_empty() { id } else { label };
-            focus_stop(stops, a11y::FocusGroup::Dialog, id.to_owned(), label.to_owned(), action);
+            focus_stop(stops, a11y::FocusGroup::Dialog, id, label, action);
         }
         (focused.as_deref() == Some(id)).then_some(*ring)
     })
@@ -1521,8 +1521,8 @@ fn collecting_focused_name() -> u64 {
             .find(|stop| stop.entry.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
-                    stop.entry.id.as_str(),
-                    stop.entry.label.as_str(),
+                    &*stop.entry.id,
+                    &*stop.entry.label,
                     format!("{:?}", stop.action),
                 ))
             })
@@ -5139,7 +5139,7 @@ mod tests {
     fn focus_stops_walk_the_painted_controls() {
         let strings = ConnectStrings::for_locale(Locale::En);
         let ids = |stops: &[ConnectFocusStop]| {
-            stops.iter().map(|stop| stop.entry.id.clone()).collect::<Vec<_>>()
+            stops.iter().map(|stop| stop.entry.id.to_string()).collect::<Vec<_>>()
         };
         // QR presentation: help and the mode switch,
         // then the footer; no field stops stand.
@@ -5304,12 +5304,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            combined.next(Some("account-quit")).map(|e| e.id.as_str()),
+            combined.next(Some("account-quit")).map(|e| &*e.id),
             Some("account-switch-gpui-2"),
             "the trap wraps inside the switcher"
         );
         assert_eq!(
-            combined.next(Some("connect-accounts")).map(|e| e.id.as_str()),
+            combined.next(Some("connect-accounts")).map(|e| &*e.id),
             Some("account-switch-gpui-2"),
             "focus left on the connect pill lands on the first switcher row"
         );

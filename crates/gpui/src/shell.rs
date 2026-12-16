@@ -20107,7 +20107,7 @@ impl Shell {
                 .chain(self.camera_focus_stops.iter())
                 .find(|stop| stop.action == action)
             {
-                self.focus_stop = Some(stop.id.clone());
+                self.focus_stop = Some(stop.id.to_string());
             }
         }
         // A click on a gallery control moves the ring
@@ -20142,7 +20142,7 @@ impl Shell {
                 .flat_map(|stops| stops.iter())
                 .find(|stop| media_stop_claims(&stop.action, &action))
             {
-                self.focus_stop = Some(stop.id.clone());
+                self.focus_stop = Some(stop.id.to_string());
             }
         }
         // A click on an emoji picker navigation control
@@ -20167,7 +20167,7 @@ impl Shell {
             if let Some(stop) =
                 self.picker_focus_stops.iter().find(|stop| stop.action == action)
             {
-                self.focus_stop = Some(stop.id.clone());
+                self.focus_stop = Some(stop.id.to_string());
                 if !matches!(action, MediaAction::FocusField(_)) {
                     self.pending_focus = PendingFocus::Shell;
                 }
@@ -20947,7 +20947,7 @@ impl Shell {
                         if open == id
                 )
             })
-            .map(|stop| stop.id.clone())
+            .map(|stop| stop.id.to_string())
     }
 
     /// Hand the ring back to the stop that opened the
@@ -24500,14 +24500,14 @@ impl Shell {
                 if let Some(stop) =
                     self.bug_focus_stops.iter().find(|stop| stop.action == action)
                 {
-                    self.focus_stop = Some(stop.entry.id.clone());
+                    self.focus_stop = Some(stop.entry.id.to_string());
                 }
             }
             Some(EscapeLayer::UpdateDialog) => {
                 if let Some(stop) =
                     self.update_focus_stops.iter().find(|stop| stop.action == action)
                 {
-                    self.focus_stop = Some(stop.entry.id.clone());
+                    self.focus_stop = Some(stop.entry.id.to_string());
                 }
             }
             _ => {}
@@ -28404,7 +28404,7 @@ impl Shell {
             self.focus_registry.next(current)
         };
         if let Some(entry) = next {
-            let id = entry.id.clone();
+            let id = entry.id.to_string();
             self.pending_focus =
                 if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
             // Landing anywhere but the caption stop ends
@@ -32967,7 +32967,7 @@ impl Shell {
         }
         self.account_open = true;
         self.settle_connect_text_target();
-        let first = self.account_focus_stops_now().first().map(|stop| stop.entry.id.clone());
+        let first = self.account_focus_stops_now().first().map(|stop| stop.entry.id.to_string());
         open_account_focus(&mut self.focus_stop, &mut self.focus_return, first);
     }
 
@@ -33825,7 +33825,7 @@ impl Shell {
             entries.extend(popover_focus_entries(
                 self.gallery_menu_focus_stops
                     .iter()
-                    .map(|stop| (stop.id.as_str(), stop.label.as_str())),
+                    .map(|stop| (stop.id.clone(), stop.label.clone())),
             ));
         }
         let mut ring_moved = resolved.is_some();
@@ -33920,8 +33920,8 @@ impl Shell {
                 Destination::Surface(Surface::Status) => {
                     for (index, stop) in self.status_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.clone(),
-                            stop.label.clone(),
+                            stop.id.as_str(),
+                            stop.label.as_str(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -33932,8 +33932,8 @@ impl Shell {
                         let base = self.status_focus_stops.len() as i32 + 1;
                         for (index, stop) in self.channels_focus_stops.iter().enumerate() {
                             let _ = registry.register(FocusEntry::new(
-                                stop.id.clone(),
-                                stop.label.clone(),
+                                stop.id.as_str(),
+                                stop.label.as_str(),
                                 FocusGroup::ChatList,
                                 base + index as i32,
                             ));
@@ -33943,8 +33943,8 @@ impl Shell {
                 Destination::Surface(Surface::Channels) => {
                     for (index, stop) in self.channels_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.clone(),
-                            stop.label.clone(),
+                            stop.id.as_str(),
+                            stop.label.as_str(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -33953,8 +33953,8 @@ impl Shell {
                 Destination::Surface(Surface::Communities) => {
                     for (index, stop) in self.communities_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.clone(),
-                            stop.label.clone(),
+                            stop.id.as_str(),
+                            stop.label.as_str(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -33963,8 +33963,8 @@ impl Shell {
                 Destination::Business => {
                     for (index, stop) in self.business_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.clone(),
-                            stop.label.clone(),
+                            stop.id.as_str(),
+                            stop.label.as_str(),
                             FocusGroup::Settings,
                             index as i32 + 1,
                         ));
@@ -33983,8 +33983,8 @@ impl Shell {
                 Destination::Surface(Surface::Calls) => {
                     for (index, stop) in self.calls_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.clone(),
-                            stop.label.clone(),
+                            stop.id.as_str(),
+                            stop.label.as_str(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -34006,8 +34006,8 @@ impl Shell {
         if self.drawer_painted() {
             for (index, stop) in self.drawer_focus_stops.iter().enumerate() {
                 let _ = registry.register(FocusEntry::new(
-                    stop.id.clone(),
-                    stop.label.clone(),
+                    stop.id.as_str(),
+                    stop.label.as_str(),
                     FocusGroup::Drawer,
                     index as i32 + 1,
                 ));
@@ -34028,39 +34028,39 @@ impl Shell {
         // painted and whose Enter dispatched nothing.
         // A covering layer keeps them out whole, so the
         // trap always names the surface Escape peels.
-        let modal_stops: Vec<(&str, &str)> = match top_layer {
+        let modal_stops: Vec<(Rc<str>, Rc<str>)> = match top_layer {
             Some(EscapeLayer::StatusOverlay) => self
                 .status_overlay_focus_stops
                 .iter()
                 .filter(|stop| {
                     status_overlay_stop_answers(&stop.id, status_sublayer(&self.status_state))
                 })
-                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
                 .collect(),
             Some(EscapeLayer::ChannelsSheet) => self
                 .channels_sheet_focus_stops
                 .iter()
-                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
                 .collect(),
             Some(EscapeLayer::UpdateDialog) => self
                 .update_focus_stops
                 .iter()
-                .map(|stop| (stop.entry.id.as_str(), stop.entry.label.as_str()))
+                .map(|stop| (stop.entry.id.clone(), stop.entry.label.clone()))
                 .collect(),
             Some(EscapeLayer::BugCenter) => self
                 .bug_focus_stops
                 .iter()
-                .map(|stop| (stop.entry.id.as_str(), stop.entry.label.as_str()))
+                .map(|stop| (stop.entry.id.clone(), stop.entry.label.clone()))
                 .collect(),
             Some(EscapeLayer::Camera) => self
                 .camera_focus_stops
                 .iter()
-                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
                 .collect(),
             Some(EscapeLayer::MediaPicker) => self
                 .media_overlay_focus_stops
                 .iter()
-                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
                 .collect(),
             Some(EscapeLayer::ActiveCall) => {
                 // The invite sheet's stops replace the
@@ -34076,19 +34076,19 @@ impl Shell {
                 };
                 stops
                     .iter()
-                    .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                    .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
                     .collect()
             }
             _ => match self.sheet_focus_trap(top_layer) {
                 Some(PanelSheetTrap::Communities) => self
                     .communities_sheet_focus_stops
                     .iter()
-                    .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                    .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
                     .collect(),
                 Some(PanelSheetTrap::Calls) => self
                     .calls_sheet_focus_stops
                     .iter()
-                    .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                    .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
                     .collect(),
                 None => Vec::new(),
             },
@@ -34142,7 +34142,7 @@ impl Shell {
                 for entry in popover_focus_entries(
                     self.picker_focus_stops
                         .iter()
-                        .map(|stop| (stop.id.as_str(), stop.label.as_str())),
+                        .map(|stop| (stop.id.clone(), stop.label.clone())),
                 ) {
                     let _ = registry.register(entry);
                 }
@@ -34203,7 +34203,7 @@ impl Shell {
                 if let Some(action) = &toast.action_label {
                     let _ = registry.register(FocusEntry::new(
                         "toast-action",
-                        action.clone(),
+                        action.as_str(),
                         FocusGroup::Toast,
                         0,
                     ));
@@ -36736,15 +36736,15 @@ fn panel_sheet_trap(
 /// that surface is the deferred stack's top layer, so
 /// a covering dialog, call or update layer keeps the
 /// trap whole and no covered stop walks.
-fn modal_surface_focus_entries<'a>(
-    stops: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Vec<FocusEntry> {
+fn modal_surface_focus_entries<I, L>(stops: impl IntoIterator<Item = (I, L)>) -> Vec<FocusEntry>
+where
+    I: Into<Rc<str>>,
+    L: Into<Rc<str>>,
+{
     stops
         .into_iter()
         .enumerate()
-        .map(|(order, (id, label))| {
-            FocusEntry::new(id.to_owned(), label.to_owned(), FocusGroup::Dialog, order as i32)
-        })
+        .map(|(order, (id, label))| FocusEntry::new(id, label, FocusGroup::Dialog, order as i32))
         .collect()
 }
 
@@ -36756,15 +36756,15 @@ fn modal_surface_focus_entries<'a>(
 /// popover is the deferred stack's top layer, so a
 /// covering menu, dialog, call or update layer keeps
 /// the trap whole and no covered stop walks.
-fn popover_focus_entries<'a>(
-    stops: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Vec<FocusEntry> {
+fn popover_focus_entries<I, L>(stops: impl IntoIterator<Item = (I, L)>) -> Vec<FocusEntry>
+where
+    I: Into<Rc<str>>,
+    L: Into<Rc<str>>,
+{
     stops
         .into_iter()
         .enumerate()
-        .map(|(order, (id, label))| {
-            FocusEntry::new(id.to_owned(), label.to_owned(), FocusGroup::Menu, order as i32)
-        })
+        .map(|(order, (id, label))| FocusEntry::new(id, label, FocusGroup::Menu, order as i32))
         .collect()
 }
 
@@ -36789,17 +36789,17 @@ fn gallery_viewer_trap_entries(
 ) -> Vec<FocusEntry> {
     if overflow_open && !overflow_stops.is_empty() {
         modal_surface_focus_entries(
-            overflow_stops.iter().map(|stop| (stop.id.as_str(), stop.label.as_str())),
+            overflow_stops.iter().map(|stop| (stop.id.clone(), stop.label.clone())),
         )
     } else {
         let mut entries = vec![FocusEntry::new(
             "media-viewer",
-            whole_label.to_owned(),
+            whole_label,
             FocusGroup::Dialog,
             -1,
         )];
         entries.extend(modal_surface_focus_entries(
-            viewer_stops.iter().map(|stop| (stop.id.as_str(), stop.label.as_str())),
+            viewer_stops.iter().map(|stop| (stop.id.clone(), stop.label.clone())),
         ));
         entries
     }
@@ -36944,7 +36944,7 @@ fn gallery_menu_step(
         ("up", None) => stops.len() - 1,
         _ => return None,
     };
-    Some(stops[index].id.clone())
+    Some(stops[index].id.to_string())
 }
 
 /// The status overlay's own topmost sub-layer, in the
@@ -37198,7 +37198,7 @@ fn message_selection_focus_entries(
     for (index, (id, label)) in controls.picks.iter().enumerate() {
         entries.push(FocusEntry::new(
             conversation::selection_pick_focus_stop(*id),
-            label.clone(),
+            label.as_str(),
             FocusGroup::Conversation,
             4 + index as i32,
         ));
@@ -37354,7 +37354,7 @@ fn fold_accessory_focus_entries(
     if let Some(label) = &controls.pinned_label {
         entries.push(FocusEntry::new(
             "pinned-banner",
-            label.clone(),
+            label.as_str(),
             FocusGroup::Conversation,
             -1,
         ));
@@ -37553,7 +37553,12 @@ fn settings_focus_entries(stops: &[settings_deep::SettingsFocusStop]) -> Vec<Foc
         .iter()
         .enumerate()
         .map(|(order, stop)| {
-            FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Settings, order as i32)
+            FocusEntry::new(
+                stop.id.as_str(),
+                stop.label.as_str(),
+                FocusGroup::Settings,
+                order as i32,
+            )
         })
         .collect()
 }
@@ -37586,8 +37591,8 @@ fn compose_focus_entries(
             .enumerate()
             .map(|(order, stop)| {
                 FocusEntry::new(
-                    stop.id.clone(),
-                    stop.label.clone(),
+                    stop.id.as_str(),
+                    stop.label.as_str(),
                     FocusGroup::Dialog,
                     order as i32,
                 )
@@ -37637,7 +37642,7 @@ fn editor_frame_entries(
         .iter()
         .enumerate()
         .map(|(order, stop)| {
-            FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
+            FocusEntry::new(stop.id.as_str(), stop.label.as_str(), FocusGroup::Dialog, order as i32)
         })
         .collect();
     let resolved = match focus_stop {
@@ -37676,7 +37681,7 @@ fn frame_focus_entries(
     let mut entries =
         compose_focus_entries(base, settings_stops, settings_painted, setup_active, locale);
     entries.extend(about_stops.iter().enumerate().map(|(order, stop)| {
-        FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
+        FocusEntry::new(stop.id.as_str(), stop.label.as_str(), FocusGroup::Dialog, order as i32)
     }));
     let resolved = match focus_stop {
         Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| entry.id == id) => {
@@ -37705,13 +37710,13 @@ fn resolve_focus_stop(
         return None;
     }
     if setup_active && settings_painted {
-        return entries.first().map(|entry| entry.id.clone());
+        return entries.first().map(|entry| entry.id.to_string());
     }
     if settings_painted && id.starts_with("settings-") {
         return entries
             .iter()
             .find(|entry| entry.group == FocusGroup::Settings)
-            .map(|entry| entry.id.clone());
+            .map(|entry| entry.id.to_string());
     }
     None
 }
@@ -37793,12 +37798,12 @@ fn dead_ring_home(
             ordered
                 .iter()
                 .find(|entry| entry.group == FocusGroup::Settings)
-                .map(|entry| entry.id.clone())
+                .map(|entry| entry.id.to_string())
         })
         .or_else(|| live("conversation").then(|| "conversation".to_owned()))
         .or_else(|| live("composer").then(|| "composer".to_owned()))
         .or_else(|| nav_id(destination).filter(|id| live(id)).map(str::to_owned))
-        .or_else(|| ordered.first().map(|entry| entry.id.clone()));
+        .or_else(|| ordered.first().map(|entry| entry.id.to_string()));
     Some(home)
 }
 
@@ -41523,7 +41528,7 @@ mod tests {
     #[test]
     fn portrait_registry_and_gallery_viewer_ring_match_the_paint() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
         let mut faces: Vec<(&str, bool)> = Vec::new();
         let entries = |destination, mode, page, chat_open, drawer_open| {
@@ -41645,10 +41650,9 @@ mod tests {
             // alone while the sheet stands, and the item
             // menu rows trap in the menu group once the
             // viewer closes.
-            let stop = |id: &str, action: MediaAction| media::FocusStop {
-                id: id.to_owned(),
-                label: id.to_owned(),
-                action,
+            let stop = |id: &str, action: MediaAction| {
+                let id: Rc<str> = id.into();
+                media::FocusStop { id: id.clone(), label: id, action }
             };
             shell.gallery_viewer_focus_stops = vec![
                 stop("media-viewer-close", MediaAction::ViewerClose),
@@ -41726,7 +41730,7 @@ mod tests {
     #[test]
     fn registry_names_the_tray_and_status_conversation_it_paints() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
         let mut faces: Vec<(&str, bool)> = Vec::new();
         let entries = |destination, mode, page, chat_open, drawer_open| {
@@ -45058,7 +45062,7 @@ mod tests {
                     None,
                 )
                 .iter()
-                .map(|entry| entry.id.clone())
+                .map(|entry| entry.id.to_string())
                 .collect::<Vec<_>>()
             };
             faces.push((
@@ -46823,7 +46827,7 @@ mod tests {
             "rows walk in painted order, one stop per segment group"
         );
         assert_eq!(
-            registry.next(Some("settings-chats-theme")).map(|e| e.id.as_str()),
+            registry.next(Some("settings-chats-theme")).map(|e| &*e.id),
             Some("settings-download-audio")
         );
         // Arrows dispatch the neighbouring segment and
@@ -47192,7 +47196,7 @@ mod tests {
             ring,
             Locale::En,
         );
-        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        let ids: Vec<&str> = entries.iter().map(|entry| &*entry.id).collect();
         assert_eq!(
             ids,
             [
@@ -47226,7 +47230,7 @@ mod tests {
                 SetupKey::Dispatch(action),
                 "{current}"
             );
-            current = registry.next(Some(current)).expect("trap stop").id.as_str();
+            current = &*registry.next(Some(current)).expect("trap stop").id;
         }
         assert_eq!(current, "settings-deep-back");
         // A ring left on an idle stop resolves into the
@@ -47335,7 +47339,7 @@ mod tests {
                 about_stops.iter().any(|stop| stop.id == current),
                 "{current} stands inside the dialog"
             );
-            current = registry.next(Some(current)).expect("dialog stop").id.as_str();
+            current = &*registry.next(Some(current)).expect("dialog stop").id;
         }
         assert_eq!(current, "settings-about-dialog-field");
         // The emoji picker closed under its walked
@@ -47471,11 +47475,11 @@ mod tests {
         assert!(at("settings-deep-search") < at("conversation"), "{ids:?}");
         assert!(at("conversation") < at("composer"), "{ids:?}");
         assert_eq!(
-            registry.next(Some("settings-deep-search")).map(|e| e.id.as_str()),
+            registry.next(Some("settings-deep-search")).map(|e| &*e.id),
             Some("conversation")
         );
         assert_eq!(
-            registry.previous(Some("settings-deep-back")).map(|e| e.id.as_str()),
+            registry.previous(Some("settings-deep-back")).map(|e| &*e.id),
             Some("nav-profile")
         );
         // Activating a control names its own stop, so a
@@ -47593,7 +47597,7 @@ mod tests {
         let mut walked = vec!["settings-deep-back"];
         let mut current = "settings-deep-back";
         for _ in 0..stops.len() {
-            current = registry.next(Some(current)).expect("trap stop").id.as_str();
+            current = &*registry.next(Some(current)).expect("trap stop").id;
             walked.push(current);
         }
         assert_eq!(
@@ -48266,13 +48270,13 @@ mod tests {
         ) {
             registry.register(entry).expect("valid focus entry");
         }
-        assert_eq!(registry.first().map(|e| e.id.as_str()), Some("nav-chats"));
-        assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-calls"));
+        assert_eq!(registry.first().map(|e| &*e.id), Some("nav-chats"));
+        assert_eq!(registry.next(Some("nav-chats")).map(|e| &*e.id), Some("nav-calls"));
         // The walk runs the whole painted rail: top set,
         // lower set, profile avatar last.
-        assert_eq!(registry.next(Some("nav-meta-ai")).map(|e| e.id.as_str()), Some("nav-update"));
+        assert_eq!(registry.next(Some("nav-meta-ai")).map(|e| &*e.id), Some("nav-update"));
         assert_eq!(
-            registry.next(Some("nav-bug-center")).map(|e| e.id.as_str()),
+            registry.next(Some("nav-bug-center")).map(|e| &*e.id),
             Some("nav-profile")
         );
         let mut trapped = FocusRegistry::new();
@@ -48509,7 +48513,7 @@ mod tests {
     #[test]
     fn focus_stops_match_the_painted_layout() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
         // Portrait: bottom-bar tabs, no rail stops, and no
         // conversation stops while the panel page stands.
@@ -49051,8 +49055,8 @@ mod tests {
         let mut current: Option<String> = None;
         for _ in 0..stops.len() + 1 {
             let next = registry.next(current.as_deref()).expect("walk answers");
-            walked.push(next.id.clone());
-            current = Some(next.id.clone());
+            walked.push(next.id.to_string());
+            current = Some(next.id.to_string());
         }
         let painted: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
         assert_eq!(
@@ -49105,7 +49109,7 @@ mod tests {
             indonesian
                 .iter()
                 .filter(|entry| entry.id.starts_with("debug-log-severity-"))
-                .map(|entry| (entry.id.as_str(), entry.label.as_str()))
+                .map(|entry| (&*entry.id, &*entry.label))
                 .collect::<Vec<_>>(),
             [
                 ("debug-log-severity-all", "Semua"),
@@ -49122,7 +49126,7 @@ mod tests {
         }
         assert_eq!(registry.ordered_ids(), ["debug-export-confirm", "debug-export-cancel"]);
         assert_eq!(
-            registry.next(Some("debug-export-cancel")).map(|entry| entry.id.as_str()),
+            registry.next(Some("debug-export-cancel")).map(|entry| &*entry.id),
             Some("debug-export-confirm"),
             "Tab wraps inside the dialog"
         );
@@ -49155,12 +49159,12 @@ mod tests {
             ["media-picker-tab-0", "media-picker-search", "media-emoji-cell-0"]
         );
         assert_eq!(
-            registry.next(Some("media-emoji-cell-0")).map(|entry| entry.id.as_str()),
+            registry.next(Some("media-emoji-cell-0")).map(|entry| &*entry.id),
             Some("media-picker-tab-0"),
             "Tab wraps inside the popover"
         );
         assert_eq!(
-            registry.previous(Some("media-picker-tab-0")).map(|entry| entry.id.as_str()),
+            registry.previous(Some("media-picker-tab-0")).map(|entry| &*entry.id),
             Some("media-emoji-cell-0"),
             "Shift+Tab wraps back inside the popover"
         );
@@ -49168,12 +49172,12 @@ mod tests {
         // outside the trap; Tab re-enters at the first
         // picker stop and Shift+Tab at the last.
         assert_eq!(
-            registry.next(Some("composer")).map(|entry| entry.id.as_str()),
+            registry.next(Some("composer")).map(|entry| &*entry.id),
             Some("media-picker-tab-0"),
             "Tab re-enters the popover from the composer"
         );
         assert_eq!(
-            registry.previous(Some("composer")).map(|entry| entry.id.as_str()),
+            registry.previous(Some("composer")).map(|entry| &*entry.id),
             Some("media-emoji-cell-0"),
             "Shift+Tab re-enters the popover from below"
         );
@@ -49181,7 +49185,7 @@ mod tests {
             .register(FocusEntry::new("shell-dialog", "Dialog", FocusGroup::Dialog, 0))
             .expect("dialog stop");
         assert_eq!(registry.ordered_ids(), ["shell-dialog"], "the dialog trap wins");
-        assert!(popover_focus_entries([]).is_empty());
+        assert!(popover_focus_entries::<&str, &str>([]).is_empty());
     }
 
     #[test]
@@ -49192,10 +49196,9 @@ mod tests {
         // Tab cycles inside the standing layer and never
         // walks the cells behind it; the overflow sheet
         // traps on its own rows while it stands.
-        let stop = |id: &str, action: MediaAction| media::FocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
+        let stop = |id: &str, action: MediaAction| {
+            let id: Rc<str> = id.into();
+            media::FocusStop { id: id.clone(), label: id, action }
         };
         let menu_stops = vec![
             stop(
@@ -49227,7 +49230,7 @@ mod tests {
             registry.register(entry).expect("body stop");
         }
         for entry in popover_focus_entries(
-            menu_stops.iter().map(|stop| (stop.id.as_str(), stop.label.as_str())),
+            menu_stops.iter().map(|stop| (stop.id.clone(), stop.label.clone())),
         ) {
             registry.register(entry).expect("menu stop");
         }
@@ -49237,12 +49240,12 @@ mod tests {
             "Tab traps inside the item menu"
         );
         assert_eq!(
-            registry.next(Some("media-cell-0")).map(|entry| entry.id.as_str()),
+            registry.next(Some("media-cell-0")).map(|entry| &*entry.id),
             Some("media-item-menu-row-0"),
             "Tab enters the menu from the opener cell"
         );
         assert_eq!(
-            registry.previous(Some("media-cell-0")).map(|entry| entry.id.as_str()),
+            registry.previous(Some("media-cell-0")).map(|entry| &*entry.id),
             Some("media-item-menu-row-1"),
             "Shift+Tab enters the menu from below"
         );
@@ -49286,7 +49289,7 @@ mod tests {
             ["media-viewer", "media-viewer-close", "media-viewer-strip-0"]
         );
         assert_eq!(
-            registry.next(Some("media-viewer-strip-0")).map(|entry| entry.id.as_str()),
+            registry.next(Some("media-viewer-strip-0")).map(|entry| &*entry.id),
             Some("media-viewer"),
             "Tab wraps inside the viewer"
         );
@@ -49629,10 +49632,9 @@ mod tests {
     #[test]
     fn rebuild_hands_an_unpainted_arrow_ring_to_its_successor() {
         with_headless_shell(|shell, _cx| {
-            let stop = |id: &str, action: MediaAction| media::FocusStop {
-                id: id.to_owned(),
-                label: id.to_owned(),
-                action,
+            let stop = |id: &str, action: MediaAction| {
+                let id: Rc<str> = id.into();
+                media::FocusStop { id: id.clone(), label: id, action }
             };
             shell.destination = Destination::Surface(Surface::Media);
             shell.platform.mode = LayoutMode::TwoPane;
@@ -49695,10 +49697,9 @@ mod tests {
     fn picker_picks_land_typing_and_ring_on_the_composer() {
         with_headless_shell(|shell, cx| {
             let (chat, _other) = two_chat_ids(shell);
-            let stop = |id: &str, action: MediaAction| media::FocusStop {
-                id: id.to_owned(),
-                label: id.to_owned(),
-                action,
+            let stop = |id: &str, action: MediaAction| {
+                let id: Rc<str> = id.into();
+                media::FocusStop { id: id.clone(), label: id, action }
             };
             let arm = |shell: &mut Shell| {
                 shell.open_chat = Some(chat);
@@ -49960,20 +49961,20 @@ mod tests {
             ["status-viewer-close", "status-viewer-reply", "status-viewer-heart"]
         );
         assert_eq!(
-            registry.next(Some("status-panel")).map(|entry| entry.id.as_str()),
+            registry.next(Some("status-panel")).map(|entry| &*entry.id),
             Some("status-viewer-close"),
             "entering the trap lands on its first painted control"
         );
         assert_eq!(
-            registry.next(Some("status-viewer-heart")).map(|entry| entry.id.as_str()),
+            registry.next(Some("status-viewer-heart")).map(|entry| &*entry.id),
             Some("status-viewer-close"),
             "the walk wraps inside the modal"
         );
         assert_eq!(
-            registry.previous(Some("status-viewer-close")).map(|entry| entry.id.as_str()),
+            registry.previous(Some("status-viewer-close")).map(|entry| &*entry.id),
             Some("status-viewer-heart")
         );
-        assert!(modal_surface_focus_entries([]).is_empty());
+        assert!(modal_surface_focus_entries::<&str, &str>([]).is_empty());
         // A sub-layer over the overlay scopes the trap
         // to its own controls, the order status Escape
         // peels: the delete confirm answers its pair
@@ -50112,7 +50113,7 @@ mod tests {
     #[test]
     fn chat_list_controls_tab_before_the_row_list() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
         let controls = |archived, selection_count| {
             Some(ChatListControls {
@@ -50452,7 +50453,7 @@ mod tests {
         // The labels are the painted controls' own:
         // a paused take offers resume, never pause.
         let label = |id: &str| {
-            entries.iter().find(|entry| entry.id == id).map(|entry| entry.label.as_str())
+            entries.iter().find(|entry| entry.id == id).map(|entry| &*entry.label)
         };
         assert_eq!(label("pinned-banner"), Some("Pinned: hello"));
         assert_eq!(label("recording-pause"), Some("Resume recording"));
@@ -50510,7 +50511,7 @@ mod tests {
         assert!(registry.is_trapped());
         assert_eq!(registry.ordered_ids(), [FOCUS_MESSAGE_INFO_CLOSE]);
         assert_eq!(
-            registry.next(Some(FOCUS_MESSAGE_INFO_CLOSE)).map(|e| e.id.as_str()),
+            registry.next(Some(FOCUS_MESSAGE_INFO_CLOSE)).map(|e| &*e.id),
             Some(FOCUS_MESSAGE_INFO_CLOSE)
         );
         // Enter closes only on the focused X; Tab and
@@ -50730,7 +50731,7 @@ mod tests {
                 None,
             )
             .iter()
-            .map(|entry| entry.id.clone())
+            .map(|entry| entry.id.to_string())
             .collect()
         };
         // The header chevron is a Tab stop in both
