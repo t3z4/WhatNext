@@ -5711,7 +5711,13 @@ mod tests {
         // next keys the catalog already carried (+4),
         // two catalog rows added, the transport play
         // label moving into its helper at no net site.
-        assert_eq!(checked, 3215, "statically named lookup keys scanned");
+        // 3214 at the batch 63 settings dedup index
+        // lane: the phone copy row reads its accessible
+        // wording from the joined label the registry
+        // holds, retiring the second lookup of the copy
+        // key that row named (-1), no catalog row added
+        // or removed.
+        assert_eq!(checked, 3214, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18265,7 +18271,13 @@ mod tests {
         // and the stage toggle and arrow sites name
         // their four keys (+4), the transport play and
         // seek label literals moving at no net site.
-        assert_eq!(checked, 8174, "key-shaped literal sites scanned");
+        // 8173 at the batch 63 settings dedup index
+        // lane: the phone copy row names its copy key
+        // once, at the joined label site, the second
+        // literal that named it for the accessible
+        // wording retiring with that wording read (-1),
+        // no catalog row added or removed.
+        assert_eq!(checked, 8173, "key-shaped literal sites scanned");
     }
 
     #[test]
