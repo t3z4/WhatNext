@@ -1072,10 +1072,112 @@ pub fn viewer_overflow_rows(item: &MediaItem) -> Vec<ViewerOverflow> {
     rows
 }
 
+/// The thumbnail strip reveal one Tab landing latched:
+/// the ringed cell by its strip index and item id, and
+/// the current item the reveal answered against. The
+/// reveal stands while both hold, so a repaint keeps
+/// the ringed cell painted; the current item moving
+/// under the held ring, the arrows or a jump stepping
+/// the stage while the ring stands on its cell, spends
+/// the landing, and the window follows the current
+/// thumb again instead of revealing the ringed cell
+/// past the move. A spent landing never resurrects
+/// under the same ring, the current item returning
+/// included; the ring moving to another cell, another
+/// item swapping under the ringed index, or the ring
+/// leaving the strip names a fresh landing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct StripRevealLatch {
+    focused_index: usize,
+    focused: MediaId,
+    current: MediaId,
+    spent: bool,
+}
+
+/// The strip reveal latch the viewer keeps across
+/// frames, the scroll handles' contract: clones share
+/// the one latch and equality ignores it, because
+/// where the strip window stands is view state, never
+/// model identity.
+#[derive(Clone, Default)]
+pub struct StripReveal {
+    latch: std::rc::Rc<std::cell::Cell<Option<StripRevealLatch>>>,
+}
+
+impl StripReveal {
+    /// The strip window one paint stands: the current
+    /// item's window while no ring stands on a standing
+    /// cell, which clears the landing so tabbing back
+    /// reveals again, the reveal window while the
+    /// latched landing holds, and the current item's
+    /// window again once the current item moves under
+    /// the held ring and spends it, the bordered thumb
+    /// back on the strip while its stage stands.
+    /// `focused` is the ringed cell's strip index and
+    /// item id, `None` while the ring stands elsewhere
+    /// in the viewer.
+    fn window(
+        &self,
+        total: usize,
+        current_index: usize,
+        current: MediaId,
+        focused: Option<(usize, MediaId)>,
+        capacity: usize,
+    ) -> std::ops::Range<usize> {
+        let Some((focused_index, focused)) =
+            focused.filter(|(index, _)| *index < total)
+        else {
+            self.latch.set(None);
+            return viewer_strip_window(total, current_index, capacity);
+        };
+        if let Some(latch) = self.latch.get().filter(|latch| {
+            latch.focused_index == focused_index && latch.focused == focused
+        }) {
+            if latch.spent {
+                return viewer_strip_window(total, current_index, capacity);
+            }
+            if latch.current != current {
+                self.latch.set(Some(StripRevealLatch { spent: true, ..latch }));
+                return viewer_strip_window(total, current_index, capacity);
+            }
+            return viewer_strip_reveal_window(
+                total,
+                current_index,
+                Some(focused_index),
+                capacity,
+            );
+        }
+        self.latch.set(Some(StripRevealLatch {
+            focused_index,
+            focused,
+            current,
+            spent: false,
+        }));
+        viewer_strip_reveal_window(
+            total,
+            current_index,
+            Some(focused_index),
+            capacity,
+        )
+    }
+}
+
+impl std::fmt::Debug for StripReveal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StripReveal").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for StripReveal {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
 /// Viewer overlay state: which item stands open and how it is
 /// being watched. Navigation walks the viewable items the
 /// caller passes, in gallery order, and stops at both ends.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ViewerState {
     /// The item on stage.
     pub current: MediaId,
@@ -1094,13 +1196,24 @@ pub struct ViewerState {
     /// from the platform; the shell owns the change and
     /// keeps this in step with the real window.
     pub fullscreen: bool,
+    /// The thumbnail strip reveal latch, fresh with
+    /// every open so a reopened viewer reveals its
+    /// first strip landing whole.
+    pub strip_reveal: StripReveal,
 }
 
 impl ViewerState {
     /// Open the viewer on one item, paused at the start.
     #[must_use]
-    pub const fn open(current: MediaId) -> Self {
-        Self { current, zoom: 1.0, chrome: true, overflow_open: false, fullscreen: false }
+    pub fn open(current: MediaId) -> Self {
+        Self {
+            current,
+            zoom: 1.0,
+            chrome: true,
+            overflow_open: false,
+            fullscreen: false,
+            strip_reveal: StripReveal::default(),
+        }
     }
 
     /// Position of the current item in a viewable id list.
@@ -6991,6 +7104,13 @@ fn viewer_strip<T: 'static>(
     // landing outside the current item's window
     // reveals its cell through the shifted window
     // below, the ring painting on the cell it names.
+    // The reveal latches per landing: it stands while
+    // the ring and the current item hold, and the
+    // current item moving under the held ring spends
+    // it, the window following the current thumb
+    // again. Outside a collection a screenshot paint
+    // reveals no landing and leaves the latch whole,
+    // the standing paint exact.
     register_viewer_strip_stops(props.strip, props.locale);
     let focused_stop = collecting_focused_stop();
     let focused_index = crate::r#virtual::stop_suffix(
@@ -6998,12 +7118,17 @@ fn viewer_strip<T: 'static>(
         &["media-viewer-strip-"],
     )
     .filter(|index| *index < props.strip.len());
-    let window = viewer_strip_reveal_window(
-        props.strip.len(),
-        current_index,
-        focused_index,
-        capacity.max(1),
-    );
+    let window = if focus_collection_active() {
+        props.state.strip_reveal.window(
+            props.strip.len(),
+            current_index,
+            props.state.current,
+            focused_index.map(|index| (index, props.strip[index].id)),
+            capacity.max(1),
+        )
+    } else {
+        viewer_strip_window(props.strip.len(), current_index, capacity.max(1))
+    };
     let window_start = window.start;
     let cells: Vec<AnyElement> = props.strip[window]
         .iter()
@@ -10063,6 +10188,58 @@ mod tests {
                 assert_eq!(window.len(), 8);
             }
         }
+    }
+
+    #[test]
+    fn viewer_strip_reveal_latch_spends_when_the_current_moves() {
+        // Item ids stand apart from strip indexes, so
+        // the latch answers for the items it names,
+        // never the seats alone. A landing far outside
+        // the current window reveals its cell, and a
+        // repaint under the same ring and current item
+        // keeps the reveal whole instead of snapping
+        // back to the current thumb.
+        let reveal = StripReveal::default();
+        let ringed = Some((0, MediaId(100)));
+        assert_eq!(reveal.window(40, 20, MediaId(120), ringed, 8), 0..8);
+        assert_eq!(reveal.window(40, 20, MediaId(120), ringed, 8), 0..8);
+        // The current item moving under the held ring,
+        // an arrow step or a jump, spends the landing:
+        // the window follows the current thumb again,
+        // keeps following it, and the current item
+        // returning to the seat the reveal answered
+        // against resurrects nothing under the same
+        // ring.
+        assert_eq!(reveal.window(40, 21, MediaId(121), ringed, 8), 17..25);
+        assert_eq!(reveal.window(40, 30, MediaId(130), ringed, 8), 26..34);
+        assert_eq!(reveal.window(40, 20, MediaId(120), ringed, 8), 16..24);
+        // The ring moving to the next cell names a
+        // fresh landing and reveals it the least shift
+        // from the current window; the ring leaving the
+        // strip clears the landing, so tabbing back to
+        // the same cell reveals it again.
+        let next = Some((1, MediaId(101)));
+        assert_eq!(reveal.window(40, 20, MediaId(120), next, 8), 1..9);
+        assert_eq!(reveal.window(40, 20, MediaId(120), None, 8), 16..24);
+        assert_eq!(reveal.window(40, 20, MediaId(120), next, 8), 1..9);
+        // Another item swapping under the ringed index
+        // names a fresh landing even after the current
+        // item spent the standing one, and a stale ring
+        // past the strip end clears the landing whole.
+        assert_eq!(reveal.window(40, 21, MediaId(121), next, 8), 17..25);
+        let swapped = Some((1, MediaId(999)));
+        assert_eq!(reveal.window(40, 21, MediaId(121), swapped, 8), 1..9);
+        assert_eq!(
+            reveal.window(40, 21, MediaId(121), Some((40, MediaId(140))), 8),
+            17..25
+        );
+        assert_eq!(reveal.window(40, 21, MediaId(121), swapped, 8), 1..9);
+        // A jump onto the ringed cell itself lands the
+        // current item inside its own window, the
+        // bordered and ringed thumb painted together.
+        let jumped = StripReveal::default();
+        assert_eq!(jumped.window(40, 20, MediaId(120), ringed, 8), 0..8);
+        assert_eq!(jumped.window(40, 0, MediaId(100), ringed, 8), 0..8);
     }
 
     #[test]
