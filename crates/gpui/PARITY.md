@@ -30971,3 +30971,85 @@ paint, and the one-entry stop cache still
 rebuilds once when the tray shape moves or
 another shape evicts it. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 64 settings index share lane
+
+The settings dedup guard no longer walks the fresh
+stops whole on a hash hit, the dedup index buffer
+and the fresh stop buffer no longer build for each
+collection, the accessible button wording no longer
+builds its string for the paint from the joined
+label the registry holds, and a literal landing
+ahead of its stop's first paint no longer allocates
+a fresh copy on every landing, closing the bounds
+the batch 63 settings dedup index lane left.
+
+Each id hash heads the chain of fresh stops admitted
+under it through parallel chain seats beside the
+stops, recorded as each stop stands, so a hash hit
+compares only the stops that hash admitted and a
+duplicate and a collision between two different ids
+are told apart by the whole ids exactly as the plain
+walk did. The emptied standing buffer and the
+cleared index stand in a spare between collections,
+the settings panel and the About dialog alike, sized
+to the standing registry the next collection replays
+and growing only where a page outgrows the standing
+capacity, so neither buffer builds for the paint
+once a page has painted. Every stop carries its
+accessible wording in the shared form gpui owns
+beside the interned pair the registry shares, built
+once where the stop interns or its words move, so
+the phone copy row, the audience edit row, the
+linked device row and the person row stamp the role
+and the shared wording direct, cloned by refcount
+from the joined label the registry holds, a duplicate
+and a paint collecting nothing joining their own
+parts whole as the formatted wording did. A literal
+landing shares the standing stop allocation where
+the registry already names it, the About stops
+answering first, and otherwise the literal's one
+interned allocation, interned once per thread over
+the bounded set of literal stops the shell names, so
+repeated landings ahead of the first paint share it
+whole and that first paint shares the same allocation
+through the collector.
+
+Tests lock a hash chain answering both ids standing
+under one hash whole with a third standing nowhere,
+the fresh buffer answering again two collections on
+with the spare index keeping its capacity, a long
+joined wording sharing by refcount across a replay,
+and an unpainted literal landing sharing its one
+allocation across landings. No copy, layout or stop
+changes, and the i18n pins stand at 3214 and 8173
+with no i18n file touched and the dotted key
+literals in the diff standing at net zero.
+
+Bounds: every stop still hashes its id, and a hash
+hit still walks the chain of stops admitted under
+that hash, a collision chain standing as long as
+the collisions that made it; the index and fresh
+buffers still build on the first collection and grow
+where a page outgrows the standing capacity, the
+spare holding one buffer pair at the largest
+standing capacity; the shared wording still converts
+once where a stop interns or its words move, every
+stop carrying it whether its row stamps it or not,
+and the strings the paint itself reads still build
+for the paint; a stop on its first frame, a page
+step, and a stop standing behind one the scan did
+not reach intern their pair fresh that frame, the
+scan spending itself to the standing end once on
+that landing; a label wider than 192 bytes still
+joins through a string before the registry copy on
+the frame it first stands or its words move, a replay
+sharing it whole, and a dial label wider than the
+stack spelling still replaces whole; an indexed
+prefix too wide for the stack spelling, which no
+painted stop names, still formats whole before the
+guard; and a literal landing still walks the standing
+About and settings stops to find the stop it names,
+the first landing on a literal in a thread still
+allocating its interned id once. Still UNVERIFIED:
+no build, test, clippy, check or capture ran.
