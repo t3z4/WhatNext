@@ -3573,10 +3573,20 @@ pub struct Shell {
     /// while the panel paints, the share placeholder's
     /// circles appended behind them in two-pane mode.
     status_focus_stops: Vec<status::FocusStop>,
+    /// Status overlay controls the last viewer or
+    /// composer render painted, in order: the registry's
+    /// dialog stops while the overlay stands on top of
+    /// the deferred stack, trapping Tab inside it.
+    status_overlay_focus_stops: Vec<status::FocusStop>,
     /// Channels panel controls the last channels render
     /// painted, in order, the portrait Updates section
     /// included.
     channels_focus_stops: Vec<channels::FocusStop>,
+    /// Channels sheet controls the last sheet render
+    /// painted, in order: the registry's dialog stops
+    /// while the sheet stands on top of the deferred
+    /// stack, trapping Tab inside it.
+    channels_sheet_focus_stops: Vec<channels::FocusStop>,
     /// Communities panel controls the last communities
     /// render painted, in order.
     communities_focus_stops: Vec<communities::FocusStop>,
@@ -4204,7 +4214,9 @@ impl Shell {
             about_focus_stops: Vec::new(),
             editor_focus_stops: Vec::new(),
             status_focus_stops: Vec::new(),
+            status_overlay_focus_stops: Vec::new(),
             channels_focus_stops: Vec::new(),
+            channels_sheet_focus_stops: Vec::new(),
             communities_focus_stops: Vec::new(),
             business_focus_stops: Vec::new(),
             focus_return: None,
@@ -15854,22 +15866,26 @@ impl Shell {
 
     fn status_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.status_state.overlay_open() {
+            self.status_overlay_focus_stops.clear();
             return None;
         }
         let data = self.status_data();
         let load = status::FeedLoad::Ready;
         let props = self.status_props(theme, &data, &load);
+        // The viewer and composer controls register
+        // their stops while they paint, the panel
+        // collection's shape: without it the modal
+        // standing over the panel was pointer-only,
+        // its ring never painting and Tab held at the
+        // backdrop with nowhere to land.
+        let (element, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+            status::render_overlay(&props, cx, Self::on_status_action)
+        });
+        self.status_overlay_focus_stops = stops;
         Some(
-            deferred(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .left(px(0.0))
-                    .size_full()
-                    .child(status::render_overlay(&props, cx, Self::on_status_action)),
-            )
-            .with_priority(3)
-            .into_any_element(),
+            deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(element))
+                .with_priority(3)
+                .into_any_element(),
         )
     }
 
@@ -16258,7 +16274,12 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let Some(stop) = self.status_focus_stops.iter().find(|stop| stop.action == action) {
+        if let Some(stop) = self
+            .status_overlay_focus_stops
+            .iter()
+            .chain(self.status_focus_stops.iter())
+            .find(|stop| stop.action == action)
+        {
             self.focus_stop = Some(stop.id.clone());
         }
         if let StatusAction::FocusField(field) = action {
@@ -16837,6 +16858,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         if self.channels_state.sheet == channels::Sheet::None {
+            self.channels_sheet_focus_stops.clear();
             return None;
         }
         let entries = self.channel_entries();
@@ -16856,7 +16878,16 @@ impl Shell {
             info.as_ref(),
             &followers,
         );
-        channels::render_sheet(&props, cx, Self::on_channels_action).map(|sheet| {
+        // The sheet rows and its close control register
+        // their stops while they paint, the status
+        // overlay's shape: a sheet whose subject left
+        // paints nothing and collects nothing, so no
+        // stale stop stands for a menu already gone.
+        let (sheet, stops) = channels::collect_focus_stops(self.focus_stop.as_deref(), || {
+            channels::render_sheet(&props, cx, Self::on_channels_action)
+        });
+        self.channels_sheet_focus_stops = if sheet.is_some() { stops } else { Vec::new() };
+        sheet.map(|sheet| {
             deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(sheet))
                 .with_priority(3)
                 .into_any_element()
@@ -16925,8 +16956,11 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let Some(stop) =
-            self.channels_focus_stops.iter().find(|stop| stop.action == action)
+        if let Some(stop) = self
+            .channels_sheet_focus_stops
+            .iter()
+            .chain(self.channels_focus_stops.iter())
+            .find(|stop| stop.action == action)
         {
             self.focus_stop = Some(stop.id.clone());
         }
@@ -26106,7 +26140,9 @@ impl Shell {
             // guard, an uncovered one peels the body
             // layers as the egui global rule does, and a
             // Tab under a deferred layer holds instead of
-            // landing focus behind its backdrop. Every
+            // landing focus behind its backdrop, except
+            // under the status overlay or channels sheet,
+            // whose trapped stops the walk lands on. Every
             // other press stays the composer's.
             match event.keystroke.key.as_str() {
                 "escape" => {
@@ -26126,6 +26162,15 @@ impl Shell {
                         self.pending_focus = PendingFocus::Shell;
                     }
                     self.escape(cx);
+                    cx.stop_propagation();
+                }
+                "tab"
+                    if matches!(
+                        escape_layer(self.escape_stack()),
+                        Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
+                    ) =>
+                {
+                    self.walk_focus(event.keystroke.modifiers.shift, cx);
                     cx.stop_propagation();
                 }
                 "tab" if escape_layer(self.escape_stack()).is_some() => {
@@ -27034,6 +27079,19 @@ impl Shell {
             return;
         }
 
+        // A modal surface stop over the panel dispatches
+        // the same way while its layer stands top: the
+        // status viewer and composer controls and the
+        // channels sheet rows answer Enter and Space on
+        // the ring Tab trapped inside them, ahead of any
+        // standing field edit, whose own field stop
+        // keeps the press for its submit and typing.
+        if matches!(key, "enter" | "space") && self.activate_modal_surface_focus_stop(top_layer, cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // A painted field answers typing only while the
         // layer that owns it stands on top of the deferred
         // stack: a body field (the chat search, a panel
@@ -27051,9 +27109,9 @@ impl Shell {
         // the chat search never prunes the selection
         // behind a call. Escape still reaches `escape`,
         // which peels or holds at the covering layer, and
-        // Tab walks the registry only with no layer
-        // standing, the registry's stops naming the body
-        // behind every layer but the dialog, menu, choice,
+        // Tab walks the registry only where
+        // `tab_registry_answers` lets it, the stops naming
+        // the body behind every other layer but the dialog, menu, choice,
         // reaction and attach handlers above, which walk
         // their own rows and already returned. The
         // dictionary editor syncs per keystroke inside
@@ -27079,8 +27137,17 @@ impl Shell {
                     cx.notify();
                     cx.stop_propagation();
                 }
+                // Tab walks out of a field the standing
+                // modal covers into that modal's trap: the
+                // edit behind the backdrop stays held, but
+                // the press itself belongs to the surface
+                // Escape would peel, not to the field.
                 "tab"
-                    if answers
+                    if (answers
+                        || matches!(
+                            top_layer,
+                            Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
+                        ))
                         && (tab_registry_answers(top_layer, menu_fallthrough)
                             || top_layer == Some(EscapeLayer::PhotoEditor)) =>
                 {
@@ -27246,8 +27313,13 @@ impl Shell {
 
         // Enter and Space activate the standing focus
         // stop on the connect, account and crash
-        // surfaces, the same action its click fires.
-        if matches!(key, "enter" | "space") && self.activate_focus_stop(cx) {
+        // surfaces, the same action its click fires,
+        // never behind the status overlay or channels
+        // sheet standing over them.
+        if matches!(key, "enter" | "space")
+            && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
+            && self.activate_focus_stop(cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -27382,6 +27454,39 @@ impl Shell {
                 // ended the caption edit above, so Enter
                 // and Space dispatch the stop instead of
                 // typing into the caption behind the ring.
+            } else if let Some(action) = self
+                .status_overlay_focus_stops
+                .iter()
+                .find(|stop| stop.id == id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on a status overlay field edits
+                // it, so typing and its Enter work from
+                // the keyboard alone; landing on any other
+                // overlay stop ends the overlay field edit
+                // behind the ring, the editor draft rule,
+                // and the viewer stops pausing for a reply
+                // the ring already left.
+                match action {
+                    StatusAction::FocusField(field) => {
+                        self.text_target = TextTarget::Status(field);
+                        self.status_state.set_reply_focused(field == status::Field::Reply);
+                    }
+                    _ => {
+                        if matches!(self.text_target, TextTarget::Status(_)) {
+                            self.text_target = TextTarget::None;
+                        }
+                        self.status_state.set_reply_focused(false);
+                    }
+                }
+            } else if self.channels_sheet_focus_stops.iter().any(|stop| stop.id == id) {
+                // Landing on a channels sheet stop ends a
+                // channels field edit behind the sheet, so
+                // typing never answers the panel search
+                // under its backdrop.
+                if matches!(self.text_target, TextTarget::Channels(_)) {
+                    self.text_target = TextTarget::None;
+                }
             } else if let Some(target) = settings_field_text_target(&id) {
                 self.text_target = target;
             } else {
@@ -31683,6 +31788,60 @@ impl Shell {
         }
     }
 
+    /// Fires the standing modal surface stop's action,
+    /// the same action its click fires: a status
+    /// viewer or composer control while the overlay is
+    /// the deferred stack's top layer, a channels sheet
+    /// row while the sheet is. Returns whether a stop
+    /// claimed the key. A field stop claims nothing
+    /// while a field edit stands, so Enter still
+    /// submits and Space still types there; a button
+    /// stop the ring walked to answers ahead of the
+    /// edit, the surface panel rule. The destination
+    /// and panel gates do not apply: the overlay and
+    /// sheet paint full-window over whatever panel
+    /// stands under them.
+    fn activate_modal_surface_focus_stop(
+        &mut self,
+        top_layer: Option<EscapeLayer>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let editing = self.text_target != TextTarget::None;
+        match top_layer {
+            Some(EscapeLayer::StatusOverlay) => {
+                if !status_overlay_stop_answers(&stop, status_sublayer(&self.status_state)) {
+                    return false;
+                }
+                let Some(found) =
+                    self.status_overlay_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, StatusAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_status_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::ChannelsSheet) => {
+                let Some(found) =
+                    self.channels_sheet_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, ChannelsAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_channels_action(action, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Fires the standing staged tray stop's action,
     /// the same action its click fires. Returns whether
     /// a tray stop claimed the key.
@@ -32016,6 +32175,7 @@ impl Shell {
         // it. Off the Media panel the viewer paints
         // nowhere and registers nothing.
         if self.photo_editor.is_none()
+            && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
             && self.gallery_state.viewer.is_some()
             && self.destination == Destination::Surface(Surface::Media)
             && chat_list_panel_painted(
@@ -32174,6 +32334,38 @@ impl Shell {
                     }
                 }
                 _ => {}
+            }
+        }
+        // The status overlay and the channels sheet
+        // trap Tab on their own painted controls while
+        // either stands on top of the deferred stack:
+        // the viewer, composer and sheet stops this
+        // frame collected register in the dialog group,
+        // replacing the generic modal stop the base
+        // entries named for them, whose ring no control
+        // painted and whose Enter dispatched nothing.
+        // A covering layer keeps them out whole, so the
+        // trap always names the surface Escape peels.
+        let modal_stops: Vec<(&str, &str)> = match top_layer {
+            Some(EscapeLayer::StatusOverlay) => self
+                .status_overlay_focus_stops
+                .iter()
+                .filter(|stop| {
+                    status_overlay_stop_answers(&stop.id, status_sublayer(&self.status_state))
+                })
+                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .collect(),
+            Some(EscapeLayer::ChannelsSheet) => self
+                .channels_sheet_focus_stops
+                .iter()
+                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        if !modal_stops.is_empty() {
+            registry.unregister("media-picker");
+            for entry in modal_surface_focus_entries(modal_stops) {
+                let _ = registry.register(entry);
             }
         }
         // The connect screen's stops are its painted
@@ -34631,12 +34823,121 @@ fn menu_none_falls_through(
 /// handler walks them, so Tab answers there too, the
 /// registry holding only the debug stops under the
 /// inspector and the dialog trap scoping the export
-/// pair. A Tab the standing menu left untouched falls
-/// through the same way, the menu layer alone: the
-/// press was never the menu's to hold.
+/// pair. The status overlay and the channels sheet
+/// answer the same way: their painted controls are
+/// registry stops in the dialog group, so the trap
+/// scopes the walk to the viewer, composer or sheet
+/// standing over the panel and no stop behind its
+/// backdrop can take the ring. A Tab the standing menu
+/// left untouched falls through the same way, the menu
+/// layer alone: the press was never the menu's to hold.
 fn tab_registry_answers(top_layer: Option<EscapeLayer>, menu_fallthrough: bool) -> bool {
-    matches!(top_layer, None | Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport))
-        || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
+    matches!(
+        top_layer,
+        None | Some(
+            EscapeLayer::DebugInspector
+                | EscapeLayer::DebugExport
+                | EscapeLayer::StatusOverlay
+                | EscapeLayer::ChannelsSheet
+        )
+    ) || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
+}
+
+/// One modal surface's painted stops as registry
+/// entries in painted order, in the dialog group so
+/// traversal traps inside the surface standing over
+/// the panel. The caller registers them only while
+/// that surface is the deferred stack's top layer, so
+/// a covering dialog, call or update layer keeps the
+/// trap whole and no covered stop walks.
+fn modal_surface_focus_entries<'a>(
+    stops: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<FocusEntry> {
+    stops
+        .into_iter()
+        .enumerate()
+        .map(|(order, (id, label))| {
+            FocusEntry::new(id.to_owned(), label.to_owned(), FocusGroup::Dialog, order as i32)
+        })
+        .collect()
+}
+
+/// The status overlay's own topmost sub-layer, in the
+/// order its Escape peels them: the audience picker,
+/// the privacy sheet, the emoji sheet, then the delete
+/// confirm, viewers sheet and viewer menu over the
+/// viewer. `None` leaves the whole viewer or composer
+/// standing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusSublayer {
+    Picker,
+    Privacy,
+    Emoji,
+    DeleteConfirm,
+    Viewers,
+    ViewerMenu,
+}
+
+fn status_sublayer(state: &status::StatusState) -> Option<StatusSublayer> {
+    if state.picker.is_some() && state.composer.is_some() {
+        Some(StatusSublayer::Picker)
+    } else if let Some(composer) = &state.composer {
+        if composer.privacy_open {
+            Some(StatusSublayer::Privacy)
+        } else if composer.emoji_open {
+            Some(StatusSublayer::Emoji)
+        } else {
+            None
+        }
+    } else if state.delete_confirm.is_some() {
+        Some(StatusSublayer::DeleteConfirm)
+    } else if let Some(viewer) = &state.viewer {
+        if viewer.show_viewers {
+            Some(StatusSublayer::Viewers)
+        } else if viewer.menu_open {
+            Some(StatusSublayer::ViewerMenu)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether one painted status overlay stop belongs to
+/// the standing sub-layer, so Tab and Enter answer the
+/// sheet Escape would peel and never a viewer or
+/// composer control behind it. With no sub-layer every
+/// overlay stop answers.
+fn status_overlay_stop_answers(id: &str, sublayer: Option<StatusSublayer>) -> bool {
+    match sublayer {
+        None => true,
+        Some(StatusSublayer::Picker) => {
+            id.starts_with("status-composer-picker-")
+                || id.starts_with("status-picker-")
+                || id == "status-search-clear"
+        }
+        Some(StatusSublayer::Privacy) => {
+            id == "status-privacy-sheet-close"
+                || id.starts_with("status-audience-")
+                || id.starts_with("status-cross-")
+                || id == "status-instagram-story"
+        }
+        Some(StatusSublayer::Emoji) => {
+            id.starts_with("status-emoji-") || id == "status-search-clear"
+        }
+        Some(StatusSublayer::DeleteConfirm) => {
+            matches!(id, "status-delete-cancel" | "status-delete-confirm-button")
+        }
+        Some(StatusSublayer::Viewers) => id == "status-viewers-close",
+        Some(StatusSublayer::ViewerMenu) => matches!(
+            id,
+            "status-viewer-forward"
+                | "status-viewer-download"
+                | "status-viewer-delete"
+                | "status-viewer-mute"
+        ),
+    }
 }
 
 /// The inspector severity choice's focus stop id, the
@@ -46709,10 +47010,14 @@ mod tests {
         // before the registry is reached. The debug
         // inspector and export dialog walk the registry
         // themselves, their stops scoped to the debug
-        // surfaces at rebuild.
+        // surfaces at rebuild, and the status overlay
+        // and channels sheet walk it trapped on their
+        // own painted controls over the panel.
         assert!(tab_registry_answers(None, false));
         assert!(tab_registry_answers(Some(DebugInspector), false));
         assert!(tab_registry_answers(Some(DebugExport), false));
+        assert!(tab_registry_answers(Some(StatusOverlay), false));
+        assert!(tab_registry_answers(Some(ChannelsSheet), false));
         for top in [
             AboutDialog,
             MessageInfo,
@@ -46726,8 +47031,6 @@ mod tests {
             MediaPicker,
             ActiveCall,
             PhotoEditor,
-            ChannelsSheet,
-            StatusOverlay,
             Menu,
             AccountMenu,
             AttachMenu,
@@ -46781,6 +47084,80 @@ mod tests {
         assert!(composer_holds(Some(EmojiPanel), true));
         assert!(!composer_holds(None, false));
         assert!(!composer_holds(Some(AttachMenu), false));
+    }
+
+    #[test]
+    fn modal_surface_stops_trap_tab_in_painted_order() {
+        // The status viewer and composer controls and
+        // the channels sheet rows register in the dialog
+        // group in painted order, so the registry trap
+        // scopes Tab to the modal over the panel and the
+        // walk wraps inside it, never landing on the
+        // panel, rail or composer behind its backdrop.
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("status-panel", "Status", FocusGroup::ChatList, 0),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
+        ] {
+            registry.register(entry).expect("body stop");
+        }
+        for entry in modal_surface_focus_entries([
+            ("status-viewer-close", "Close"),
+            ("status-viewer-reply", "Reply"),
+            ("status-viewer-heart", "Like"),
+        ]) {
+            registry.register(entry).expect("modal stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["status-viewer-close", "status-viewer-reply", "status-viewer-heart"]
+        );
+        assert_eq!(
+            registry.next(Some("status-panel")).map(|entry| entry.id.as_str()),
+            Some("status-viewer-close"),
+            "entering the trap lands on its first painted control"
+        );
+        assert_eq!(
+            registry.next(Some("status-viewer-heart")).map(|entry| entry.id.as_str()),
+            Some("status-viewer-close"),
+            "the walk wraps inside the modal"
+        );
+        assert_eq!(
+            registry.previous(Some("status-viewer-close")).map(|entry| entry.id.as_str()),
+            Some("status-viewer-heart")
+        );
+        assert!(modal_surface_focus_entries([]).is_empty());
+        // A sub-layer over the overlay scopes the trap
+        // to its own controls, the order status Escape
+        // peels: the delete confirm answers its pair
+        // alone, never the viewer heart behind it, and
+        // the emoji sheet its grid and search alone,
+        // never the composer send behind it.
+        assert!(status_overlay_stop_answers("status-viewer-heart", None));
+        assert!(status_overlay_stop_answers(
+            "status-delete-cancel",
+            Some(StatusSublayer::DeleteConfirm)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-viewer-heart",
+            Some(StatusSublayer::DeleteConfirm)
+        ));
+        assert!(status_overlay_stop_answers(
+            "status-emoji-search",
+            Some(StatusSublayer::Emoji)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-composer-send",
+            Some(StatusSublayer::Emoji)
+        ));
+        assert!(status_overlay_stop_answers(
+            "status-audience-row-1",
+            Some(StatusSublayer::Privacy)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-composer-send",
+            Some(StatusSublayer::Privacy)
+        ));
     }
 
     #[test]
