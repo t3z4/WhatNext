@@ -28044,3 +28044,29 @@ inputs no single key yet names whole; tabbing still
 does not scroll an off-screen row into view. Still
 UNVERIFIED: no build, test, clippy, check or capture
 ran.
+
+## Batch 45 business harvest cache lane
+
+The virtual row focus harvest on the Business list
+pages (catalog, cart, orders, quick replies, labels,
+payments) now caches one standing page's stops beside
+the whole key of inputs those stops read, one variant
+per page: row order, ids, label legs and action legs
+under the locale, the catalog also under its search,
+load and failure legs and whether each product answers
+the search, the cart under its quantities, saving and
+placement legs, the orders under their search query.
+Each body builds its key lazily, only past the
+virtualization line inside a collection, so a short
+list or an overlay paint clones nothing. A frame that
+repaints the standing page replays the cached stops
+through the one registry rule, so order and first
+registration stand exactly as a direct harvest leaves
+them, and no item element builds off-screen; any key
+leg moving, or another page standing, rebuilds the
+harvest once. The key compares whole, never hashed,
+and one entry bounds the cache. Bounds: tabbing still
+does not scroll an off-screen row into view, so the
+ring can stand on a row outside the window until the
+list scrolls. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
