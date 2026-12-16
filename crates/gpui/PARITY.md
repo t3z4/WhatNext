@@ -30091,3 +30091,55 @@ still build for the paint that reads them, and the
 element id still materialises from the borrowed
 stop id inside gpui per paint. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
+
+## Batch 59 dead ring walk lane
+
+The ordered walks dead_ring_home and
+selection_pick_ring built no longer build, closing
+the bound the batch 58 ordered Rc lazy lane left.
+The registry answers the first stop in Tab order
+answering a predicate from its borrowed entries in
+place, reachable, inside the trapping group while
+one stands, and least by group, order and
+registration, the stop the ordered walk would hand
+its first match, so neither caller collects an
+ordered buffer or sorts the registry to name one
+home or pick. The dead-ring liveness read answers
+first over the same borrowed entries, so a live
+ring or captured return on a rebuilding frame with
+no layer, gate or setup standing pays that scan
+alone, and a dead ring reads each home candidate
+the same borrowed way, the beside stop, the panel,
+the first settings row, the conversation, the
+composer, the rail stop and the frame's first
+stop, sharing the landing entry's interned
+allocation whole as before. A pick click shares
+its standing pick allocation the same way, and a
+pick standing in no walk, behind a trap or
+unreachable, still formats its id whole. The trap
+read itself settles in one pass over the borrowed
+entries, a reachable dialog winning the moment it
+stands and the switcher and menu flags settling
+the rest. Tests lock the borrowed find's group,
+order and registration order, its unreachable and
+trap scoping across menu, switcher and dialog, the
+settings home naming the first row in Tab order
+over the first registered, a trapped home landing
+inside the trap while a ring behind it stands
+live, an unreachable beside home skipped for the
+panel, and a trapped or unreachable pick
+formatting its id fresh. No copy, layout or stop
+changes, and the i18n pins stand at 3215 and 8174
+with no i18n file touched. Bounds: a live ring
+and a live return still scan the borrowed entries
+for liveness on each such rebuild, a dead ring
+rescans them once per home candidate until one
+answers, and a pick click scans them reading the
+pick prefix off each reachable stop in the walk;
+the ordered buffer and sort still build for the
+callers that walk the whole registry, the
+selection resolve and the viewer door handoff on
+a frame whose ring names their stops among them,
+and the selection bar stops still intern their
+literal pair per frame. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.

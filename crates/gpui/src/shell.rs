@@ -37658,16 +37658,16 @@ fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&FocusEntry]) ->
 /// standing registry allocation for that bubble pick
 /// while the pick stands in the ordered walk, so the
 /// click shares the stop it names instead of
-/// formatting a fresh copy of its id. A pick standing
-/// in no ordered walk yet (the registry has not
-/// rebuilt, or a trap scopes the walk past it) falls
-/// back to formatting the id whole, the one copy its
-/// owned clone paid before.
+/// formatting a fresh copy of its id. The walk reads
+/// the borrowed registry entries in place, so a pick
+/// click builds no ordered buffer and sorts nothing.
+/// A pick standing in no ordered walk yet (the
+/// registry has not rebuilt, or a trap scopes the
+/// walk past it) falls back to formatting the id
+/// whole, the one copy its owned clone paid before.
 fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
     registry
-        .ordered()
-        .into_iter()
-        .find(|entry| conversation::selection_pick_id(&entry.id) == Some(id))
+        .ordered_find(|entry| conversation::selection_pick_id(&entry.id) == Some(id))
         .map_or_else(
             || conversation::selection_pick_focus_stop(id).into(),
             |entry| entry.id.clone(),
@@ -38007,21 +38007,27 @@ fn dead_ring_home(
     destination: Destination,
 ) -> Option<Option<Rc<str>>> {
     let dead = ring?;
-    let ordered = registry.ordered();
     // Liveness reads every registered stop, not the
     // trap-filtered walk: a return captured behind the
     // gallery viewer's dialog trap stands live while
     // the viewer does, even though Tab cannot walk to
-    // it until the viewer closes.
+    // it until the viewer closes. It answers first,
+    // over the borrowed entries, so a live ring or
+    // return on a rebuilding frame builds no ordered
+    // buffer and sorts nothing.
     if registry.contains_reachable(dead) {
         return None;
     }
     // A literal home names a stop the registry
     // already holds, so the ring shares that entry's
     // interned id instead of allocating a fresh copy
-    // of the literal on the landing.
+    // of the literal on the landing. Each home reads
+    // the borrowed entries for the first stop the
+    // ordered walk would name, reachable and inside
+    // a standing trap, so even a dead ring builds no
+    // ordered buffer and sorts nothing.
     let live = |id: &str| {
-        ordered.iter().find(|entry| entry.id == id).map(|entry| entry.id.clone())
+        registry.ordered_find(|entry| entry.id == id).map(|entry| entry.id.clone())
     };
     let beside = match dead {
         "info-drawer" => Some("conversation"),
@@ -38033,15 +38039,14 @@ fn dead_ring_home(
         .and_then(|id| live(id))
         .or_else(|| live(panel_focus_stop(destination)))
         .or_else(|| {
-            ordered
-                .iter()
-                .find(|entry| entry.group == FocusGroup::Settings)
+            registry
+                .ordered_find(|entry| entry.group == FocusGroup::Settings)
                 .map(|entry| entry.id.clone())
         })
         .or_else(|| live("conversation"))
         .or_else(|| live("composer"))
         .or_else(|| nav_id(destination).and_then(|id| live(id)))
-        .or_else(|| ordered.first().map(|entry| entry.id.clone()));
+        .or_else(|| registry.ordered_find(|_| true).map(|entry| entry.id.clone()));
     Some(home)
 }
 
@@ -48956,6 +48961,54 @@ mod tests {
         literal_home("dead-stop", "conversation", Destination::Business);
         literal_home("dead-stop", "composer", Destination::Business);
         literal_home("dead-stop", "nav-calls", Destination::Surface(Surface::Calls));
+        // The settings home is the first row in Tab
+        // order, not the first registered, and it
+        // shares that row's allocation.
+        let early: Rc<str> = "settings-row-early".into();
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("settings-row-late", "Late", FocusGroup::Settings, 4))
+            .expect("late row");
+        registry
+            .register(FocusEntry::new(early.clone(), "Early", FocusGroup::Settings, 1))
+            .expect("early row");
+        let home = dead_ring_home(Some("dead-stop"), &registry, Destination::Business)
+            .expect("a dead ring re-parks")
+            .expect("the first settings row is the home");
+        assert!(Rc::ptr_eq(&home, &early), "the settings home shares the row allocation");
+        // A standing trap scopes the home to its own
+        // stops: the beside conversation stands
+        // behind the menu, so the ring lands on the
+        // menu stop the walk names first, while a
+        // ring on that conversation itself stands
+        // live behind the trap and never re-parks.
+        let menu: Rc<str> = "menu-row".into();
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0))
+            .expect("conversation stop");
+        registry
+            .register(FocusEntry::new(menu.clone(), "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        assert_eq!(dead_ring_home(Some("conversation"), &registry, Destination::Chats), None);
+        let home = dead_ring_home(Some("info-drawer"), &registry, Destination::Chats)
+            .expect("a dead ring re-parks")
+            .expect("the trap stop is the home");
+        assert!(Rc::ptr_eq(&home, &menu), "the trapped home shares the menu allocation");
+        // An unreachable beside home is skipped for
+        // the standing panel, the walk's own rule.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("composer", "Composer", FocusGroup::Composer, 0))
+            .expect("composer stop");
+        registry
+            .register(FocusEntry::new("chat-list", "Chats", FocusGroup::ChatList, 0))
+            .expect("panel stop");
+        registry.set_enabled("composer", false);
+        let home = dead_ring_home(Some("media-attach"), &registry, Destination::Chats)
+            .expect("a dead ring re-parks")
+            .expect("the panel is the home");
+        assert_eq!(&*home, "chat-list");
     }
 
     #[test]
@@ -49026,6 +49079,30 @@ mod tests {
             "message-selection-pick-9",
             "a pick standing nowhere formats its id whole"
         );
+        // A trap scopes the walk past the standing
+        // pick, so the click formats its id whole
+        // instead of sharing the allocation behind
+        // the trap, and an unreachable pick answers
+        // the same way.
+        registry
+            .register(FocusEntry::new("menu-row", "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        let trapped = selection_pick_ring(&registry, MessageId(7));
+        assert_eq!(&*trapped, "message-selection-pick-7");
+        assert!(!Rc::ptr_eq(&trapped, &pick), "the trapped pick formats a fresh id");
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Conversation,
+                4,
+            ))
+            .expect("pick stop");
+        registry.set_enabled(&pick, false);
+        let unreachable = selection_pick_ring(&registry, MessageId(7));
+        assert_eq!(&*unreachable, "message-selection-pick-7");
+        assert!(!Rc::ptr_eq(&unreachable, &pick), "the unreachable pick formats a fresh id");
     }
 
     #[test]
