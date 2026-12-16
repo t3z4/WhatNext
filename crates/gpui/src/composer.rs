@@ -1542,14 +1542,14 @@ fn word_boundary_before(text: &str, offset: usize) -> usize {
         if is_word_char(prev) {
             break;
         }
-        index -= prev.len_utf8();
+        index = index.saturating_sub(prev.len_utf8());
     }
     while index > 0 {
         let prev = text[..index].chars().next_back().expect("index > 0");
         if !is_word_char(prev) {
             break;
         }
-        index -= prev.len_utf8();
+        index = index.saturating_sub(prev.len_utf8());
     }
     index
 }
