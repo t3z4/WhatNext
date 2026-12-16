@@ -406,15 +406,19 @@ pub struct ChatListState {
     /// both stand unchanged, so a hand scroll of the
     /// list is not fought by the ring it already shows.
     row_revealed: RefCell<Option<(ChatId, usize)>>,
-    /// The standing chip and archived words: the
-    /// counts and locale they were built under and
-    /// the shared labels themselves, so the paint
-    /// and the focus registry clone one label form
-    /// instead of formatting a counted chip, copying
-    /// the label chip name and joining the archived
-    /// label in each phase, and a replay under the
-    /// same counts formats nothing at all.
-    chip_words: RefCell<Option<Rc<ChipLabels>>>,
+    /// The standing chip and archived words, one
+    /// seat per shipped locale: the counts each
+    /// seat was built under and the shared labels
+    /// themselves, so the paint and the focus
+    /// registry clone one label form instead of
+    /// formatting a counted chip, copying the
+    /// label chip name and joining the archived
+    /// label in each phase, a replay under the
+    /// same counts formats nothing at all, and a
+    /// locale standing again behind the other
+    /// takes its seat whole instead of rebuilding
+    /// every word the move away left standing.
+    chip_words: RefCell<[Option<Rc<ChipLabels>>; Locale::ALL.len()]>,
     /// The counts standing under one roster
     /// stamp: the chip counts, the archived
     /// count and the all-archived tally with the
@@ -502,7 +506,12 @@ impl std::ops::Deref for StandingChipWords {
 /// chip whose count stands keeping its label
 /// whole while the chip beside it rebuilds,
 /// and the Archived words keeping theirs
-/// while the archived count stands.
+/// while the archived count stands. One seat
+/// stands per locale, so a locale standing
+/// again takes its labels whole, and the
+/// parts no locale names, the label chip
+/// name and the Archived count word, stand
+/// shared across the seats while they stand.
 #[derive(Debug, Clone)]
 pub struct ChipLabels {
     /// The counts the chip labels name.
@@ -785,10 +794,20 @@ impl ChatListState {
             .as_ref()
             .filter(|legs| legs.stands_for(model, locale))
             .and_then(|legs| legs.label_name.as_deref());
+        // One seat stands per locale, so the
+        // seat this locale names answers whole
+        // while its counts and label name stand,
+        // however often the other locale stood
+        // between, and the other seat stands
+        // beside it for the parts no locale
+        // names. The seat is written only once
+        // the labels stand built whole, so a
+        // panic mid-build leaves both seats
+        // naming the labels they named before it.
+        let seat = locale_seat(locale);
         let mut slot = self.chip_words.borrow_mut();
-        if let Some(standing) = slot.as_ref() {
-            if standing.locale == locale
-                && standing.counts == counts
+        if let Some(standing) = slot[seat].as_ref() {
+            if standing.counts == counts
                 && standing.archived_count == archived_count
                 && standing.label_chip.as_ref().map(|name| &**name) == label_name
             {
@@ -807,16 +826,29 @@ impl ChatListState {
         // stands, and the Archived words keep
         // theirs while the archived count stands,
         // so one count moving rebuilds that one
-        // label alone. A locale move rebuilds
-        // every word it names.
-        let standing = slot.as_ref().filter(|standing| standing.locale == locale);
+        // label alone, a count moving while the
+        // other locale stood rebuilding part by
+        // part off this seat the same way. A
+        // locale standing first rebuilds the
+        // words it names, and the parts it does
+        // not name, the label chip name and the
+        // Archived count word, clone off the
+        // other seat while they stand there.
+        let standing = slot[seat].as_ref();
+        let other = slot
+            .iter()
+            .flatten()
+            .find(|standing| standing.locale != locale);
+        let words = std::array::from_fn(|index| {
+            chip_words_counted(CHIPS[index].0, counts[index], locale)
+        });
         let chips = std::array::from_fn(|index| {
             if let Some(standing) = standing {
                 if standing.counts[index] == counts[index] {
                     return standing.chips[index].clone();
                 }
             }
-            let (name, count) = chip_words_counted(CHIPS[index].0, counts[index], locale);
+            let (name, count) = words[index];
             match count {
                 Some(count) => {
                     let mut spelling = [0u8; 24];
@@ -833,7 +865,14 @@ impl ChatListState {
             {
                 standing.label_chip.clone()
             }
-            _ => label_name.map(SharedString::from),
+            _ => match other {
+                Some(other)
+                    if other.label_chip.as_ref().map(|name| &**name) == label_name =>
+                {
+                    other.label_chip.clone()
+                }
+                _ => label_name.map(SharedString::from),
+            },
         };
         let (archived_label, archived_count_word) = match standing {
             Some(standing) if standing.archived_count == archived_count => (
@@ -841,13 +880,21 @@ impl ChatListState {
                 standing.archived_count_word.clone(),
             ),
             _ => {
-                let mut spelling = [0u8; 24];
+                let archived_count_word = match other {
+                    Some(other) if other.archived_count == archived_count => {
+                        other.archived_count_word.clone()
+                    }
+                    _ => {
+                        let mut spelling = [0u8; 24];
+                        SharedString::from(crate::platform::count_spelling(
+                            archived_count as u64,
+                            &mut spelling,
+                        ))
+                    }
+                };
                 (
                     SharedString::from(archived_entry_label(archived_count, locale)),
-                    SharedString::from(crate::platform::count_spelling(
-                        archived_count as u64,
-                        &mut spelling,
-                    )),
+                    archived_count_word,
                 )
             }
         };
@@ -858,12 +905,10 @@ impl ChatListState {
             label_chip,
             archived_label,
             archived_count_word,
-            chip_words: std::array::from_fn(|index| {
-                chip_words_counted(CHIPS[index].0, counts[index], locale)
-            }),
+            chip_words: words,
             locale,
         });
-        *slot = Some(labels.clone());
+        slot[seat] = Some(labels.clone());
         StandingChipWords {
             counts,
             archived_count,
@@ -1767,6 +1812,17 @@ fn settle_tally(
         }
     }
     rowmenu::selection_archived_tally(selection, model.chats())
+}
+
+/// The standing-labels seat one locale names, its
+/// place in [`Locale::ALL`] order, so a locale
+/// added to the catalogs names no seat until it
+/// stands here whole.
+fn locale_seat(locale: Locale) -> usize {
+    match locale {
+        Locale::En => 0,
+        Locale::Id => 1,
+    }
 }
 
 /// One chip's name beside a count already read, the
@@ -5330,6 +5386,106 @@ mod tests {
     }
 
     #[test]
+    fn standing_chip_labels_stand_per_locale_behind_a_locale_move() {
+        // One seat stands per locale: the other
+        // locale standing first builds the words
+        // it names and clones the parts it does
+        // not, the label chip name and the
+        // Archived count word, off the standing
+        // seat, and each locale standing again
+        // takes its own labels whole by refcount
+        // instead of rebuilding behind the move
+        // away. A count moving while the other
+        // locale stood rebuilds part by part off
+        // this seat on the move back, the chip
+        // whose count stood keeping its label
+        // and the Archived count word cloning
+        // off the seat that already names it.
+        let mut model = DemoModel::demo();
+        model.set_label_filter(Some("demo-label-work".to_owned()));
+        let state = ChatListState::new();
+        crate::r#virtual::next_paint_generation();
+        let english = state.paint_chip_words(&model, Locale::En, None);
+        assert_eq!(&*english.chips[0], "All");
+        crate::r#virtual::next_paint_generation();
+        let indonesian = state.paint_chip_words(&model, Locale::Id, None);
+        assert_eq!(indonesian.counts, english.counts);
+        assert_eq!(indonesian.archived_count, english.archived_count);
+        assert_eq!(&*indonesian.chips[0], "Semua");
+        assert_eq!(
+            indonesian.chips.each_ref().map(|chip| (**chip).to_owned()),
+            chip_labels(&model, Locale::Id),
+            "the moved locale paints its own labels whole"
+        );
+        assert!(
+            std::ptr::eq(
+                english.label_chip.as_ref().expect("label stands").as_ptr(),
+                indonesian.label_chip.as_ref().expect("label stands").as_ptr()
+            ),
+            "the label chip name stands shared across the seats"
+        );
+        assert!(
+            std::ptr::eq(
+                english.archived_count_word.as_ptr(),
+                indonesian.archived_count_word.as_ptr()
+            ),
+            "the Archived count word stands shared across the seats"
+        );
+        assert!(
+            !std::ptr::eq(english.archived_label.as_ptr(), indonesian.archived_label.as_ptr()),
+            "the Archived label names its locale and rebuilds"
+        );
+        crate::r#virtual::next_paint_generation();
+        let english_again = state.registry_chip_words(&model, Locale::En, None);
+        assert!(
+            Rc::ptr_eq(&english.labels, &english_again.labels),
+            "the locale standing again takes its seat whole"
+        );
+        crate::r#virtual::next_paint_generation();
+        let indonesian_again = state.registry_chip_words(&model, Locale::Id, None);
+        assert!(
+            Rc::ptr_eq(&indonesian.labels, &indonesian_again.labels),
+            "the other seat stands whole behind it"
+        );
+        assert!(model.set_archived(ChatId(4), true));
+        crate::r#virtual::next_paint_generation();
+        let indonesian_moved = state.paint_chip_words(&model, Locale::Id, None);
+        assert_eq!(indonesian_moved.counts, chip_counts(&model));
+        assert_eq!(indonesian_moved.archived_count, model.archived_count());
+        crate::r#virtual::next_paint_generation();
+        let english_moved = state.paint_chip_words(&model, Locale::En, None);
+        assert_eq!(english_moved.counts, chip_counts(&model));
+        assert_eq!(english_moved.archived_count, model.archived_count());
+        assert_eq!(
+            english_moved.chips.each_ref().map(|chip| (**chip).to_owned()),
+            chip_labels(&model, Locale::En),
+            "the move back paints its own labels whole"
+        );
+        assert!(
+            std::ptr::eq(english.chips[2].as_ptr(), english_moved.chips[2].as_ptr()),
+            "the Favorites count stood, its label stands whole off the seat"
+        );
+        assert!(
+            !std::ptr::eq(english.chips[0].as_ptr(), english_moved.chips[0].as_ptr()),
+            "the All count moved, its label rebuilt alone"
+        );
+        assert!(
+            std::ptr::eq(
+                indonesian_moved.archived_count_word.as_ptr(),
+                english_moved.archived_count_word.as_ptr()
+            ),
+            "the moved Archived count word clones off the other seat"
+        );
+        assert!(
+            !std::ptr::eq(
+                english.archived_label.as_ptr(),
+                english_moved.archived_label.as_ptr()
+            ),
+            "the Archived label rebuilds behind its count"
+        );
+    }
+
+    #[test]
     fn standing_counts_answer_across_generations_behind_the_roster_stamp() {
         // The first phase of a later generation
         // answers the counts off the roster stamp
@@ -5368,8 +5524,8 @@ mod tests {
         assert_eq!(moved.counts, chip_counts(&model), "a roster move resolves fresh");
         assert_eq!(moved.archived_count, model.archived_count());
         assert!(
-            std::ptr::eq(picked.chips[2].as_ptr(), moved.chips[2].as_ptr()),
-            "the Favorites count stood, its label stands whole"
+            std::ptr::eq(picked.chips[3].as_ptr(), moved.chips[3].as_ptr()),
+            "the Groups count stood, its label stands whole"
         );
         assert!(
             !std::ptr::eq(picked.chips[0].as_ptr(), moved.chips[0].as_ptr()),
