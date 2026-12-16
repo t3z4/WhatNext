@@ -1,21 +1,24 @@
 # GPUI rewrite
 
-Full GPUI rewrite of the WhatNext interface on branch `gpui`, built
-in batches of 10 to 20 commits. This crate (`gpui-app`, binary
-`whatnext-gpui`) is a workspace member but not a default member:
-plain `cargo build` still builds the shipping egui app, and the
-GPUI app builds explicitly with `-p gpui-app`. Not shipped yet.
-PR #624 stays draft until parity is proven.
+GPUI rewrite of the WhatNext interface. This crate (`gpui-app`,
+binary `whatnext-gpui`) is a workspace member but not a default
+member: plain `cargo build` still builds the shipping app
+(binary `whatnext`), and the GPUI app builds explicitly with
+`-p gpui-app`. WhatNext is the display name; `whatnext` and
+`whatnext-gpui` are the build and asset names. The GPUI app is
+not shipped yet and does not replace the shipping app until
+parity is proven in PARITY.md.
 
 Modules: shell entity, chat list, conversation with Meta AI
 typeset math, composer with IME
 emoji mentions formatting and bidi, virtual lists, primitives
 (menu, dialog, combobox, slider, toast, tooltip, popover), status,
 channels, communities, calls, deep settings, custom theme, app
-lock, location, media and pickers, search, business, connect QR
-and passkey, platform state machines, backend port with a live adapter
-over the real backend contract, English and Indonesian
-strings, accessibility facade, parity harness.
+lock, location, media and pickers, photo editor, search,
+business, connect QR and passkey, diagnostics, desktop tray
+and notifications, platform state machines, backend port
+with a live adapter over the real backend contract, English
+and Indonesian strings, accessibility facade, parity harness.
 
 Native measurements throughout: 64 pt rail, 440 pt chat list,
 drawer pushes the conversation on desktop, single pane with a
@@ -59,10 +62,9 @@ the `archive` feature on with it. The shell starts on the
 connect screen and moves to the chat list once linked. The
 connect screen paints the pairing QR matrix from the live
 payload the shell syncs through the backend port, next to
-the phone pairing code and passkey paths; QR pairing
-against a real account is proven live (13 Dec 2026, see
-PARITY.md), with roster, receipt, and restart proof items
-still open there.
+the phone pairing code and passkey paths. Live QR pairing
+against a real account stands UNVERIFIED in PARITY.md, as
+do roster, receipt, and restart proof on a linked account.
 
 The demo shell is opt-in, for shots and surface work:
 
@@ -90,7 +92,7 @@ beside the numbers before calling a run GPU proof, because a
 software adapter (llvmpipe, swrast) produces honest cadence
 numbers that prove nothing about a GPU.
 
-Gate on a worker box, never the coordinator VM:
+Gate:
 
 ```sh
 cargo test -p gpui-app
@@ -98,7 +100,7 @@ cargo clippy -p gpui-app --all-targets -- -D warnings
 cargo fmt -p gpui-app -- --check
 ```
 
-Headless parity screenshots run on a worker box with no GPU.
+Headless parity screenshots run with no GPU.
 The pinned GPUI stack ships no Linux headless renderer
 (`current_headless_renderer` is macOS-only, the Linux headless
 window draws nothing, and Xvfb paints black), so `src/shots.rs`
@@ -138,11 +140,8 @@ No native-reference pair stands behind these shots yet, and
 the CPU raster does not prove GPU compositing
 (device pixels are 2x the logical size; the test window scale
 factor is fixed at 2.0), with scene and pixel statistics per
-shot in `shots-report.txt`. The capture runs as a plain debug
-build with no overflow workaround; the new chat section
-header id that panicked in batch 8 folds with wrapping
-arithmetic since batch 9 (see PARITY.md). Approximations
-and the measured run live in PARITY.md. GPU compositing proof still needs a
+shot in `shots-report.txt`. Approximations and the measured
+run live in PARITY.md. GPU compositing proof still needs a
 real GPU window.
 
 The live adapter (`src/live.rs`) implements the backend port
@@ -162,9 +161,11 @@ Open proof items live in PARITY.md: screenshot pairs per surface
 and frame time on a real GPU window. The shell renders from a
 boxed backend port (live by default, demo behind `--demo`) and
 exposes a public scheme setter for light shell shots. The
-PARITY.md verdict table (batch 29, refreshed by the batch 30
-ratchet lane) records the deep surfaces as coded and covered
-by the worker-box gate, with no surface yet proven 1:1
-against native WhatsApp: that still needs the native
+PARITY.md verdict table summarises the ledger log and the
+named lanes in it. Later hardening
+entries, and the hardening commits after the last ledger
+entry, stand UNVERIFIED: no build, test, clippy, check, or
+capture covers them in the ledger. No surface stands proven
+1:1 against native WhatsApp: that still needs the native
 screenshot pair at the same framing, a real GPU window, and
 a linked account for every live wire path.
