@@ -1065,7 +1065,7 @@ mod tests {
         for pts in 0..120u64 {
             let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
             presented.push(Arc::downgrade(&frame));
-            assert!(slot.present(pts, Some(frame), |_old| evicted += 1));
+            assert!(slot.present(pts, Some(frame), |_old| evicted = evicted.saturating_add(1)));
             let live = presented.iter().filter(|weak| weak.upgrade().is_some()).count();
             assert_eq!(live, 1, "one live frame after presenting {pts}");
             assert_eq!(evicted, pts as usize, "every replaced frame evicted");
@@ -1073,19 +1073,19 @@ mod tests {
         // The same timestamp again (a paused repaint)
         // presents and evicts nothing.
         let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
-        assert!(!slot.present(119, Some(frame), |_old| evicted += 1));
+        assert!(!slot.present(119, Some(frame), |_old| evicted = evicted.saturating_add(1)));
         assert_eq!(evicted, 119);
         // A frame that presents nothing (a torn decode)
         // still evicts the frame it replaces.
-        assert!(slot.present(120, None, |_old| evicted += 1));
+        assert!(slot.present(120, None, |_old| evicted = evicted.saturating_add(1)));
         assert_eq!(evicted, 120);
         assert!(slot.frame.is_none());
         // Closing evicts the last held frame, leaving
         // none live.
         let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
         presented.push(Arc::downgrade(&frame));
-        assert!(slot.present(121, Some(frame), |_old| evicted += 1));
-        slot.retire(|_old| evicted += 1);
+        assert!(slot.present(121, Some(frame), |_old| evicted = evicted.saturating_add(1)));
+        slot.retire(|_old| evicted = evicted.saturating_add(1));
         assert_eq!(evicted, 121);
         assert_eq!(presented.iter().filter(|weak| weak.upgrade().is_some()).count(), 0);
     }
