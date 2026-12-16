@@ -1411,47 +1411,106 @@ impl FocusRegistry {
     }
 
     /// First reachable stop, where focus lands when a surface
-    /// opens.
+    /// opens: the first stop the ordered walk names,
+    /// read off the borrowed entries with no ordered
+    /// buffer built and nothing sorted.
     #[must_use]
     pub fn first(&self) -> Option<&FocusEntry> {
-        self.ordered().into_iter().next()
+        self.ordered_find(|_| true)
     }
 
-    /// Last reachable stop.
+    /// Last reachable stop, the ordered walk's last
+    /// stop read the same borrowed way.
     #[must_use]
     pub fn last(&self) -> Option<&FocusEntry> {
-        self.ordered().into_iter().last()
+        let trap = self.trap_group();
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.is_reachable())
+            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
+            .max_by_key(|(index, entry)| (entry.group, entry.order, *index))
+            .map(|(_, entry)| entry)
     }
 
     /// The stop after `current`, wrapping at the end. An unknown
     /// or unreachable `current` (focus was on a control that just
     /// closed) resolves to the first stop, never to nothing,
-    /// while any stop exists.
+    /// while any stop exists. The seat and the wrap
+    /// target settle in one pass over the borrowed
+    /// entries behind the trap read and the successor
+    /// in a second, by their Tab key, group, order
+    /// and registration, so a Tab step builds no
+    /// ordered buffer and sorts nothing; registration
+    /// replaces by id, so the seat is the one entry
+    /// standing under its id.
     #[must_use]
     pub fn next(&self, current: Option<&str>) -> Option<&FocusEntry> {
-        let stops = self.ordered();
-        if stops.is_empty() {
-            return None;
+        let trap = self.trap_group();
+        let in_walk = |entry: &FocusEntry| {
+            entry.is_reachable() && trap.is_none_or(|group| entry.group == group)
+        };
+        let mut first: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+        let mut seat = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            if !in_walk(entry) {
+                continue;
+            }
+            let key = (entry.group, entry.order, index);
+            if first.is_none_or(|(standing, _)| key < standing) {
+                first = Some((key, entry));
+            }
+            if current.is_some_and(|id| entry.id == id) {
+                seat = Some(key);
+            }
         }
-        match current.and_then(|id| stops.iter().position(|e| e.id == id)) {
-            Some(index) => Some(stops[(index + 1) % stops.len()]),
-            None => Some(stops[0]),
-        }
+        let successor = seat.and_then(|seat| {
+            self.entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| in_walk(entry))
+                .filter(|(index, entry)| (entry.group, entry.order, *index) > seat)
+                .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
+                .map(|(_, entry)| entry)
+        });
+        successor.or_else(|| first.map(|(_, entry)| entry))
     }
 
     /// The stop before `current`, wrapping at the start. An
     /// unknown `current` resolves to the last stop, matching
-    /// Shift+Tab entering a surface from below.
+    /// Shift+Tab entering a surface from below, read
+    /// off the borrowed entries the [`Self::next`]
+    /// way, mirrored.
     #[must_use]
     pub fn previous(&self, current: Option<&str>) -> Option<&FocusEntry> {
-        let stops = self.ordered();
-        if stops.is_empty() {
-            return None;
+        let trap = self.trap_group();
+        let in_walk = |entry: &FocusEntry| {
+            entry.is_reachable() && trap.is_none_or(|group| entry.group == group)
+        };
+        let mut last: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+        let mut seat = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            if !in_walk(entry) {
+                continue;
+            }
+            let key = (entry.group, entry.order, index);
+            if last.is_none_or(|(standing, _)| key > standing) {
+                last = Some((key, entry));
+            }
+            if current.is_some_and(|id| entry.id == id) {
+                seat = Some(key);
+            }
         }
-        match current.and_then(|id| stops.iter().position(|e| e.id == id)) {
-            Some(index) => Some(stops[index.saturating_add(stops.len()).saturating_sub(1) % stops.len()]),
-            None => Some(stops[stops.len() - 1]),
-        }
+        let predecessor = seat.and_then(|seat| {
+            self.entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| in_walk(entry))
+                .filter(|(index, entry)| (entry.group, entry.order, *index) < seat)
+                .max_by_key(|(index, entry)| (entry.group, entry.order, *index))
+                .map(|(_, entry)| entry)
+        });
+        predecessor.or_else(|| last.map(|(_, entry)| entry))
     }
 
     /// Whether a modal trap is currently in force.
@@ -2379,6 +2438,15 @@ mod tests {
         assert_eq!(registry.next(Some("rail-settings")).map(|e| &*e.id), Some("search"));
         assert_eq!(registry.next(Some("composer")).map(|e| &*e.id), Some("rail-chats"));
         assert_eq!(registry.previous(Some("rail-chats")).map(|e| &*e.id), Some("composer"));
+        // The borrowed walk answers by Tab key, not
+        // registration: the composer's predecessor and
+        // the chat row's successor stand registered
+        // ahead of their seats, and the first and last
+        // stops read the same keys whole.
+        assert_eq!(registry.first().map(|e| &*e.id), Some("rail-chats"));
+        assert_eq!(registry.last().map(|e| &*e.id), Some("composer"));
+        assert_eq!(registry.next(Some("chat-ana")).map(|e| &*e.id), Some("composer"));
+        assert_eq!(registry.previous(Some("composer")).map(|e| &*e.id), Some("chat-ana"));
         // Focus was on something that closed: land somewhere real.
         assert_eq!(registry.next(Some("gone")).map(|e| &*e.id), Some("rail-chats"));
         assert_eq!(registry.previous(None).map(|e| &*e.id), Some("composer"));

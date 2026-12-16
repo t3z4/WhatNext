@@ -1062,18 +1062,36 @@ fn chip_count(model: &DemoModel, filter: ChatFilter) -> usize {
 /// never names a count the chip does not paint.
 #[must_use]
 pub fn chip_label(model: &DemoModel, filter: ChatFilter, locale: Locale) -> String {
+    let (name, count) = chip_words(model, filter, locale);
+    match count {
+        Some(count) => format!("{name} {}", count_label(count as u64)),
+        None => name.to_owned(),
+    }
+}
+
+/// One chip's painted words before they join: its
+/// name and the count standing beside it, `None`
+/// for All and for a count standing at zero, the
+/// [`chip_label`] rule read borrowed, so the shell
+/// focus registry compares its standing label
+/// against the parts and builds the joined words
+/// only while they moved.
+#[must_use]
+pub fn chip_words<'a>(
+    model: &DemoModel,
+    filter: ChatFilter,
+    locale: Locale,
+) -> (&'a str, Option<usize>) {
     let key = CHIPS
         .iter()
         .find(|(chip, _)| *chip == filter)
         .map(|(_, key)| *key)
         .expect("a chip label names a chip filter");
-    let name = i18n::t(key, locale);
     let count = chip_count(model, filter);
-    if filter != ChatFilter::All && count > 0 {
-        format!("{name} {}", count_label(count as u64))
-    } else {
-        name.to_owned()
-    }
+    (
+        i18n::t(key, locale),
+        (filter != ChatFilter::All && count > 0).then_some(count),
+    )
 }
 
 /// The four chips' painted labels in chip order, for the
@@ -1081,6 +1099,17 @@ pub fn chip_label(model: &DemoModel, filter: ChatFilter, locale: Locale) -> Stri
 #[must_use]
 pub fn chip_labels(model: &DemoModel, locale: Locale) -> [String; 4] {
     CHIPS.map(|(filter, _)| chip_label(model, filter, locale))
+}
+
+/// The four chips' painted words in chip order, the
+/// borrowed [`chip_words`] read the shell focus
+/// registry registers from.
+#[must_use]
+pub fn chip_word_list<'a>(
+    model: &DemoModel,
+    locale: Locale,
+) -> [(&'a str, Option<usize>); 4] {
+    CHIPS.map(|(filter, _)| chip_words(model, filter, locale))
 }
 
 /// The Archived entry's painted accessible label while
@@ -1094,14 +1123,36 @@ pub fn archived_entry_focus_label(
     selection_active: bool,
     locale: Locale,
 ) -> Option<String> {
+    archived_entry_words(model, selection_active, locale)
+        .map(|(name, count)| format!("{name}, {}", count_label(count as u64)))
+}
+
+/// The Archived entry's painted words before they
+/// join while the entry stands: its name and the
+/// count at its right edge, the
+/// [`archived_entry_focus_label`] rule read
+/// borrowed, so the shell focus registry builds
+/// the joined words only while they moved.
+#[must_use]
+pub fn archived_entry_words<'a>(
+    model: &DemoModel,
+    selection_active: bool,
+    locale: Locale,
+) -> Option<(&'a str, usize)> {
     show_archived_entry(model, selection_active)
-        .then(|| archived_entry_label(model.archived_count(), locale))
+        .then(|| (archived_entry_name(locale), model.archived_count()))
+}
+
+/// The Archived entry's painted name, the one
+/// wording its label and borrowed words share.
+fn archived_entry_name<'a>(locale: Locale) -> &'a str {
+    i18n::t("nav.archived", locale)
 }
 
 /// The Archived entry's accessible label: its name and
 /// the count it paints at its right edge.
 fn archived_entry_label(count: usize, locale: Locale) -> String {
-    format!("{}, {}", i18n::t("nav.archived", locale), count_label(count as u64))
+    format!("{}, {}", archived_entry_name(locale), count_label(count as u64))
 }
 
 /// The one count form the badges and counted entries
@@ -3425,23 +3476,44 @@ pub fn empty_link(
     locale: Locale,
     loading: bool,
 ) -> Option<(String, ChatListAction)> {
+    empty_link_parts(model, locale, loading)
+        .map(|(label, action)| (label.to_owned(), action))
+}
+
+/// The empty link's painted label borrowed, the
+/// [`empty_link`] rule without its owned copy, so
+/// the shell focus registry shares its standing
+/// label while the words stand and builds them
+/// only while they moved.
+#[must_use]
+pub fn empty_link_label<'a>(
+    model: &DemoModel,
+    locale: Locale,
+    loading: bool,
+) -> Option<&'a str> {
+    empty_link_parts(model, locale, loading).map(|(label, _action)| label)
+}
+
+fn empty_link_parts<'a>(
+    model: &DemoModel,
+    locale: Locale,
+    loading: bool,
+) -> Option<(&'a str, ChatListAction)> {
     if loading || !model.visible_chats().is_empty() {
         return None;
     }
     match empty_kind(model) {
-        EmptyKind::Roster => {
-            Some((i18n::t("chats.new_chat", locale).to_owned(), ChatListAction::NewChat))
-        }
+        EmptyKind::Roster => Some((i18n::t("chats.new_chat", locale), ChatListAction::NewChat)),
         EmptyKind::Search(_) => {
-            Some((i18n::t("search.clear", locale).to_owned(), ChatListAction::ClearSearch))
+            Some((i18n::t("search.clear", locale), ChatListAction::ClearSearch))
         }
         EmptyKind::Filter(ChatFilter::All) | EmptyKind::Archived => None,
         EmptyKind::Filter(_) => Some((
-            i18n::t("chats.view_all_chats", locale).to_owned(),
+            i18n::t("chats.view_all_chats", locale),
             ChatListAction::SelectFilter(ChatFilter::All),
         )),
         EmptyKind::Label(_) => Some((
-            i18n::t("chats.view_all_chats", locale).to_owned(),
+            i18n::t("chats.view_all_chats", locale),
             ChatListAction::ClearLabelFilter,
         )),
     }
@@ -4362,6 +4434,21 @@ mod tests {
         let labels = chip_labels(&model, Locale::En);
         assert_eq!(labels[0], "All");
         assert!(labels[1].starts_with("Unread "), "counted: {}", labels[1]);
+        // The borrowed words join to the painted
+        // labels whole, chip and archived entry alike.
+        for ((name, count), label) in chip_word_list(&model, Locale::En).into_iter().zip(&labels)
+        {
+            let joined = match count {
+                Some(count) => format!("{name} {}", count_label(count as u64)),
+                None => name.to_owned(),
+            };
+            assert_eq!(&joined, label, "the chip words stand the painted label");
+        }
+        assert_eq!(
+            archived_entry_words(&model, false, Locale::En),
+            Some(("Archived", 1)),
+            "the archived words stand borrowed"
+        );
         assert_eq!(
             archived_entry_focus_label(&model, false, Locale::En).as_deref(),
             Some("Archived, 1")
@@ -4387,6 +4474,11 @@ mod tests {
         assert_eq!(
             empty_link(&model, Locale::En, false),
             Some(("Clear search".to_owned(), ChatListAction::ClearSearch))
+        );
+        assert_eq!(
+            empty_link_label(&model, Locale::En, false),
+            Some("Clear search"),
+            "the borrowed empty label stands the painted link"
         );
         model.clear_search();
         // The demo favorites stand down, so the named

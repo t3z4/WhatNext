@@ -1114,13 +1114,40 @@ impl TrayState {
 /// then a floored `K+` or `M+` form.
 #[must_use]
 pub fn format_count(count: u64) -> String {
-    if count < 1_000 {
-        count.to_string()
+    let mut spelling = [0u8; 24];
+    count_spelling(count, &mut spelling).to_owned()
+}
+
+/// The [`format_count`] wording spelled on the
+/// caller's stack, so a caller comparing a standing
+/// label against the counted words, or joining them
+/// into an allocation it already pays, builds no
+/// count string of its own first.
+#[must_use]
+pub fn count_spelling<'a>(count: u64, spelling: &'a mut [u8; 24]) -> &'a str {
+    let (value, suffix): (u64, &[u8]) = if count < 1_000 {
+        (count, b"")
     } else if count < 1_000_000 {
-        format!("{}K+", count / 1_000)
+        (count / 1_000, b"K+")
     } else {
-        format!("{}M+", count / 1_000_000)
+        (count / 1_000_000, b"M+")
+    };
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    let mut rest = value;
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
     }
+    let digits = &digits[at..];
+    spelling[..digits.len()].copy_from_slice(digits);
+    spelling[digits.len()..digits.len() + suffix.len()].copy_from_slice(suffix);
+    std::str::from_utf8(&spelling[..digits.len() + suffix.len()])
+        .expect("count spelling stands utf8")
 }
 
 // ---------------------------------------------------------------------------
@@ -4550,6 +4577,14 @@ mod tests {
         assert_eq!(format_count(999), "999");
         assert_eq!(format_count(1_000), "1K+");
         assert_eq!(format_count(2_500_000), "2M+");
+        for count in [0, 7, 999, 1_000, 2_075, 999_999, 2_500_000, u64::MAX] {
+            let mut spelling = [0u8; 24];
+            assert_eq!(
+                count_spelling(count, &mut spelling),
+                format_count(count),
+                "the stack spelling stands the formatted count"
+            );
+        }
     }
 
     #[test]
