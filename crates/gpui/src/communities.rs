@@ -883,7 +883,7 @@ impl Page {
 }
 
 /// The dialog or menu above the panel, if any.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum Sheet {
     /// Nothing above the panel.
     #[default]
@@ -1144,6 +1144,11 @@ pub struct CommunitiesState {
     /// keyed by page identity so another community home
     /// opens at the top at any count.
     pub standing_scroll: crate::r#virtual::StandingScroll,
+    /// Sheet scroll, keyed by the standing sheet and
+    /// its subject, so a Tab landing on a sheet
+    /// control reveals it and another sheet opens at
+    /// the top.
+    pub sheet_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl CommunitiesState {
@@ -5241,16 +5246,27 @@ fn create_body<T: 'static>(
 /// at the dialog radius, title row with the close
 /// control. The X closes; Escape and backdrop dismissal
 /// are the shell's, through the same CloseSheet action.
+/// The body pieces stand direct in the tracked sheet
+/// scroll, keyed by the standing sheet and its
+/// subject, so a Tab landing on a sheet control
+/// reveals it below the fold once per landing and
+/// another sheet opens at the top; a ring on the
+/// close control clears the landing.
 fn sheet<T: 'static>(
     props: &CommunitiesProps<'_>,
     title: String,
     alert: bool,
-    body: AnyElement,
+    body: (Vec<AnyElement>, Option<usize>),
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let (body, focused_child) = body;
+    props.state.sheet_scroll.reset_for(&props.state.sheet);
+    if focus_collection_active() {
+        props.state.sheet_scroll.reveal_focused_child(focused_child);
+    }
     let node = if alert { a11y::alert_dialog(title.clone()) } else { a11y::dialog(title.clone()) };
     let card = div()
         .id("communities-sheet-card")
@@ -5297,11 +5313,12 @@ fn sheet<T: 'static>(
             div()
                 .id("communities-sheet-scroll")
                 .overflow_y_scroll()
+                .track_scroll(props.state.sheet_scroll.handle())
                 .px(px(theme.spacing.s6))
                 .pb(px(theme.spacing.s6))
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     div()
         .absolute()
@@ -5472,40 +5489,48 @@ fn join_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s3));
-    body = body.child(text_field(
-        theme,
-        locale,
-        "communities-join-link",
-        s("groups.join_label", locale).to_owned(),
-        "https://chat.whatsapp.com/...",
-        &state.join_link,
-        false,
-        !state.join_pending,
-        Field::JoinLink,
-        state.focused,
-        &cx.entity().downgrade(),
-        on_action,
-    ));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+        text_field(
+            theme,
+            locale,
+            "communities-join-link",
+            s("groups.join_label", locale).to_owned(),
+            "https://chat.whatsapp.com/...",
+            &state.join_link,
+            false,
+            !state.join_pending,
+            Field::JoinLink,
+            state.focused,
+            &cx.entity().downgrade(),
+            on_action,
+        )
+        .into_any_element()
+    });
     if !props.live_mode {
         // The live-only note under the field in the faint
         // rung, the egui dialog; the primary button does
         // not paint at all without a live session, it
         // never stands disabled.
-        body = body.child(
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
             div()
                 .text_size(px(theme.type_scale.caption))
                 .line_height(px(theme.type_scale.leading_caption))
                 .text_color(colors.text_faint.gpui())
-                .child(s("groups.join_live_only", locale).to_owned()),
-        );
+                .child(s("groups.join_live_only", locale).to_owned())
+                .into_any_element()
+        });
     }
     if state.join_preview_pending() {
-        body = body.child(pending_line(
-            theme,
-            "communities-join-checking",
-            s("groups.join_preview_checking", locale).to_owned(),
-        ));
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+            pending_line(
+                theme,
+                "communities-join-checking",
+                s("groups.join_preview_checking", locale).to_owned(),
+            )
+            .into_any_element()
+        });
     }
     if state.join_pending {
         let name = state
@@ -5513,54 +5538,72 @@ fn join_sheet<T: 'static>(
             .as_ref()
             .map(|preview| preview.title.trim())
             .filter(|title| !title.is_empty());
-        body = body.child(pending_line(
-            theme,
-            "communities-join-pending",
-            match name {
-                Some(name) => sf("community.joining", locale, "name", name),
-                None => s("groups.join", locale).to_owned(),
-            },
-        ));
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+            pending_line(
+                theme,
+                "communities-join-pending",
+                match name {
+                    Some(name) => sf("community.joining", locale, "name", name),
+                    None => s("groups.join", locale).to_owned(),
+                },
+            )
+            .into_any_element()
+        });
     }
     if state.join_preview_showing() {
         if let Some(preview) = &state.join_preview {
-            body = body.child(join_preview_card(props, preview));
+            push_spaced_piece(
+                &mut children,
+                &mut focused_child,
+                0.0,
+                0.0,
+                theme.spacing.s3,
+                || join_preview_card(props, preview).into_any_element(),
+            );
         }
     }
     if let Some(error) = &state.join_error {
-        body = body.child(error_line(theme, locale, "communities-join-error", error));
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+            error_line(theme, locale, "communities-join-error", error).into_any_element()
+        });
     }
-    let mut footer =
-        div().pt(px(theme.spacing.s2)).flex().items_center().justify_between().child(pill_button(
-            theme,
-            "communities-join-cancel",
-            s("common.cancel", locale).to_owned(),
-            !state.join_pending,
-            false,
-            false,
-            CommunitiesAction::CloseSheet,
-            &cx.entity().downgrade(),
-            on_action,
-        ));
-    if props.live_mode {
-        footer = footer.child(pill_button(
-            theme,
-            "communities-join-submit",
-            s(state.join_primary_key(), locale).to_owned(),
-            state.join_primary_enabled(props.live_mode),
-            true,
-            false,
-            CommunitiesAction::SubmitJoinLink,
-            &cx.entity().downgrade(),
-            on_action,
-        ));
-    }
-    body = body.child(footer);
+    push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+        let mut footer = div()
+            .pt(px(theme.spacing.s2))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(pill_button(
+                theme,
+                "communities-join-cancel",
+                s("common.cancel", locale).to_owned(),
+                !state.join_pending,
+                false,
+                false,
+                CommunitiesAction::CloseSheet,
+                &cx.entity().downgrade(),
+                on_action,
+            ));
+        if props.live_mode {
+            footer = footer.child(pill_button(
+                theme,
+                "communities-join-submit",
+                s(state.join_primary_key(), locale).to_owned(),
+                state.join_primary_enabled(props.live_mode),
+                true,
+                false,
+                CommunitiesAction::SubmitJoinLink,
+                &cx.entity().downgrade(),
+                on_action,
+            ));
+        }
+        footer.into_any_element()
+    });
     sheet(
         props,
         s("groups.join_title", locale).to_owned(),
         false,
-        body.into_any_element(),
+        (children, focused_child),
         cx,
         on_action,
     )
@@ -5581,17 +5624,19 @@ fn confirm_sheet<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s3));
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if let Some(text) = body_text {
-        body = body.child(
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
             div()
                 .text_size(px(theme.type_scale.dialog_body))
                 .line_height(px(theme.type_scale.leading_body))
                 .text_color(colors.text_secondary.gpui())
-                .child(text),
-        );
+                .child(text)
+                .into_any_element()
+        });
     }
-    body = body.child(
+    push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
         div()
             .pt(px(theme.spacing.s2))
             .flex()
@@ -5618,9 +5663,10 @@ fn confirm_sheet<T: 'static>(
                 action,
                 &cx.entity().downgrade(),
                 on_action,
-            )),
-    );
-    sheet(props, title, true, body.into_any_element(), cx, on_action)
+            ))
+            .into_any_element()
+    });
+    sheet(props, title, true, (children, focused_child), cx, on_action)
 }
 
 /// Whether a parked sheet's subject and the authority
@@ -5675,28 +5721,44 @@ fn render_sheet<T: 'static>(
     if !sheet_subject_stands(&props.state.sheet, props.open_community(), |address| {
         props.is_self(address)
     }) {
+        props.state.sheet_scroll.reset_top();
         return None;
     }
     match &props.state.sheet {
-        Sheet::None => None,
+        Sheet::None => {
+            props.state.sheet_scroll.reset_top();
+            None
+        }
         Sheet::JoinLink => Some(join_sheet(props, cx, on_action)),
         Sheet::GroupMenu { group_id } => {
             let community = props.open_community()?;
             let group = community.groups.iter().find(|g| &g.id == group_id)?;
-            let body = div().flex().flex_col().child(menu_row(
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
+                    props,
+                    "communities-group-menu-0",
+                    Icon::Delete,
+                    s("community.unlink_group", locale).to_owned(),
+                    true,
+                    CommunitiesAction::AskUnlink {
+                        group_id: group.id.clone(),
+                        name: group.title.clone(),
+                    },
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+            Some(sheet(
                 props,
-                "communities-group-menu-0",
-                Icon::Delete,
-                s("community.unlink_group", locale).to_owned(),
-                true,
-                CommunitiesAction::AskUnlink {
-                    group_id: group.id.clone(),
-                    name: group.title.clone(),
-                },
+                group.title.clone(),
+                false,
+                (children, focused_child),
                 cx,
                 on_action,
-            ));
-            Some(sheet(props, group.title.clone(), false, body.into_any_element(), cx, on_action))
+            ))
         }
         Sheet::MemberMenu { address } => {
             let community = props.open_community()?;
@@ -5706,10 +5768,10 @@ fn render_sheet<T: 'static>(
             } else {
                 ("profile.make_admin", MemberOp::Promote)
             };
-            let body = div()
-                .flex()
-                .flex_col()
-                .child(menu_row(
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
                     props,
                     "communities-member-menu-0",
                     Icon::Shield,
@@ -5718,8 +5780,11 @@ fn render_sheet<T: 'static>(
                     CommunitiesAction::MemberOp { address: member.address.clone(), op },
                     cx,
                     on_action,
-                ))
-                .child(menu_row(
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
                     props,
                     "communities-member-menu-1",
                     Icon::Delete,
@@ -5731,8 +5796,17 @@ fn render_sheet<T: 'static>(
                     },
                     cx,
                     on_action,
-                ));
-            Some(sheet(props, member.label.clone(), false, body.into_any_element(), cx, on_action))
+                )
+                .into_any_element()
+            });
+            Some(sheet(
+                props,
+                member.label.clone(),
+                false,
+                (children, focused_child),
+                cx,
+                on_action,
+            ))
         }
         Sheet::ConfirmUnlink { .. }
         | Sheet::ConfirmRemoveMember { .. }

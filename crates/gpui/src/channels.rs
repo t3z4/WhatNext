@@ -1018,7 +1018,7 @@ pub enum SearchTarget {
 /// sheet, the egui confirm modal's channel family plus
 /// block and post deletion. Nothing sends until the
 /// caller runs the accepted confirmation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Confirm {
     /// Unfollow one channel, naming it.
     Unfollow {
@@ -1112,7 +1112,7 @@ impl Confirm {
 }
 
 /// Which sheet stands over the panel, if any.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum Sheet {
     /// No sheet.
     #[default]
@@ -1902,6 +1902,15 @@ pub struct ChannelsState {
     /// it, so a Tab landing on a short followed row
     /// reveals it.
     pub standing_scroll: crate::r#virtual::StandingScroll,
+    /// Channel view post stream scroll, keyed by the
+    /// open channel so another channel opens at the
+    /// top, and a Tab landing on a post or its
+    /// controls reveals that post below the fold.
+    pub posts_scroll: crate::r#virtual::StandingScroll,
+    /// Sheet scroll, keyed by the standing sheet and
+    /// its subject, so a Tab landing on a sheet row
+    /// reveals it and another sheet opens at the top.
+    pub sheet_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl ChannelsState {
@@ -5455,6 +5464,13 @@ fn channel_foot<T: 'static>(
 /// one scroll over the chat ground, and the foot bar. A
 /// channel whose metadata has not landed paints the
 /// honest empty view rather than an invented identity.
+/// Every stream piece stands direct in the tracked
+/// scroll, keyed by the open channel, so a Tab landing
+/// on the load-older pill, a post or its controls, or
+/// the partial failure row reveals that piece below
+/// the fold once per landing, and another channel
+/// opens at the top; a ring on the header or foot bar
+/// clears the landing, so tabbing back reveals again.
 fn channel_view<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
@@ -5464,6 +5480,7 @@ fn channel_view<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let Some(entry) = props.open_channel else {
+        props.state.posts_scroll.reset_top();
         return div()
             .w(px(WIDTH))
             .h_full()
@@ -5478,72 +5495,93 @@ fn channel_view<T: 'static>(
                 s("channels.empty_caption", locale).to_owned(),
             ));
     };
-    let mut stream = div()
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    match props.posts_load {
+        LoadState::Loading if props.posts.is_empty() => {
+            push_standing_piece(&mut children, &mut focused_child, || {
+                loading_rows(theme, 5).into_any_element()
+            });
+        }
+        LoadState::Failed(_) if props.posts.is_empty() => {
+            push_standing_piece(&mut children, &mut focused_child, || {
+                failed_state(
+                    theme,
+                    locale,
+                    s("channels.posts_failed", locale).to_owned(),
+                    ChannelsAction::RetryPosts,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+        }
+        _ => {
+            if props.posts_has_older {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    div()
+                        .flex()
+                        .justify_center()
+                        .child(pill_button(
+                            theme,
+                            "channels-posts-older",
+                            s("channels.load_older", locale).to_owned(),
+                            true,
+                            false,
+                            ChannelsAction::LoadOlderPosts,
+                            cx,
+                            on_action,
+                        ))
+                        .into_any_element()
+                });
+            }
+            if props.posts.is_empty() {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    empty_state(
+                        theme,
+                        Icon::Channel,
+                        s("channels.posts_empty", locale).to_owned(),
+                        s("channels.posts_empty_caption", locale).to_owned(),
+                    )
+                    .into_any_element()
+                });
+            } else {
+                let total = props.posts.len();
+                for (index, post) in props.posts.iter().enumerate() {
+                    push_standing_piece(&mut children, &mut focused_child, || {
+                        post_row(props, post, index + 1, total, cx, on_action).into_any_element()
+                    });
+                }
+            }
+            if matches!(props.posts_load, LoadState::PartialFailed(_)) {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    partial_failed_row(
+                        theme,
+                        locale,
+                        ChannelsAction::RetryPosts,
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element()
+                });
+            }
+        }
+    }
+    props.state.posts_scroll.reset_for(entry.id.as_str());
+    if focus_collection_active() {
+        props.state.posts_scroll.reveal_focused_child(focused_child);
+    }
+    let stream = div()
         .id("channels-posts-scroll")
         .flex_1()
         .overflow_y_scroll()
+        .track_scroll(props.state.posts_scroll.handle())
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s3))
         .py(px(theme.spacing.s3))
-        .bg(colors.bg_chat.gpui());
-    match props.posts_load {
-        LoadState::Loading if props.posts.is_empty() => {
-            stream = stream.child(loading_rows(theme, 5));
-        }
-        LoadState::Failed(_) if props.posts.is_empty() => {
-            stream = stream.child(failed_state(
-                theme,
-                locale,
-                s("channels.posts_failed", locale).to_owned(),
-                ChannelsAction::RetryPosts,
-                cx,
-                on_action,
-            ));
-        }
-        _ => {
-            if props.posts_has_older {
-                stream = stream.child(div().flex().justify_center().child(pill_button(
-                    theme,
-                    "channels-posts-older",
-                    s("channels.load_older", locale).to_owned(),
-                    true,
-                    false,
-                    ChannelsAction::LoadOlderPosts,
-                    cx,
-                    on_action,
-                )));
-            }
-            if props.posts.is_empty() {
-                stream = stream.child(empty_state(
-                    theme,
-                    Icon::Channel,
-                    s("channels.posts_empty", locale).to_owned(),
-                    s("channels.posts_empty_caption", locale).to_owned(),
-                ));
-            } else {
-                let total = props.posts.len();
-                let painted: Vec<AnyElement> = props
-                    .posts
-                    .iter()
-                    .enumerate()
-                    .map(|(index, post)| {
-                        post_row(props, post, index + 1, total, cx, on_action).into_any_element()
-                    })
-                    .collect();
-                stream = stream.children(painted);
-            }
-            if matches!(props.posts_load, LoadState::PartialFailed(_)) {
-                stream = stream.child(partial_failed_row(
-                    theme,
-                    locale,
-                    ChannelsAction::RetryPosts,
-                    cx,
-                    on_action,
-                ));
-            }
-        }
-    }
+        .bg(colors.bg_chat.gpui())
+        .children(children);
     div()
         .w(px(WIDTH))
         .h_full()
@@ -6534,16 +6572,29 @@ fn menu_sheet_row<T: 'static>(
 /// A sheet over the panel: scrim, centred card at the
 /// dialog radius, title row with the close control. The
 /// X closes; Escape and backdrop dismissal are the
-/// shell's, through the same CloseSheet action.
+/// shell's, through the same CloseSheet action. The
+/// body pieces stand direct in the tracked sheet
+/// scroll, keyed by the standing sheet and its
+/// subject, so a Tab landing on a sheet row reveals
+/// it below the fold once per landing and another
+/// sheet opens at the top; a ring on the close
+/// control clears the landing.
 fn sheet<T: 'static>(
     theme: Theme,
     locale: Locale,
     title: String,
-    body: AnyElement,
+    body: (Vec<AnyElement>, Option<usize>),
+    scroll: &crate::r#virtual::StandingScroll,
+    identity: &Sheet,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let (body, focused_child) = body;
+    scroll.reset_for(identity);
+    if focus_collection_active() {
+        scroll.reveal_focused_child(focused_child);
+    }
     let node = a11y::dialog(title.clone());
     let card = div()
         .id("channels-sheet-card")
@@ -6587,11 +6638,12 @@ fn sheet<T: 'static>(
             div()
                 .id("channels-sheet-scroll")
                 .overflow_y_scroll()
+                .track_scroll(scroll.handle())
                 .px(px(theme.spacing.s4))
                 .pb(px(theme.spacing.s6))
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     div()
         .absolute()
@@ -6618,13 +6670,16 @@ pub fn render_sheet<T: 'static>(
     let theme = props.theme;
     let locale = props.locale;
     match &props.state.sheet {
-        Sheet::None => None,
+        Sheet::None => {
+            props.state.sheet_scroll.reset_top();
+            None
+        }
         Sheet::RowMenu(id) => {
             let entry = props.entry(id)?;
-            let rows: Vec<AnyElement> = row_menu_rows(entry, props.live_mode)
-                .iter()
-                .enumerate()
-                .map(|(index, row)| {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            for (index, row) in row_menu_rows(entry, props.live_mode).iter().enumerate() {
+                push_standing_piece(&mut children, &mut focused_child, || {
                     menu_sheet_row(
                         theme,
                         format!("channels-row-menu-item-{index}"),
@@ -6635,23 +6690,25 @@ pub fn render_sheet<T: 'static>(
                         on_action,
                     )
                     .into_any_element()
-                })
-                .collect();
+                });
+            }
             Some(sheet(
                 theme,
                 locale,
                 entry.name.clone(),
-                div().flex().flex_col().children(rows).into_any_element(),
+                (children, focused_child),
+                &props.state.sheet_scroll,
+                &props.state.sheet,
                 cx,
                 on_action,
             ))
         }
         Sheet::ChannelMenu => {
             let entry = props.open_channel?;
-            let rows: Vec<AnyElement> = channel_menu_rows(entry, props.live_mode)
-                .iter()
-                .enumerate()
-                .map(|(index, row)| {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            for (index, row) in channel_menu_rows(entry, props.live_mode).iter().enumerate() {
+                push_standing_piece(&mut children, &mut focused_child, || {
                     menu_sheet_row(
                         theme,
                         format!("channels-channel-menu-item-{index}"),
@@ -6662,23 +6719,25 @@ pub fn render_sheet<T: 'static>(
                         on_action,
                     )
                     .into_any_element()
-                })
-                .collect();
+                });
+            }
             Some(sheet(
                 theme,
                 locale,
                 entry.name.clone(),
-                div().flex().flex_col().children(rows).into_any_element(),
+                (children, focused_child),
+                &props.state.sheet_scroll,
+                &props.state.sheet,
                 cx,
                 on_action,
             ))
         }
         Sheet::PostMenu(id) => {
             let post = props.post(id)?;
-            let rows: Vec<AnyElement> = post_menu_rows(post, props.open_role())
-                .iter()
-                .enumerate()
-                .map(|(index, row)| {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            for (index, row) in post_menu_rows(post, props.open_role()).iter().enumerate() {
+                push_standing_piece(&mut children, &mut focused_child, || {
                     let action = match row {
                         PostMenuRow::React => ChannelsAction::ReactionPicker(post.id.clone()),
                         PostMenuRow::CopyText => ChannelsAction::CopyPostText(post.id.clone()),
@@ -6695,19 +6754,24 @@ pub fn render_sheet<T: 'static>(
                         on_action,
                     )
                     .into_any_element()
-                })
-                .collect();
+                });
+            }
             Some(sheet(
                 theme,
                 locale,
                 s("conversation.more_options", locale).to_owned(),
-                div().flex().flex_col().children(rows).into_any_element(),
+                (children, focused_child),
+                &props.state.sheet_scroll,
+                &props.state.sheet,
                 cx,
                 on_action,
             ))
         }
         Sheet::ReactionPicker(id) => {
             let post = props.post(id)?;
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
             let pills: Vec<AnyElement> = QUICK_REACTIONS
                 .iter()
                 .enumerate()
@@ -6753,24 +6817,31 @@ pub fn render_sheet<T: 'static>(
                     node.apply(pill).into_any_element()
                 })
                 .collect();
+            div()
+                .flex()
+                .justify_center()
+                .gap(px(theme.spacing.s2))
+                .py(px(theme.spacing.s3))
+                .children(pills)
+                .into_any_element()
+            });
             Some(sheet(
                 theme,
                 locale,
                 s("menu.react", locale).to_owned(),
-                div()
-                    .flex()
-                    .justify_center()
-                    .gap(px(theme.spacing.s2))
-                    .py(px(theme.spacing.s3))
-                    .children(pills)
-                    .into_any_element(),
+                (children, focused_child),
+                &props.state.sheet_scroll,
+                &props.state.sheet,
                 cx,
                 on_action,
             ))
         }
         Sheet::Confirm(confirm) => {
             let (title, confirm_label) = confirm.text(locale);
-            let body = div().flex().flex_col().gap(px(theme.spacing.s4)).child(
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+            div().flex().flex_col().gap(px(theme.spacing.s4)).child(
                 div()
                     .flex()
                     .justify_center()
@@ -6796,8 +6867,19 @@ pub fn render_sheet<T: 'static>(
                         cx,
                         on_action,
                     )),
-            );
-            Some(sheet(theme, locale, title, body.into_any_element(), cx, on_action))
+            )
+            .into_any_element()
+            });
+            Some(sheet(
+                theme,
+                locale,
+                title,
+                (children, focused_child),
+                &props.state.sheet_scroll,
+                &props.state.sheet,
+                cx,
+                on_action,
+            ))
         }
     }
 }

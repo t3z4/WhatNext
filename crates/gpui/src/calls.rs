@@ -2035,7 +2035,7 @@ impl CallsPage {
 /// Which dialog or menu stands above the panel. One at a
 /// time, the native modal rule; the send-link picker
 /// remembers whether closing returns to the join dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Sheet {
     /// Nothing above the panel.
     #[default]
@@ -2345,6 +2345,10 @@ pub struct CallsState {
     pub history_scroll: crate::r#virtual::ListScroll,
     /// The favorites page list's scroll position.
     pub favorites_scroll: crate::r#virtual::ListScroll,
+    /// Sheet scroll, keyed by the standing sheet, so
+    /// a Tab landing on a sheet row or control
+    /// reveals it and another sheet opens at the top.
+    pub sheet_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl CallsState {
@@ -2928,6 +2932,80 @@ fn focus_collection_active() -> bool {
 /// built, off-screen rows included.
 fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
     collect_focus_stops(focused_stop, build).0
+}
+
+/// Build one direct child of a sheet scroll body
+/// inside its own collection, replay its stops into
+/// the standing collection in painted order, and
+/// answer whether the shell ring stands on a stop
+/// inside it, so the caller reveals that child once
+/// per Tab landing. The child builds once and paints
+/// its ring under the captured ring exactly as a
+/// direct build does; a stop an earlier child already
+/// registered keeps its first place through the one
+/// registry rule. Outside a collection the child
+/// builds directly and rings nothing, the overlay
+/// and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(stop.id.as_str()) {
+            ring = true;
+        }
+        register_focus_stop(&stop.id, &stop.label, stop.action);
+    }
+    (painted, ring)
+}
+
+/// Append one sheet child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of a sheet body as a direct child
+/// of the sheet scroll and append it, so a Tab
+/// landing on a stop inside it reveals that piece
+/// below the fold.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
+/// [`push_standing_piece`] for a sheet body that
+/// stood as one column with a gap between its
+/// pieces: each piece carries the gap above it, so
+/// the pieces stand direct in the sheet scroll at
+/// the same offsets the one column painted them.
+fn push_spaced_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    gap: f32,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let first = children.is_empty();
+    push_standing_piece(children, focused_child, move || {
+        div().pt(px(if first { 0.0 } else { gap })).child(build()).into_any_element()
+    });
 }
 
 /// Register one favorite row's own stop, ahead of
@@ -3554,16 +3632,29 @@ fn radio_row<T: 'static>(
 /// A dialog sheet over the panel: scrim, centered card at
 /// the dialog radius, title row with the close control.
 /// The X closes; Escape and backdrop dismissal are the
-/// shell's, through the same CloseSheet action.
+/// shell's, through the same CloseSheet action. The
+/// body pieces stand direct in the tracked sheet
+/// scroll, keyed by the standing sheet, so a Tab
+/// landing on a sheet row or control reveals it
+/// below the fold once per landing and another sheet
+/// opens at the top; a ring on the close control
+/// clears the landing.
 fn sheet<T: 'static>(
     theme: Theme,
     locale: Locale,
     title: String,
-    body: AnyElement,
+    body: (Vec<AnyElement>, Option<usize>),
+    scroll: &crate::r#virtual::StandingScroll,
+    identity: &Sheet,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let (body, focused_child) = body;
+    scroll.reset_for(identity);
+    if focus_collection_active() {
+        scroll.reveal_focused_child(focused_child);
+    }
     let node = a11y::dialog(title.clone());
     let card = div()
         .id("calls-sheet-card")
@@ -3604,11 +3695,12 @@ fn sheet<T: 'static>(
             div()
                 .id("calls-sheet-scroll")
                 .overflow_y_scroll()
+                .track_scroll(scroll.handle())
                 .px(px(theme.spacing.s6))
                 .pb(px(theme.spacing.s6))
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     div()
         .absolute()
@@ -5109,7 +5201,10 @@ fn render_sheet<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Option<Div> {
     match props.state.sheet {
-        Sheet::None => None,
+        Sheet::None => {
+            props.state.sheet_scroll.reset_top();
+            None
+        }
         Sheet::Kebab => Some(kebab_sheet(props, cx, on_action)),
         Sheet::NewCallPicker => Some(picker_sheet(props, cx, on_action)),
         Sheet::Dialpad => Some(dialpad_sheet(props, cx, on_action)),
@@ -5173,44 +5268,39 @@ fn kebab_sheet<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let locale = props.locale;
-    let body = div()
-        .flex()
-        .flex_col()
-        .child(menu_row(
-            props,
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (id, icon, label, action) in [
+        (
             "calls-kebab-create",
             Icon::Link,
             s("call.create_link", locale).to_owned(),
-            false,
             CallsAction::OpenLinkCreate,
-            cx,
-            on_action,
-        ))
-        .child(menu_row(
-            props,
+        ),
+        (
             "calls-kebab-join",
             Icon::AddCall,
             s("call.join_link", locale).to_owned(),
-            false,
             CallsAction::OpenLinkJoin,
-            cx,
-            on_action,
-        ))
-        .child(menu_row(
-            props,
+        ),
+        (
             "calls-kebab-dial",
             Icon::Dialpad,
             s("empty.calls_dial", locale).to_owned(),
-            false,
             CallsAction::OpenDialpad,
-            cx,
-            on_action,
-        ));
+        ),
+    ] {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            menu_row(props, id, icon, label, false, action, cx, on_action).into_any_element()
+        });
+    }
     sheet(
         theme,
         locale,
         s("conversation.more_options", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -5229,19 +5319,24 @@ fn picker_sheet<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let targets = picker_targets(props.contacts, &state.picker_search);
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
-        theme,
-        locale,
-        "calls-picker-search",
-        &state.picker_search,
-        s("calls.search_hint", locale),
-        Field::PickerSearch,
-        state.focused,
-        cx,
-        on_action,
-    ));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        search_field(
+            theme,
+            locale,
+            "calls-picker-search",
+            &state.picker_search,
+            s("calls.search_hint", locale),
+            Field::PickerSearch,
+            state.focused,
+            cx,
+            on_action,
+        )
+        .into_any_element()
+    });
     if targets.is_empty() {
-        body = body.child(
+        push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
             div()
                 .py(px(theme.spacing.s5))
                 .flex()
@@ -5259,22 +5354,24 @@ fn picker_sheet<T: 'static>(
                         .text_size(px(theme.type_scale.body2))
                         .text_color(theme.colors.text_secondary.gpui())
                         .child(s("calls.picker_empty", locale).to_owned()),
-                ),
-        );
+                )
+                .into_any_element()
+        });
     } else {
         let total = targets.len();
-        body = body.children(
-            targets
-                .into_iter()
-                .enumerate()
-                .map(|(i, contact)| picker_row(props, contact, i + 1, total, cx, on_action)),
-        );
+        for (i, contact) in targets.into_iter().enumerate() {
+            push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+                picker_row(props, contact, i + 1, total, cx, on_action).into_any_element()
+            });
+        }
     }
     sheet(
         theme,
         locale,
         s("calls.new_call", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -5509,10 +5606,9 @@ fn dialpad_sheet<T: 'static>(
     } else {
         div().into_any_element()
     };
-    let body = div()
-        .flex()
-        .flex_col()
-        .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .min_h(px(48.0))
                 .px(px(theme.spacing.s3))
@@ -5541,9 +5637,10 @@ fn dialpad_sheet<T: 'static>(
                         } else {
                             dial.number.clone()
                         }),
-                ),
-        )
-        .child(
+                )
+                .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
             div().pt(px(theme.spacing.s2)).flex().justify_center().child(
                 div()
                     .max_w_full()
@@ -5551,19 +5648,26 @@ fn dialpad_sheet<T: 'static>(
                     .text_size(px(DIAL_SUBTITLE_SIZE))
                     .text_color(colors.text_secondary.gpui())
                     .child(s("chats.enter_phone_start", locale).to_owned()),
-            ),
-        )
-        .child(
+            )
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .min_h(px(20.0))
                 .pt(px(theme.spacing.s1))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(state_line),
-        )
-        .child(dialpad_keys(props, cx, on_action))
-        .child(div().pt(px(theme.spacing.s4)).flex().justify_center().child(pill_button(
+                .child(state_line)
+                .into_any_element()
+    });
+    let (keys, keys_focused) = dialpad_keys(props, cx, on_action);
+    if let Some(index) = keys_focused {
+        focused_child = Some(children.len().saturating_add(index));
+    }
+    children.extend(keys);
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().pt(px(theme.spacing.s4)).flex().justify_center().child(pill_button(
             theme,
             "calls-dial-submit",
             s("calls.voice", locale).to_owned(),
@@ -5572,12 +5676,16 @@ fn dialpad_sheet<T: 'static>(
             CallsAction::DialSubmit,
             cx,
             on_action,
-        )));
+        ))
+        .into_any_element()
+    });
     sheet(
         theme,
         locale,
         s("empty.calls_dial", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -5585,20 +5693,29 @@ fn dialpad_sheet<T: 'static>(
 
 /// The keypad: three columns, digits carrying their letter
 /// groups. Keys are buttons; the number they build lives
-/// in [`DialState`].
+/// in [`DialState`]. Each row stands as its own sheet
+/// piece, the first carrying the pad above the keypad,
+/// so a Tab landing on a key reveals its row.
 fn dialpad_keys<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    div().pt(px(theme.spacing.s2)).flex().flex_col().children(
-        DIAL_KEYS.chunks(3).enumerate().map(|(row_i, keys)| {
-            div().flex().children(keys.iter().enumerate().map(|(col_i, (main, sub))| {
-                dial_key(props, row_i * 3 + col_i, main, sub, cx, on_action)
-            }))
-        }),
-    )
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (row_i, keys) in DIAL_KEYS.chunks(3).enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .when(row_i == 0, |row| row.pt(px(theme.spacing.s2)))
+                .flex()
+                .children(keys.iter().enumerate().map(|(col_i, (main, sub))| {
+                    dial_key(props, row_i * 3 + col_i, main, sub, cx, on_action)
+                }))
+                .into_any_element()
+        });
+    }
+    (children, focused_child)
 }
 
 /// One dialpad key.
@@ -5708,11 +5825,11 @@ fn link_create_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let body: AnyElement = match &state.link_created {
-        Some(created) => div()
-            .flex()
-            .flex_col()
-            .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    match &state.link_created {
+        Some(created) => {
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .max_w_full()
                     .overflow_hidden()
@@ -5729,9 +5846,10 @@ fn link_create_sheet<T: 'static>(
                             locale,
                         )
                         .to_owned(),
-                    ),
-            )
-            .child(
+                    )
+                    .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s2))
                     .max_w_full()
@@ -5739,17 +5857,19 @@ fn link_create_sheet<T: 'static>(
                     .truncate()
                     .text_size(px(15.0))
                     .text_color(colors.text_primary.gpui())
-                    .child(created.url.clone()),
-            )
-            .child(
+                    .child(created.url.clone())
+                    .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s2))
                     .text_size(px(theme.type_scale.caption))
                     .line_height(px(theme.type_scale.leading_caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child(s("call.link_created_note", locale).to_owned()),
-            )
-            .child(
+                    .child(s("call.link_created_note", locale).to_owned())
+                    .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s6))
                     .flex()
@@ -5776,14 +5896,13 @@ fn link_create_sheet<T: 'static>(
                         CallsAction::OpenLinkSend { url: created.url.clone(), from_join: false },
                         cx,
                         on_action,
-                    )),
-            )
-            .into_any_element(),
+                    ))
+                    .into_any_element()
+            });
+        }
         None => {
-            let mut col = div()
-                .flex()
-                .flex_col()
-                .child(radio_row(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                radio_row(
                     theme,
                     "calls-link-kind-video",
                     s("call.link_kind_video", locale).to_owned(),
@@ -5793,8 +5912,11 @@ fn link_create_sheet<T: 'static>(
                     CallsAction::SetLinkKind(CallKind::Video),
                     cx,
                     on_action,
-                ))
-                .child(radio_row(
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                radio_row(
                     theme,
                     "calls-link-kind-audio",
                     s("call.link_kind_audio", locale).to_owned(),
@@ -5804,8 +5926,11 @@ fn link_create_sheet<T: 'static>(
                     CallsAction::SetLinkKind(CallKind::Voice),
                     cx,
                     on_action,
-                ))
-                .child(toggle_row(
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                toggle_row(
                     theme,
                     "calls-link-approval",
                     s("call.require_approval", locale).to_owned(),
@@ -5814,27 +5939,48 @@ fn link_create_sheet<T: 'static>(
                     CallsAction::ToggleLinkApproval,
                     cx,
                     on_action,
-                ));
+                )
+                .into_any_element()
+            });
             if !props.live_mode {
-                col = col.child(live_only_note(theme, locale));
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    live_only_note(theme, locale).into_any_element()
+                });
             }
             if let Some(error) = &state.link_error {
-                col = col.child(error_line(theme, locale, error));
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    error_line(theme, locale, error).into_any_element()
+                });
             }
-            col.child(div().pt(px(theme.spacing.s5)).flex().justify_end().child(pill_button(
-                theme,
-                "calls-link-create",
-                s("call.create_link", locale).to_owned(),
-                link_create_enabled(props.live_mode, state.link_busy),
-                true,
-                CallsAction::CreateLink,
-                cx,
-                on_action,
-            )))
-            .into_any_element()
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div()
+                    .pt(px(theme.spacing.s5))
+                    .flex()
+                    .justify_end()
+                    .child(pill_button(
+                        theme,
+                        "calls-link-create",
+                        s("call.create_link", locale).to_owned(),
+                        link_create_enabled(props.live_mode, state.link_busy),
+                        true,
+                        CallsAction::CreateLink,
+                        cx,
+                        on_action,
+                    ))
+                    .into_any_element()
+            });
         }
-    };
-    sheet(theme, locale, s("call.create_link", locale).to_owned(), body, cx, on_action)
+    }
+    sheet(
+        theme,
+        locale,
+        s("call.create_link", locale).to_owned(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
+        cx,
+        on_action,
+    )
 }
 
 /// The join with a link dialog: the paste field, its
@@ -5854,14 +6000,20 @@ fn link_join_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div().flex().flex_col().child(link_field(props, cx, on_action));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        link_field(props, cx, on_action).into_any_element()
+    });
     if !props.live_mode {
-        body = body.child(live_only_note(theme, locale));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            live_only_note(theme, locale).into_any_element()
+        });
     }
     if state.link_busy {
         let label = s("call.link_resolving", locale).to_owned();
         let node = a11y::status(label.clone());
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             node.apply(
                 div()
                     .id("calls-link-resolving")
@@ -5884,15 +6036,17 @@ fn link_join_sheet<T: 'static>(
                             .text_color(colors.text_secondary.gpui())
                             .child(label),
                     ),
-            ),
-        );
+            )
+            .into_any_element()
+        });
     }
     if let Some(error) = &state.link_error {
-        body = body.child(error_line(theme, locale, error));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            error_line(theme, locale, error).into_any_element()
+        });
     }
     if let Some(preview) = state.standing_preview() {
-        body = body
-            .child(
+        push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s4))
                     .flex()
@@ -5954,20 +6108,22 @@ fn link_join_sheet<T: 'static>(
                                             ),
                                     ),
                             ),
-                    ),
-            )
-            .when(preview.waiting_room, |col| {
-                col.child(
+                    )
+                    .into_any_element()
+        });
+        if preview.waiting_room {
+            push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .pt(px(theme.spacing.s2))
                         .max_w_full()
                         .text_size(px(theme.type_scale.caption))
                         .line_height(px(theme.type_scale.leading_caption))
                         .text_color(colors.text_secondary.gpui())
-                        .child(s("call.link_waiting_note", locale).to_owned()),
-                )
-            })
-            .child(
+                        .child(s("call.link_waiting_note", locale).to_owned())
+                        .into_any_element()
+            });
+        }
+        push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s5))
                     .flex()
@@ -5994,14 +6150,17 @@ fn link_join_sheet<T: 'static>(
                         CallsAction::JoinLink,
                         cx,
                         on_action,
-                    )),
-            );
+                    ))
+                    .into_any_element()
+        });
     }
     sheet(
         theme,
         locale,
         s("call.join_link", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -6120,20 +6279,20 @@ fn link_send_sheet<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let targets = picker_targets(props.contacts, &state.link_send_search);
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .max_w_full()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(theme.colors.text_secondary.gpui())
-                .child(state.link_send_url.clone()),
-        )
-        .child(search_field(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        div()
+            .max_w_full()
+            .overflow_hidden()
+            .truncate()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(theme.colors.text_secondary.gpui())
+            .child(state.link_send_url.clone())
+            .into_any_element()
+    });
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        search_field(
             theme,
             locale,
             "calls-link-send-search",
@@ -6143,35 +6302,47 @@ fn link_send_sheet<T: 'static>(
             state.focused,
             cx,
             on_action,
-        ));
+        )
+        .into_any_element()
+    });
     if targets.is_empty() {
-        body = body.child(
-            div().py(px(theme.spacing.s5)).flex().justify_center().child(
-                div()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .child(s("calls.picker_empty", locale).to_owned()),
-            ),
-        );
+        push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+            div()
+                .py(px(theme.spacing.s5))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(s("calls.picker_empty", locale).to_owned()),
+                )
+                .into_any_element()
+        });
     } else {
         let total = targets.len();
-        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
-            contact_pick_row(
-                props,
-                contact,
-                i + 1,
-                total,
-                CallsAction::SendLinkTo(contact.id.clone()),
-                cx,
-                on_action,
-            )
-        }));
+        for (i, contact) in targets.into_iter().enumerate() {
+            push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+                contact_pick_row(
+                    props,
+                    contact,
+                    i + 1,
+                    total,
+                    CallsAction::SendLinkTo(contact.id.clone()),
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+        }
     }
     sheet(
         theme,
         locale,
         s("call.send_link_via_whatsapp", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -6210,55 +6381,70 @@ fn invite_sheet<T: 'static>(
         .map(|call| call.participants.iter().map(|p| p.id.as_str()).collect())
         .unwrap_or_default();
     let targets = invite_targets(props.contacts, &state.invite_search, &in_call);
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
-        theme,
-        locale,
-        "calls-invite-search",
-        &state.invite_search,
-        s("calls.search_hint", locale),
-        Field::InviteSearch,
-        state.focused,
-        cx,
-        on_action,
-    ));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        search_field(
+            theme,
+            locale,
+            "calls-invite-search",
+            &state.invite_search,
+            s("calls.search_hint", locale),
+            Field::InviteSearch,
+            state.focused,
+            cx,
+            on_action,
+        )
+        .into_any_element()
+    });
     if targets.is_empty() {
-        body = body.child(
-            div().py(px(theme.spacing.s5)).flex().justify_center().child(
-                div()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .child(
-                        s(
-                            if state.invite_search.trim().is_empty() {
-                                "call.everyone_here"
-                            } else {
-                                "calls.picker_empty"
-                            },
-                            locale,
-                        )
-                        .to_owned(),
-                    ),
-            ),
-        );
+        push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+            div()
+                .py(px(theme.spacing.s5))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(
+                            s(
+                                if state.invite_search.trim().is_empty() {
+                                    "call.everyone_here"
+                                } else {
+                                    "calls.picker_empty"
+                                },
+                                locale,
+                            )
+                            .to_owned(),
+                        ),
+                )
+                .into_any_element()
+        });
     } else {
         let total = targets.len();
-        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
-            contact_pick_row(
-                props,
-                contact,
-                i + 1,
-                total,
-                CallsAction::InviteParticipant(contact.id.clone()),
-                cx,
-                on_action,
-            )
-        }));
+        for (i, contact) in targets.into_iter().enumerate() {
+            push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+                contact_pick_row(
+                    props,
+                    contact,
+                    i + 1,
+                    total,
+                    CallsAction::InviteParticipant(contact.id.clone()),
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+        }
     }
     sheet(
         theme,
         locale,
         s("call.add_people", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -6345,17 +6531,17 @@ fn clear_history_sheet<T: 'static>(
         CallsPage::HistoryDetail { peer_id } => peer_id.clone(),
         _ => String::new(),
     };
-    let body = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .text_size(px(theme.type_scale.dialog_body))
-                .line_height(px(theme.type_scale.leading_body))
-                .text_color(theme.colors.text_secondary.gpui())
-                .child(s("calls.clear_history_body", locale).to_owned()),
-        )
-        .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .text_size(px(theme.type_scale.dialog_body))
+            .line_height(px(theme.type_scale.leading_body))
+            .text_color(theme.colors.text_secondary.gpui())
+            .child(s("calls.clear_history_body", locale).to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .pt(px(theme.spacing.s5))
                 .flex()
@@ -6380,13 +6566,16 @@ fn clear_history_sheet<T: 'static>(
                     CallsAction::ClearPeerHistory(peer_id),
                     cx,
                     on_action,
-                )),
-        );
+                ))
+                .into_any_element()
+    });
     sheet(
         theme,
         locale,
         s("calls.clear_history", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -6437,6 +6626,8 @@ pub fn render_overlay<T: 'static>(
         });
         store_sheet_focus_stops(sheet_stops);
         stage = stage.child(sheet);
+    } else if props.state.sheet == Sheet::None {
+        props.state.sheet_scroll.reset_top();
     }
     Some(stage)
 }
@@ -8726,5 +8917,40 @@ mod tests {
         store_sheet_focus_stops(stops);
         assert_eq!(take_sheet_focus_stops().len(), 3);
         assert!(take_sheet_focus_stops().is_empty());
+    }
+
+    #[test]
+    fn sheet_piece_names_the_first_ringed_piece() {
+        // A sheet piece builds in its own collection
+        // and appends direct in the sheet scroll: the
+        // first piece holding the ring names the
+        // landing reveal, a later piece registering
+        // the same stop keeps the first piece's place,
+        // and the stops replay in painted order once
+        // each. Outside a collection the piece builds
+        // directly and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("calls-sheet-outside", "Outside", CallsAction::CloseSheet)
+        });
+        assert!(!built && !ring);
+        let (focused, stops) = collect_focus_stops(Some("calls-sheet-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("calls-sheet-first", "First", CallsAction::CloseSheet);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("calls-sheet-second", "Second", CallsAction::CloseSheet);
+                register_focus_stop("calls-sheet-first", "Again", CallsAction::CloseSheet);
+                div().into_any_element()
+            });
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["calls-sheet-first", "calls-sheet-second"]);
+        assert_eq!(stops[0].label, "First");
     }
 }

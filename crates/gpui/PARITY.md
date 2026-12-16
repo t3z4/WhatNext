@@ -28547,7 +28547,9 @@ its create pill pinned to the foot of its
 full-height column; the channel view and the
 sheets keep their own scrolls with no landing
 reveal, the privacy sheet painting the same
-control pieces in its element scroll; a panel
+control pieces in its element scroll (all
+superseded by the batch 50 remaining reveal lane
+below); a panel
 that is not painting clears no landing, so
 returning to the same ring after leaving the
 panel queues no reveal until the ring moves or
@@ -28691,3 +28693,64 @@ click on a control whose action another stop in the
 standing layer shares moves the ring to the first
 stop with that action. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 50 remaining reveal lane
+
+Tab landing now scrolls the ringed piece into view
+on the surfaces the batch 49 non-list lane left
+standing: the Business lists create page and its
+member picker, the channel view post stream, and
+the sheets. The lists create form and picker stand
+as direct pieces in the panel scroll, the search,
+roster rows, name field, add row, picked rows and
+create pill each naming their landing, a spacer
+piece pinning the pill to the foot the full-height
+column pinned it to, and the standing identity
+keys on the picker standing open so the form and
+the picker each open at their own top. The channel
+view stream stands on a tracked scroll keyed by
+the open channel, the load-older pill, every post
+and the partial failure row revealing once per
+landing, another channel opening at the top and a
+ring on the header or foot bar clearing the
+landing. The Channels, Communities and Calls
+sheets stand on tracked sheet scrolls keyed by
+the standing sheet and its subject, every menu
+row, picker row, dialpad key row, field, radio,
+toggle and button row a direct piece, resting at
+the top while no sheet stands so the next open
+starts fresh; the Status privacy sheet reveals
+its control pieces in its own tracked scroll
+apart from the privacy page, and the emoji sheet
+cells stand direct in the tracked grid scroll
+keyed by tab and query. Every piece builds once
+inside its own collection, its stops replaying in
+painted order through the one registry rule, so
+the first piece registering a stop id keeps its
+place and names the landing; the reveal queues
+the least scroll that shows that piece once per
+landing, an unchanged landing queues nothing, so
+a hand scroll is never fought, and a ring outside
+the pieces clears the landing, so tabbing back
+reveals again. No copy, layout or stop changes
+beyond the piece construction above: paint, ids,
+labels, actions and painted order stand as
+before, and the i18n pins stand at 3211 and 8166
+with no i18n file touched. Bounds: the Status
+viewers sheet rows register no stop and its close
+stands outside its scroll, so it has no landing
+to reveal; the Calls panel standing scroll and
+stage sections keep their element scrolls with no
+landing reveal, the standing chrome bound; a
+reaction row, a confirm button row and a dialpad
+key row reveal as one piece, not per pill or key
+past the row; the latch names a piece by index,
+so a search query or a post landing above the
+ring that swaps the piece under the same index
+queues no reveal until the landing moves; a panel
+that is not painting clears no landing, so
+returning to the same ring after leaving the
+panel queues no reveal until the ring moves or
+leaves the pieces while the panel stands. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
