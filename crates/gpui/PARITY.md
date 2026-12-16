@@ -30143,3 +30143,55 @@ a frame whose ring names their stops among them,
 and the selection bar stops still intern their
 literal pair per frame. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 59 settings paint labels lane
+
+The registry copy of a settings paint label no
+longer clones through a string on its way into
+the interned allocation, the language menu row
+no longer formats its stop id for the ring it
+paints by, and a segmented caller no longer
+collects its option list for the elements,
+closing the bounds the batch 58 settings guard
+strings lane left. A button or indexed stop
+builds its label as the interned allocation
+whole behind the dedup guard, so a wording the
+paint already names as a slice, a row title, a
+block, visibility, duration or radius label and
+a glyph among them, copies once into the
+registry instead of cloning into a string the
+registry copies again and drops, while a
+formatted label still formats behind the same
+guard. The language menu row registers as an
+indexed stop and its ring reads the standing
+stop by prefix and index, so a duplicate row
+and a paint collecting nothing format no id and
+copy no wording, and the language choices stand
+as a stack array the paint names whole. The
+segmented options, the auto-download, render
+scale, frame cap, media quality, cache and
+radius preset groups among them, stand as stack
+arrays the same way, so no caller collects a
+list for its elements to read back. Tests lock
+the duplicate language row registering once
+and the dropdown ring reading the standing
+stop without formatting its id. No copy,
+layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero. Bounds: the strings
+the paint itself reads still build for the
+paint, an a11y name, a text block title and
+subtitle and a segmented radio label among
+them, and an admitted stop still copies its id
+and label once into the registry allocations
+each frame, a formatted label formatting its
+string before that copy; the segmented
+registry action list still builds behind the
+guard and the segment and language row
+elements still collect for the paint; a
+literal landing ahead of its stop's first
+paint, no standing stop naming it yet, still
+allocates its interned id once on that
+landing. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
