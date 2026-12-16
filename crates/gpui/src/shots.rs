@@ -575,7 +575,19 @@ impl Canvas {
     /// Source-over blend of a straight-alpha color at the
     /// given coverage over the premultiplied destination.
     fn blend(&mut self, x: u32, y: u32, color: Rgba, coverage: f32) {
-        let alpha = (color[3] * coverage).clamp(0.0, 1.0);
+        // A stray non-finite alpha or channel rests
+        // unpainted: NaN slips past alpha <= 0.0 and
+        // would poison the premultiplied pixel for
+        // every later blend, and an infinite alpha
+        // would clamp to a false opaque. The alpha
+        // is checked before the clamp so a NaN or
+        // infinite color alpha or coverage, whose
+        // product is never finite, rests here too.
+        let raw_alpha = color[3] * coverage;
+        if !raw_alpha.is_finite() || !color[..3].iter().all(|channel| channel.is_finite()) {
+            return;
+        }
+        let alpha = raw_alpha.clamp(0.0, 1.0);
         if alpha <= 0.0 || x >= self.width || y >= self.height {
             return;
         }
@@ -1042,6 +1054,26 @@ mod tests {
         assert_eq!(canvas.span([0.0, 0.0, f32::INFINITY, 50.0], content_mask(200.0, 200.0), 0.0), None);
         assert_eq!(canvas.span([0.0, 0.0, 50.0, 50.0], content_mask(f32::NAN, 200.0), 0.0), None);
         assert_eq!(canvas.span([0.0, 0.0, 50.0, 50.0], content_mask(200.0, 200.0), f32::NAN), None);
+    }
+
+    #[test]
+    fn blend_rests_unpainted_on_non_finite_alpha_or_channel() {
+        let mut canvas = Canvas::new(1, 1);
+        canvas.blend(0, 0, [1.0, 0.0, 0.0, 1.0], 1.0);
+        assert_eq!(canvas.pixels[0], [1.0, 0.0, 0.0, 1.0]);
+        // A NaN or infinite alpha, coverage or channel
+        // leaves the painted pixel standing instead of
+        // poisoning it for every later blend.
+        canvas.blend(0, 0, [0.0, 1.0, 0.0, f32::NAN], 1.0);
+        canvas.blend(0, 0, [0.0, 1.0, 0.0, 1.0], f32::NAN);
+        canvas.blend(0, 0, [0.0, 1.0, 0.0, f32::INFINITY], 1.0);
+        canvas.blend(0, 0, [0.0, 1.0, 0.0, 1.0], f32::INFINITY);
+        canvas.blend(0, 0, [f32::NAN, 1.0, 0.0, 1.0], 1.0);
+        canvas.blend(0, 0, [0.0, f32::INFINITY, 0.0, 1.0], 1.0);
+        assert_eq!(canvas.pixels[0], [1.0, 0.0, 0.0, 1.0]);
+        // A later finite blend still lands.
+        canvas.blend(0, 0, [0.0, 1.0, 0.0, 1.0], 1.0);
+        assert_eq!(canvas.pixels[0], [0.0, 1.0, 0.0, 1.0]);
     }
 
     #[test]
