@@ -2878,6 +2878,34 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+/// Build one direct child of the standing (below the
+/// virtualization line) scroll body inside its own
+/// collection, replay its stops into the standing
+/// collection in painted order, and answer whether the
+/// shell ring stands on a stop inside it, so the caller
+/// reveals that child once per Tab landing. The child
+/// builds once and paints its ring under the captured
+/// ring exactly as a direct build does; a stop an
+/// earlier child already registered keeps its first
+/// place through the one registry rule. Outside a
+/// collection the child builds directly and rings
+/// nothing, the overlay and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(stop.id.as_str()) {
+            ring = true;
+        }
+        register_focus_stop(&stop.id, &stop.label, stop.action);
+    }
+    (painted, ring)
+}
+
 /// The business harvest cache key: every input the
 /// virtualized list pages' focus stops read, one variant
 /// per page, in painted order. A row stop reads its
@@ -4146,47 +4174,86 @@ pub fn render<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let weak = cx.entity().downgrade();
-    let (body, virtualized): (AnyElement, bool) = match props.state.page {
-        BusinessPage::Tools => (tools_body(props, &weak, on_action).into_any_element(), false),
-        BusinessPage::Profile => (profile_body(props, &weak, on_action).into_any_element(), false),
-        BusinessPage::Hours => (hours_body(props, &weak, on_action).into_any_element(), false),
-        BusinessPage::Catalog => catalog_body(props, &weak, on_action),
-        BusinessPage::ProductDetail => {
-            (product_detail_body(props, &weak, on_action).into_any_element(), false)
-        }
-        BusinessPage::CatalogItemEditor => {
-            (catalog_item_editor_body(props, &weak, on_action).into_any_element(), false)
-        }
-        BusinessPage::Cart => cart_body(props, &weak, on_action),
-        BusinessPage::Orders => orders_body(props, &weak, on_action),
-        BusinessPage::OrderDetail => {
-            (order_detail_body(props, &weak, on_action).into_any_element(), false)
-        }
-        BusinessPage::AwayMessage => {
-            (auto_message_body(props, AutoKind::Away, &weak, on_action).into_any_element(), false)
-        }
-        BusinessPage::GreetingMessage => (
-            auto_message_body(props, AutoKind::Greeting, &weak, on_action).into_any_element(),
-            false,
-        ),
-        BusinessPage::QuickReplies => quick_replies_body(props, &weak, on_action),
-        BusinessPage::QuickReplyEditor => {
-            (quick_reply_editor_body(props, &weak, on_action).into_any_element(), false)
-        }
-        BusinessPage::Labels => labels_body(props, &weak, on_action),
-        BusinessPage::LabelEditor => {
-            (label_editor_body(props, &weak, on_action).into_any_element(), false)
-        }
-        BusinessPage::Payments => payments_body(props, &weak, on_action),
-        BusinessPage::ListsCreate => {
-            (lists_create_body(props, &weak, on_action).into_any_element(), false)
-        }
-    };
+    // The list pages hand back their standing items
+    // and the item the Tab ring stands on below the
+    // virtualization line, or their one virtual body
+    // past it; every other page stands as one child
+    // with no landing to reveal.
+    let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
+        match props.state.page {
+            BusinessPage::Tools => {
+                (vec![tools_body(props, &weak, on_action).into_any_element()], None, false)
+            }
+            BusinessPage::Profile => {
+                (vec![profile_body(props, &weak, on_action).into_any_element()], None, false)
+            }
+            BusinessPage::Hours => {
+                (vec![hours_body(props, &weak, on_action).into_any_element()], None, false)
+            }
+            BusinessPage::Catalog => catalog_body(props, &weak, on_action),
+            BusinessPage::ProductDetail => (
+                vec![product_detail_body(props, &weak, on_action).into_any_element()],
+                None,
+                false,
+            ),
+            BusinessPage::CatalogItemEditor => (
+                vec![catalog_item_editor_body(props, &weak, on_action).into_any_element()],
+                None,
+                false,
+            ),
+            BusinessPage::Cart => cart_body(props, &weak, on_action),
+            BusinessPage::Orders => orders_body(props, &weak, on_action),
+            BusinessPage::OrderDetail => (
+                vec![order_detail_body(props, &weak, on_action).into_any_element()],
+                None,
+                false,
+            ),
+            BusinessPage::AwayMessage => (
+                vec![auto_message_body(props, AutoKind::Away, &weak, on_action)
+                    .into_any_element()],
+                None,
+                false,
+            ),
+            BusinessPage::GreetingMessage => (
+                vec![auto_message_body(props, AutoKind::Greeting, &weak, on_action)
+                    .into_any_element()],
+                None,
+                false,
+            ),
+            BusinessPage::QuickReplies => quick_replies_body(props, &weak, on_action),
+            BusinessPage::QuickReplyEditor => (
+                vec![quick_reply_editor_body(props, &weak, on_action).into_any_element()],
+                None,
+                false,
+            ),
+            BusinessPage::Labels => labels_body(props, &weak, on_action),
+            BusinessPage::LabelEditor => (
+                vec![label_editor_body(props, &weak, on_action).into_any_element()],
+                None,
+                false,
+            ),
+            BusinessPage::Payments => payments_body(props, &weak, on_action),
+            BusinessPage::ListsCreate => (
+                vec![lists_create_body(props, &weak, on_action).into_any_element()],
+                None,
+                false,
+            ),
+        };
     // Record the page identity at any count, so a page
     // that virtualized still breaks the standing key:
     // coming back below the line to another business or
     // page opens at the top, never at a stale offset.
     props.state.standing_scroll.reset_for(standing_identity(props));
+    if focus_collection_active() {
+        // Tab landing on a standing item reveals it
+        // once, the virtual list's rule; a virtualized
+        // page, a non-list page and a ring outside the
+        // items clear the landing instead.
+        props
+            .state
+            .standing_scroll
+            .reveal_focused_child(if virtualized { None } else { focused_child });
+    }
     div()
         .w(px(WIDTH))
         .h_full()
@@ -4198,10 +4265,17 @@ pub fn render<T: 'static>(
         .child(if virtualized {
             // The variable list owns the scroll past the
             // line; no outer scroller nests around it.
-            div().flex_1().min_h(px(0.0)).pb(px(theme.spacing.s6)).child(body).into_any_element()
+            div()
+                .flex_1()
+                .min_h(px(0.0))
+                .pb(px(theme.spacing.s6))
+                .children(body)
+                .into_any_element()
         } else {
-            // Below the line the standing paint scrolls
-            // here on the keyed handle above.
+            // Below the line the standing items scroll
+            // here on the keyed handle above, direct in
+            // the scroll body so the reveal answers for
+            // them.
             div()
                 .id("business-scroll")
                 .flex_1()
@@ -4210,7 +4284,7 @@ pub fn render<T: 'static>(
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body)
+                .children(body)
                 .into_any_element()
         })
 }
@@ -4238,8 +4312,11 @@ fn item<T: 'static>(
 /// borrowed page legs and `harvest_key` names every
 /// input the items' focus stops read, built only on a
 /// harvest miss; both stand lazy, so only a virtualized
-/// paint inside a collection runs them. The bool tells
-/// the shell whether the list owns the scroll.
+/// paint inside a collection runs them. Below the line
+/// the items stand as direct children of the panel
+/// scroll with the item the Tab ring stands on; past
+/// it the window stands as the one child. The bool
+/// tells the shell whether the list owns the scroll.
 fn finish<T: 'static>(
     scroll: &crate::r#virtual::VariableScroll,
     items: Items<T>,
@@ -4249,10 +4326,26 @@ fn finish<T: 'static>(
     revision: impl std::hash::Hash,
     harvest_matches: impl Fn(&BusinessHarvestKey) -> bool,
     harvest_key: impl FnOnce() -> BusinessHarvestKey,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let virtualized = crate::r#virtual::virtualizes(rows);
+    if !virtualized {
+        // Every item builds once in painted order as a
+        // direct child of the standing scroll, naming
+        // the first item the Tab ring stands on, so the
+        // caller reveals it below the fold.
+        let mut children = Vec::with_capacity(items.len());
+        let mut focused_child = None;
+        for build in items {
+            let (child, ring) = standing_child(|| build(weak));
+            if ring && focused_child.is_none() {
+                focused_child = Some(children.len());
+            }
+            children.push(child);
+        }
+        return (children, focused_child, false);
+    }
     let mut focused_item = None;
-    let items = if virtualized {
+    let items = {
         // The list closure runs after the shell
         // collection closes, so harvest every item's
         // focus stops here in painted order, off-screen
@@ -4283,20 +4376,18 @@ fn finish<T: 'static>(
                 let focused_stop = focused_stop.clone();
                 item(move |weak| collect_closure_ring(focused_stop.as_deref(), || build(weak)))
             })
-            .collect()
-    } else {
-        items
+            .collect::<Items<T>>()
     };
     let painted =
-        crate::r#virtual::paint_items(scroll, items, weak.clone(), virtualized, identity, revision);
-    if virtualized && focus_collection_active() {
+        crate::r#virtual::paint_items(scroll, items, weak.clone(), true, identity, revision);
+    if focus_collection_active() {
         // Tab landing on an item stop reveals that
         // item, so the ring never stands outside the
         // window, and the latch keeps a hand scroll
         // from being fought.
         scroll.reveal_focused(focused_item);
     }
-    (painted, virtualized)
+    (vec![painted], None, true)
 }
 
 /// One Business tools entry before rendering.
@@ -4792,7 +4883,7 @@ fn catalog_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let own = props.own;
@@ -5573,7 +5664,7 @@ fn cart_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let cart = &props.state.cart;
@@ -5910,7 +6001,7 @@ fn orders_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let query = props.state.orders_query.trim().to_lowercase();
@@ -7514,7 +7605,7 @@ fn quick_replies_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let mut items: Items<T> = Vec::new();
@@ -7889,7 +7980,7 @@ fn labels_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let mut items: Items<T> = Vec::new();
@@ -8536,7 +8627,7 @@ fn payments_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let mut items: Items<T> = Vec::new();
@@ -9802,6 +9893,46 @@ mod batch11_product_image_tests {
         assert_eq!(product_image_size(f32::NAN, 16.0), 0.0);
         assert_eq!(product_image_size(400.0, f32::INFINITY), 0.0);
         assert_eq!(product_image_size(400.0, 16.0), PRODUCT_IMAGE_MAX);
+    }
+
+    #[test]
+    fn standing_child_replays_stops_and_names_the_ring() {
+        // Below the virtualization line each direct
+        // child of the standing scroll builds once in
+        // its own collection: its stops replay into the
+        // standing collection in painted order, a stop
+        // an earlier child already registered keeps its
+        // first place, and the child holding the ring
+        // names itself for the landing reveal. Outside
+        // a collection the child builds directly, opens
+        // no collection and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("business-standing-outside", "Outside", BusinessAction::Back)
+        });
+        assert!(!built && !ring);
+        let (children, stops) = collect_focus_stops(Some("business-standing-second"), || {
+            (
+                standing_child(|| {
+                    register_focus_stop("business-standing-first", "First", BusinessAction::Back)
+                }),
+                standing_child(|| {
+                    [
+                        register_focus_stop(
+                            "business-standing-second", "Second", BusinessAction::CreateList
+                        ),
+                        register_focus_stop(
+                            "business-standing-first", "Again", BusinessAction::CreateList
+                        ),
+                    ]
+                }),
+            )
+        });
+        assert_eq!(children.0, (false, false));
+        assert_eq!(children.1, ([true, false], true));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["business-standing-first", "business-standing-second"]);
+        assert_eq!(stops[0].label, "First");
     }
 
     #[test]

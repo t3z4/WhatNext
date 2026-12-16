@@ -1873,6 +1873,10 @@ pub struct StatusState {
     /// Feed scroll state kept across frames for the
     /// variable height list past the virtualization line.
     pub feed_scroll: crate::r#virtual::VariableScroll,
+    /// Standing scroll below the virtualization line,
+    /// kept across frames like the feed scroll above it,
+    /// so a Tab landing on a short feed row reveals it.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl StatusState {
@@ -2684,6 +2688,34 @@ fn collecting_focused_stop() -> Option<String> {
 /// window build only answers the ring.
 fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
     collect_focus_stops(focused_stop, build).0
+}
+
+/// Build one direct child of the standing (below the
+/// virtualization line) scroll body inside its own
+/// collection, replay its stops into the standing
+/// collection in painted order, and answer whether the
+/// shell ring stands on a stop inside it, so the caller
+/// reveals that child once per Tab landing. The child
+/// builds once and paints its ring under the captured
+/// ring exactly as a direct build does; a stop an
+/// earlier child already registered keeps its first
+/// place through the one registry rule. Outside a
+/// collection the child builds directly and rings
+/// nothing, the overlay and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(stop.id.as_str()) {
+            ring = true;
+        }
+        register_focus_stop(&stop.id, &stop.label, stop.action);
+    }
+    (painted, ring)
 }
 
 /// One flattened feed item as the harvest cache key
@@ -3506,25 +3538,46 @@ pub fn render<T: 'static>(
     root = root.child(panel_header(props, cx, on_action));
     // Past the virtualization line the feed owns its
     // scroller (the variable height row window) and My
-    // Status stands pinned above it; below it the standing
-    // whole body scroll, chrome moving with the rows,
-    // stays exact.
+    // Status stands pinned above it; below it My Status
+    // and every feed item stand as direct children of
+    // the standing whole body scroll, chrome moving
+    // with the rows, so a Tab landing reveals the
+    // child it rings, the virtual list's rule.
     let rows = feed_rows(props.feed, props.now_unix);
     if crate::r#virtual::virtualizes(rows.len()) {
+        if focus_collection_active() {
+            // Crossing the line clears the standing
+            // landing, so coming back below it reveals
+            // the ringed child again.
+            props.state.standing_scroll.reveal_focused_child(None);
+        }
         root = root
             .child(my_status_row(props, cx, on_action))
             .child(feed_list(props, rows, cx, on_action));
     } else {
-        let mut body = div()
-            .id("status-feed-scroll")
-            .flex_1()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .pb(px(theme.spacing.s4));
-        body = body.child(my_status_row(props, cx, on_action));
-        body = body.child(feed_body(props, &rows, cx, on_action));
-        root = root.child(body);
+        props.state.standing_scroll.reset_for("status-feed");
+        let (my_status, my_ring) = standing_child(|| my_status_row(props, cx, on_action));
+        let (feed, feed_ring) = feed_body(props, &rows, cx, on_action);
+        let focused_child = if my_ring {
+            Some(0)
+        } else {
+            feed_ring.map(|index| index.saturating_add(1))
+        };
+        if focus_collection_active() {
+            props.state.standing_scroll.reveal_focused_child(focused_child);
+        }
+        root = root.child(
+            div()
+                .id("status-feed-scroll")
+                .flex_1()
+                .overflow_y_scroll()
+                .track_scroll(props.state.standing_scroll.handle())
+                .flex()
+                .flex_col()
+                .pb(px(theme.spacing.s4))
+                .child(my_status)
+                .children(feed),
+        );
     }
     if props.state.create_menu_open {
         root = root.child(
@@ -3765,28 +3818,40 @@ fn my_status_row<T: 'static>(
 }
 
 /// The feed under My Status: Recent, Viewed, Hidden, or
-/// the load states. Rows carry no content preview and no
-/// count: name and newest time alone, like native.
+/// the load states, as direct children of the standing
+/// scroll body with the child the Tab ring stands on,
+/// counted among these children alone. Rows carry no
+/// content preview and no count: name and newest time
+/// alone, like native.
 fn feed_body<T: 'static>(
     props: &StatusProps<'_>,
     rows: &[FeedRow],
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    let mut body = div().flex().flex_col();
     if rows.is_empty() {
-        return match props.load {
-            FeedLoad::Syncing => body.child(loading_rows(theme)),
-            FeedLoad::Failed(error) => body.child(failed_state(props, error, cx, on_action)),
-            FeedLoad::Ready => body.child(empty_state(theme, props.locale)),
-        };
+        let (state, ring) = standing_child(|| match props.load {
+            FeedLoad::Syncing => loading_rows(theme).into_any_element(),
+            FeedLoad::Failed(error) => {
+                failed_state(props, error, cx, on_action).into_any_element()
+            }
+            FeedLoad::Ready => empty_state(theme, props.locale).into_any_element(),
+        });
+        return (vec![state], ring.then_some(0));
     }
     let weak = cx.entity().downgrade();
+    let mut children = Vec::new();
+    let mut focused_child = None;
     for item in feed_items(props, rows) {
-        body = body.child(feed_item(props, &item, rows.len(), &weak, on_action));
+        let (child, ring) =
+            standing_child(|| feed_item(props, &item, rows.len(), &weak, on_action));
+        if ring && focused_child.is_none() {
+            focused_child = Some(children.len());
+        }
+        children.push(child);
     }
-    body
+    (children, focused_child)
 }
 
 /// One flattened feed item: a section label, an author
@@ -8405,6 +8470,46 @@ mod batch12_status_stage_tests {
         assert_eq!(item_progress(1.0, f64::NAN), 1.0);
         assert_eq!(item_progress(1.0, f64::INFINITY), 0.0);
         assert_eq!(item_progress(f64::NAN, 10.0), 0.0);
+    }
+
+    #[test]
+    fn standing_child_replays_stops_and_names_the_ring() {
+        // Below the virtualization line each direct
+        // child of the standing scroll builds once in
+        // its own collection: its stops replay into the
+        // standing collection in painted order, a stop
+        // an earlier child already registered keeps its
+        // first place, and the child holding the ring
+        // names itself for the landing reveal. Outside
+        // a collection the child builds directly, opens
+        // no collection and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("status-standing-outside", "Outside", StatusAction::RetryFeed)
+        });
+        assert!(!built && !ring);
+        let (children, stops) = collect_focus_stops(Some("status-standing-second"), || {
+            (
+                standing_child(|| {
+                    register_focus_stop("status-standing-first", "First", StatusAction::RetryFeed)
+                }),
+                standing_child(|| {
+                    [
+                        register_focus_stop(
+                            "status-standing-second", "Second", StatusAction::ToggleMutedSection
+                        ),
+                        register_focus_stop(
+                            "status-standing-first", "Again", StatusAction::ToggleMutedSection
+                        ),
+                    ]
+                }),
+            )
+        });
+        assert_eq!(children.0, (false, false));
+        assert_eq!(children.1, ([true, false], true));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["status-standing-first", "status-standing-second"]);
+        assert_eq!(stops[0].label, "First");
     }
 
     #[test]

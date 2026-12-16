@@ -1897,6 +1897,11 @@ pub struct ChannelsState {
     /// Scroll position of the virtualized followed list,
     /// kept across frames for `uniform_list`.
     pub followed_scroll: crate::r#virtual::ListScroll,
+    /// Standing scroll below the virtualization line,
+    /// kept across frames like the followed scroll above
+    /// it, so a Tab landing on a short followed row
+    /// reveals it.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl ChannelsState {
@@ -2397,6 +2402,34 @@ fn collecting_focused_stop() -> Option<String> {
 /// window build only answers the ring.
 fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
     collect_focus_stops(focused_stop, build).0
+}
+
+/// Build one direct child of the standing (below the
+/// virtualization line) scroll body inside its own
+/// collection, replay its stops into the standing
+/// collection in painted order, and answer whether the
+/// shell ring stands on a stop inside it, so the caller
+/// reveals that child once per Tab landing. The child
+/// builds once and paints its ring under the captured
+/// ring exactly as a direct build does; a stop an
+/// earlier child already registered keeps its first
+/// place through the one registry rule. Outside a
+/// collection the child builds directly and rings
+/// nothing, the overlay and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(stop.id.as_str()) {
+            ring = true;
+        }
+        register_focus_stop(&stop.id, &stop.label, stop.action);
+    }
+    (painted, ring)
 }
 
 /// The followed harvest cache key: every input a followed
@@ -3618,22 +3651,49 @@ pub fn render<T: 'static>(
     if props.state.page == ChannelsPage::Channel {
         return channel_view(props, cx, on_action);
     }
-    let body: AnyElement = match props.state.page {
-        ChannelsPage::Followed => followed_body(props, cx, on_action).into_any_element(),
-        ChannelsPage::Directory => directory_body(props, cx, on_action).into_any_element(),
-        ChannelsPage::Create => create_body(props, cx, on_action).into_any_element(),
-        ChannelsPage::Channel => unreachable!("channel view returns above"),
-        ChannelsPage::Info => info_body(props, cx, on_action).into_any_element(),
-        ChannelsPage::AdminSettings => admin_settings_body(props, cx, on_action).into_any_element(),
-        ChannelsPage::Followers => followers_body(props, cx, on_action).into_any_element(),
-        ChannelsPage::Report => report_body(props, cx, on_action).into_any_element(),
-    };
+    // The followed body hands back its standing
+    // children and the child the Tab ring stands on
+    // below the virtualization line, or its one
+    // virtual body past it; every other page stands as
+    // one child with no landing to reveal.
+    let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
+        match props.state.page {
+            ChannelsPage::Followed => followed_body(props, cx, on_action),
+            ChannelsPage::Directory => {
+                (vec![directory_body(props, cx, on_action).into_any_element()], None, false)
+            }
+            ChannelsPage::Create => {
+                (vec![create_body(props, cx, on_action).into_any_element()], None, false)
+            }
+            ChannelsPage::Channel => unreachable!("channel view returns above"),
+            ChannelsPage::Info => {
+                (vec![info_body(props, cx, on_action).into_any_element()], None, false)
+            }
+            ChannelsPage::AdminSettings => (
+                vec![admin_settings_body(props, cx, on_action).into_any_element()],
+                None,
+                false,
+            ),
+            ChannelsPage::Followers => {
+                (vec![followers_body(props, cx, on_action).into_any_element()], None, false)
+            }
+            ChannelsPage::Report => {
+                (vec![report_body(props, cx, on_action).into_any_element()], None, false)
+            }
+        };
     // Past the virtualization line the followed body owns
     // its scroller (the uniform row list), so the panel
     // scroller would only nest; below it every page keeps
-    // the standing whole-body scroll.
-    let virtualized = props.state.page == ChannelsPage::Followed
-        && crate::r#virtual::virtualizes(filter_followed(props.followed, &props.state.query).len());
+    // the standing whole-body scroll, the followed
+    // children standing direct in it so a Tab landing
+    // reveals the child it rings.
+    props.state.standing_scroll.reset_for("channels-followed");
+    if focus_collection_active() {
+        props
+            .state
+            .standing_scroll
+            .reveal_focused_child(if virtualized { None } else { focused_child });
+    }
     let panel = div()
         .w(px(WIDTH))
         .h_full()
@@ -3643,17 +3703,18 @@ pub fn render<T: 'static>(
         .text_color(theme.colors.text_primary.gpui())
         .child(header(props, cx, on_action));
     if virtualized {
-        panel.child(body)
+        panel.children(body)
     } else {
         panel.child(
             div()
                 .id("channels-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.standing_scroll.handle())
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
+                .children(body),
         )
     }
 }
@@ -3801,6 +3862,22 @@ fn followed_row<T: 'static>(
     node.apply(row)
 }
 
+/// Append one standing child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
 /// The Channels panel body: the search pill directly
 /// below the header, the account's own rows filtered by
 /// title, then the Find channels door and, while no
@@ -3808,62 +3885,28 @@ fn followed_row<T: 'static>(
 /// with no channels gets the composed empty state; a
 /// search matching none of its own says so plainly and
 /// the answer is never a directory suggestion in its
-/// place (the egui empty rule).
+/// place (the egui empty rule). Below the
+/// virtualization line every piece stands as a direct
+/// child of the panel scroll with the child the Tab
+/// ring stands on; past it the virtual body stands
+/// first and the doors below it pin at the panel foot,
+/// the bool naming that shape.
 fn followed_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div().flex().flex_col().child(search_field(
-        theme,
-        locale,
-        "channels-followed-search",
-        &state.query,
-        s("channels.search_hint", locale),
-        Field::FollowedSearch,
-        SearchTarget::Followed,
-        state.focused,
-        cx,
-        on_action,
-    ));
-    match props.followed_load {
-        LoadState::Loading if props.followed.is_empty() => {
-            return body.child(loading_rows(theme, 6));
-        }
-        LoadState::Failed(_) if props.followed.is_empty() => {
-            return body.child(failed_state(
-                theme,
-                locale,
-                s("nav.channels", locale).to_owned(),
-                ChannelsAction::RetryFollowed,
-                cx,
-                on_action,
-            ));
-        }
-        _ => {}
-    }
     let rows = filter_followed(props.followed, &state.query);
     let query_empty = state.query.trim().is_empty();
-    if rows.is_empty() {
-        body = if query_empty {
-            body.child(empty_state(
-                theme,
-                Icon::Channel,
-                s("channels.empty_title", locale).to_owned(),
-                s("channels.empty_caption", locale).to_owned(),
-            ))
-        } else {
-            body.child(empty_state(
-                theme,
-                Icon::Search,
-                s("search.no_results", locale).to_owned(),
-                s("channels.empty_caption", locale).to_owned(),
-            ))
-        };
-    } else if crate::r#virtual::virtualizes(rows.len()) {
+    let load_state = props.followed.is_empty()
+        && matches!(props.followed_load, LoadState::Loading | LoadState::Failed(_));
+    let virtualized = !load_state && crate::r#virtual::virtualizes(rows.len());
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    if virtualized {
         // The chat list pattern: rows snapshot owned into
         // the processor, only the visible window builds,
         // the search pill, section label and the doors
@@ -3878,7 +3921,7 @@ fn followed_body<T: 'static>(
         let harvest_snapshot = snapshot.clone();
         let open_id = state.open_id.clone();
         let focused_stop = collecting_focused_stop();
-        body = div()
+        let body = div()
             .flex_1()
             .min_h(px(0.0))
             .flex()
@@ -3924,6 +3967,7 @@ fn followed_body<T: 'static>(
                     .size_full(),
                 ),
             );
+        children.push(body.into_any_element());
         // The processor runs after the shell collection
         // closes, so harvest every row's focus stop here
         // in painted order, off-screen rows included.
@@ -3960,53 +4004,132 @@ fn followed_body<T: 'static>(
             state.followed_scroll.reveal_focused(focused_row, total);
         }
     } else {
-        let total = rows.len();
-        let painted: Vec<AnyElement> = rows
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                followed_row(
-                    theme,
-                    locale,
-                    state.open_id.as_deref(),
-                    entry,
-                    index + 1,
-                    total,
-                    cx,
-                    on_action,
-                )
-                .into_any_element()
-            })
-            .collect();
-        body = body
-            .child(section_label(theme, s("channels.you_follow", locale).to_owned()))
-            .children(painted);
+        let (search, ring) = standing_child(|| {
+            search_field(
+                theme,
+                locale,
+                "channels-followed-search",
+                &state.query,
+                s("channels.search_hint", locale),
+                Field::FollowedSearch,
+                SearchTarget::Followed,
+                state.focused,
+                cx,
+                on_action,
+            )
+        });
+        push_standing_child(&mut children, &mut focused_child, search.into_any_element(), ring);
+        match props.followed_load {
+            LoadState::Loading if props.followed.is_empty() => {
+                let (loading, ring) = standing_child(|| loading_rows(theme, 6));
+                push_standing_child(
+                    &mut children,
+                    &mut focused_child,
+                    loading.into_any_element(),
+                    ring,
+                );
+                return (children, focused_child, false);
+            }
+            LoadState::Failed(_) if props.followed.is_empty() => {
+                let (failed, ring) = standing_child(|| {
+                    failed_state(
+                        theme,
+                        locale,
+                        s("nav.channels", locale).to_owned(),
+                        ChannelsAction::RetryFollowed,
+                        cx,
+                        on_action,
+                    )
+                });
+                push_standing_child(
+                    &mut children,
+                    &mut focused_child,
+                    failed.into_any_element(),
+                    ring,
+                );
+                return (children, focused_child, false);
+            }
+            _ => {}
+        }
+        if rows.is_empty() {
+            let (empty, ring) = standing_child(|| {
+                if query_empty {
+                    empty_state(
+                        theme,
+                        Icon::Channel,
+                        s("channels.empty_title", locale).to_owned(),
+                        s("channels.empty_caption", locale).to_owned(),
+                    )
+                } else {
+                    empty_state(
+                        theme,
+                        Icon::Search,
+                        s("search.no_results", locale).to_owned(),
+                        s("channels.empty_caption", locale).to_owned(),
+                    )
+                }
+            });
+            push_standing_child(&mut children, &mut focused_child, empty.into_any_element(), ring);
+        } else {
+            let total = rows.len();
+            let (section, ring) = standing_child(|| {
+                section_label(theme, s("channels.you_follow", locale).to_owned())
+            });
+            push_standing_child(
+                &mut children,
+                &mut focused_child,
+                section.into_any_element(),
+                ring,
+            );
+            for (index, entry) in rows.iter().enumerate() {
+                let (row, ring) = standing_child(|| {
+                    followed_row(
+                        theme,
+                        locale,
+                        state.open_id.as_deref(),
+                        entry,
+                        index + 1,
+                        total,
+                        cx,
+                        on_action,
+                    )
+                });
+                push_standing_child(
+                    &mut children,
+                    &mut focused_child,
+                    row.into_any_element(),
+                    ring,
+                );
+            }
+        }
     }
     if matches!(props.followed_load, LoadState::PartialFailed(_)) {
-        body = body.child(partial_failed_row(
+        let (partial, ring) = standing_child(|| {
+            partial_failed_row(theme, locale, ChannelsAction::RetryFollowed, cx, on_action)
+        });
+        push_standing_child(&mut children, &mut focused_child, partial.into_any_element(), ring);
+    }
+    children.push(divider(theme).into_any_element());
+    let (door, ring) = standing_child(|| {
+        nav_row_seated(
             theme,
-            locale,
-            ChannelsAction::RetryFollowed,
+            "channels-find-door",
+            Icon::Search,
+            s("channels.find", locale).to_owned(),
+            Some(s(directory_door_caption_key(props.directory_load), locale).to_owned()),
+            false,
+            true,
+            ChannelsAction::OpenPage(ChannelsPage::Directory),
             cx,
             on_action,
-        ));
-    }
-    body = body.child(divider(theme)).child(nav_row_seated(
-        theme,
-        "channels-find-door",
-        Icon::Search,
-        s("channels.find", locale).to_owned(),
-        Some(s(directory_door_caption_key(props.directory_load), locale).to_owned()),
-        false,
-        true,
-        ChannelsAction::OpenPage(ChannelsPage::Directory),
-        cx,
-        on_action,
-    ));
+        )
+    });
+    push_standing_child(&mut children, &mut focused_child, door.into_any_element(), ring);
     if query_empty {
-        body = body.child(create_row(theme, locale, cx, on_action));
+        let (create, ring) = standing_child(|| create_row(theme, locale, cx, on_action));
+        push_standing_child(&mut children, &mut focused_child, create.into_any_element(), ring);
     }
-    body
+    (children, focused_child, virtualized)
 }
 
 // ----------------------------------------------------------------
@@ -7626,6 +7749,46 @@ mod batch12_guest_notice_tests {
         assert!(guest_notice_stacks(f32::NAN));
         assert!(guest_notice_stacks(100.0));
         assert!(!guest_notice_stacks(999.0));
+    }
+
+    #[test]
+    fn standing_child_replays_stops_and_names_the_ring() {
+        // Below the virtualization line each direct
+        // child of the standing scroll builds once in
+        // its own collection: its stops replay into the
+        // standing collection in painted order, a stop
+        // an earlier child already registered keeps its
+        // first place, and the child holding the ring
+        // names itself for the landing reveal. Outside
+        // a collection the child builds directly, opens
+        // no collection and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("channels-standing-outside", "Outside", ChannelsAction::Back)
+        });
+        assert!(!built && !ring);
+        let (children, stops) = collect_focus_stops(Some("channels-standing-second"), || {
+            (
+                standing_child(|| {
+                    register_focus_stop("channels-standing-first", "First", ChannelsAction::Back)
+                }),
+                standing_child(|| {
+                    [
+                        register_focus_stop(
+                            "channels-standing-second", "Second", ChannelsAction::CloseSheet
+                        ),
+                        register_focus_stop(
+                            "channels-standing-first", "Again", ChannelsAction::CloseSheet
+                        ),
+                    ]
+                }),
+            )
+        });
+        assert_eq!(children.0, (false, false));
+        assert_eq!(children.1, ([true, false], true));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["channels-standing-first", "channels-standing-second"]);
+        assert_eq!(stops[0].label, "First");
     }
 
     #[test]
