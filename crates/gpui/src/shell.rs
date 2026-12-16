@@ -35755,19 +35755,23 @@ thread_local! {
 /// close naming its stop by literal: the standing
 /// painted stop's interned allocation shared by
 /// refcount where the registry already holds that
-/// stop, the About dialog's stops answering first
-/// as on a click, and the literal's one interned
-/// allocation where no standing stop names it
-/// yet, a landing ahead of its first paint, whose
-/// allocation that first paint then shares through
-/// the collector instead of interning a second.
+/// stop, answered direct off each surface's index
+/// with no walk over the standing stops, the About
+/// dialog's stops answering first as on a click,
+/// and the literal's one interned allocation where
+/// no standing stop names it yet, a landing ahead
+/// of its first paint, whose allocation that first
+/// paint then shares through the collector instead
+/// of interning a second.
 fn settings_literal_ring(
     stops: &[settings_deep::SettingsFocusStop],
     about_stops: &[settings_deep::SettingsFocusStop],
     literal: &'static str,
 ) -> Rc<str> {
-    if let Some(stop) = about_stops.iter().chain(stops.iter()).find(|stop| stop.id == literal) {
-        return stop.id.clone();
+    if let Some(id) = settings_deep::standing_stop_id(about_stops, literal)
+        .or_else(|| settings_deep::standing_stop_id(stops, literal))
+    {
+        return id;
     }
     SETTINGS_LITERAL_IDS.with(|ids| {
         ids.borrow_mut()

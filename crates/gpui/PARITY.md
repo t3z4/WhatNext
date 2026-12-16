@@ -31060,6 +31060,94 @@ the first landing on a literal in a thread still
 allocating its interned id once. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
 
+## Batch 65 settings spare largest lane
+
+The largest settings buffer pair no longer leaves
+the spare through an About collection, a hash hit
+no longer walks a collision chain, the shared
+wording no longer converts for a stop no row
+stamps, and a first frame, page step and literal
+landing no longer intern the standing pair fresh
+or walk the standing stops, closing the bounds
+the batch 64 settings index share lane left.
+
+The spare buffer and the index stand per surface
+between collections, keyed by the standing buffer
+they answer for, the settings pair and the About
+pair apart, so an About collection takes, clears
+and shrinks neither the largest settings buffer
+nor its index and the next settings collection
+grows neither where the page stands at its
+standing size. One index seats each id direct
+under its whole spelling, the standing seat
+answering a replay, a stop landing ahead of the
+standing stops, a page step naming them in another
+order and a literal landing, the fresh seat
+answering the dedup guard, so a hash hit reads
+its one seat with no chain behind it and a
+duplicate and a collision between two different
+ids are told apart by the whole ids exactly as
+the plain walk did, the stops behind a landing
+sharing their standing pair whole that frame. A
+literal landing reads the About index first and
+the settings index behind it, sharing the standing
+allocation by refcount, and otherwise the
+literal's one interned allocation, whose first
+paint shares it through the collector as before.
+The shared wording stands only where a row stamps
+it, the phone copy row, the audience edit row,
+the linked device row and the person row, built
+once where that stop interns or its words move
+and cloned by refcount on a replay, a stop no row
+stamps carrying none and converting nothing, a
+duplicate and a paint collecting nothing joining
+their own parts whole as the formatted wording
+did.
+
+Tests lock a landing ahead of the standing stops
+and a page step in another order sharing each
+pair whole, the index seating each id direct and
+a dropped stop leaving it, a literal landing
+reading its standing allocation direct, an
+unstamped stop converting no wording beside a
+stamped row sharing its wording by refcount, and
+the largest settings buffer standing through an
+About collection at its standing capacity. No
+copy, layout or stop changes, and the i18n pins
+stand at 3214 and 8173 with no i18n file touched
+and the dotted key literals in the diff standing
+at net zero.
+
+Bounds: every stop still hashes its id for the
+index read and an admitted stop hashes it again
+recording its fresh seat, the index settling at
+each collection's end reading its entries once to
+drop the ids the paint no longer names; the
+buffer and index still build on a surface's first
+collection and grow where a page outgrows that
+surface's standing capacity, the per-surface cache
+standing four surfaces at most, the oldest leaving
+whole past it, and a surface whose standing stops
+were cleared or built outside the collector
+building its fresh buffer or its index once on
+that read; the shared wording still converts once
+where a stamped stop interns or its words move,
+and the strings the paint itself reads still
+build for the paint; a stop standing nowhere
+still interns its pair once that frame, the ring
+allocation sharing where a literal landing named
+it, and the first landing on a literal in a
+thread still allocates its interned id once; a
+label wider than 192 bytes still joins through a
+string before the registry copy on the frame it
+first stands or its words move, a replay sharing
+it whole, and a dial label wider than the stack
+spelling still replaces whole; and an indexed
+prefix too wide for the stack spelling, which no
+painted stop names, still formats whole before
+the guard. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
+
 ## Batch 64 selection chip pass lane
 
 The chip counts no longer scan the chats per
