@@ -910,14 +910,14 @@ fn phrase_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
                 let last: &mut Range<usize> = last;
                 if start < last.end {
                     last.end = last.end.max(end);
-                    i += needle.len();
+                    i = i.saturating_add(needle.len());
                     continue;
                 }
             }
             ranges.push(start..end);
-            i += needle.len();
+            i = i.saturating_add(needle.len());
         } else {
-            i += 1;
+            i = i.saturating_add(1);
         }
     }
     ranges

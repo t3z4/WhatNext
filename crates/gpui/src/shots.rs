@@ -1016,8 +1016,8 @@ pub fn pixel_stats(image: &RgbaImage) -> PixelStats {
         sums[0] += f64::from(r);
         sums[1] += f64::from(g);
         sums[2] += f64::from(b);
-        black += u64::from(r == 0 && g == 0 && b == 0);
-        translucent += u64::from(a < 255);
+        black = black.saturating_add(u64::from(r == 0 && g == 0 && b == 0));
+        translucent = translucent.saturating_add(u64::from(a < 255));
     }
     let fraction = |count: u64| if total > 0.0 { count as f64 / total } else { 0.0 };
     PixelStats {

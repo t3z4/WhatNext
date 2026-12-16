@@ -1665,7 +1665,7 @@ fn wrap_rows(widths: &[f32], avail: f32, gap: f32) -> usize {
         let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
         let needed = if used > 0.0 { used + gap + width } else { width };
         if used > 0.0 && needed > avail {
-            rows += 1;
+            rows = rows.saturating_add(1);
             used = width;
         } else {
             used = needed;

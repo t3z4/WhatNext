@@ -1789,10 +1789,10 @@ fn percent_decode(segment: &str) -> Option<String> {
             let hi = (*bytes.get(i + 1)? as char).to_digit(16)?;
             let lo = (*bytes.get(i + 2)? as char).to_digit(16)?;
             out.push(u8::try_from(hi * 16 + lo).ok()?);
-            i += 3;
+            i = i.saturating_add(3);
         } else {
             out.push(bytes[i]);
-            i += 1;
+            i = i.saturating_add(1);
         }
     }
     if out.iter().any(|b| !b.is_ascii_graphic() && *b != b' ') {
