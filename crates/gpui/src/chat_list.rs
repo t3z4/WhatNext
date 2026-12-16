@@ -81,8 +81,8 @@ use crate::business::label_tag_pill;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    civil_from_wall_minutes, format_clock, Chat, ChatFilter, ChatId, DemoModel, MessageStatus,
-    Sender,
+    civil_from_wall_minutes, format_clock, Chat, ChatFilter, ChatId, DemoModel, MessageKind,
+    MessageStatus, PhotoBytes, Sender,
 };
 use crate::rowmenu::{self, BulkAction, ChatSelection};
 use crate::theme::{Color, Theme};
@@ -670,14 +670,16 @@ pub fn render_localized<T: 'static>(
     // The focus ring stands only while the list itself
     // holds keyboard focus, the egui rule: a focused row
     // left behind by a focus move paints no ring.
+    // The snapshot cache reuses the standing rows while
+    // every leg they derive from stands, so a repaint
+    // derives and clones no row.
     let rows: Rc<[RowData]> = snapshot(
         model,
         locale,
         selection,
         state.hovered,
         if focused_stop == Some(FOCUS_LIST) { state.focused } else { None },
-    )
-    .into();
+    );
     let mut panel = div()
         .w(px(theme.layout.chat_list))
         .h_full()
@@ -1546,18 +1548,321 @@ fn parent_of(model: &DemoModel, chat: &Chat) -> Option<ParentData> {
     Some(parent_data(&community.name, announcement))
 }
 
+/// Whether two photo seats hold the one picture: the
+/// same delivered bytes allocation, or no picture on
+/// either side. A fresh allocation rebuilds rather than
+/// risking a stale tile.
+fn photo_same(a: &Option<PhotoBytes>, b: &Option<PhotoBytes>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => std::sync::Arc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+/// One last message as the snapshot cache key reads it:
+/// every leg the row preview and ticks derive from, the
+/// sender, kind and body whole with its display form
+/// and mention spans, the document name, the sealed
+/// flags, the voice and video-note legs, and the
+/// delivery rung. Standing whole, the key over-reads on
+/// purpose: a leg the standing kind never paints still
+/// rebuilds once rather than risking a preview the key
+/// forgot.
+struct LastMessageKey {
+    sender: Option<String>,
+    kind: MessageKind,
+    body: String,
+    display_body: Option<String>,
+    mention_spans: Vec<(String, std::ops::Range<usize>)>,
+    document_name: Option<String>,
+    deleted: bool,
+    view_once: bool,
+    voice_secs: u32,
+    video_note: bool,
+    status: MessageStatus,
+}
+
+/// One row as the snapshot cache key reads it: every
+/// input the row derives from, in painted order. The
+/// chat legs stand whole, the parent line, the roster
+/// preview behind a missing cached message, the last
+/// message, the label tags, the draft, and the standing
+/// selection, hover and focus the row paints under.
+struct SnapshotRowKey {
+    id: ChatId,
+    name: String,
+    group: bool,
+    channel: bool,
+    meta_ai: bool,
+    verified: bool,
+    own: bool,
+    photo: Option<PhotoBytes>,
+    photo_loading: bool,
+    avatar_seed: u8,
+    parent: Option<ParentData>,
+    preview: String,
+    preview_sender: Option<String>,
+    last: Option<LastMessageKey>,
+    tags: Vec<(String, i32)>,
+    typing: bool,
+    draft: Option<String>,
+    last_activity: i64,
+    unread: u32,
+    mentions: u32,
+    pinned: bool,
+    muted: bool,
+    selected: bool,
+    selecting: bool,
+    picked: bool,
+    hovered: bool,
+    focused: bool,
+}
+
+/// The snapshot cache key: the rows whole under the
+/// locale, the own profile name behind the self title,
+/// and the standing local day behind the row stamps,
+/// the only leg of the clock a stamp reads. The key
+/// stands whole and compares whole, never hashed, so a
+/// hit reuses exactly the rows the standing model
+/// would snapshot.
+struct SnapshotKey {
+    locale: Locale,
+    profile_name: String,
+    now_day: i64,
+    rows: Vec<SnapshotRowKey>,
+}
+
+thread_local! {
+    /// The last row snapshot: one list's key and its
+    /// rows, so a frame that repaints the standing list
+    /// (scroll, ring move, a chrome repaint) hands the
+    /// window closure the standing rows instead of
+    /// deriving and cloning every row again. One entry
+    /// bounds it; another list evicts and rebuilds
+    /// once.
+    static SNAPSHOT: RefCell<Option<(SnapshotKey, Rc<[RowData]>)>> =
+        const { RefCell::new(None) };
+}
+
+fn snapshot_row_key(
+    model: &DemoModel,
+    chat: &Chat,
+    selection: Option<&ChatSelection>,
+    hovered: Option<ChatId>,
+    focused: Option<ChatId>,
+) -> SnapshotRowKey {
+    SnapshotRowKey {
+        id: chat.id,
+        name: chat.name.clone(),
+        group: chat.is_group(),
+        channel: chat.is_channel(),
+        meta_ai: chat.meta_ai,
+        verified: chat.verified,
+        own: chat.own,
+        photo: chat.photo.clone(),
+        photo_loading: chat.photo_loading,
+        avatar_seed: chat.avatar_seed,
+        parent: parent_of(model, chat),
+        preview: chat.preview.clone(),
+        preview_sender: chat.preview_sender.clone(),
+        last: model.last_message(chat.id).map(|message| LastMessageKey {
+            sender: match &message.sender {
+                Sender::Me => None,
+                Sender::Other(sender) => Some(sender.clone()),
+            },
+            kind: message.kind,
+            body: message.body.clone(),
+            display_body: message.display_body.clone(),
+            mention_spans: message
+                .mention_spans
+                .iter()
+                .map(|span| (span.text.clone(), span.range.clone()))
+                .collect(),
+            document_name: message.document_name.clone(),
+            deleted: message.deleted,
+            view_once: message.view_once,
+            voice_secs: message.voice_secs,
+            video_note: message.video_note,
+            status: message.status,
+        }),
+        tags: model
+            .chat_tags(chat.id)
+            .into_iter()
+            .map(|label| (label.name.clone(), label.color))
+            .collect(),
+        typing: chat.typing,
+        draft: model.draft_preview(chat.id).map(str::to_owned),
+        last_activity: chat.last_activity,
+        unread: chat.unread_count,
+        mentions: chat.mention_count,
+        pinned: chat.pinned,
+        muted: chat.muted,
+        selected: model.selected_chat() == Some(chat.id),
+        selecting: selection.is_some(),
+        picked: !chat.is_channel()
+            && selection.is_some_and(|selection| selection.contains(chat.id)),
+        hovered: hovered == Some(chat.id),
+        focused: focused == Some(chat.id),
+    }
+}
+
+fn snapshot_key(
+    model: &DemoModel,
+    locale: Locale,
+    selection: Option<&ChatSelection>,
+    hovered: Option<ChatId>,
+    focused: Option<ChatId>,
+) -> SnapshotKey {
+    SnapshotKey {
+        locale,
+        profile_name: model.settings.profile_name.clone(),
+        now_day: model.now_minutes().div_euclid(24 * 60),
+        rows: model
+            .visible_chats()
+            .into_iter()
+            .map(|chat| snapshot_row_key(model, chat, selection, hovered, focused))
+            .collect(),
+    }
+}
+
+fn parent_same(cached: &Option<ParentData>, standing: &Option<ParentData>) -> bool {
+    match (cached, standing) {
+        (None, None) => true,
+        (Some(cached), Some(standing)) => {
+            cached.name == standing.name
+                && photo_same(&cached.photo, &standing.photo)
+                && cached.photo_loading == standing.photo_loading
+                && cached.avatar_seed == standing.avatar_seed
+        }
+        _ => false,
+    }
+}
+
+fn snapshot_matches(
+    key: &SnapshotKey,
+    model: &DemoModel,
+    locale: Locale,
+    selection: Option<&ChatSelection>,
+    hovered: Option<ChatId>,
+    focused: Option<ChatId>,
+) -> bool {
+    if key.locale != locale
+        || key.profile_name != model.settings.profile_name
+        || key.now_day != model.now_minutes().div_euclid(24 * 60)
+    {
+        return false;
+    }
+    let visible = model.visible_chats();
+    key.rows.len() == visible.len()
+        && key.rows.iter().zip(visible.iter()).all(|(cached, chat)| {
+            if cached.id != chat.id
+                || cached.name != chat.name
+                || cached.group != chat.is_group()
+                || cached.channel != chat.is_channel()
+                || cached.meta_ai != chat.meta_ai
+                || cached.verified != chat.verified
+                || cached.own != chat.own
+                || !photo_same(&cached.photo, &chat.photo)
+                || cached.photo_loading != chat.photo_loading
+                || cached.avatar_seed != chat.avatar_seed
+                || !parent_same(&cached.parent, &parent_of(model, chat))
+                || cached.preview != chat.preview
+                || cached.preview_sender != chat.preview_sender
+                || cached.typing != chat.typing
+                || cached.draft.as_deref() != model.draft_preview(chat.id)
+                || cached.last_activity != chat.last_activity
+                || cached.unread != chat.unread_count
+                || cached.mentions != chat.mention_count
+                || cached.pinned != chat.pinned
+                || cached.muted != chat.muted
+                || cached.selected != (model.selected_chat() == Some(chat.id))
+                || cached.selecting != selection.is_some()
+                || cached.picked
+                    != (!chat.is_channel()
+                        && selection.is_some_and(|selection| selection.contains(chat.id)))
+                || cached.hovered != (hovered == Some(chat.id))
+                || cached.focused != (focused == Some(chat.id))
+            {
+                return false;
+            }
+            let last = match (&cached.last, model.last_message(chat.id)) {
+                (None, None) => true,
+                (Some(cached), Some(message)) => {
+                    cached.sender.as_deref()
+                        == match &message.sender {
+                            Sender::Me => None,
+                            Sender::Other(sender) => Some(sender.as_str()),
+                        }
+                        && cached.kind == message.kind
+                        && cached.body == message.body
+                        && cached.display_body == message.display_body
+                        && cached.mention_spans.len() == message.mention_spans.len()
+                        && cached.mention_spans.iter().zip(message.mention_spans.iter()).all(
+                            |(cached, span)| cached.0 == span.text && cached.1 == span.range,
+                        )
+                        && cached.document_name == message.document_name
+                        && cached.deleted == message.deleted
+                        && cached.view_once == message.view_once
+                        && cached.voice_secs == message.voice_secs
+                        && cached.video_note == message.video_note
+                        && cached.status == message.status
+                }
+                _ => false,
+            };
+            if !last {
+                return false;
+            }
+            let tags = model.chat_tags(chat.id);
+            cached.tags.len() == tags.len()
+                && cached
+                    .tags
+                    .iter()
+                    .zip(tags.iter())
+                    .all(|(cached, label)| cached.0 == label.name && cached.1 == label.color)
+        })
+}
+
+/// The standing rows owned for the window closure,
+/// derived only when the snapshot key moved, the
+/// harvest caches' rule carried to the snapshot that
+/// stands in front of the chat list window.
 fn snapshot(
     model: &DemoModel,
     locale: Locale,
     selection: Option<&ChatSelection>,
     hovered: Option<ChatId>,
     focused: Option<ChatId>,
-) -> Vec<RowData> {
-    model
-        .visible_chats()
-        .into_iter()
-        .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered, focused))
-        .collect()
+) -> Rc<[RowData]> {
+    let cached = SNAPSHOT.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, rows))
+                if snapshot_matches(key, model, locale, selection, hovered, focused) =>
+            {
+                Some(rows.clone())
+            }
+            _ => None,
+        }
+    });
+    match cached {
+        Some(rows) => rows,
+        None => {
+            let rows: Rc<[RowData]> = model
+                .visible_chats()
+                .into_iter()
+                .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered, focused))
+                .collect::<Vec<_>>()
+                .into();
+            SNAPSHOT.with(|slot| {
+                *slot.borrow_mut() = Some((
+                    snapshot_key(model, locale, selection, hovered, focused),
+                    rows.clone(),
+                ));
+            });
+            rows
+        }
+    }
 }
 
 /// Flatten a composed preview into the one-line snippet
@@ -2997,6 +3302,29 @@ mod tests {
         assert_eq!(flatten_preview(" \n\t "), "");
         let large = "word ".repeat(10_000);
         assert_eq!(flatten_preview(&large), large.trim_end());
+    }
+
+    #[test]
+    fn snapshot_cache_reuses_until_a_row_leg_moves() {
+        // The standing list reuses its rows frame after
+        // frame; the hover standing on a row or the
+        // locale moving rebuilds once, and one entry
+        // bounds the cache, so another list evicts and
+        // coming back rebuilds again.
+        let model = DemoModel::demo();
+        let first = snapshot(&model, Locale::En, None, None, None);
+        assert!(!first.is_empty());
+        assert!(Rc::ptr_eq(&first, &snapshot(&model, Locale::En, None, None, None)));
+        let hovered = snapshot(&model, Locale::En, None, Some(first[0].id), None);
+        assert!(!Rc::ptr_eq(&first, &hovered));
+        assert!(hovered[0].hovered);
+        let _ = snapshot(&model, Locale::Id, None, Some(first[0].id), None);
+        let empty = DemoModel::empty();
+        let _ = snapshot(&empty, Locale::En, None, None, None);
+        assert!(!Rc::ptr_eq(
+            &hovered,
+            &snapshot(&model, Locale::En, None, Some(first[0].id), None)
+        ));
     }
 
     #[test]

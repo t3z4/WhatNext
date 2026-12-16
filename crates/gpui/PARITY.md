@@ -28129,3 +28129,36 @@ modal return chains; a click on a control whose action
 another stop shares moves the ring to the first stop
 with that action. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 46 harvest cache surfaces lane
+
+The audit found the virtual row focus harvests on the
+Status feed, the Channels followed list and the
+Communities overview and home already cached (batch
+44, the Business pages batch 45), and the chat list
+standing one list stop with no row harvest. What
+still built every row on every collected frame was
+the owned snapshot and flattening standing in front
+of those harvests and windows, and that now caches
+on all four surfaces: the chat list row snapshot, the
+Channels followed snapshot, the Communities overview
+snapshot and home flattening, and the Status feed
+flattening. Each cache holds one standing list beside
+the whole key of inputs its rows derive from: row
+order and every label, action and paint leg, photo
+seats by delivered allocation, the chat rows also
+under the locale, the own profile name and the
+standing local day, the home items under their state
+legs and own addresses, the feed items under the
+locale and the Hidden run flag. A frame that repaints
+the standing list reuses the cached rows, so no row
+derives or clones off-screen; any key leg moving, or
+another list standing, rebuilds once. The key
+compares whole, never hashed, and one entry per
+surface bounds each cache. Bounds: the key walk still
+reads every leg each frame, so the saving is the
+derivation and cloning, not the comparison; the
+standing short lists below the virtualization line
+keep painting whole; tabbing still does not scroll
+an off-screen row into view. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.

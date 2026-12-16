@@ -2494,6 +2494,120 @@ fn harvest_followed_stops(locale: Locale, rows: &[&ChannelEntry], build: impl Fn
     }
 }
 
+/// Whether two photo seats hold the one picture: the
+/// same delivered image allocation, or no picture on
+/// either side. A fresh allocation rebuilds rather than
+/// risking a stale tile, and a seat form this rule does
+/// not name never matches, so it rebuilds too.
+fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => {
+            std::sync::Arc::ptr_eq(x, y)
+        }
+        _ => false,
+    }
+}
+
+/// The followed snapshot cache key: every input a
+/// followed row paints, in painted order, the harvest
+/// key's legs plus the paint-only legs the window row
+/// reads (the verified badge, the time and preview
+/// lines, the photo seat). The key stands whole and
+/// compares whole, never hashed, so a hit reuses
+/// exactly the snapshot the standing rows would clone.
+/// Legs no followed row reads (description, role, the
+/// invite and category seats) never invalidate.
+struct FollowedSnapshotKey {
+    rows: Vec<FollowedSnapshotRow>,
+}
+
+struct FollowedSnapshotRow {
+    id: String,
+    name: String,
+    verified: bool,
+    muted: bool,
+    unread: u32,
+    followers: u64,
+    last_post: String,
+    last_time_label: String,
+    photo: Option<ImageSource>,
+}
+
+thread_local! {
+    /// The last followed snapshot: one list's key and
+    /// its owned rows, so a frame that repaints the
+    /// standing list (scroll, hover, ring move) hands
+    /// the window closure the standing snapshot instead
+    /// of cloning every entry again. One entry bounds
+    /// it; another list evicts and rebuilds once.
+    static FOLLOWED_SNAPSHOT: std::cell::RefCell<
+        Option<(FollowedSnapshotKey, std::rc::Rc<[ChannelEntry]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn followed_snapshot_key(rows: &[&ChannelEntry]) -> FollowedSnapshotKey {
+    FollowedSnapshotKey {
+        rows: rows
+            .iter()
+            .map(|entry| FollowedSnapshotRow {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                verified: entry.verified,
+                muted: entry.muted,
+                unread: entry.unread,
+                followers: entry.followers,
+                last_post: entry.last_post.clone(),
+                last_time_label: entry.last_time_label.clone(),
+                photo: entry.photo.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn followed_snapshot_matches(key: &FollowedSnapshotKey, rows: &[&ChannelEntry]) -> bool {
+    key.rows.len() == rows.len()
+        && key.rows.iter().zip(rows.iter()).all(|(cached, entry)| {
+            cached.id == entry.id
+                && cached.name == entry.name
+                && cached.verified == entry.verified
+                && cached.muted == entry.muted
+                && cached.unread == entry.unread
+                && cached.followers == entry.followers
+                && cached.last_post == entry.last_post
+                && cached.last_time_label == entry.last_time_label
+                && photo_same(&cached.photo, &entry.photo)
+        })
+}
+
+/// The followed rows owned for the window closure,
+/// cloned only when the snapshot key moved, the harvest
+/// cache's rule carried to the snapshot that stands in
+/// front of it.
+fn followed_snapshot(rows: &[&ChannelEntry]) -> std::rc::Rc<[ChannelEntry]> {
+    let cached = FOLLOWED_SNAPSHOT.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, snapshot)) if followed_snapshot_matches(key, rows) => {
+                Some(snapshot.clone())
+            }
+            _ => None,
+        }
+    });
+    match cached {
+        Some(snapshot) => snapshot,
+        None => {
+            let snapshot: std::rc::Rc<[ChannelEntry]> =
+                rows.iter().map(|entry| (*entry).clone()).collect::<Vec<_>>().into();
+            FOLLOWED_SNAPSHOT.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((followed_snapshot_key(rows), snapshot.clone()));
+            });
+            snapshot
+        }
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -3706,8 +3820,10 @@ fn followed_body<T: 'static>(
         // them. Row paint, ids and a11y positions are the
         // standing row's.
         let total = rows.len();
-        let snapshot: Rc<[ChannelEntry]> =
-            rows.iter().map(|entry| (*entry).clone()).collect::<Vec<_>>().into();
+        // The snapshot cache reuses the standing rows
+        // while every paint leg stands, so a repaint
+        // clones no entry.
+        let snapshot: Rc<[ChannelEntry]> = followed_snapshot(&rows);
         let open_id = state.open_id.clone();
         let focused_stop = collecting_focused_stop();
         body = div()
@@ -7408,6 +7524,30 @@ mod tests {
         assert_eq!(deduped[0].label, "Chrome first");
         let _ = harvest(Locale::Id, &rows);
         assert_eq!(builds.get(), 3);
+    }
+
+    #[test]
+    fn followed_snapshot_cache_reuses_until_a_paint_leg_moves() {
+        // The standing list reuses its owned snapshot
+        // frame after frame; a paint-only leg moving
+        // (the preview line here, which no stop reads)
+        // rebuilds once, and one entry bounds the cache,
+        // so another list evicts and coming back
+        // rebuilds again.
+        let mut alpha = entry("snapshot-alpha@newsletter", "Snapshot Alpha", Role::Follower);
+        alpha.last_post = "First update".to_owned();
+        let beta = entry("snapshot-beta@newsletter", "Snapshot Beta", Role::Follower);
+        let rows = vec![&alpha, &beta];
+        let first = followed_snapshot(&rows);
+        assert!(std::rc::Rc::ptr_eq(&first, &followed_snapshot(&rows)));
+        alpha.last_post = "Second update".to_owned();
+        let rows = vec![&alpha, &beta];
+        let moved = followed_snapshot(&rows);
+        assert!(!std::rc::Rc::ptr_eq(&first, &moved));
+        assert_eq!(moved[0].last_post, "Second update");
+        let other = vec![&beta];
+        let _ = followed_snapshot(&other);
+        assert!(!std::rc::Rc::ptr_eq(&moved, &followed_snapshot(&rows)));
     }
 }
 
