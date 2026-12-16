@@ -2891,11 +2891,13 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
 /// photos, prices, subtitles, status words) never
 /// invalidate. The key stands whole and compares whole,
 /// never hashed, so a hit replays exactly the stops the
-/// standing items would register. Each body builds its
-/// key lazily, only past the virtualization line inside
-/// a collection, so a short list or an overlay paint
-/// clones nothing.
-#[derive(Debug, PartialEq)]
+/// standing items would register. Each body answers the
+/// standing key through a borrowed match, cheap legs
+/// first, and builds its owned key only on a miss, only
+/// past the virtualization line inside a collection, so
+/// a repaint clones no string and a short list or an
+/// overlay paint clones nothing.
+#[derive(Debug, Clone, PartialEq)]
 enum BusinessHarvestKey {
     Catalog {
         locale: Locale,
@@ -2966,17 +2968,25 @@ thread_local! {
 
 /// Harvest one list page's stops into the standing
 /// collection, building every item through `build` only
-/// when the cache key moved. A miss harvests inside a
-/// nested collection and replays, so the standing
-/// collection sees the same sequence either way: the
-/// replay registers through the one registry rule, and
-/// a stop the chrome already registered keeps its first
-/// place exactly as a direct harvest would leave it.
-fn harvest_business_stops(key: BusinessHarvestKey, build: impl FnOnce()) {
+/// when the cache key moved. `matches` answers the
+/// standing key against the borrowed page legs, cheap
+/// legs first, so a repaint builds no owned key and
+/// clones no string; `key` builds the owned key only
+/// on a miss. A miss harvests inside a nested
+/// collection and replays, so the standing collection
+/// sees the same sequence either way: the replay
+/// registers through the one registry rule, and a stop
+/// the chrome already registered keeps its first place
+/// exactly as a direct harvest would leave it.
+fn harvest_business_stops(
+    matches: impl Fn(&BusinessHarvestKey) -> bool,
+    key: impl FnOnce() -> BusinessHarvestKey,
+    build: impl FnOnce(),
+) {
     let cached = BUSINESS_HARVEST.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
-            Some((standing, stops)) if *standing == key => Some(stops.clone()),
+            Some((standing, stops)) if matches(standing) => Some(stops.clone()),
             _ => None,
         }
     });
@@ -2986,7 +2996,7 @@ fn harvest_business_stops(key: BusinessHarvestKey, build: impl FnOnce()) {
             let (_, harvested) = collect_focus_stops(None, build);
             let stops: std::rc::Rc<[FocusStop]> = harvested.into();
             BUSINESS_HARVEST.with(|slot| {
-                *slot.borrow_mut() = Some((key, stops.clone()));
+                *slot.borrow_mut() = Some((key(), stops.clone()));
             });
             stops
         }
@@ -4213,11 +4223,13 @@ fn item<T: 'static>(
 /// scroll (the browsed business and search query where
 /// they can change under the state, the page alone where
 /// reopening keeps its scroll) and `revision` the
-/// same-length content changes. `harvest_key` names every
-/// input the items' focus stops read and stands lazy, so
-/// only a virtualized paint inside a collection builds
-/// it. The bool tells the shell whether the list owns
-/// the scroll.
+/// same-length content changes. `harvest_matches`
+/// answers the standing harvest key against the
+/// borrowed page legs and `harvest_key` names every
+/// input the items' focus stops read, built only on a
+/// harvest miss; both stand lazy, so only a virtualized
+/// paint inside a collection runs them. The bool tells
+/// the shell whether the list owns the scroll.
 fn finish<T: 'static>(
     scroll: &crate::r#virtual::VariableScroll,
     items: Items<T>,
@@ -4225,6 +4237,7 @@ fn finish<T: 'static>(
     rows: usize,
     identity: impl std::hash::Hash,
     revision: impl std::hash::Hash,
+    harvest_matches: impl Fn(&BusinessHarvestKey) -> bool,
     harvest_key: impl FnOnce() -> BusinessHarvestKey,
 ) -> (AnyElement, bool) {
     let virtualized = crate::r#virtual::virtualizes(rows);
@@ -4235,9 +4248,11 @@ fn finish<T: 'static>(
         // items included, and the window paint then only
         // answers the captured ring. The harvest cache
         // builds each item once per standing key; a
-        // repaint of the same page replays the stops.
+        // repaint of the same page replays the stops,
+        // the borrowed match answering before any owned
+        // key builds.
         if focus_collection_active() {
-            harvest_business_stops(harvest_key(), || {
+            harvest_business_stops(harvest_matches, harvest_key, || {
                 for build in &items {
                     let _ = build(weak);
                 }
@@ -4611,6 +4626,101 @@ fn catalog_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
     }
 }
 
+/// Whether the standing catalog key still names the
+/// borrowed catalog legs, the owned key's equality
+/// answered without cloning: cheap legs first (locale,
+/// flags, lengths, hidden and purchasable), string
+/// content and the answers-the-search leg whole after,
+/// the query fold standing only past the cheap pass.
+fn catalog_harvest_matches(key: &BusinessHarvestKey, props: &BusinessProps<'_>) -> bool {
+    let BusinessHarvestKey::Catalog {
+        locale,
+        own,
+        query,
+        loading,
+        collections_loading,
+        landed,
+        failed,
+        collections_failed,
+        has_next_page,
+        products,
+        collections,
+    } = key
+    else {
+        return false;
+    };
+    let catalog = props.catalog;
+    if *locale != props.locale
+        || *own != props.own
+        || *loading != catalog.loading
+        || *collections_loading != catalog.collections_loading
+        || *landed != catalog.landed
+        || *failed != catalog.failed.is_some()
+        || *collections_failed != catalog.collections_failed.is_some()
+        || *has_next_page != catalog.has_next_page
+        || query.len() != props.state.catalog_query.len()
+        || products.len() != catalog.products.len()
+    {
+        return false;
+    }
+    match (collections, &catalog.collections) {
+        (None, None) => {}
+        (Some(cached), Some(standing))
+            if cached.len() == standing.len()
+                && cached
+                    .iter()
+                    .zip(standing.iter())
+                    .all(|(cached, collection)| cached.len() == collection.products.len()) => {}
+        _ => return false,
+    }
+    type ProductLegs = (String, Option<String>, bool, bool, bool);
+    let cheap = |cached: &ProductLegs, product: &Product| {
+        cached.2 == product.hidden
+            && cached.3 == product.purchasable()
+            && cached.0.len() == product.id.len()
+            && cached.1.as_ref().map(String::len) == product.name.as_ref().map(String::len)
+    };
+    if !products
+        .iter()
+        .zip(catalog.products.iter())
+        .all(|(cached, product)| cheap(cached, product))
+    {
+        return false;
+    }
+    if let (Some(cached), Some(standing)) = (collections, &catalog.collections) {
+        if !cached.iter().zip(standing.iter()).all(|(cached, collection)| {
+            cached
+                .iter()
+                .zip(collection.products.iter())
+                .all(|(cached, product)| cheap(cached, product))
+        }) {
+            return false;
+        }
+    }
+    if *query != props.state.catalog_query {
+        return false;
+    }
+    let query = props.state.catalog_query.trim().to_lowercase();
+    let whole = |cached: &ProductLegs, product: &Product| {
+        cached.0 == product.id
+            && cached.1 == product.name
+            && cached.4 == matches_catalog_query(product, &query)
+    };
+    products.iter().zip(catalog.products.iter()).all(|(cached, product)| whole(cached, product))
+        && match (collections, &catalog.collections) {
+            (None, None) => true,
+            (Some(cached), Some(standing)) => cached.iter().zip(standing.iter()).all(
+                |(cached, collection)| {
+                    cached
+                        .iter()
+                        .zip(collection.products.iter())
+                        .all(|(cached, product)| whole(cached, product))
+                },
+            ),
+            _ => false,
+        }
+}
+
 /// The cart list identity, the catalog's without the
 /// query: one cart per browsed business chat.
 fn cart_identity(own: bool, business_chat: Option<ChatId>) -> (bool, Option<ChatId>) {
@@ -4719,6 +4829,7 @@ fn catalog_body<T: 'static>(
                 0,
                 identity,
                 revision,
+                |standing| catalog_harvest_matches(standing, props),
                 || catalog_harvest_key(props),
             );
         }
@@ -4742,6 +4853,7 @@ fn catalog_body<T: 'static>(
                 0,
                 identity,
                 revision,
+                |standing| catalog_harvest_matches(standing, props),
                 || catalog_harvest_key(props),
             );
         }
@@ -4775,6 +4887,7 @@ fn catalog_body<T: 'static>(
                     0,
                     identity,
                     revision,
+                    |standing| catalog_harvest_matches(standing, props),
                     || catalog_harvest_key(props),
                 );
             }
@@ -4953,6 +5066,7 @@ fn catalog_body<T: 'static>(
         index,
         identity,
         revision,
+        |standing| catalog_harvest_matches(standing, props),
         || catalog_harvest_key(props),
     )
 }
@@ -5410,6 +5524,27 @@ fn cart_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
     }
 }
 
+/// Whether the standing cart key still names the
+/// borrowed cart legs, cheap legs first, the owned
+/// key's equality without cloning a line id.
+fn cart_harvest_matches(key: &BusinessHarvestKey, props: &BusinessProps<'_>) -> bool {
+    let BusinessHarvestKey::Cart { locale, lines, placement_available, saving } = key else {
+        return false;
+    };
+    let items = &props.state.cart.items;
+    *locale == props.locale
+        && *placement_available == props.order_placement.is_available()
+        && *saving == props.state.saving
+        && lines.len() == items.len()
+        && lines
+            .iter()
+            .zip(items.iter())
+            .all(|(cached, line)| {
+                cached.1 == line.quantity && cached.0.len() == line.product.id.len()
+            })
+        && lines.iter().zip(items.iter()).all(|(cached, line)| cached.0 == line.product.id)
+}
+
 fn cart_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -5440,6 +5575,7 @@ fn cart_body<T: 'static>(
             0,
             cart_identity(props.own, props.business_chat),
             cart_revision(props),
+            |standing| cart_harvest_matches(standing, props),
             || cart_harvest_key(props),
         );
     }
@@ -5524,6 +5660,7 @@ fn cart_body<T: 'static>(
         rows,
         cart_identity(props.own, props.business_chat),
         cart_revision(props),
+        |standing| cart_harvest_matches(standing, props),
         || cart_harvest_key(props),
     )
 }
@@ -5722,6 +5859,29 @@ fn orders_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
     }
 }
 
+/// Whether the standing orders key still names the
+/// borrowed order legs, cheap legs first, the owned
+/// key's equality without cloning a row.
+fn orders_harvest_matches(key: &BusinessHarvestKey, props: &BusinessProps<'_>) -> bool {
+    let BusinessHarvestKey::Orders { locale, query, orders } = key else {
+        return false;
+    };
+    *locale == props.locale
+        && query.len() == props.state.orders_query.len()
+        && orders.len() == props.orders.len()
+        && orders.iter().zip(props.orders.iter()).all(|(cached, order)| {
+            cached.2 == order.item_count
+                && cached.3 == order.total_amount_1000
+                && cached.0.len() == order.id.len()
+                && cached.1.len() == order.peer_name.len()
+                && cached.4.len() == order.currency.len()
+        })
+        && *query == props.state.orders_query
+        && orders.iter().zip(props.orders.iter()).all(|(cached, order)| {
+            cached.0 == order.id && cached.1 == order.peer_name && cached.4 == order.currency
+        })
+}
+
 fn orders_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -5770,6 +5930,7 @@ fn orders_body<T: 'static>(
             0,
             props.state.orders_query.as_str(),
             orders_revision(props),
+            |standing| orders_harvest_matches(standing, props),
             || orders_harvest_key(props),
         );
     }
@@ -5802,6 +5963,7 @@ fn orders_body<T: 'static>(
         rows,
         props.state.orders_query.as_str(),
         orders_revision(props),
+        |standing| orders_harvest_matches(standing, props),
         || orders_harvest_key(props),
     )
 }
@@ -7305,6 +7467,25 @@ fn quick_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
     }
 }
 
+/// Whether the standing quick replies key still names
+/// the borrowed reply legs, string lengths first and
+/// the message whole after, never its length alone.
+fn quick_harvest_matches(key: &BusinessHarvestKey, props: &BusinessProps<'_>) -> bool {
+    let BusinessHarvestKey::QuickReplies { locale, replies } = key else {
+        return false;
+    };
+    *locale == props.locale
+        && replies.len() == props.quick_replies.len()
+        && replies.iter().zip(props.quick_replies.iter()).all(|(cached, reply)| {
+            cached.0.len() == reply.id.len()
+                && cached.1.len() == reply.shortcut.len()
+                && cached.2.len() == reply.message.len()
+        })
+        && replies.iter().zip(props.quick_replies.iter()).all(|(cached, reply)| {
+            cached.0 == reply.id && cached.1 == reply.shortcut && cached.2 == reply.message
+        })
+}
+
 fn quick_replies_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -7348,6 +7529,7 @@ fn quick_replies_body<T: 'static>(
             0,
             "business-quick-replies",
             quick_revision(props),
+            |standing| quick_harvest_matches(standing, props),
             || quick_harvest_key(props),
         );
     }
@@ -7364,6 +7546,7 @@ fn quick_replies_body<T: 'static>(
         props.quick_replies.len(),
         "business-quick-replies",
         quick_revision(props),
+        |standing| quick_harvest_matches(standing, props),
         || quick_harvest_key(props),
     )
 }
@@ -7658,6 +7841,26 @@ fn labels_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
     }
 }
 
+/// Whether the standing labels key still names the
+/// borrowed label legs, cheap legs first, the owned
+/// key's equality without cloning a label.
+fn labels_harvest_matches(key: &BusinessHarvestKey, props: &BusinessProps<'_>) -> bool {
+    let BusinessHarvestKey::Labels { locale, labels } = key else {
+        return false;
+    };
+    *locale == props.locale
+        && labels.len() == props.labels.len()
+        && labels.iter().zip(props.labels.iter()).all(|(cached, label)| {
+            cached.2 == label.chat_count
+                && cached.0.len() == label.id.len()
+                && cached.1.len() == label.name.len()
+        })
+        && labels
+            .iter()
+            .zip(props.labels.iter())
+            .all(|(cached, label)| cached.0 == label.id && cached.1 == label.name)
+}
+
 fn labels_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -7701,6 +7904,7 @@ fn labels_body<T: 'static>(
             0,
             "business-labels",
             labels_revision(props),
+            |standing| labels_harvest_matches(standing, props),
             || labels_harvest_key(props),
         );
     }
@@ -7719,6 +7923,7 @@ fn labels_body<T: 'static>(
         rows,
         "business-labels",
         labels_revision(props),
+        |standing| labels_harvest_matches(standing, props),
         || labels_harvest_key(props),
     )
 }
@@ -8271,6 +8476,38 @@ fn payments_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
     }
 }
 
+/// Whether the standing payments key still names the
+/// borrowed method and history legs, cheap legs first,
+/// the owned key's equality without cloning a row.
+fn payments_harvest_matches(key: &BusinessHarvestKey, props: &BusinessProps<'_>) -> bool {
+    let BusinessHarvestKey::Payments { locale, available, methods, records } = key else {
+        return false;
+    };
+    *locale == props.locale
+        && *available == props.payments.shows_sections()
+        && methods.len() == props.payment_methods.len()
+        && records.len() == props.payment_history.len()
+        && methods.iter().zip(props.payment_methods.iter()).all(|(cached, method)| {
+            cached.0.len() == method.id.len()
+                && cached.1.len() == method.name.len()
+                && cached.2.as_ref().map(String::len)
+                    == method.detail.as_ref().map(String::len)
+        })
+        && records.iter().zip(props.payment_history.iter()).all(|(cached, record)| {
+            cached.0.len() == record.id.len()
+                && cached.1.len() == record.title.len()
+                && cached.2.len() == record.amount_label.len()
+        })
+        && methods.iter().zip(props.payment_methods.iter()).all(|(cached, method)| {
+            cached.0 == method.id && cached.1 == method.name && cached.2 == method.detail
+        })
+        && records.iter().zip(props.payment_history.iter()).all(|(cached, record)| {
+            cached.0 == record.id
+                && cached.1 == record.title
+                && cached.2 == record.amount_label
+        })
+}
+
 fn payments_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -8298,6 +8535,7 @@ fn payments_body<T: 'static>(
             0,
             "business-payments",
             payments_revision(props),
+            |standing| payments_harvest_matches(standing, props),
             || payments_harvest_key(props),
         );
     }
@@ -8376,6 +8614,7 @@ fn payments_body<T: 'static>(
             rows,
             "business-payments",
             payments_revision(props),
+            |standing| payments_harvest_matches(standing, props),
             || payments_harvest_key(props),
         );
     }
@@ -8392,6 +8631,7 @@ fn payments_body<T: 'static>(
         rows,
         "business-payments",
         payments_revision(props),
+        |standing| payments_harvest_matches(standing, props),
         || payments_harvest_key(props),
     )
 }
@@ -9597,13 +9837,15 @@ mod batch11_product_image_tests {
     #[test]
     fn business_harvest_cache_replays_until_the_key_moves() {
         // The standing page replays its harvested stops
-        // frame after frame; a moved label leg (the reply
-        // message here, whole, never its length) or
-        // another page rebuilds once, and a replay into a
-        // collection that already holds a row id keeps
-        // the first stop, the direct harvest's rule. One
-        // entry bounds the cache, so coming back to the
-        // first page after another page rebuilds again.
+        // frame after frame, the borrowed match answering
+        // before any owned key builds; a moved label leg
+        // (the reply message here, whole, never its
+        // length) or another page rebuilds once, and a
+        // replay into a collection that already holds a
+        // row id keeps the first stop, the direct
+        // harvest's rule. One entry bounds the cache, so
+        // coming back to the first page after another
+        // page rebuilds again.
         let builds = std::cell::Cell::new(0usize);
         let quick_key = |message: &str| BusinessHarvestKey::QuickReplies {
             locale: Locale::En,
@@ -9615,7 +9857,7 @@ mod batch11_product_image_tests {
         };
         let harvest = |key: BusinessHarvestKey, label: &str| {
             collect_focus_stops(None, || {
-                harvest_business_stops(key, || {
+                harvest_business_stops(|standing| standing == &key, || key.clone(), || {
                     builds.set(builds.get() + 1);
                     let _ = register_focus_stop(
                         "business-quick-reply-0",
@@ -9639,9 +9881,14 @@ mod batch11_product_image_tests {
                 "Chrome first",
                 BusinessAction::Back,
             );
-            harvest_business_stops(quick_key("Hello again"), || {
-                builds.set(builds.get() + 1);
-            });
+            let standing = quick_key("Hello again");
+            harvest_business_stops(
+                |cached| cached == &standing,
+                || standing.clone(),
+                || {
+                    builds.set(builds.get() + 1);
+                },
+            );
         });
         assert_eq!(builds.get(), 2);
         assert_eq!(deduped.len(), moved.len());
@@ -9654,5 +9901,124 @@ mod batch11_product_image_tests {
         assert_eq!(builds.get(), 3);
         let _ = harvest(quick_key("Hello again"), "/hello: Hello again");
         assert_eq!(builds.get(), 4);
+    }
+
+    #[test]
+    fn business_harvest_matches_answer_the_owned_key() {
+        // Each borrowed match answers exactly the owned
+        // key equality it replaces: the standing legs
+        // match, another page never does, a same-length
+        // message move misses whole, and a description
+        // move that flips the answers-the-search leg
+        // misses though name and query stand.
+        let product = |id: &str, name: &str| Product {
+            id: id.to_owned(),
+            name: Some(name.to_owned()),
+            description: None,
+            price_amount_1000: Some(1000),
+            sale_amount_1000: None,
+            price_currency: Some("IDR".to_owned()),
+            availability: None,
+            hidden: false,
+            image: None,
+        };
+        let profile = ProfileLoad::Loading;
+        let directory = CategoryDirectory::default();
+        let action = BusinessActionAvailability::Available;
+        let payments = PaymentsAvailability::Available;
+        let mut state = BusinessState::default();
+        state.catalog_query = "kopi".to_owned();
+        state.orders_query = "sari".to_owned();
+        state.cart.items.push(CartItem { product: product("cart-1", "Kopi"), quantity: 2 });
+        let catalog = CatalogData {
+            products: vec![product("flat-1", "Teh")],
+            collections: Some(vec![Collection {
+                id: None,
+                name: None,
+                products: vec![product("coll-1", "Kopi susu")],
+            }]),
+            landed: true,
+            ..CatalogData::default()
+        };
+        let orders = vec![OrderSummary {
+            id: "order-1".to_owned(),
+            peer_name: "Sari".to_owned(),
+            item_count: 2,
+            total_amount_1000: 5000,
+            currency: "IDR".to_owned(),
+            status: OrderStatus::Inquiry,
+            placed_label: "Today".to_owned(),
+        }];
+        let quick = vec![QuickReply {
+            id: "quick-1".to_owned(),
+            shortcut: "hello".to_owned(),
+            message: "Hello there".to_owned(),
+            keywords: Vec::new(),
+            count: 0,
+        }];
+        let labels = vec![Label {
+            id: "label-1".to_owned(),
+            name: "Cache".to_owned(),
+            color: 0,
+            chat_count: 2,
+        }];
+        let methods = vec![PaymentMethod {
+            id: "method-1".to_owned(),
+            name: "Bank account".to_owned(),
+            detail: Some("Masked".to_owned()),
+        }];
+        let records = vec![PaymentRecord {
+            id: "record-1".to_owned(),
+            title: "Sari".to_owned(),
+            subtitle: "Today".to_owned(),
+            amount_label: "IDR 5".to_owned(),
+            incoming: true,
+        }];
+        let props = BusinessProps {
+            theme: Theme::for_scheme(crate::theme::Scheme::Dark),
+            state: &state,
+            own: false,
+            business_name: "Toko",
+            business_chat: None,
+            profile: &profile,
+            catalog: &catalog,
+            orders: &orders,
+            order_load: None,
+            quick_replies: &quick,
+            labels: &labels,
+            category_directory: &directory,
+            lists_roster: &[],
+            payments: &payments,
+            payment_methods: &methods,
+            payment_history: &records,
+            order_placement: &action,
+            order_update: &action,
+            catalog_edit: &action,
+            automatic_messages: &action,
+            now: None,
+            width: WIDTH,
+            locale: Locale::En,
+        };
+        assert!(catalog_harvest_matches(&catalog_harvest_key(&props), &props));
+        assert!(cart_harvest_matches(&cart_harvest_key(&props), &props));
+        assert!(orders_harvest_matches(&orders_harvest_key(&props), &props));
+        assert!(quick_harvest_matches(&quick_harvest_key(&props), &props));
+        assert!(labels_harvest_matches(&labels_harvest_key(&props), &props));
+        assert!(payments_harvest_matches(&payments_harvest_key(&props), &props));
+        assert!(!quick_harvest_matches(&labels_harvest_key(&props), &props));
+        assert!(!catalog_harvest_matches(&cart_harvest_key(&props), &props));
+        // A same-length message move misses whole.
+        let moved_quick = vec![QuickReply {
+            message: "Hello again".to_owned(),
+            ..quick[0].clone()
+        }];
+        let moved_props = BusinessProps { quick_replies: &moved_quick, ..props };
+        assert!(!quick_harvest_matches(&quick_harvest_key(&props), &moved_props));
+        // A description move flipping the search answer
+        // misses though the name and query stand.
+        let mut described = catalog.clone();
+        described.products[0].description = Some("Kopi tubruk".to_owned());
+        let described_props = BusinessProps { catalog: &described, ..props };
+        assert!(!catalog_harvest_matches(&catalog_harvest_key(&props), &described_props));
     }
 }

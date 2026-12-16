@@ -2415,18 +2415,30 @@ struct FollowedHarvestKey {
 }
 
 thread_local! {
-    /// The last followed harvest: one list's key and its
-    /// stops, so a frame that repaints the standing list
-    /// (scroll, hover, ring move) replays the stops
-    /// instead of building every row element again. One
-    /// entry bounds it; another list evicts and rebuilds
-    /// once.
+    /// The last followed harvest: one list's key, the
+    /// snapshot allocation the key was read from, and
+    /// its stops, so a frame that repaints the standing
+    /// list (scroll, hover, ring move) replays the
+    /// stops instead of building every row element
+    /// again. The snapshot identity is the cheap leg:
+    /// the snapshot cache already walked its superset
+    /// key against the standing rows this frame, so the
+    /// same allocation under the same locale proves
+    /// every harvest leg stands and the key walk below
+    /// never runs. Holding the allocation keeps its
+    /// address from standing for another list. One
+    /// entry bounds it; another list evicts and
+    /// rebuilds once.
     static FOLLOWED_HARVEST: std::cell::RefCell<
-        Option<(FollowedHarvestKey, std::rc::Rc<[FocusStop]>)>,
+        Option<(
+            FollowedHarvestKey,
+            std::rc::Rc<[ChannelEntry]>,
+            std::rc::Rc<[FocusStop]>,
+        )>,
     > = const { std::cell::RefCell::new(None) };
 }
 
-fn followed_harvest_key(locale: Locale, rows: &[&ChannelEntry]) -> FollowedHarvestKey {
+fn followed_harvest_key(locale: Locale, rows: &[ChannelEntry]) -> FollowedHarvestKey {
     FollowedHarvestKey {
         locale,
         rows: rows
@@ -2447,32 +2459,58 @@ fn followed_harvest_key(locale: Locale, rows: &[&ChannelEntry]) -> FollowedHarve
 fn followed_harvest_matches(
     key: &FollowedHarvestKey,
     locale: Locale,
-    rows: &[&ChannelEntry],
+    rows: &[ChannelEntry],
 ) -> bool {
+    // Cheap legs first, whole list: locale, length, the
+    // scalar legs and the string lengths answer before
+    // any string content compares, so a moved count
+    // misses without walking a name. The string pass
+    // then compares whole, never hashed.
     key.locale == locale
         && key.rows.len() == rows.len()
         && key.rows.iter().zip(rows.iter()).all(|(cached, entry)| {
-            cached.0 == entry.id
-                && cached.1 == entry.name
-                && cached.2 == entry.followers
+            cached.2 == entry.followers
                 && cached.3 == entry.unread
                 && cached.4 == entry.muted
+                && cached.0.len() == entry.id.len()
+                && cached.1.len() == entry.name.len()
         })
+        && key
+            .rows
+            .iter()
+            .zip(rows.iter())
+            .all(|(cached, entry)| cached.0 == entry.id && cached.1 == entry.name)
 }
 
-/// Harvest the followed rows' stops into the standing
-/// collection, building every row through `build` only
-/// when the cache key moved. A miss harvests inside a
+/// Harvest the followed snapshot's stops into the
+/// standing collection, building every row through
+/// `build` only when the cache key moved. The snapshot
+/// identity and locale answer first; a fresh snapshot
+/// allocation (a paint-only leg moved) still replays
+/// when the whole key stands, and its identity then
+/// stands for the next frame. A miss harvests inside a
 /// nested collection and replays, so the standing
 /// collection sees the same sequence either way: the
 /// replay registers through the one registry rule, and
 /// a stop the chrome already registered keeps its first
 /// place exactly as a direct harvest would leave it.
-fn harvest_followed_stops(locale: Locale, rows: &[&ChannelEntry], build: impl FnOnce()) {
+fn harvest_followed_stops(
+    locale: Locale,
+    snapshot: &std::rc::Rc<[ChannelEntry]>,
+    build: impl FnOnce(),
+) {
     let cached = FOLLOWED_HARVEST.with(|slot| {
-        let slot = slot.borrow();
-        match &*slot {
-            Some((key, stops)) if followed_harvest_matches(key, locale, rows) => {
+        let mut slot = slot.borrow_mut();
+        match &mut *slot {
+            Some((key, standing, stops))
+                if key.locale == locale && std::rc::Rc::ptr_eq(standing, snapshot) =>
+            {
+                Some(stops.clone())
+            }
+            Some((key, standing, stops))
+                if followed_harvest_matches(key, locale, snapshot) =>
+            {
+                *standing = snapshot.clone();
                 Some(stops.clone())
             }
             _ => None,
@@ -2484,7 +2522,11 @@ fn harvest_followed_stops(locale: Locale, rows: &[&ChannelEntry], build: impl Fn
             let (_, harvested) = collect_focus_stops(None, build);
             let stops: std::rc::Rc<[FocusStop]> = harvested.into();
             FOLLOWED_HARVEST.with(|slot| {
-                *slot.borrow_mut() = Some((followed_harvest_key(locale, rows), stops.clone()));
+                *slot.borrow_mut() = Some((
+                    followed_harvest_key(locale, snapshot),
+                    snapshot.clone(),
+                    stops.clone(),
+                ));
             });
             stops
         }
@@ -3824,6 +3866,7 @@ fn followed_body<T: 'static>(
         // while every paint leg stands, so a repaint
         // clones no entry.
         let snapshot: Rc<[ChannelEntry]> = followed_snapshot(&rows);
+        let harvest_snapshot = snapshot.clone();
         let open_id = state.open_id.clone();
         let focused_stop = collecting_focused_stop();
         body = div()
@@ -3877,14 +3920,15 @@ fn followed_body<T: 'static>(
         // in painted order, off-screen rows included.
         // The harvest cache builds each row once per
         // standing list and replays its stops on later
-        // frames; the window paint then only answers the
-        // captured ring. The doors below register after,
-        // as they paint.
+        // frames, the snapshot identity answering before
+        // any key walk; the window paint then only
+        // answers the captured ring. The doors below
+        // register after, as they paint.
         if focus_collection_active() {
             let harvest_cx = &mut *cx;
-            let build_rows = rows.clone();
-            harvest_followed_stops(locale, &rows, move || {
-                for (index, entry) in build_rows.iter().enumerate() {
+            let build_snapshot = harvest_snapshot.clone();
+            harvest_followed_stops(locale, &harvest_snapshot, move || {
+                for (index, entry) in build_snapshot.iter().enumerate() {
                     let _ = followed_row(
                         theme,
                         locale,
@@ -7475,20 +7519,23 @@ mod tests {
     #[test]
     fn followed_harvest_cache_replays_until_the_key_moves() {
         // The standing list replays its harvested stops
-        // frame after frame; any stop input moving (the
-        // unread count inside the row label here, the
-        // locale after) rebuilds once, and a replay into
-        // a collection that already holds a row id keeps
-        // the first stop, the direct harvest's rule.
+        // frame after frame, the snapshot identity
+        // answering first and a fresh allocation over
+        // the same legs replaying through the whole key;
+        // any stop input moving (the unread count inside
+        // the row label here, the locale after) rebuilds
+        // once, and a replay into a collection that
+        // already holds a row id keeps the first stop,
+        // the direct harvest's rule.
         let builds = std::cell::Cell::new(0usize);
         let mut alpha = entry("cache-alpha@newsletter", "Cache Alpha", Role::Follower);
         alpha.followers = 12;
         let beta = entry("cache-beta@newsletter", "Cache Beta", Role::Follower);
-        let harvest = |locale: Locale, rows: &[&ChannelEntry]| {
+        let harvest = |locale: Locale, snapshot: &std::rc::Rc<[ChannelEntry]>| {
             collect_focus_stops(None, || {
-                harvest_followed_stops(locale, rows, || {
+                harvest_followed_stops(locale, snapshot, || {
                     builds.set(builds.get() + 1);
-                    for (index, entry) in rows.iter().enumerate() {
+                    for (index, entry) in snapshot.iter().enumerate() {
                         let _ = register_focus_stop(
                             &format!("channels-followed-row-{}", index + 1),
                             &channel_row_label(entry, locale),
@@ -7499,14 +7546,17 @@ mod tests {
             })
             .1
         };
-        let rows = vec![&alpha, &beta];
-        let first = harvest(Locale::En, &rows);
+        let snapshot: std::rc::Rc<[ChannelEntry]> = vec![alpha.clone(), beta.clone()].into();
+        let first = harvest(Locale::En, &snapshot);
         assert_eq!(builds.get(), 1);
-        assert_eq!(harvest(Locale::En, &rows), first);
+        assert_eq!(harvest(Locale::En, &snapshot), first);
+        assert_eq!(builds.get(), 1);
+        let fresh: std::rc::Rc<[ChannelEntry]> = vec![alpha.clone(), beta.clone()].into();
+        assert_eq!(harvest(Locale::En, &fresh), first);
         assert_eq!(builds.get(), 1);
         alpha.unread = 3;
-        let rows = vec![&alpha, &beta];
-        let moved = harvest(Locale::En, &rows);
+        let snapshot: std::rc::Rc<[ChannelEntry]> = vec![alpha, beta].into();
+        let moved = harvest(Locale::En, &snapshot);
         assert_eq!(builds.get(), 2);
         assert_ne!(moved[0].label, first[0].label);
         let (_, deduped) = collect_focus_stops(None, || {
@@ -7515,14 +7565,14 @@ mod tests {
                 "Chrome first",
                 ChannelsAction::Back,
             );
-            harvest_followed_stops(Locale::En, &rows, || {
+            harvest_followed_stops(Locale::En, &snapshot, || {
                 builds.set(builds.get() + 1);
             });
         });
         assert_eq!(builds.get(), 2);
         assert_eq!(deduped.len(), moved.len());
         assert_eq!(deduped[0].label, "Chrome first");
-        let _ = harvest(Locale::Id, &rows);
+        let _ = harvest(Locale::Id, &snapshot);
         assert_eq!(builds.get(), 3);
     }
 
