@@ -31421,3 +31421,81 @@ before the resolve walk; and the locale words
 still build once where a locale first stands.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 65 selection count cache lane
+
+The chip counts and labels no longer read and
+build apart in the paint and registry phases, the
+selection resolve, the dead ring and a pick click
+no longer read every reachable entry to the
+standing end behind a settled answer, and the Tab
+step no longer pays a second borrowed pass for
+pre-seat stops straddling its seat, closing the
+bounds the batch 64 selection chip pass lane
+left. The paint reads the four chip counts and
+the Archived count in the one pass over the
+chats, stamps them with its paint generation and
+the legs they were read under, and the registry
+behind that paint takes them whole while those
+legs stand, the take spending the stamp so no
+later frame reuses counts a roster move left
+behind; the counted chip labels, the label chip
+name, the archived accessible label and its
+count word stand shared in the list state under
+the counts, locale and label name they were
+built from, cloned by refcount in both phases
+and built once where any of them moves, and the
+archived gate answers off the standing count
+instead of scanning for it. The chat-list
+controls build only where the Chats panel
+paints, so another surface pays no counts, label
+or empty-link read for stops it never registers.
+The registry carries a settlement index over its
+standing entries, the trap, the Tab walk scoped
+to it, each reachable stop by id and the first
+settings stop, built in one pass on the first
+settle that asks and dropped whole by every
+mutation, so the resolve, both dead-ring homes
+and a pick click answer by lookup, absence
+settling from the index whole, and the Tab step
+binary-searches the walk, pre-seat stops
+straddling the seat answering in the one
+settlement. Tests lock the standing words
+sharing across the paint and registry with the
+handoff spent behind a roster move, and the
+settlement answering the standing registry
+behind a dropped trap, a disabled successor, a
+hidden predecessor and a retained seat. No copy,
+layout or stop changes, and the i18n pins stand
+at 3214 and 8173 with no i18n file touched and
+the dotted key literals in the diff standing at
+net zero. Bounds: the paint still pays the one
+counts pass per paint over the standing roster,
+and a registry behind no such paint, a direct
+rebuild or the Archived destination whose chips
+never paint among them, pays that pass in the
+registry instead, the standing labels still
+cloning whole while they stand; the labels
+rebuild once where the counts, locale or label
+chip name move, the one standing entry evicting
+the last, and the label roster still scans to
+resolve the standing label name in each phase;
+the empty link still reads the visible run in
+the paint and the registry, a label wider than
+192 bytes still joins through a string in the
+registry on the frame it first stands or its
+words move, and the selection bar's all-archived
+read still scans the chats while a selection
+stands; the first settle over a registry still
+builds the settlement index in one pass with the
+walk sorted once and a map seat per reachable
+stop, a mutation between settles, the toast and
+debug stops registering behind the resolve among
+them, drops it for the next settle to build
+again, and the trap read, ordered find, first,
+last, liveness and standing-id reads still scan
+the borrowed entries where they stand; and the
+ordered buffer and sort still build for the
+ordered ids the tests and debug dumps read.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.

@@ -33720,6 +33720,28 @@ impl Shell {
         let caption_paint_cleared =
             self.gate.is_none() && !setup_standing && self.release_unpainted_standing_state();
         let mut registry = FocusRegistry::new();
+        // The chat-list controls register only where
+        // the Chats panel paints, so their counts,
+        // labels and empty link build only there: the
+        // chip words take the counts the paint in
+        // this generation read whole, with the labels
+        // standing shared behind them, instead of the
+        // registry paying the counts pass and the
+        // archived scans behind the paint.
+        let chip_words = (self.destination == Destination::Chats
+            && chat_list_panel_painted(
+                self.platform.mode,
+                self.mobile_page,
+                self.platform.drawer_open,
+                self.open_chat.is_some(),
+            ))
+        .then(|| {
+            self.chat_list_state.registry_chip_words(
+                self.model(),
+                self.locale,
+                self.chat_selection.is_some(),
+            )
+        });
         let base = focus_entries(
             self.destination,
             self.platform.mode,
@@ -33737,31 +33759,19 @@ impl Shell {
             self.attach_state.open,
             self.account_open,
             self.platform.drawer_open,
-            Some(ChatListControls {
+            chip_words.as_ref().map(|words| ChatListControls {
                 archived: self.model().filter() == ChatFilter::Archived,
                 selection_count: self.chat_selection.as_ref().map(ChatSelection::count),
                 all_archived: self.chat_selection.as_ref().is_some_and(|selection| {
                     rowmenu::selection_all_archived(selection, self.model().chats())
                 }),
                 delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
-                chip_labels: chat_list::chip_word_list(self.model(), self.locale).map(
-                    |(name, count)| match count {
-                        Some(count) => {
-                            ControlWords::Counted { name, separator: " ", count }
-                        }
-                        None => ControlWords::Text(name),
-                    },
-                ),
-                label_chip: self
-                    .model()
-                    .label_filter_label()
-                    .map(|label| label.name.as_str()),
-                archived_entry: chat_list::archived_entry_words(
-                    self.model(),
-                    self.chat_selection.is_some(),
-                    self.locale,
-                )
-                .map(|(name, count)| ControlWords::Counted {
+                chip_labels: words.chip_words.map(|(name, count)| match count {
+                    Some(count) => ControlWords::Counted { name, separator: " ", count },
+                    None => ControlWords::Text(name),
+                }),
+                label_chip: words.label_chip.as_ref().map(|name| &**name),
+                archived_entry: words.archived_words.map(|(name, count)| ControlWords::Counted {
                     name,
                     separator: ", ",
                     count,
@@ -37889,137 +37899,37 @@ fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -
     if !is_selection_stop(id) {
         return SelectionFocus::Keep;
     }
-    // One pass over the borrowed entries settles the
-    // trap, the ring's liveness and every landing
-    // candidate together, the selection pick ring
-    // rule: the dialog wins over the switcher and the
-    // menu as the trap read settled, each named stop
-    // keeps the first entry the ordered walk would
-    // name under its id, and the first stop stands
-    // ready for the trap that settles and for no trap
-    // alike, so a stranded ring pays no trap scan, no
-    // liveness find and no find per landing ahead of
-    // the answer, builds no ordered buffer and sorts
-    // nothing. Every landing stands in the registry
-    // by construction, so the ring shares that entry
-    // allocation whole instead of copying its id, and
-    // it is the one refcount the resolve clones. A
-    // dialog settling the trap whole answers as soon
-    // as its landing stands: a ring inside the
-    // dialog keeps, and a ring found outside it
-    // lands on the close, or behind a close outside
-    // the dialog on the conversation, standing in
-    // the dialog, without reading the reachable
-    // entries behind that answer; behind a settled
-    // dialog only its first stop still tracks.
-    let mut dialog = false;
-    let mut account = false;
-    let mut menu = false;
-    let mut ring: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-    let mut close: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-    let mut conversation_stop: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-    let mut first: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-    let mut first_dialog: Option<((i32, usize), &FocusEntry)> = None;
-    let mut first_account: Option<((i32, usize), &FocusEntry)> = None;
-    let mut first_menu: Option<((i32, usize), &FocusEntry)> = None;
-    for (index, entry) in registry.entries().iter().enumerate() {
-        if !entry.is_reachable() {
-            continue;
-        }
-        match entry.group {
-            FocusGroup::Dialog => dialog = true,
-            FocusGroup::AccountSwitcher => account = true,
-            FocusGroup::Menu => menu = true,
-            _ => {}
-        }
-        let key = (entry.group, entry.order, index);
-        let mut keep = |slot: &mut Option<((FocusGroup, i32, usize), &FocusEntry)>| {
-            if slot.is_none_or(|(standing, _)| key < standing) {
-                *slot = Some((key, entry));
-            }
-        };
-        // Registration replaces by id, so each named
-        // stop stands at most once: the comparisons
-        // dispatch in one chain and a settled slot
-        // compares no further entry, an entry behind
-        // the ring, the close and the conversation
-        // alike paying no id comparison at all where
-        // the three reads in turn stood. The ring
-        // naming the close itself settles both slots
-        // on the one entry.
-        if ring.is_none() && entry.id == id {
-            keep(&mut ring);
-            if id == conversation::FOCUS_SELECTION_CLOSE {
-                close = ring;
-            }
-        } else if close.is_none() && entry.id == conversation::FOCUS_SELECTION_CLOSE {
-            keep(&mut close);
-        } else if conversation_stop.is_none() && entry.id == "conversation" {
-            keep(&mut conversation_stop);
-        }
-        if dialog {
-            let in_dialog = |slot: Option<((FocusGroup, i32, usize), &FocusEntry)>| {
-                slot.filter(|(_, standing)| standing.group == FocusGroup::Dialog)
-            };
-            if in_dialog(ring).is_some() {
-                return SelectionFocus::Keep;
-            }
-            if ring.is_some() {
-                if let Some((_, landing)) = in_dialog(close) {
-                    return SelectionFocus::Move(landing.id.clone());
-                }
-                if close.is_some() {
-                    if let Some((_, landing)) = in_dialog(conversation_stop) {
-                        return SelectionFocus::Move(landing.id.clone());
-                    }
-                }
-            }
-        } else {
-            keep(&mut first);
-        }
-        let seat = (entry.order, index);
-        let trapped = match entry.group {
-            FocusGroup::Dialog => Some(&mut first_dialog),
-            FocusGroup::AccountSwitcher if !dialog => Some(&mut first_account),
-            FocusGroup::Menu if !dialog => Some(&mut first_menu),
-            _ => None,
-        };
-        if let Some(slot) = trapped {
-            if slot.is_none_or(|(standing, _)| seat < standing) {
-                *slot = Some((seat, entry));
-            }
-        }
-    }
-    let trap = if dialog {
-        Some(FocusGroup::Dialog)
-    } else if account {
-        Some(FocusGroup::AccountSwitcher)
-    } else if menu {
-        Some(FocusGroup::Menu)
-    } else {
-        None
+    // The settlement index answers the trap, the
+    // ring's liveness and every landing by lookup:
+    // the first settle over the registry builds it
+    // in one pass, and the resolve behind it reads
+    // no reachable entry to the standing end, a
+    // named stop standing unreachable settling from
+    // its absence in the index whole. Every landing
+    // stands in the registry by construction, so
+    // the ring shares that entry allocation whole
+    // instead of copying its id, and it is the one
+    // refcount the resolve clones.
+    let settlement = registry.settlement();
+    let entries = registry.entries();
+    let in_walk = |name: &str| {
+        settlement
+            .by_id
+            .get(name)
+            .copied()
+            .filter(|&seat| settlement.in_walk(registry, seat))
+            .map(|seat| entries[seat].id.clone())
     };
-    let in_walk = |candidate: Option<((FocusGroup, i32, usize), &FocusEntry)>| {
-        candidate
-            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
-            .map(|(_, entry)| entry.id.clone())
-    };
-    if in_walk(ring).is_some() {
+    if in_walk(id).is_some() {
         return SelectionFocus::Keep;
     }
-    for landing in [close, conversation_stop] {
+    for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
         if let Some(standing) = in_walk(landing) {
             return SelectionFocus::Move(standing);
         }
     }
-    let first = match trap {
-        Some(FocusGroup::Dialog) => first_dialog.map(|(_, entry)| entry),
-        Some(FocusGroup::AccountSwitcher) => first_account.map(|(_, entry)| entry),
-        Some(FocusGroup::Menu) => first_menu.map(|(_, entry)| entry),
-        _ => first.map(|(_, entry)| entry),
-    };
-    match first {
-        Some(first) => SelectionFocus::Move(first.id.clone()),
+    match settlement.walk.first() {
+        Some(&first) => SelectionFocus::Move(entries[first].id.clone()),
         None => SelectionFocus::Clear,
     }
 }
@@ -38028,60 +37938,27 @@ fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -
 /// standing registry allocation for that bubble pick
 /// while the pick stands in the ordered walk, so the
 /// click shares the stop it names instead of
-/// formatting a fresh copy of its id. One pass over
-/// the borrowed registry entries settles the trap
-/// and the pick candidate together, the registry
-/// holding one stop under the pick id at most, so a
-/// pick click pays no separate trap read ahead of
-/// its find scan, builds no ordered buffer and sorts
-/// nothing. The pick id spells on the stack once
-/// and each reachable stop answers it whole until
-/// the candidate stands, no prefix read or digit
-/// parse per stop, and a dialog standing with the
-/// candidate settles the trap whole, the dialog
-/// winning over every group behind it, so the pass
-/// stops there instead of scanning to the standing
-/// end. A pick standing in no ordered walk yet
-/// (the registry has not rebuilt, the pick stands
-/// unreachable, or a trap scopes the walk past it)
-/// falls back to the spelled id interned whole,
-/// the one allocation its owned clone paid before,
-/// with no formatted string ahead of it.
+/// formatting a fresh copy of its id. The settlement
+/// index answers the trap and the pick candidate by
+/// lookup, so a pick click with no dialog standing,
+/// or with the candidate standing nowhere reachable,
+/// settles from the index instead of scanning the
+/// borrowed entries to the standing end. The pick id
+/// spells on the stack once. A pick standing in no
+/// ordered walk yet (the registry has not rebuilt,
+/// the pick stands unreachable, or a trap scopes the
+/// walk past it) falls back to the spelled id
+/// interned whole, the one allocation its owned
+/// clone paid before, with no formatted string ahead
+/// of it.
 fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
     let mut spelling = [0u8; 48];
     let pick = conversation::selection_pick_spelling(id, &mut spelling);
-    let mut candidate = None;
-    let mut account = false;
-    let mut menu = false;
-    let mut dialog = false;
-    for entry in registry.entries() {
-        if !entry.is_reachable() {
-            continue;
+    let settlement = registry.settlement();
+    match settlement.by_id.get(pick).copied() {
+        Some(seat) if settlement.in_walk(registry, seat) => {
+            registry.entries()[seat].id.clone()
         }
-        match entry.group {
-            FocusGroup::Dialog => dialog = true,
-            FocusGroup::AccountSwitcher => account = true,
-            FocusGroup::Menu => menu = true,
-            _ => {}
-        }
-        if candidate.is_none() && &*entry.id == pick {
-            candidate = Some(entry);
-        }
-        if dialog && candidate.is_some() {
-            break;
-        }
-    }
-    let trap = if dialog {
-        Some(FocusGroup::Dialog)
-    } else if account {
-        Some(FocusGroup::AccountSwitcher)
-    } else if menu {
-        Some(FocusGroup::Menu)
-    } else {
-        None
-    };
-    match candidate {
-        Some(entry) if trap.is_none_or(|group| entry.group == group) => entry.id.clone(),
         _ => pick.into(),
     }
 }
@@ -38415,33 +38292,31 @@ fn panel_focus_stop(destination: Destination) -> &'static str {
 /// stop leaves. A frame registering nothing clears
 /// that ring instead of naming a dead stop.
 ///
-/// One pass over the borrowed entries settles both
-/// liveness reads, the trap and every home candidate
-/// the two rings name, so a frame where both stand
-/// dead reads the trap once between them and pays
-/// no find scan per candidate, building no ordered
-/// buffer and sorting nothing. Liveness reads
-/// every registered stop, not the trap-filtered
+/// The settlement index settles both liveness
+/// reads, the trap and every home candidate the
+/// two rings name by lookup, so a frame where both
+/// stand dead pays no find scan per candidate
+/// behind the one index build. Liveness reads
+/// every reachable stop, not the trap-filtered
 /// walk: a return captured behind the gallery
 /// viewer's dialog trap stands live while the
 /// viewer does, even though Tab cannot walk to it
 /// until the viewer closes. A home names a stop
 /// the registry already holds, so the ring shares
 /// that entry's interned id instead of allocating
-/// a fresh copy of the literal on the landing, and
-/// registration replaces by id, so each named home
-/// stands at most once and a settled candidate
-/// compares no further entry. No ring standing
-/// reads no reachable entry at all, both rings
-/// live answer the moment the second stands, and
-/// behind a settled dialog only its own stops
-/// still track as homes.
+/// a fresh copy of the literal on the landing. No
+/// ring standing reads no reachable entry at all.
 fn dead_ring_homes(
     ring: Option<&str>,
     focus_return: Option<&str>,
     registry: &FocusRegistry,
     destination: Destination,
 ) -> (Option<Option<Rc<str>>>, Option<Option<Rc<str>>>) {
+    if ring.is_none() && focus_return.is_none() {
+        // No ring stands, so no home is owed and no
+        // reachable entry reads at all.
+        return (None, None);
+    }
     let beside = |dead: Option<&str>| match dead {
         Some("info-drawer") => Some("conversation"),
         Some("media-attach") => Some("composer"),
@@ -38450,128 +38325,50 @@ fn dead_ring_homes(
         }
         _ => None,
     };
-    // The named homes in candidate order behind the
-    // beside seats: the panel, the conversation, the
-    // composer and the destination's rail stop. The
-    // settings row and the first stop settle by Tab
-    // key beside them.
-    let names = [
-        beside(ring),
-        beside(focus_return),
-        Some(panel_focus_stop(destination)),
-        Some("conversation"),
-        Some("composer"),
-        nav_id(destination),
-    ];
-    let mut named: [Option<&FocusEntry>; 6] = [None; 6];
-    let mut settings: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-    let mut first: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-    let mut first_dialog: Option<((i32, usize), &FocusEntry)> = None;
-    let mut first_account: Option<((i32, usize), &FocusEntry)> = None;
-    let mut first_menu: Option<((i32, usize), &FocusEntry)> = None;
-    let mut dialog = false;
-    let mut account = false;
-    let mut menu = false;
-    let mut ring_live = ring.is_none();
-    let mut return_live = focus_return.is_none();
+    // The settlement index answers both liveness
+    // reads and every named home by lookup: the
+    // first settle over the registry builds it in
+    // one pass, and a frame with either ring dead
+    // behind it reads no reachable entry to the
+    // standing end, absence settling from the index
+    // whole. Liveness reads every reachable stop,
+    // not the trap-filtered walk: a return captured
+    // behind the gallery viewer's dialog trap stands
+    // live while the viewer does, even though Tab
+    // cannot walk to it until the viewer closes. A
+    // home names a stop the registry already holds,
+    // so the ring shares that entry's interned id
+    // instead of allocating a fresh copy of the
+    // literal on the landing.
+    let settlement = registry.settlement();
+    let entries = registry.entries();
+    let live = |name: Option<&str>| {
+        name.is_none_or(|name| settlement.by_id.contains_key(name))
+    };
+    let ring_live = live(ring);
+    let return_live = live(focus_return);
     if ring_live && return_live {
-        // No ring stands, so no home is owed and no
-        // reachable entry reads at all.
         return (None, None);
     }
-    for (index, entry) in registry.entries().iter().enumerate() {
-        if !entry.is_reachable() {
-            continue;
-        }
-        match entry.group {
-            FocusGroup::Dialog => dialog = true,
-            FocusGroup::AccountSwitcher => account = true,
-            FocusGroup::Menu => menu = true,
-            _ => {}
-        }
-        if !ring_live && ring.is_some_and(|dead| entry.id == dead) {
-            ring_live = true;
-            if ring == focus_return {
-                // Both rings name the one stop, so the
-                // one liveness read settles both.
-                return_live = true;
-            }
-        }
-        if !return_live && focus_return.is_some_and(|dead| entry.id == dead) {
-            return_live = true;
-        }
-        if ring_live && return_live {
-            // Both rings stand live, so no home is
-            // owed and the candidates behind them
-            // settle nothing.
-            return (None, None);
-        }
-        // Behind a settled dialog only a dialog stop
-        // can stand as a home, so the named, settings
-        // and first candidates outside it settle
-        // nothing and track no further entry.
-        if !dialog || entry.group == FocusGroup::Dialog {
-            for (slot, name) in named.iter_mut().zip(names) {
-                if slot.is_none() && name.is_some_and(|name| entry.id == name) {
-                    *slot = Some(entry);
-                }
-            }
-        }
-        let key = (entry.group, entry.order, index);
-        if !dialog
-            && entry.group == FocusGroup::Settings
-            && settings.is_none_or(|(standing, _)| key < standing)
-        {
-            settings = Some((key, entry));
-        }
-        if !dialog && first.is_none_or(|(standing, _)| key < standing) {
-            first = Some((key, entry));
-        }
-        let seat = (entry.order, index);
-        let trapped = match entry.group {
-            FocusGroup::Dialog => Some(&mut first_dialog),
-            FocusGroup::AccountSwitcher if !dialog => Some(&mut first_account),
-            FocusGroup::Menu if !dialog => Some(&mut first_menu),
-            _ => None,
-        };
-        if let Some(slot) = trapped {
-            if slot.is_none_or(|(standing, _)| seat < standing) {
-                *slot = Some((seat, entry));
-            }
-        }
-    }
-    let trap = if dialog {
-        Some(FocusGroup::Dialog)
-    } else if account {
-        Some(FocusGroup::AccountSwitcher)
-    } else if menu {
-        Some(FocusGroup::Menu)
-    } else {
-        None
+    let in_walk = |seat: Option<usize>| {
+        seat.filter(|&seat| settlement.in_walk(registry, seat))
+            .map(|seat| entries[seat].id.clone())
     };
-    let in_walk = |entry: Option<&FocusEntry>| {
-        entry
-            .filter(|entry| trap.is_none_or(|group| entry.group == group))
-            .map(|entry| entry.id.clone())
+    let named = |name: Option<&str>| {
+        in_walk(name.and_then(|name| settlement.by_id.get(name).copied()))
     };
-    let first = match trap {
-        Some(FocusGroup::Dialog) => first_dialog.map(|(_, entry)| entry),
-        Some(FocusGroup::AccountSwitcher) => first_account.map(|(_, entry)| entry),
-        Some(FocusGroup::Menu) => first_menu.map(|(_, entry)| entry),
-        _ => first.map(|(_, entry)| entry),
-    };
-    let home = |beside_slot: usize| {
-        in_walk(named[beside_slot])
-            .or_else(|| in_walk(named[2]))
-            .or_else(|| in_walk(settings.map(|(_, entry)| entry)))
-            .or_else(|| in_walk(named[3]))
-            .or_else(|| in_walk(named[4]))
-            .or_else(|| in_walk(named[5]))
-            .or_else(|| first.map(|entry| entry.id.clone()))
+    let home = |dead: Option<&str>| {
+        named(beside(dead))
+            .or_else(|| named(Some(panel_focus_stop(destination))))
+            .or_else(|| in_walk(settlement.settings_first))
+            .or_else(|| named(Some("conversation")))
+            .or_else(|| named(Some("composer")))
+            .or_else(|| named(nav_id(destination)))
+            .or_else(|| settlement.walk.first().map(|&first| entries[first].id.clone()))
     };
     (
-        (!ring_live).then(|| home(0)),
-        (!return_live).then(|| home(1)),
+        (!ring_live).then(|| home(ring)),
+        (!return_live).then(|| home(focus_return)),
     )
 }
 

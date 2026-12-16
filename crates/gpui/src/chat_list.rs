@@ -406,6 +406,24 @@ pub struct ChatListState {
     /// both stand unchanged, so a hand scroll of the
     /// list is not fought by the ring it already shows.
     row_revealed: RefCell<Option<(ChatId, usize)>>,
+    /// The standing chip and archived words: the
+    /// counts and locale they were built under and
+    /// the shared labels themselves, so the paint
+    /// and the focus registry clone one label form
+    /// instead of formatting a counted chip, copying
+    /// the label chip name and joining the archived
+    /// label in each phase, and a replay under the
+    /// same counts formats nothing at all.
+    chip_words: RefCell<Option<StandingChipWords>>,
+    /// The counts the paint just read, stamped with
+    /// its paint generation and the legs they were
+    /// read under: the registry phase behind that
+    /// paint takes them whole instead of paying the
+    /// counts pass and the archived scans again, and
+    /// the take spends the stamp, so no later frame
+    /// or direct rebuild reuses counts a roster move
+    /// left behind.
+    painted_counts: RefCell<Option<PaintedChipCounts>>,
 }
 
 /// The chip landing one reveal queued against: the chip
@@ -428,11 +446,201 @@ struct ChipRevealLatch {
     label_prefix: Vec<SharedString>,
 }
 
+/// The chip and archived words standing under one
+/// set of counts: the shared labels the paint
+/// clones, the borrowed words the focus registry
+/// registers from, and the counts both phases read,
+/// built once where the counts, the locale or the
+/// label chip name move and cloned by refcount
+/// while they stand.
+#[derive(Debug, Clone)]
+pub struct StandingChipWords {
+    /// The four chips' counts in chip order.
+    pub counts: [usize; 4],
+    /// The Archived destination's count, read in the
+    /// same pass as the chip counts.
+    pub archived_count: usize,
+    /// The four painted chip labels in chip order.
+    pub chips: [SharedString; 4],
+    /// The standing label chip's painted name, while
+    /// one stands.
+    pub label_chip: Option<SharedString>,
+    /// The Archived entry's accessible label.
+    pub archived_label: SharedString,
+    /// The Archived entry's painted count word.
+    pub archived_count_word: SharedString,
+    /// The four chips' borrowed words in chip order,
+    /// for the focus registry.
+    pub chip_words: [(&'static str, Option<usize>); 4],
+    /// The Archived entry's borrowed words while the
+    /// entry stands, for the focus registry.
+    pub archived_words: Option<(&'static str, usize)>,
+    /// The locale the labels were built under.
+    locale: Locale,
+}
+
+/// The counts one paint read, with the generation
+/// and legs they stand under, for the registry
+/// phase behind that paint to take whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PaintedChipCounts {
+    generation: u64,
+    locale: Locale,
+    filter: ChatFilter,
+    search_empty: bool,
+    selection_active: bool,
+    label_chip: Option<String>,
+    counts: [usize; 4],
+    archived_count: usize,
+}
+
 impl ChatListState {
     /// A list scrolled to the top.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The standing chip words for the paint: the
+    /// counts read in the one pass over the chats,
+    /// chip and archived together, stamped for the
+    /// registry phase behind this paint, and the
+    /// labels cloned from the standing words while
+    /// the counts, locale and label chip name stand,
+    /// built once where they move.
+    #[must_use]
+    pub fn paint_chip_words(
+        &self,
+        model: &DemoModel,
+        locale: Locale,
+        selection_active: bool,
+    ) -> StandingChipWords {
+        self.chip_words_standing(model, locale, selection_active, true)
+    }
+
+    /// The standing chip words for the focus
+    /// registry: the counts the paint in this
+    /// generation just read, taken whole while the
+    /// legs they were read under still stand, so
+    /// the registry pays no counts pass and no
+    /// archived scan behind the paint. Behind no
+    /// such paint (a direct rebuild, a panel that
+    /// did not paint) the counts read in the one
+    /// pass here and the labels still clone from
+    /// the standing words while they stand.
+    #[must_use]
+    pub fn registry_chip_words(
+        &self,
+        model: &DemoModel,
+        locale: Locale,
+        selection_active: bool,
+    ) -> StandingChipWords {
+        self.chip_words_standing(model, locale, selection_active, false)
+    }
+
+    fn chip_words_standing(
+        &self,
+        model: &DemoModel,
+        locale: Locale,
+        selection_active: bool,
+        painted: bool,
+    ) -> StandingChipWords {
+        let label_name = model.label_filter_label().map(|label| label.name.as_str());
+        let handed = if painted {
+            None
+        } else {
+            let mut slot = self.painted_counts.borrow_mut();
+            match slot.take() {
+                Some(standing)
+                    if standing.generation == crate::r#virtual::paint_generation()
+                        && standing.locale == locale
+                        && standing.filter == model.filter()
+                        && standing.search_empty == model.search_query().is_empty()
+                        && standing.selection_active == selection_active
+                        && standing.label_chip.as_deref() == label_name =>
+                {
+                    Some((standing.counts, standing.archived_count))
+                }
+                _ => None,
+            }
+        };
+        let (counts, archived_count) = match handed {
+            Some(counts) => counts,
+            None => {
+                let counts = chip_and_archived_counts(model);
+                if painted {
+                    *self.painted_counts.borrow_mut() = Some(PaintedChipCounts {
+                        generation: crate::r#virtual::paint_generation(),
+                        locale,
+                        filter: model.filter(),
+                        search_empty: model.search_query().is_empty(),
+                        selection_active,
+                        label_chip: label_name.map(str::to_owned),
+                        counts: counts.0,
+                        archived_count: counts.1,
+                    });
+                }
+                counts
+            }
+        };
+        let mut slot = self.chip_words.borrow_mut();
+        let standing = match slot.take() {
+            Some(standing)
+                if standing.locale == locale
+                    && standing.counts == counts
+                    && standing.archived_count == archived_count
+                    && standing.label_chip.as_ref().map(|name| &**name) == label_name =>
+            {
+                standing
+            }
+            _ => {
+                let chips = std::array::from_fn(|index| {
+                    let (name, count) = chip_words_counted(CHIPS[index].0, counts[index], locale);
+                    match count {
+                        Some(count) => {
+                            let mut spelling = [0u8; 24];
+                            let count =
+                                crate::platform::count_spelling(count as u64, &mut spelling);
+                            SharedString::from(format!("{name} {count}"))
+                        }
+                        None => SharedString::from(name),
+                    }
+                });
+                let mut spelling = [0u8; 24];
+                StandingChipWords {
+                    counts,
+                    archived_count,
+                    chips,
+                    label_chip: label_name.map(SharedString::from),
+                    archived_label: SharedString::from(archived_entry_label(
+                        archived_count,
+                        locale,
+                    )),
+                    archived_count_word: SharedString::from(crate::platform::count_spelling(
+                        archived_count as u64,
+                        &mut spelling,
+                    )),
+                    chip_words: std::array::from_fn(|index| {
+                        chip_words_counted(CHIPS[index].0, counts[index], locale)
+                    }),
+                    archived_words: None,
+                    locale,
+                }
+            }
+        };
+        let mut words = standing.clone();
+        *slot = Some(standing);
+        // The archived gate reads the standing legs
+        // whole, the show_archived_entry rule with
+        // the count already standing: no scan pays
+        // for a gate the counts already answer.
+        words.archived_words = (model.filter() == ChatFilter::All
+            && model.label_filter().is_none()
+            && model.search_query().is_empty()
+            && !selection_active
+            && archived_count > 0)
+            .then(|| (archived_entry_name(locale), archived_count));
+        words
     }
 
     /// Scroll the row at `index` into view with the
@@ -713,18 +921,19 @@ pub fn render_localized<T: 'static>(
             model.settings.keep_chats_archived,
         ));
     } else {
+        // The chip and archived words stand once for
+        // the paint and the registry behind it: the
+        // counts read in the one pass here, the
+        // labels clone from the standing words, and
+        // the archived gate answers off the standing
+        // count instead of scanning for it again.
+        let words = state.paint_chip_words(model, locale, selection.is_some());
+        let archived_stands = words.archived_words.is_some();
         panel = panel
             .child(search_pill(theme, model.search_query(), locale, focused_stop, cx, on_action))
-            .child(filter_chips(theme, model, state, locale, focused_stop, cx, on_action))
-            .when(show_archived_entry(model, selection.is_some()), |panel| {
-                panel.child(archived_entry(
-                    theme,
-                    model.archived_count(),
-                    locale,
-                    focused_stop,
-                    cx,
-                    on_action,
-                ))
+            .child(filter_chips(theme, model, state, &words, locale, focused_stop, cx, on_action))
+            .when(archived_stands, |panel| {
+                panel.child(archived_entry(theme, &words, locale, focused_stop, cx, on_action))
             });
     }
     if rows.is_empty() {
@@ -1064,9 +1273,29 @@ fn chip_count(model: &DemoModel, filter: ChatFilter) -> usize {
 /// instead of scanning the chats once per chip in
 /// the controls and again in the paint.
 fn chip_counts(model: &DemoModel) -> [usize; 4] {
+    chip_and_archived_counts(model).0
+}
+
+/// The four chips' counts and the Archived
+/// destination's count in the one pass: the
+/// archived count names every unlocked archived
+/// chat, a channel among them, the
+/// [`ChatFilter::Archived`] gate whole, beside the
+/// chips' unarchived gate, so neither the paint
+/// nor the registry scans the chats again for the
+/// entry row the same pass already answered.
+fn chip_and_archived_counts(model: &DemoModel) -> ([usize; 4], usize) {
     let mut counts = [0usize; 4];
+    let mut archived = 0usize;
     for chat in model.chats() {
-        if chat.locked || chat.is_channel() || chat.archived {
+        if chat.locked {
+            continue;
+        }
+        if chat.archived {
+            archived += 1;
+            continue;
+        }
+        if chat.is_channel() {
             continue;
         }
         counts[0] += 1;
@@ -1080,7 +1309,7 @@ fn chip_counts(model: &DemoModel) -> [usize; 4] {
             counts[3] += 1;
         }
     }
-    counts
+    (counts, archived)
 }
 
 /// One chip's name beside a count already read, the
@@ -1219,6 +1448,7 @@ fn filter_chips<T: 'static>(
     theme: Theme,
     model: &DemoModel,
     state: &ChatListState,
+    words: &StandingChipWords,
     locale: Locale,
     focused_stop: Option<&str>,
     cx: &mut Context<T>,
@@ -1233,26 +1463,16 @@ fn filter_chips<T: 'static>(
     // the chevron. A label change after the chip moves
     // neither edge of it and queues nothing, so a hand
     // scroll of the strip stands.
-    let label = model.label_filter_label();
-    // The painted labels stand shared whole: the
-    // counts read in the one chip pass, each label
-    // builds once as the shared form gpui owns, and
-    // the strip latch, the accessibility name and
-    // the painted child clone that one form cheaply
-    // instead of each copying the words.
-    let mut strip_labels: Vec<SharedString> = chip_word_list(model, locale)
-        .into_iter()
-        .map(|(name, count)| match count {
-            Some(count) => {
-                let mut spelling = [0u8; 24];
-                let count = crate::platform::count_spelling(count as u64, &mut spelling);
-                SharedString::from(format!("{name} {count}"))
-            }
-            None => SharedString::from(name),
-        })
-        .collect();
-    if let Some(label) = &label {
-        strip_labels.push(SharedString::from(label.name.as_str()));
+    let label = &words.label_chip;
+    // The painted labels stand shared whole in the
+    // standing words: the strip latch, the
+    // accessibility name and the painted child
+    // clone that one form cheaply, and no counted
+    // chip formats or label chip copies again while
+    // the counts and name stand.
+    let mut strip_labels: Vec<SharedString> = words.chips.to_vec();
+    if let Some(label) = label {
+        strip_labels.push(label.clone());
     }
     // Below the native panel width the lists chevron
     // leaves its fixed seat and rides the strip's own
@@ -1455,7 +1675,7 @@ fn show_archived_entry(model: &DemoModel, selection_active: bool) -> bool {
 
 fn archived_entry<T: 'static>(
     theme: Theme,
-    count: usize,
+    words: &StandingChipWords,
     locale: Locale,
     focused_stop: Option<&str>,
     cx: &mut Context<T>,
@@ -1463,17 +1683,15 @@ fn archived_entry<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let (hover, _) = row_washes(theme);
-    // The accessible label stands shared whole and
-    // the count child spells on the stack, so the
-    // paint builds no second count string beside
-    // the label it already joined.
-    let mut spelling = [0u8; 24];
-    let count_word =
-        SharedString::from(crate::platform::count_spelling(count as u64, &mut spelling));
+    // The accessible label and the count child clone
+    // the standing words whole, so the paint joins
+    // no label and spells no count again while the
+    // archived count stands.
+    let count_word = words.archived_count_word.clone();
     div()
         .id(FOCUS_ARCHIVED_ENTRY)
         .role(Role::Button)
-        .aria_label(SharedString::from(archived_entry_label(count, locale)))
+        .aria_label(words.archived_label.clone())
         .mt(px(theme.spacing.s1))
         .h(px(ENTRY_ROW_H))
         .flex()
@@ -4545,6 +4763,45 @@ mod tests {
         model.set_filter(ChatFilter::All);
         model.set_search_query("emma");
         assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
+    }
+
+    #[test]
+    fn standing_chip_words_share_across_the_paint_and_registry() {
+        // The paint reads the counts in the one pass
+        // and stamps them for the registry behind it:
+        // the registry words clone the standing
+        // labels whole, counted chip, label chip and
+        // archived entry alike, and the archived count
+        // stands the destination scan whole.
+        let mut model = DemoModel::demo();
+        model.set_label_filter(Some("demo-label-work".to_owned()));
+        let state = ChatListState::new();
+        let painted = state.paint_chip_words(&model, Locale::En, false);
+        assert_eq!(painted.counts, chip_counts(&model));
+        assert_eq!(painted.archived_count, model.archived_count());
+        assert_eq!(painted.label_chip.as_ref().map(|name| &**name), Some("Work"));
+        let registered = state.registry_chip_words(&model, Locale::En, false);
+        assert_eq!(registered.counts, painted.counts);
+        assert!(std::ptr::eq(painted.chips[1].as_ptr(), registered.chips[1].as_ptr()));
+        assert!(std::ptr::eq(
+            painted.label_chip.as_ref().expect("label stands").as_ptr(),
+            registered.label_chip.as_ref().expect("label stands").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            painted.archived_label.as_ptr(),
+            registered.archived_label.as_ptr()
+        ));
+        // The handoff spends on the take: a roster
+        // move behind it reads fresh counts in the
+        // registry and rebuilds the moved labels,
+        // never the counts the paint left standing.
+        model.set_label_filter(None);
+        assert!(model.set_archived(ChatId(2), true));
+        let moved = state.registry_chip_words(&model, Locale::En, false);
+        assert_eq!(moved.counts, chip_counts(&model));
+        assert_eq!(moved.archived_count, model.archived_count());
+        assert_eq!(moved.archived_words, Some(("Archived", moved.archived_count)));
+        assert!(!std::ptr::eq(painted.archived_label.as_ptr(), moved.archived_label.as_ptr()));
     }
 
     #[test]
