@@ -28915,7 +28915,8 @@ through one hash index past a short feed and names
 each row once, where each item scanned every
 author standing in front of the flattening cache.
 Every focus collection (Business, Calls, Channels,
-Communities, the drawer, the gallery and Status)
+Communities, Connect, the drawer, the gallery and
+Status)
 answers its one-id registry rule through a hash
 index past 64 standing stops, so a virtual harvest
 replay and a long direct short-list or sub-page
@@ -28943,9 +28944,12 @@ linear now, because their paint builds every row
 beside the stops and a stop cache would add a key
 walk without skipping the paint; the drawer root
 flattening and the Recent snapshot cloning still
-stand each frame beside their harvest caches.
+stand each frame beside their harvest caches; the
+announcement seat index keeps the first chat under
+a repeated id, the roster scan's answer whole.
 Still UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
 ## Batch 51 reveal latch identity lane
 
 The Tab landing reveal latch now names the piece by
@@ -28965,7 +28969,9 @@ confirm button row per button and a dialpad key
 row per key, each landing scrolling its row into
 view under the pill, button or key the ring moved
 to, and the context menu latch names its
-highlighted row by its label the same way. The
+highlighted row by the menu kind and the row's
+standing fields the same way, so a row swapped
+under the same label queues its reveal too. The
 latch also stamps the shell paint generation it
 last painted in, advanced once per shell render,
 so a panel that stopped painting and returns under
@@ -28978,7 +28984,9 @@ No copy, layout, stop or scroll changes beyond the
 latch identity and generation, and the i18n pins
 stand at 3211 and 8166 with no i18n file touched.
 Bounds: the identity is the ringed stop's id, name
-and action, so a swap that keeps all three (the
+and action hashed into one word, so a hash
+collision at the same index, or a swap that keeps
+all three (the
 same stop standing for another piece with the same
 name and action) queues no reveal until the
 landing moves, and a name or action leg that moves
@@ -28990,8 +28998,12 @@ and returns inside one shell render, or with no
 render between, keeps its landing, the generation
 answering only for paints the shell made; the
 chat list row and chip latches keep their own
-identity rules beside this one. Still UNVERIFIED:
+identity rules beside this one; the menu identity
+leaves the checked and submenu-expanded legs out,
+so those flipping under a standing highlight
+queue no reveal. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
+
 ## Batch 51 standing reveal rest lane
 
 Tab landing now reveals the standing pieces the
@@ -29042,7 +29054,11 @@ disc clearing the landing. The shell parks the
 stage stops apart from the panel and invite sheet
 stops and traps Tab and Enter on them while the
 stage stands top, the invite sheet trap replacing
-them while that sheet stands over the stage, and a
+them while that sheet stands over the stage; a
+stage or invite sheet painting no stop at all,
+every control pending, holds Tab on one
+whole-stage stop instead of walking the panel
+behind it, Enter answering nothing there, and a
 stage click moves the ring ahead of the panel stop
 sharing its action. The Status viewers sheet rows
 register landing stops under the viewer name and
@@ -29051,10 +29067,14 @@ in painted order, each row a direct piece in the
 tracked sheet scroll keyed by the shown item, so a
 row below the fold reveals once per landing,
 another item or a closed sheet opens at the top,
-and the close ring clears the landing; the shell
-viewers sub-layer answers the close and row stops
-alone. No copy or layout changes beyond the focus
-rings, the waiting pill accessible names and the
+the close resetting the sheet scroll whole, its
+identity included, on every close path, the
+overlay closing with it included, and the close
+ring clears the landing; the shell viewers
+sub-layer answers the close and row stops alone,
+and the rows paint no pointer cursor, claiming
+the landing and nothing else. No copy or layout
+changes beyond the focus rings, the waiting pill accessible names and the
 piece construction above, and the i18n pins stand
 at 3211 and 8166 with no i18n file touched. Bounds:
 the identity circles reveal the identity piece, not
@@ -29068,11 +29088,13 @@ and the overflow participant tile register no stop,
 painting no tap action to dispatch; a viewers row
 activation claims the row and changes nothing,
 because the row paints no destination to open; the
-latch names a piece by index, so content swapping
-under the same index queues no reveal until the
-landing moves, and a surface that is not painting
-clears no landing; a click on a control whose
-action another stop in the standing layer shares
-moves the ring to the first stop with that action.
+standing pieces name their landing by the ringed
+stop beside the piece index, the latch identity
+lane's rule whole, so content swapping under the
+same index queues its reveal again and a surface
+returning after it stopped painting does too; a
+click on a control whose action another stop
+shares moves the ring to the first stop with that
+action in sheet, stage and panel order.
 Still UNVERIFIED: no build, test, clippy, check or
 capture ran.

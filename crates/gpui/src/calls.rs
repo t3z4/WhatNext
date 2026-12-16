@@ -2983,7 +2983,7 @@ fn collecting_focused_stop() -> Option<String> {
 fn collecting_focused_name() -> u64 {
     FOCUS_COLLECT.with(|slot| {
         let slot = slot.borrow();
-        let Some((focused, stops)) = slot.as_ref() else {
+        let Some((focused, stops, _)) = slot.as_ref() else {
             return 0;
         };
         let Some(focused) = focused.as_deref() else {
@@ -4202,7 +4202,10 @@ pub fn render<T: 'static>(
         // per landing; a ring on the header clears
         // the landing, so tabbing back into the body
         // reveals again.
-        props.state.standing_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .standing_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let mut panel = div()
         .relative()
@@ -4580,16 +4583,16 @@ fn list_body<T: 'static>(
                                 let (row, contact) = &snapshot[index];
                                 collect_closure_ring(focused_stop.as_deref(), || {
                                     history_row(
-                                    theme,
-                                    locale,
-                                    now_unix,
-                                    tz,
-                                    row,
-                                    contact.as_ref(),
-                                    index + 1,
-                                    total,
-                                    cx,
-                                    on_action,
+                                        theme,
+                                        locale,
+                                        now_unix,
+                                        tz,
+                                        row,
+                                        contact.as_ref(),
+                                        index + 1,
+                                        total,
+                                        cx,
+                                        on_action,
                                     )
                                 })
                             })
@@ -4711,13 +4714,13 @@ fn favorites_page<T: 'static>(
                             .map(|index| {
                                 collect_closure_ring(focused_stop.as_deref(), || {
                                     favorite_row(
-                                    theme,
-                                    locale,
-                                    &snapshot[index],
-                                    index + 1,
-                                    total,
-                                    cx,
-                                    on_action,
+                                        theme,
+                                        locale,
+                                        &snapshot[index],
+                                        index + 1,
+                                        total,
+                                        cx,
+                                        on_action,
                                     )
                                 })
                             })
@@ -7656,7 +7659,10 @@ fn stage_sections<T: 'static>(
     }
     props.state.stage_scroll.reset_for(&call.call_id);
     if focus_collection_active() {
-        props.state.stage_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .stage_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     div()
         .id("calls-stage-sections")

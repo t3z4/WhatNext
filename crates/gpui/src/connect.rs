@@ -1422,7 +1422,12 @@ pub fn account_focus_stops(
 
 thread_local! {
     static FOCUS_COLLECT: std::cell::RefCell<
-        Option<(Option<String>, Color, Vec<ConnectFocusStop>)>,
+        Option<(
+            Option<String>,
+            Color,
+            Vec<ConnectFocusStop>,
+            crate::primitives::FocusIdIndex,
+        )>,
     > = const { std::cell::RefCell::new(None) };
 }
 
@@ -1444,12 +1449,17 @@ pub fn collect_focus_stops<R>(
     render: impl FnOnce() -> R,
 ) -> (R, Vec<ConnectFocusStop>) {
     let previous = FOCUS_COLLECT.with(|slot| {
-        slot.replace(Some((focused_stop.map(str::to_owned), ring, Vec::new())))
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            ring,
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
     });
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
-        collected.map(|(_, _, stops)| stops).unwrap_or_default()
+        collected.map(|(_, _, stops, _)| stops).unwrap_or_default()
     });
     (painted, stops)
 }
@@ -1463,8 +1473,8 @@ pub fn collect_focus_stops<R>(
 fn register_focus_stop(id: &str, label: &str, action: ConnectAction) -> Option<Color> {
     FOCUS_COLLECT.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let (focused, ring, stops) = slot.as_mut()?;
-        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.entry.id == id) {
+        let (focused, ring, stops, index) = slot.as_mut()?;
+        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.entry.id.as_str())) {
             let label = if label.trim().is_empty() { id } else { label };
             focus_stop(stops, a11y::FocusGroup::Dialog, id.to_owned(), label.to_owned(), action);
         }
@@ -1484,7 +1494,7 @@ fn focus_collection_active() -> bool {
 /// `None` outside a collection or with no ring.
 fn collecting_focused_stop() -> Option<String> {
     FOCUS_COLLECT.with(|slot| {
-        slot.borrow().as_ref().and_then(|(focused, _, _)| focused.clone())
+        slot.borrow().as_ref().and_then(|(focused, _, _, _)| focused.clone())
     })
 }
 
@@ -1500,7 +1510,7 @@ fn collecting_focused_stop() -> Option<String> {
 fn collecting_focused_name() -> u64 {
     FOCUS_COLLECT.with(|slot| {
         let slot = slot.borrow();
-        let Some((focused, _, stops)) = slot.as_ref() else {
+        let Some((focused, _, stops, _)) = slot.as_ref() else {
             return 0;
         };
         let Some(focused) = focused.as_deref() else {

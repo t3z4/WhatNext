@@ -1626,7 +1626,13 @@ impl<'a> SnapshotFront<'a> {
                             let announcement =
                                 community.announcement_chat.and_then(|id| {
                                     let chats = announcement_chats.get_or_insert_with(|| {
-                                        model.chats().iter().map(|chat| (chat.id, chat)).collect()
+                                        // First chat under a repeated id
+                                        // stands, the roster scan's answer.
+                                        let mut chats: HashMap<ChatId, &Chat> = HashMap::new();
+                                        for chat in model.chats() {
+                                            chats.entry(chat.id).or_insert(chat);
+                                        }
+                                        chats
                                     });
                                     chats.get(&id).copied()
                                 });

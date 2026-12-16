@@ -1740,7 +1740,7 @@ fn collecting_focused_stop() -> Option<String> {
 fn collecting_focused_name() -> u64 {
     FOCUS_COLLECT.with(|slot| {
         let slot = slot.borrow();
-        let Some((focused, stops)) = slot.as_ref() else {
+        let Some((focused, stops, _)) = slot.as_ref() else {
             return 0;
         };
         let Some(focused) = focused.as_deref() else {

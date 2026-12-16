@@ -145,22 +145,18 @@ impl ListScroll {
     }
 
     /// Reveal the item the Tab ring stands on with the
-    /// least movement, once per landing: `focused` is
-    /// the harvested item index of the standing stop,
+    /// least movement, once per landing, naming the
+    /// landing by the ringed stop's identity beside
+    /// its index, so a row swapped under the same
+    /// index and a panel returning after it stopped
+    /// painting each queue the reveal again, the
+    /// [`RevealLatch`] rule: `focused` is the
+    /// harvested item index of the standing stop,
     /// `None` while the ring stands outside the rows,
     /// which clears the landing so tabbing back reveals
     /// again. An item past the standing rows reveals
     /// nothing and clears the same way. Returns whether
     /// the reveal queued.
-    pub fn reveal_focused(&self, focused: Option<usize>, rows: usize) -> bool {
-        self.reveal_focused_named(focused, rows, 0)
-    }
-
-    /// [`Self::reveal_focused`] naming the landing by
-    /// the ringed stop's identity beside its index, so
-    /// a row swapped under the same index and a panel
-    /// returning after it stopped painting each queue
-    /// the reveal again, the [`RevealLatch`] rule.
     pub fn reveal_focused_named(
         &self,
         focused: Option<usize>,
@@ -262,35 +258,33 @@ impl StandingScroll {
         }
     }
 
-    /// Back to the top with no landing revealed, for a
-    /// modal or popover opening fresh: the body stands
-    /// where a fresh paint would stand it, and the
-    /// first Tab landing past the fold reveals again.
+    /// Back to the top with no landing revealed and
+    /// no list identity standing, for a modal or
+    /// popover opening fresh or closing whole: the
+    /// body stands where a fresh paint would stand
+    /// it, the first Tab landing past the fold
+    /// reveals again, and the next identity records
+    /// fresh instead of matching the list before.
     pub fn reset_top(&self) {
+        self.key.set(None);
         self.focus_revealed.set(None);
         self.handle.set_offset(gpui::Point::default());
     }
 
     /// Reveal the direct child the Tab ring stands on,
-    /// once per landing, the [`ListScroll::reveal_focused`]
-    /// rule for a plain scroll body: the handle answers
-    /// for the child's painted bounds in prepaint, so a
-    /// row or picker cell below the fold scrolls into
-    /// view under its ring, an unchanged landing queues
+    /// once per landing, naming the landing by the
+    /// ringed stop's identity beside its child index,
+    /// so a piece swapped under the same index,
+    /// another stop inside the same piece and a panel
+    /// returning after it stopped painting each queue
+    /// the reveal again, the [`RevealLatch`] rule for
+    /// a plain scroll body: the handle answers for the
+    /// child's painted bounds in prepaint, so a row or
+    /// picker cell below the fold scrolls into view
+    /// under its ring, an unchanged landing queues
     /// nothing, and `None` (the ring outside the body)
     /// clears the landing. Returns whether the reveal
     /// queued.
-    pub fn reveal_focused_child(&self, focused: Option<usize>) -> bool {
-        self.reveal_focused_child_named(focused, 0)
-    }
-
-    /// [`Self::reveal_focused_child`] naming the
-    /// landing by the ringed stop's identity beside
-    /// its child index, so a piece swapped under the
-    /// same index, another stop inside the same piece
-    /// and a panel returning after it stopped
-    /// painting each queue the reveal again, the
-    /// [`RevealLatch`] rule.
     pub fn reveal_focused_child_named(&self, focused: Option<usize>, identity: u64) -> bool {
         let Some(index) = focused else {
             self.focus_revealed.set(None);
@@ -513,24 +507,18 @@ impl VariableScroll {
     }
 
     /// Reveal the item the Tab ring stands on with the
-    /// least movement, once per landing, the
-    /// [`ListScroll::reveal_focused`] rule: `focused`
-    /// is the harvested item index of the standing
-    /// stop, `None` while the ring stands outside the
-    /// items, which clears the landing so tabbing back
+    /// least movement, once per landing, naming the
+    /// landing by the ringed stop's identity beside
+    /// its item index, so an item swapped under the
+    /// same index and a panel returning after it
+    /// stopped painting each queue the reveal again,
+    /// the [`RevealLatch`] rule: `focused` is the
+    /// harvested item index of the standing stop,
+    /// `None` while the ring stands outside the items,
+    /// which clears the landing so tabbing back
     /// reveals again. Call after [`Self::sync_keyed`],
     /// so the reveal answers for the items about to
     /// paint. Returns whether the reveal queued.
-    pub fn reveal_focused(&self, focused: Option<usize>) -> bool {
-        self.reveal_focused_named(focused, 0)
-    }
-
-    /// [`Self::reveal_focused`] naming the landing by
-    /// the ringed stop's identity beside its item
-    /// index, so an item swapped under the same index
-    /// and a panel returning after it stopped
-    /// painting each queue the reveal again, the
-    /// [`RevealLatch`] rule.
     pub fn reveal_focused_named(&self, focused: Option<usize>, identity: u64) -> bool {
         let Some(index) = focused.filter(|index| *index < self.count.get()) else {
             self.focus_revealed.set(None);
@@ -1569,36 +1557,36 @@ mod tests {
         // landing past the standing rows reveals
         // nothing and clears the same way.
         let uniform = ListScroll::new();
-        assert!(uniform.reveal_focused(Some(41), 100));
-        assert!(!uniform.reveal_focused(Some(41), 100), "same landing");
-        assert!(uniform.reveal_focused(Some(42), 100));
-        assert!(!uniform.reveal_focused(None, 100));
-        assert!(uniform.reveal_focused(Some(42), 100), "tabbing back");
-        assert!(!uniform.reveal_focused(Some(100), 100), "past the rows");
-        assert!(uniform.reveal_focused(Some(42), 100));
+        assert!(uniform.reveal_focused_named(Some(41, 0), 100));
+        assert!(!uniform.reveal_focused_named(Some(41, 0), 100), "same landing");
+        assert!(uniform.reveal_focused_named(Some(42, 0), 100));
+        assert!(!uniform.reveal_focused_named(None, 100, 0));
+        assert!(uniform.reveal_focused_named(Some(42, 0), 100), "tabbing back");
+        assert!(!uniform.reveal_focused_named(Some(100, 0), 100), "past the rows");
+        assert!(uniform.reveal_focused_named(Some(42, 0), 100));
         uniform.reset();
-        assert!(uniform.reveal_focused(Some(42), 100));
+        assert!(uniform.reveal_focused_named(Some(42, 0), 100));
 
         let variable = VariableScroll::new();
         variable.sync_keyed(100, "feed", 1);
-        assert!(variable.reveal_focused(Some(41)));
-        assert!(!variable.reveal_focused(Some(41)), "same landing");
-        assert!(!variable.reveal_focused(None));
-        assert!(variable.reveal_focused(Some(41)), "tabbing back");
-        assert!(!variable.reveal_focused(Some(100)), "past the items");
+        assert!(variable.reveal_focused_named(Some(41, 0)));
+        assert!(!variable.reveal_focused_named(Some(41, 0)), "same landing");
+        assert!(!variable.reveal_focused_named(None, 0));
+        assert!(variable.reveal_focused_named(Some(41, 0)), "tabbing back");
+        assert!(!variable.reveal_focused_named(Some(100, 0)), "past the items");
         // Another list identity clears the landing with
         // the scroll, so the same index reveals there.
-        assert!(variable.reveal_focused(Some(41)));
+        assert!(variable.reveal_focused_named(Some(41, 0)));
         variable.sync_keyed(100, "other-feed", 1);
-        assert!(variable.reveal_focused(Some(41)));
+        assert!(variable.reveal_focused_named(Some(41, 0)));
 
         let standing = StandingScroll::new();
-        assert!(standing.reveal_focused_child(Some(9)));
-        assert!(!standing.reveal_focused_child(Some(9)), "same landing");
-        assert!(!standing.reveal_focused_child(None));
-        assert!(standing.reveal_focused_child(Some(9)), "tabbing back");
+        assert!(standing.reveal_focused_child_named(Some(9, 0)));
+        assert!(!standing.reveal_focused_child_named(Some(9, 0)), "same landing");
+        assert!(!standing.reveal_focused_child_named(None, 0));
+        assert!(standing.reveal_focused_child_named(Some(9, 0)), "tabbing back");
         standing.reset_top();
-        assert!(standing.reveal_focused_child(Some(9)));
+        assert!(standing.reveal_focused_child_named(Some(9, 0)));
         assert_eq!(f32::from(standing.handle().offset().y), 0.0);
     }
 

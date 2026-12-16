@@ -2759,7 +2759,7 @@ fn collecting_focused_stop() -> Option<String> {
 fn collecting_focused_name() -> u64 {
     FOCUS_COLLECT.with(|slot| {
         let slot = slot.borrow();
-        let Some((focused, stops)) = slot.as_ref() else {
+        let Some((focused, stops, _)) = slot.as_ref() else {
             return 0;
         };
         let Some(focused) = focused.as_deref() else {
@@ -3712,7 +3712,7 @@ pub fn render<T: 'static>(
             // Crossing the line clears the standing
             // landing, so coming back below it reveals
             // the ringed child again.
-            props.state.standing_scroll.reveal_focused_child(None);
+            props.state.standing_scroll.reveal_focused_child_named(None, 0);
         }
         root = root
             .child(my_status_row(props, cx, on_action))
@@ -6559,7 +6559,6 @@ fn viewers_sheet<T: 'static>(
                 .py(px(theme.spacing.half))
                 .flex()
                 .items_center()
-                .cursor_pointer()
                 .when(focused, |row| {
                     row.border_2().border_color(Color::opaque(0xff_ffff).gpui())
                 })
@@ -6585,7 +6584,10 @@ fn viewers_sheet<T: 'static>(
     }
     props.state.viewers_scroll.reset_for(item.id.as_str());
     if focus_collection_active() {
-        props.state.viewers_scroll.reveal_focused_child(focused_child);
+        props
+            .state
+            .viewers_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
     }
     let mut card = div()
         .w(px(stage_w))

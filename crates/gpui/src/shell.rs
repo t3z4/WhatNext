@@ -16051,6 +16051,11 @@ impl Shell {
     fn status_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.status_state.overlay_open() {
             self.status_overlay_focus_stops.clear();
+            // The overlay closed whole, so the viewers
+            // sheet scroll resets with it: reopening the
+            // same item opens at the top with no landing
+            // latched from the sheet before.
+            self.status_state.viewers_scroll.reset_top();
             return None;
         }
         let data = self.status_data();
@@ -31185,11 +31190,25 @@ impl Shell {
                 .filter(|index| *index < items.len());
             let focused_child = highlighted.map(|index| index + header_offset);
             // The latch names the highlighted row by
-            // its label beside its index, so a menu
-            // whose rows swap under the same highlight
-            // reveals the row standing there now.
+            // the menu kind and the row's standing
+            // fields beside its index, so a menu whose
+            // rows swap under the same highlight, even
+            // under the same label, reveals the row
+            // standing there now.
             let identity = highlighted.map_or(0, |index| {
-                crate::r#virtual::key_hash(&(items[index].label.as_str(),))
+                let item = &items[index];
+                crate::r#virtual::key_hash(&(
+                    format!("{kind:?}"),
+                    item.label.as_str(),
+                    item.icon.as_deref(),
+                    format!("{:?}", item.glyph_icon),
+                    item.hint.as_deref(),
+                    item.danger,
+                    item.disabled,
+                    item.separator,
+                    item.submenu,
+                    format!("{:?}", item.dot),
+                ))
             });
             self.menu_scroll
                 .reveal_focused_child_named(focused_child, identity);
@@ -33047,6 +33066,17 @@ impl Shell {
         true
     }
 
+    /// Whether the calls invite sheet stands painted
+    /// over the call stage, stops or none: a sheet
+    /// whose controls all stand pending paints no
+    /// stop, and the stage behind it still walks and
+    /// answers nothing.
+    fn calls_invite_painted(&self) -> bool {
+        self.calls_state.sheet == calls::Sheet::InvitePicker
+            && self.gate.is_none()
+            && self.destination != Destination::Surface(Surface::Lock)
+    }
+
     /// The panel sheet trapping Tab now, when one
     /// stands: the communities or calls sheet over its
     /// painted panel with no deferred layer over it, or
@@ -33062,9 +33092,7 @@ impl Shell {
             self.panel_is(Destination::Surface(Surface::Communities)),
             !self.communities_sheet_focus_stops.is_empty(),
             self.panel_is(Destination::Surface(Surface::Calls)),
-            self.calls_state.sheet == calls::Sheet::InvitePicker
-                && self.gate.is_none()
-                && self.destination != Destination::Surface(Surface::Lock),
+            self.calls_invite_painted(),
             !self.calls_sheet_focus_stops.is_empty(),
         )
     }
@@ -33072,8 +33100,9 @@ impl Shell {
     /// Whether the standing deferred surface traps Tab
     /// on its painted stops now, the sheet trap's shape
     /// for the update dialog, bug center, camera dialog,
-    /// media pickers, emoji picker popover and call
-    /// stage.
+    /// media pickers and emoji picker popover; the call
+    /// stage traps whole while it stands top, pending
+    /// controls registering no stop at all.
     fn modal_focus_trap(&self, top_layer: Option<EscapeLayer>) -> bool {
         modal_trap_answers(
             top_layer,
@@ -33082,7 +33111,6 @@ impl Shell {
             !self.camera_focus_stops.is_empty(),
             !self.media_overlay_focus_stops.is_empty(),
             !self.picker_focus_stops.is_empty(),
-            !self.calls_stage_focus_stops.is_empty(),
         )
     }
 
@@ -33208,7 +33236,7 @@ impl Shell {
                 // stage it stands over; without it the
                 // stage's own painted controls answer,
                 // never the panel behind the stage.
-                let stops = if self.sheet_focus_trap(top_layer) == Some(PanelSheetTrap::Calls) {
+                let stops = if self.calls_invite_painted() {
                     &self.calls_sheet_focus_stops
                 } else {
                     &self.calls_stage_focus_stops
@@ -33886,12 +33914,11 @@ impl Shell {
                 // the stage traps Tab on its own painted
                 // controls and the panel behind it walks
                 // nothing.
-                let stops =
-                    if self.sheet_focus_trap(top_layer) == Some(PanelSheetTrap::Calls) {
-                        &self.calls_sheet_focus_stops
-                    } else {
-                        &self.calls_stage_focus_stops
-                    };
+                let stops = if self.calls_invite_painted() {
+                    &self.calls_sheet_focus_stops
+                } else {
+                    &self.calls_stage_focus_stops
+                };
                 stops
                     .iter()
                     .map(|stop| (stop.id.as_str(), stop.label.as_str()))
@@ -33916,6 +33943,27 @@ impl Shell {
             for entry in modal_surface_focus_entries(modal_stops) {
                 let _ = registry.register(entry);
             }
+        } else if top_layer == Some(EscapeLayer::ActiveCall) {
+            // The stage stands top with every control
+            // pending, or the invite sheet over it with
+            // none painted yet: one whole-stage stop
+            // holds Tab inside the stage instead of
+            // walking the panel behind it, the gallery
+            // viewer's chrome-hidden shape.
+            registry.unregister("media-picker");
+            let label = self
+                .calls_state
+                .active
+                .as_ref()
+                .map(|call| call.title.trim().to_owned())
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| "calls-stage".to_owned());
+            let _ = registry.register(FocusEntry::new(
+                "calls-stage",
+                label,
+                FocusGroup::Dialog,
+                0,
+            ));
         }
         // The emoji picker popover traps Tab on its
         // painted controls while it stands on top of
@@ -36434,12 +36482,15 @@ fn tab_registry_answers(top_layer: Option<EscapeLayer>, modal_trap: bool) -> boo
 
 /// Whether the standing deferred surface traps Tab on
 /// its painted stops now: the update dialog, bug
-/// center, camera dialog, a media picker, the emoji
-/// picker popover or the call stage on top of the
-/// deferred stack with stops collected from its last
-/// paint. A surface painting no stops traps nothing,
-/// and a covering layer keeps every trap out whole, so
-/// Tab and Enter always name the surface Escape peels.
+/// center, camera dialog, a media picker or the emoji
+/// picker popover on top of the deferred stack with
+/// stops collected from its last paint, and the call
+/// stage on top whole, its pending controls
+/// registering no stop while the stage still covers
+/// the shell. A surface painting no stops traps
+/// nothing, the stage aside, and a covering layer
+/// keeps every trap out whole, so Tab and Enter
+/// always name the surface Escape peels.
 fn modal_trap_answers(
     top_layer: Option<EscapeLayer>,
     update_stops: bool,
@@ -36447,7 +36498,6 @@ fn modal_trap_answers(
     camera_stops: bool,
     media_stops: bool,
     picker_stops: bool,
-    stage_stops: bool,
 ) -> bool {
     match top_layer {
         Some(EscapeLayer::UpdateDialog) => update_stops,
@@ -36455,7 +36505,7 @@ fn modal_trap_answers(
         Some(EscapeLayer::Camera) => camera_stops,
         Some(EscapeLayer::MediaPicker) => media_stops,
         Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji) => picker_stops,
-        Some(EscapeLayer::ActiveCall) => stage_stops,
+        Some(EscapeLayer::ActiveCall) => true,
         _ => false,
     }
 }
@@ -49072,16 +49122,20 @@ mod tests {
     #[test]
     fn modal_trap_answers_only_its_own_layer_with_stops() {
         use EscapeLayer::*;
-        assert!(modal_trap_answers(Some(UpdateDialog), true, false, false, false, false, false));
-        assert!(modal_trap_answers(Some(BugCenter), false, true, false, false, false, false));
-        assert!(modal_trap_answers(Some(Camera), false, false, true, false, false, false));
-        assert!(modal_trap_answers(Some(MediaPicker), false, false, false, true, false, false));
-        // No painted stops, no trap: a hidden update
-        // presentation holds Tab instead of walking the
-        // surface behind it.
-        assert!(modal_trap_answers(Some(EmojiPanel), false, false, false, false, true, false));
-        assert!(modal_trap_answers(Some(ChannelsEmoji), false, false, false, false, true, false));
-        assert!(modal_trap_answers(Some(ActiveCall), false, false, false, false, false, true));
+        assert!(modal_trap_answers(Some(UpdateDialog), true, false, false, false, false));
+        assert!(modal_trap_answers(Some(BugCenter), false, true, false, false, false));
+        assert!(modal_trap_answers(Some(Camera), false, false, true, false, false));
+        assert!(modal_trap_answers(Some(MediaPicker), false, false, false, true, false));
+        assert!(modal_trap_answers(Some(EmojiPanel), false, false, false, false, true));
+        assert!(modal_trap_answers(Some(ChannelsEmoji), false, false, false, false, true));
+        // The stage traps whole with no painted stop:
+        // every control pending still covers the shell,
+        // so Tab holds on the stage instead of walking
+        // the panel behind it.
+        assert!(modal_trap_answers(Some(ActiveCall), false, false, false, false, false));
+        // No painted stops, no trap, the stage aside:
+        // a hidden update presentation holds Tab
+        // instead of walking the surface behind it.
         for top in [
             UpdateDialog,
             BugCenter,
@@ -49089,22 +49143,20 @@ mod tests {
             MediaPicker,
             EmojiPanel,
             ChannelsEmoji,
-            ActiveCall,
         ] {
-            assert!(!modal_trap_answers(Some(top), false, false, false, false, false, false));
+            assert!(!modal_trap_answers(Some(top), false, false, false, false, false));
         }
         // Another modal's stops never answer for the
         // standing layer.
-        assert!(!modal_trap_answers(Some(UpdateDialog), false, true, true, true, true, true));
-        assert!(!modal_trap_answers(Some(BugCenter), true, false, true, true, true, true));
-        assert!(!modal_trap_answers(Some(Camera), true, true, false, true, true, true));
-        assert!(!modal_trap_answers(Some(MediaPicker), true, true, true, false, true, true));
-        assert!(!modal_trap_answers(Some(EmojiPanel), true, true, true, true, false, true));
-        assert!(!modal_trap_answers(Some(ActiveCall), true, true, true, true, true, false));
-        assert!(!modal_trap_answers(Some(Menu), true, true, true, true, true, true));
-        assert!(!modal_trap_answers(Some(AttachMenu), true, true, true, true, true, true));
-        assert!(!modal_trap_answers(None, true, true, true, true, true, true));
-        assert!(!modal_trap_answers(Some(Dialog), true, true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(UpdateDialog), false, true, true, true, true));
+        assert!(!modal_trap_answers(Some(BugCenter), true, false, true, true, true));
+        assert!(!modal_trap_answers(Some(Camera), true, true, false, true, true));
+        assert!(!modal_trap_answers(Some(MediaPicker), true, true, true, false, true));
+        assert!(!modal_trap_answers(Some(EmojiPanel), true, true, true, true, false));
+        assert!(!modal_trap_answers(Some(Menu), true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(AttachMenu), true, true, true, true, true));
+        assert!(!modal_trap_answers(None, true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(Dialog), true, true, true, true, true));
     }
 
     #[test]

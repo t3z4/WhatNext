@@ -2422,7 +2422,7 @@ fn collecting_focused_stop() -> Option<String> {
 fn collecting_focused_name() -> u64 {
     FOCUS_COLLECT.with(|slot| {
         let slot = slot.borrow();
-        let Some((focused, stops)) = slot.as_ref() else {
+        let Some((focused, stops, _)) = slot.as_ref() else {
             return 0;
         };
         let Some(focused) = focused.as_deref() else {
@@ -4071,10 +4071,10 @@ fn followed_body<T: 'static>(
                 .as_deref()
                 .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, row)| *row));
             state.followed_scroll.reveal_focused_named(
-            focused_row,
-            total,
-            collecting_focused_name(),
-        );
+                focused_row,
+                total,
+                collecting_focused_name(),
+            );
         }
     } else {
         let (search, ring) = standing_child(|| {

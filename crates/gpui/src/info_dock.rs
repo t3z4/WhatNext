@@ -1284,7 +1284,7 @@ fn collecting_focused_stop() -> Option<String> {
 fn collecting_focused_name() -> u64 {
     FOCUS_COLLECT.with(|slot| {
         let slot = slot.borrow();
-        let Some((focused, stops)) = slot.as_ref() else {
+        let Some((focused, stops, _)) = slot.as_ref() else {
             return 0;
         };
         let Some(focused) = focused.as_deref() else {
@@ -2238,7 +2238,7 @@ pub fn render<T: 'static>(
             // once per landing; a ring on the header
             // clears the landing, so tabbing back
             // into the body reveals again.
-            scroll.reveal_focused_child(focused_child);
+            scroll.reveal_focused_child_named(focused_child, collecting_focused_name());
         }
     }
     div()
