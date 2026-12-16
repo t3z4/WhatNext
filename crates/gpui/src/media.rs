@@ -2871,6 +2871,15 @@ pub fn staged_focus_stops(
 /// them still answers in that walk.
 const STAGED_DIRECT_TILES: usize = 4;
 
+/// How many standing tray shapes the bounded
+/// row seats whole, oldest to recent: a shape
+/// standing again behind up to seven newer
+/// shapes replays its buffer whole, and a
+/// shape behind eight newer shapes rebuilds
+/// once, the oldest shape alone leaving past
+/// the bound.
+const STAGED_SHAPE_SEATS: usize = 8;
+
 /// One standing tray shape whole: its interned
 /// stops beside the direct key the caller names
 /// before any shapes walk, the locale its
@@ -3005,15 +3014,24 @@ where
 /// and the standing locale words, so a miss pays
 /// no pass over the standing stops and no second
 /// walk over the keys while one shape stands. A
-/// bounded row of standing shapes stands beside
-/// the last, so a tray shape standing again
-/// behind another shape or a locale move, an
-/// album behind a single, a settled Send behind
-/// a sending tray, replays its buffer whole
-/// instead of rebuilding it. The direct key
-/// answers first, off the peeked leading keys
-/// alone: a shape whose locale, tile count,
-/// sending leg, leading tile id, leading photo
+/// bounded row of eight standing shapes stands
+/// beside the last, so a tray shape standing
+/// again behind another shape or a locale
+/// move, an album behind a single, a settled
+/// Send behind a sending tray, and a shape
+/// standing again behind up to seven newer
+/// shapes alike, replays its buffer whole
+/// instead of rebuilding it, only a shape
+/// behind eight newer shapes rebuilding once.
+/// The row read clones the candidate shapes
+/// the direct key leaves standing and the
+/// recent shape's stops alone, never every
+/// seat the row carries, so widening the row
+/// pays no snapshot clone a seat on a repaint.
+/// The direct key answers first, off the
+/// peeked leading keys alone: a shape whose
+/// locale, tile count, sending leg, leading
+/// tile id, leading photo
 /// leg or view-once leg moves from the tray
 /// standing now cannot name it whole, so it
 /// leaves the shapes walk before that walk
@@ -3046,16 +3064,6 @@ where
     if count == 0 {
         return Vec::new().into();
     }
-    // The standing shapes snapshot onto the stack,
-    // the row's bound naming the seats, so a
-    // repaint allocates no list to read them.
-    let retained: [Option<StagedShape>; 4] =
-        STAGED_STOP_CACHE.with(|row| row.borrow().clone());
-    // The recent shape in the locale, the one a
-    // rebuild seeds its matched prefix from.
-    let recent_at = (0..retained.len()).rev().find(|&seat| {
-        matches!(&retained[seat], Some(shape) if shape.locale == locale)
-    });
     // The peeked leading keys, chained back
     // into whichever walk stands behind them
     // below so no key reads twice: their ids
@@ -3079,29 +3087,58 @@ where
     let view_once = view_once_offered_for(count, head[0].map(|(_, kind)| kind));
     let mut peeked = Some(peeked);
     // The shapes whose direct key stands for the
-    // tray naming now: a shape the locale, the
-    // tile count, the sending leg, a leading
+    // tray naming now, read off the row under
+    // the one borrow beside the recent shape in
+    // the locale, the one a rebuild seeds its
+    // matched prefix from: a shape the locale,
+    // the tile count, the sending leg, a leading
     // tile id, a leading photo leg or the
     // view-once leg already settles cannot name
     // the tray whole, whatever its tiles past
     // the fourth read, so it stands in no walk.
     // No kind itself stands in a leg whole, so a
     // kind move no stop reads leaves the shape
-    // standing candidate whole.
-    let mut candidates = [false; 4];
-    for (seat, standing) in retained.iter().enumerate() {
-        candidates[seat] = matches!(
-            standing,
-            Some(shape)
+    // standing candidate whole. Only a candidate
+    // shape clones whole out of the row, beside
+    // the recent shape's stops, so a repaint
+    // clones no seat the direct key settled
+    // apart and allocates no list to read them.
+    let (mut retained, candidate_count, recent_stops, recent_candidate) =
+        STAGED_STOP_CACHE.with(|row| {
+            let row = row.borrow();
+            let mut retained: [Option<StagedShape>; STAGED_SHAPE_SEATS] =
+                [None, None, None, None, None, None, None, None];
+            let mut candidate_count = 0usize;
+            let mut recent_at = None;
+            for (seat, standing) in row.iter().enumerate() {
+                let Some(shape) = standing else {
+                    continue;
+                };
+                if shape.locale == locale {
+                    recent_at = Some(seat);
+                }
                 if shape.locale == locale
                     && shape.tiles == count
                     && shape.sending == sending
                     && shape.tile_ids == tile_ids
                     && shape.tile_photo == tile_photo
                     && shape.view_once == view_once
-        );
-    }
-    let candidate_count = candidates.iter().filter(|standing| **standing).count();
+                {
+                    retained[seat] = Some(shape.clone());
+                    candidate_count += 1;
+                }
+            }
+            let recent_stops = recent_at.map(|seat| {
+                row[seat]
+                    .as_ref()
+                    .expect("the recent seat stands")
+                    .stops
+                    .clone()
+            });
+            let recent_candidate =
+                recent_at.is_some_and(|seat| retained[seat].is_some());
+            (retained, candidate_count, recent_stops, recent_candidate)
+        });
     // The standing shapes answer whole before any
     // build only where a shape past the recent
     // one could name the tray: where no direct
@@ -3121,10 +3158,8 @@ where
     // shape standing again replays its buffer and
     // builds nothing and a miss pays that one
     // walk beside the resolve walk alone.
-    if candidate_count > 1
-        || (candidate_count == 1
-            && !recent_at.is_some_and(|seat| candidates[seat]))
-    {
+    if candidate_count > 1 || (candidate_count == 1 && !recent_candidate) {
+        let candidates = std::array::from_fn(|seat| retained[seat].is_some());
         if let Some(at) = staged_shapes_match(
             &retained,
             candidates,
@@ -3137,7 +3172,7 @@ where
             sending,
         ) {
             let shape = retained[at]
-                .clone()
+                .take()
                 .expect("the matched seat stands");
             let stops = shape.stops.clone();
             staged_remember_shape(shape);
@@ -3155,17 +3190,8 @@ where
         Some(rest) => StagedKeysWalk::Peeked { head, at: 0, rest },
         None => StagedKeysWalk::Fresh(keys()),
     };
-    let shape = match recent_at {
-        Some(seat) => resolve_staged_stops(
-            &retained[seat]
-                .as_ref()
-                .expect("the recent seat stands")
-                .stops,
-            walk,
-            count,
-            locale,
-            sending,
-        ),
+    let shape = match &recent_stops {
+        Some(stops) => resolve_staged_stops(stops, walk, count, locale, sending),
         None => build_staged_focus_stops(walk, locale, sending),
     };
     let stops = shape.stops.clone();
@@ -3189,8 +3215,8 @@ where
 /// standing shape, and a walk no shape survives
 /// answers at the tile that settled it.
 fn staged_shapes_match(
-    retained: &[Option<StagedShape>; 4],
-    mut alive: [bool; 4],
+    retained: &[Option<StagedShape>; STAGED_SHAPE_SEATS],
+    mut alive: [bool; STAGED_SHAPE_SEATS],
     keys: impl Iterator<Item = (u64, StagedKind)>,
     count: usize,
     sending: bool,
@@ -3242,7 +3268,7 @@ fn staged_shapes_match(
 /// Stand `shape` as the recent shape in the
 /// bounded row, an older standing of the same
 /// buffer leaving its seat and the oldest shape
-/// alone leaving past the row's bound, the four
+/// alone leaving past the row's bound, the eight
 /// seats standing in the row itself with no
 /// list allocation beside them and the seats
 /// behind a leaving shape closing over it in
@@ -3528,15 +3554,16 @@ fn staged_tail_matches(
 
 thread_local! {
     /// The standing staged trays' shapes in a
-    /// bounded row of four fixed seats, oldest to
+    /// bounded row of eight fixed seats, oldest to
     /// recent: the direct key each shape stands
     /// by, the locale, tile count, sending leg,
     /// the leading tile and photo legs for the
     /// first four tiles and the view-once leg,
     /// beside its interned stops, so a frame
     /// that repaints the standing tray, and a tray
-    /// shape standing again behind another shape
-    /// or a locale move, replays its buffer
+    /// shape standing again behind another shape,
+    /// a locale move or up to seven newer shapes,
+    /// replays its buffer
     /// instead of deriving every tile id and label
     /// again, and a shape a moved count, sending,
     /// leading tile or view-once leg settles
@@ -3549,8 +3576,11 @@ thread_local! {
     /// shape alone leaves and a moved leg rebuilds
     /// once, sharing its matched prefix and
     /// standing words whole.
-    static STAGED_STOP_CACHE: std::cell::RefCell<[Option<StagedShape>; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
+    static STAGED_STOP_CACHE: std::cell::RefCell<
+        [Option<StagedShape>; STAGED_SHAPE_SEATS],
+    > = const {
+        std::cell::RefCell::new([None, None, None, None, None, None, None, None])
+    };
 }
 
 /// Build the tray stops whole, with no standing
@@ -14699,8 +14729,10 @@ mod tests {
     /// and the narrow caches answer direct: a
     /// count or sending move pays the resolve walk
     /// alone with no shapes walk behind it, a
-    /// shape behind four newer shapes rebuilds
-    /// while the four standing replay whole,
+    /// shape behind seven newer shapes replays
+    /// whole and a shape behind eight newer
+    /// shapes rebuilds while the eight standing
+    /// replay whole,
     /// same-length captions sharing their head and
     /// tail samples stand apart on their middles
     /// and a caption inside its samples shares
@@ -14768,11 +14800,13 @@ mod tests {
             &single_stops,
             &staged_focus_stops(&single, Locale::En, false)
         ));
-        // Four newer shapes evict the oldest
-        // standing shape alone: the four replay
-        // whole in turn and the evicted shape
-        // rebuilds in a fresh buffer.
-        let shapes: Vec<std::rc::Rc<[StagedFocusStop]>> = (0..5)
+        // Eight newer shapes evict the oldest
+        // standing shape alone: the eight standing
+        // replay whole in turn, the first of them
+        // behind the seven newer shapes behind it,
+        // and the evicted shape rebuilds in a fresh
+        // buffer.
+        let shapes: Vec<std::rc::Rc<[StagedFocusStop]>> = (0..9)
             .map(|at| {
                 staged_focus_stops(
                     &[item(9_680_300 + at, StagedKind::Photo)],
@@ -14781,7 +14815,7 @@ mod tests {
                 )
             })
             .collect();
-        for at in 1..5 {
+        for at in 1..9 {
             assert!(std::rc::Rc::ptr_eq(
                 &shapes[at],
                 &staged_focus_stops(
