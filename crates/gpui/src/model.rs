@@ -2060,8 +2060,19 @@ impl Default for Settings {
 // Model
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct DemoModel {
+    /// The roster stamp: minted fresh where a
+    /// model stands up and where the chats move,
+    /// copied whole where a model clones, so a
+    /// standing counts cache keyed by the stamp
+    /// answers across generations while the
+    /// roster stands and never answers for a
+    /// roster that moved, two clones that move
+    /// apart minting stamps of their own. The
+    /// stamp names no content, so equality
+    /// leaves it out whole.
+    roster_stamp: u64,
     chats: Vec<Chat>,
     messages: Vec<Message>,
     statuses: Vec<StatusUpdate>,
@@ -2080,6 +2091,37 @@ pub struct DemoModel {
     now_minutes: i64,
     next_message_id: u64,
 }
+
+/// The next roster stamp to mint.
+static ROSTER_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn mint_roster_stamp() -> u64 {
+    ROSTER_STAMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+impl PartialEq for DemoModel {
+    fn eq(&self, other: &Self) -> bool {
+        self.chats == other.chats
+            && self.messages == other.messages
+            && self.statuses == other.statuses
+            && self.own_statuses == other.own_statuses
+            && self.status_audience == other.status_audience
+            && self.channels == other.channels
+            && self.communities == other.communities
+            && self.calls == other.calls
+            && self.labels == other.labels
+            && self.settings == other.settings
+            && self.selected_chat == other.selected_chat
+            && self.search_query == other.search_query
+            && self.filter == other.filter
+            && self.label_filter == other.label_filter
+            && self.drafts == other.drafts
+            && self.now_minutes == other.now_minutes
+            && self.next_message_id == other.next_message_id
+    }
+}
+
+impl Eq for DemoModel {}
 
 impl Default for DemoModel {
     /// The empty model, never the demo dataset: a
@@ -2593,6 +2635,7 @@ impl DemoModel {
         ];
 
         Self {
+            roster_stamp: mint_roster_stamp(),
             chats,
             messages,
             statuses,
@@ -2646,6 +2689,7 @@ impl DemoModel {
     ) -> Self {
         let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0).saturating_add(1);
         Self {
+            roster_stamp: mint_roster_stamp(),
             chats,
             messages,
             statuses,
@@ -2693,13 +2737,30 @@ impl DemoModel {
         &self.chats
     }
 
+    /// The roster stamp standing, minted fresh
+    /// where the chats move, so a counts cache
+    /// keyed by it answers while it stands.
+    #[must_use]
+    pub(crate) fn roster_stamp(&self) -> u64 {
+        self.roster_stamp
+    }
+
+    /// The roster moved: a fresh stamp stands
+    /// where the old one answered, so no cache
+    /// keyed by the old stamp answers again.
+    fn roster_moved(&mut self) {
+        self.roster_stamp = mint_roster_stamp();
+    }
+
     #[must_use]
     pub fn chat(&self, id: ChatId) -> Option<&Chat> {
         self.chats.iter().find(|chat| chat.id == id)
     }
 
     fn chat_mut(&mut self, id: ChatId) -> Option<&mut Chat> {
-        self.chats.iter_mut().find(|chat| chat.id == id)
+        let at = self.chats.iter().position(|chat| chat.id == id)?;
+        self.roster_moved();
+        Some(&mut self.chats[at])
     }
 
     /// Files picture bytes on one chat row, the demo
@@ -3797,6 +3858,7 @@ impl DemoModel {
         }
         let gone: Vec<MessageId> =
             self.messages.iter().filter(|m| m.chat_id == id).map(|m| m.id).collect();
+        self.roster_moved();
         self.chats.retain(|chat| chat.id != id);
         self.messages.retain(|m| m.chat_id != id);
         self.drafts.remove(&id);
@@ -3820,6 +3882,7 @@ impl DemoModel {
         }
         let id = ChatId(self.chats.iter().map(|chat| chat.id.0).max().unwrap_or(0) + 1);
         let at = self.tick();
+        self.roster_moved();
         self.chats.push(Chat::new(id.0, name, ChatKind::Broadcast, "", at));
         Some(id)
     }
@@ -3831,7 +3894,7 @@ impl DemoModel {
         if name.is_empty() {
             return false;
         }
-        match self.chats.iter_mut().find(|chat| chat.id == id) {
+        match self.chat_mut(id) {
             Some(chat) => {
                 chat.name = name.to_owned();
                 true
@@ -3935,6 +3998,7 @@ impl DemoModel {
             None => {
                 let chat_id = self.next_chat_id();
                 let at = self.tick();
+                self.roster_moved();
                 self.chats.push(Chat::new(chat_id.0, &author, ChatKind::Direct, "", at));
                 chat_id
             }
@@ -4250,6 +4314,7 @@ impl DemoModel {
         let at = self.tick();
         let mut announcement = Chat::new(chat_id.0, name, ChatKind::Group, "", at);
         announcement.subtitle = "Announcements".to_owned();
+        self.roster_moved();
         self.chats.push(announcement);
         let id = CommunityId(
             self.communities.iter().map(|community| community.id.0).max().unwrap_or(0) + 1,
@@ -4275,6 +4340,7 @@ impl DemoModel {
         }
         let chat_id = self.next_chat_id();
         let at = self.tick();
+        self.roster_moved();
         self.chats.push(Chat::new(chat_id.0, name, ChatKind::Group, "", at));
         if let Some(community) = self.community_mut(id) {
             community.groups.push(chat_id);
@@ -4305,6 +4371,7 @@ impl DemoModel {
         let at = self.tick();
         let mut chat = Chat::new(chat_id.0, name, ChatKind::Group, &names.join(", "), at);
         chat.last_activity = at;
+        self.roster_moved();
         self.chats.push(chat);
         Some(chat_id)
     }
@@ -4324,6 +4391,7 @@ impl DemoModel {
         let at = self.tick();
         let mut chat = Chat::new(group.0, &other.name, ChatKind::Group, "", at);
         chat.last_activity = at;
+        self.roster_moved();
         self.chats.push(chat);
         true
     }
@@ -4422,6 +4490,7 @@ impl DemoModel {
         };
         let community = self.communities.remove(at);
         if let Some(chat_id) = community.announcement_chat {
+            self.roster_moved();
             self.chats.retain(|chat| chat.id != chat_id);
             self.messages.retain(|message| message.chat_id != chat_id);
             if self.selected_chat == Some(chat_id) {

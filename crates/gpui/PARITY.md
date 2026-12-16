@@ -33758,3 +33758,123 @@ again behind four newer shapes rebuilds once;
 and the locale words still build once where a
 locale first stands. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 71 selection roster stamp lane
+
+The first phase counts answer across
+generations behind a roster stamp, the
+standing labels answer by one refcount, the
+picked set hashes by one fold, and the
+ordered ids read the walk seats direct,
+closing bounds the batch 70 selection counts
+direct lane left. The model mints a roster
+stamp where it stands up and where its chats
+move, through the one chat seat every
+in-place edit names and beside each roster
+push and retain, and a clone copies the stamp
+whole while two clones that move apart mint
+stamps of their own, equality leaving the
+stamp out as it names no content. Counts
+standing under the stamp the model names
+take whole at the first phase of a later
+generation or behind a leg move, with no
+counts pass, a pick move behind the stamp
+settling the all-archived tally direct off
+the roster with the counts standing whole,
+and a roster move minting a fresh stamp
+paying the one pass and standing in the
+cache in its place; inside one generation
+the frame legs still answer standing whole,
+so the paint and the registry behind it read
+one frame's counts together. The standing
+chip words stand behind one refcount, the
+paint and the registry cloning that alone
+instead of every label whole while the
+counts, locale and label chip name stand,
+and the Archived gate reads beside the words
+at its call sites, the gate naming filter,
+label, search and selection legs the words
+do not. The picked set folds a chat id by
+one multiply and shift instead of the
+default keyed hash, so a roster scan hashing
+each chat id into the set pays arithmetic
+alone per chat. The ordered ids read the
+settlement walk seats direct, no ordered
+entry buffer standing between the walk and
+the ids the tests and debug dumps name.
+Tests lock the counts and words answering
+across generations behind the stamp and a
+model clone, a pick move settling the tally
+direct there, a roster move resolving fresh,
+and a clone left behind the move answering
+its own roster. No copy, layout or stop
+changes, and the i18n pins stand at 3214 and
+8173 with no i18n file touched and the
+dotted key literals in the diff standing at
+net zero.
+
+Bounds: a snapshot assembled fresh from port
+reads still mints a fresh roster stamp and
+pays the counts pass at its first phase, no
+backend revision standing to name its roster
+across assemblies, and a roster edit that
+moves no count still mints a stamp and pays
+the pass behind it; the labels still rebuild
+once where the counts, locale or label chip
+name move; a pick move behind the stamp
+still scans the roster for its tally at
+worst, where every eligible pick stands
+archived or none stands eligible, hashing
+each chat id by the fold on the way and
+answering early only at an eligible
+unarchived pick; below the standing
+threshold a fresh registration still shifts
+the sorted seat bytes behind its place and a
+compaction leaving no map still sorts the
+seats left by id, the crossing registration
+hashing every standing id into the map it
+builds, and past the threshold each register,
+flip and standing id still hashes the id
+once, the map allocating, growing by
+doubling, taking an id refcount clone per
+fresh registration and cloning whole with
+the registry, a compaction leaving between
+the drop line and the threshold keeping it
+standing and the sorted row stale beside it;
+the first settle over a registry still
+builds the settlement index in one pass with
+the walk sorted once and a map seat per
+reachable stop, a reachable seat landing or
+leaving still memmoves the walk seats behind
+its place, and a trap move still rescopes
+into a fresh buffer; the predicate
+compaction is panic safe against its own
+keep and hashes only in its fused pass, a
+shifted kept stop into the standing map
+while it stands and, reachable, the
+reachable map, and a dropped stop out of
+both, but a caller's own keep still walks
+the entries whole ahead of that pass, the
+walk filters or the trap rescope and, where
+the settings head dropped or none stood, the
+settings head scan behind them, the dropped
+seats past the stack paying their one buffer
+and a walk seat reading its compacted place
+off the dropped seats by binary search where
+the remap answered in one read, the
+registry's own rules paying that walk remap
+behind their fused entries pass the same
+way; a counted label past the 1024 byte
+stack spelling still pays its exact joined
+string ahead of the registry copy each build,
+no safe spelling filling the registry
+allocation direct from the parts, the stack
+spelling standing zeroed at its tier width
+behind every counted build under it, and a
+moved wide label still copying once into its
+registry allocation; the ordered buffer
+still builds for the ordered entries its
+callers read, and the ordered find still
+walks the settlement walk to its match.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran.

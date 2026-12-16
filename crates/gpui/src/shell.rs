@@ -33789,7 +33789,13 @@ impl Shell {
                     .as_ref()
                     .and_then(|words| words.label_chip.as_ref().map(|name| &**name)),
                 archived_entry: chip_words.as_ref().and_then(|words| {
-                    words.archived_words.map(|(name, count)| ControlWords::Counted {
+                    chat_list::archived_entry_words(
+                        self.model(),
+                        self.chat_selection.is_some(),
+                        self.locale,
+                        words.archived_count,
+                    )
+                    .map(|(name, count)| ControlWords::Counted {
                         name,
                         separator: ", ",
                         count,
