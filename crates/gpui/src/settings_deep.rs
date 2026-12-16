@@ -1473,36 +1473,45 @@ fn queue_pending_maintain(
 }
 
 /// Take the maintenances owed to `buffer` whole
-/// direct over the standing list: one walk
-/// counts the notes owed to it first, so a take
-/// naming no standing note leaves every note
-/// put with no list allocating behind it, and a
-/// take naming standing notes allocates its
-/// list exact at that count once and compacts
-/// the standing list in place behind it, the
-/// notes owed to other buffers ahead of the
-/// first note taken staying put, the ones
-/// behind it moving once at most into the
-/// places the taken notes left and keeping
-/// their order in the standing list itself at
-/// its standing capacity, the notes taken
-/// landing in their order in the list handed
-/// back.
+/// direct over the standing list in the one
+/// walk: the walk names the first note owed to
+/// it, so a take naming no standing note leaves
+/// every note put with no list allocating and
+/// no staging standing behind it, and a take
+/// naming standing notes stages the notes it
+/// takes on the stack at the cap width as the
+/// same walk compacts the standing list in
+/// place behind the first note taken, the
+/// notes owed to other buffers ahead of it
+/// staying put, the ones behind it moving once
+/// at most into the places the taken notes
+/// left and keeping their order in the
+/// standing list itself at its standing
+/// capacity, then allocates its list exact at
+/// the staged count once and copies the staged
+/// notes into it in their order, no walk ahead
+/// of the compaction counting the notes owed
+/// first.
 fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
     PENDING_MAINTAINS.with(|cell| {
         let Ok(mut pending) = cell.try_borrow_mut() else {
             return Vec::new();
         };
-        let taken = pending.iter().filter(|note| note.buffer == buffer).count();
-        if taken == 0 {
+        let Some(first) = pending.iter().position(|note| note.buffer == buffer) else {
             return Vec::new();
-        }
-        let mut mine = Vec::with_capacity(taken);
-        let mut kept = 0;
-        for read in 0..pending.len() {
+        };
+        // The cap bounds the notes standing at
+        // sixteen, so the staged notes fit the
+        // stack array whole.
+        let mut staged = [None; PENDING_MAINTAIN_MAX];
+        staged[0] = Some(pending[first]);
+        let mut taken = 1;
+        let mut kept = first;
+        for read in first + 1..pending.len() {
             let note = pending[read];
             if note.buffer == buffer {
-                mine.push(note);
+                staged[taken] = Some(note);
+                taken += 1;
             } else {
                 if kept != read {
                     pending[kept] = note;
@@ -1511,6 +1520,8 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
             }
         }
         pending.truncate(kept);
+        let mut mine = Vec::with_capacity(taken);
+        mine.extend(staged.into_iter().take(taken).flatten());
         mine
     })
 }
@@ -13215,6 +13226,53 @@ mod tests {
         assert_eq!(standing[0].version, 41, "the standing order holds first");
         assert_eq!(standing[1].version, 43, "the standing order holds behind it");
         PENDING_MAINTAINS.with(|cell| cell.borrow_mut().clear());
+        // A take stages its notes in the one
+        // compaction walk instead of counting
+        // them ahead of it: a take naming no
+        // standing note leaves the standing
+        // notes put and allocates nothing, a
+        // take at the cap stages every note
+        // standing and lands them in their order
+        // in a list exact at their count, and a
+        // take behind it names nothing standing.
+        queue_pending_maintain(usize::MAX - 301, 61, 1, None);
+        let absent = take_pending_maintains(usize::MAX - 302);
+        assert!(absent.is_empty(), "a take naming no note takes nothing");
+        assert_eq!(absent.capacity(), 0, "a take naming no note allocates nothing");
+        assert_eq!(owed_len(), 1, "the standing note stays put behind it");
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 301).len(),
+            1,
+            "the standing note takes whole behind it"
+        );
+        for version in 1..=PENDING_MAINTAIN_MAX as u64 {
+            queue_pending_maintain(
+                usize::MAX - 303,
+                version,
+                1,
+                Some((version as usize, version - 1)),
+            );
+        }
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX, "the cap stages whole");
+        let capped = take_pending_maintains(usize::MAX - 303);
+        assert_eq!(capped.len(), PENDING_MAINTAIN_MAX, "every capped note takes");
+        assert_eq!(
+            capped.capacity(),
+            PENDING_MAINTAIN_MAX,
+            "the taken list stands exact at its count"
+        );
+        for (at, note) in capped.iter().enumerate() {
+            assert_eq!(
+                note.version,
+                at as u64 + 1,
+                "the capped notes land in their order"
+            );
+        }
+        assert_eq!(owed_len(), 0, "no capped note stands behind the take");
+        assert!(
+            take_pending_maintains(usize::MAX - 303).is_empty(),
+            "a take behind the cap take names nothing"
+        );
         // Page after page of new ids at one page
         // size reuses and compacts the stale seats
         // the settles dropped instead of growing

@@ -34732,3 +34732,90 @@ entries its callers read, and the ordered find
 still walks the settlement walk to its match.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 74 settings owed count lane
+
+The owed take stages the notes it takes on
+the stack in the one compaction walk instead
+of counting them in a walk ahead of it,
+closing the owed count bound the batch 73
+settings lane left.
+
+The walk names the first note owed to its
+buffer, so a take naming no standing note,
+the read and maintenance drains alike,
+leaves every note put and allocates nothing
+with no staging standing behind it, and a
+take naming standing notes stages that
+first note and every note owed behind it on
+the stack at the cap width as the same walk
+compacts the standing list in place behind
+it: the notes owed to other buffers ahead
+of the first note taken stay put, the ones
+behind it move once at most into the places
+the taken notes left and keep their order
+in the standing list itself at its standing
+capacity, and the staged notes copy once
+into the list handed back, allocated exact
+at the staged count once instead of growing
+behind each note taken, landing in their
+order whole. The cap bounds the notes
+standing at sixteen, so the staged notes
+fit the stack array whole behind every
+take naming standing notes. No copy, layout
+or stop changes, and the i18n pins stand at
+3214 and 8173 with no i18n file touched and
+the dotted key literals in the diff standing
+at net zero.
+
+Tests lock a take naming no standing note
+taking nothing, allocating nothing and
+leaving the standing note put to take whole
+behind it, a take at the cap staging every
+note standing and landing them in their
+order in a list exact at their count with
+no note standing behind it, and a take
+behind the cap take naming nothing, beside
+the folding, cap eviction, standing
+capacity and interleaved order the earlier
+tests lock whole.
+
+Bound: the settings spelling past the 1024
+byte stack width still pays its exact joined
+string ahead of the registry conversion on
+every repeat sharing nothing, no safe
+spelling filling the registry allocation
+direct from the parts, the stack zeroed at
+its tier width behind every build, a replace
+naming another id paying its hash, probe and
+reseat with a share landing between standing
+shares shifting the shorter side and a later
+share leaving by its place in the list,
+compacting stale seats whole past the load
+line and growing only where live seats
+outgrow the table, a seat list naming
+another length or a fresh stop already
+naming the seat refreshing the index whole,
+a build refreshing its entry whole and a
+clear clearing whole, owed notes capped at
+sixteen with the oldest leaving whole and
+the notes behind it shifting fifteen at
+most, unchained notes dropping whole, a
+build or clear note naming the standing
+stamp refreshing whole where it drains,
+unnamed buffers retaining their notes, every
+take, discard and build settle scanning the
+standing notes whole, sixteen at most, the
+taken notes staging on the stack at the cap
+width and copying once into their exact
+list, a sequence under another stamp
+validating by pointer once on the miss,
+retired and stale seats standing for probing
+ids to reuse, version wrap, probe walks over
+collisions and stale seats, four cache
+surfaces, a nowhere interning its pair once
+that frame, and duplicate wording joining
+its own parts whole every call with the
+shared wording converting once. Still
+UNVERIFIED: no build, test, clippy, check
+or capture ran.
