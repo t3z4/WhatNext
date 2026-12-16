@@ -3419,9 +3419,13 @@ fn feed_list<T: 'static>(
     let weak = cx.entity().downgrade();
     div().flex_1().min_h(px(0.0)).child(
         gpui::list(props.state.feed_scroll.state(), move |index, _window, _app| {
-            match &items[index] {
-                FeedItem::Section(label) => section_label(theme, label.clone()).into_any_element(),
-                FeedItem::Row { row, photo, position } => feed_row_parts(
+            // A stale list index past the synced count
+            // rests empty instead of panicking the frame.
+            match items.get(index) {
+                Some(FeedItem::Section(label)) => {
+                    section_label(theme, label.clone()).into_any_element()
+                }
+                Some(FeedItem::Row { row, photo, position }) => feed_row_parts(
                     theme,
                     locale,
                     now_unix,
@@ -3434,10 +3438,11 @@ fn feed_list<T: 'static>(
                     on_action,
                 )
                 .into_any_element(),
-                FeedItem::Hidden => {
+                Some(FeedItem::Hidden) => {
                     hidden_row_parts(theme, locale, muted_expanded, &weak, on_action)
                         .into_any_element()
                 }
+                None => div().into_any_element(),
             }
         })
         .size_full(),
@@ -4842,7 +4847,7 @@ pub fn render_viewer<T: 'static>(
             .text_size(px(theme.type_scale.body2))
             .child(s("updates.empty", props.locale).to_owned());
     };
-    let index = viewer.index.min(run.len() - 1);
+    let index = viewer.index.min(run.len().saturating_sub(1));
     let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     let mut root = div()
         .size_full()

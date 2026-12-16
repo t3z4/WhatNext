@@ -4064,19 +4064,23 @@ fn labels_body<T: 'static>(
                 "new-chat-label-list",
                 size,
                 cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    // A stale list index past the snapshot
+                    // rests skipped instead of panicking.
                     range
-                        .map(|index| {
-                            label_row(
-                                theme,
-                                locale,
-                                &strings,
-                                &snapshot[index],
-                                index,
-                                size,
-                                highlight,
-                                cx,
-                                on_action,
-                            )
+                        .filter_map(|index| {
+                            snapshot.get(index).map(|label| {
+                                label_row(
+                                    theme,
+                                    locale,
+                                    &strings,
+                                    label,
+                                    index,
+                                    size,
+                                    highlight,
+                                    cx,
+                                    on_action,
+                                )
+                            })
                         })
                         .collect::<Vec<_>>()
                 }),
@@ -4182,18 +4186,20 @@ fn label_chats_body<T: 'static>(
                 size,
                 cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                     range
-                        .map(|index| {
-                            label_chat_row(
-                                theme,
-                                &strings,
-                                &label_id,
-                                &snapshot[index],
-                                index,
-                                size,
-                                highlight,
-                                cx,
-                                on_action,
-                            )
+                        .filter_map(|index| {
+                            snapshot.get(index).map(|chat| {
+                                label_chat_row(
+                                    theme,
+                                    &strings,
+                                    &label_id,
+                                    chat,
+                                    index,
+                                    size,
+                                    highlight,
+                                    cx,
+                                    on_action,
+                                )
+                            })
                         })
                         .collect::<Vec<_>>()
                 }),
@@ -4536,17 +4542,19 @@ fn blocked_body<T: 'static>(
                 size,
                 cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                     range
-                        .map(|index| {
-                            blocked_row(
-                                theme,
-                                locale,
-                                &snapshot[index],
-                                index,
-                                size,
-                                highlight,
-                                cx,
-                                on_action,
-                            )
+                        .filter_map(|index| {
+                            snapshot.get(index).map(|item| {
+                                blocked_row(
+                                    theme,
+                                    locale,
+                                    item,
+                                    index,
+                                    size,
+                                    highlight,
+                                    cx,
+                                    on_action,
+                                )
+                            })
                         })
                         .collect::<Vec<_>>()
                 }),
