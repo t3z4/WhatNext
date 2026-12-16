@@ -2387,6 +2387,19 @@ fn register_viewer_transport_stop(
     register_focus_stop(id, label, MediaAction::ViewerTransport(action))
 }
 
+/// Register the note line beside the transport as a
+/// viewer focus stop and answer whether the ring
+/// stands on it: the line's painted id, the note
+/// itself as its accessible name, and the claim its
+/// click fires, so Enter and Space land on the words
+/// without toggling the chrome or stepping the strip
+/// behind them. Painted order is the caller's: after
+/// the transport it stands under, or alone where a
+/// failed GIF states its line instead of a transport.
+fn register_viewer_audio_note_stop(note: &str) -> bool {
+    register_focus_stop("video-audio-note", note, MediaAction::ViewerAudioNote)
+}
+
 /// The gallery harvest cache key: every input a
 /// harvested gallery stop reads, one variant per list
 /// shape, in painted order. A cell stop reads its
@@ -4380,6 +4393,13 @@ pub enum MediaAction {
     /// (play or pause, seek, mute), applied to the
     /// caller's player.
     ViewerTransport(crate::video_stage::TransportAction),
+    /// The note line beside the transport (a failure
+    /// or a sound track that is not playing): the line
+    /// paints words and no destination, so activation
+    /// claims its stop and changes nothing; the stop
+    /// exists so Tab can land on and read the note
+    /// without toggling the chrome behind it.
+    ViewerAudioNote,
     /// Zoom the photo one step in.
     ViewerZoomIn,
     /// Zoom the photo one step out.
@@ -6383,7 +6403,8 @@ fn item_menu<T: 'static>(
 /// `image_cache(retain_all("media-viewer"))`, nested inside
 /// the gallery cache when embedded, so closing the viewer
 /// drops the full-size decode. The header, stage, arrows,
-/// transport or play disc, zoom and strip controls
+/// transport or play disc, the note line beside the
+/// transport, zoom and strip controls
 /// register focus stops in painted order while the shell
 /// collects, every strip cell included however far
 /// outside the painted window it stands, so Tab traps
@@ -6864,7 +6885,21 @@ fn viewer_stage<T: 'static>(
                     &mut |id, label, action| register_viewer_transport_stop(id, label, action),
                 ));
             if let Some(note) = playback.failed.as_deref().or(playback.audio_note.as_deref()) {
-                foot = foot.child(crate::video_stage::render_audio_note(theme, note));
+                // The note line under the transport is
+                // a stop after the transport controls
+                // in painted order, its click claiming
+                // the ring instead of toggling the
+                // chrome behind it.
+                let note_focused = register_viewer_audio_note_stop(note);
+                foot = foot.child(crate::video_stage::render_audio_note(
+                    theme,
+                    note,
+                    note_focused,
+                    cx,
+                    move |this, cx| {
+                        on_action(this, MediaAction::ViewerAudioNote, cx);
+                    },
+                ));
             }
             stage = stage.child(foot);
         }
@@ -6885,15 +6920,26 @@ fn viewer_stage<T: 'static>(
         ViewerVideoChrome::FailureNote => {
             // A looping GIF that failed speaks its
             // failure and wears nothing else, the egui
-            // branch order.
+            // branch order. The line is the same note
+            // stop the transport foot carries, so Tab
+            // lands on the words here too.
             if let Some(note) = props.playback.and_then(|playback| playback.failed.as_deref()) {
+                let note_focused = register_viewer_audio_note_stop(note);
                 stage = stage.child(
                     div()
                         .absolute()
                         .left(px(0.0))
                         .right(px(0.0))
                         .bottom(px(0.0))
-                        .child(crate::video_stage::render_audio_note(theme, note)),
+                        .child(crate::video_stage::render_audio_note(
+                            theme,
+                            note,
+                            note_focused,
+                            cx,
+                            move |this, cx| {
+                                on_action(this, MediaAction::ViewerAudioNote, cx);
+                            },
+                        )),
                 );
             }
         }
@@ -11305,11 +11351,12 @@ mod modal_focus_tests {
                 "Seek",
                 crate::video_stage::TransportAction::Seek(12.5),
             );
-            (stage, previous, next, play, seek)
+            let note = register_viewer_audio_note_stop("No audio output");
+            (stage, previous, next, play, seek, note)
         });
         assert_eq!(
-            (rings.0.0, rings.1.0, rings.2.0, rings.3, rings.4),
-            (false, false, false, false, true),
+            (rings.0.0, rings.1.0, rings.2.0, rings.3, rings.4, rings.5),
+            (false, false, false, false, true, false),
             "the ring answers its seek track"
         );
         assert_eq!(rings.0.1, "Hide controls");
@@ -11324,6 +11371,7 @@ mod modal_focus_tests {
                 "media-viewer-next",
                 "video-transport-play",
                 "video-transport-seek",
+                "video-audio-note",
             ]
         );
         assert_eq!(stops[0].action, MediaAction::ViewerToggleChrome);
@@ -11333,6 +11381,11 @@ mod modal_focus_tests {
             stops[4].action,
             MediaAction::ViewerTransport(crate::video_stage::TransportAction::Seek(12.5))
         );
+        // The note line stands after the transport it
+        // paints under, named by the note itself, its
+        // activation claiming the stop alone.
+        assert_eq!(stops[5].label, "No audio output");
+        assert_eq!(stops[5].action, MediaAction::ViewerAudioNote);
         // The hidden chrome names the way back, and
         // the poster disc names the transport's play.
         let (doors, stops) = collect_focus_stops(Some("media-viewer-play-disc"), || {
