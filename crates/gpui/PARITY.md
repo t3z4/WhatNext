@@ -30543,16 +30543,20 @@ labels, the caption, view-once and Send stops
 and the standing tile count, so a moved tile
 with no matched prefix shares the standing edit,
 remove and HD words whole, and the rebuilt tail
-shares the caption and view-once pair whole and
-the Send pair while the tile count stands, a
-Send word the count moved interning fresh under
-the shared id. Tests lock the moved first tile
-and tail sharing the standing words, the count
-moved Send word fresh under the shared id, the
-caption pair shared behind a standing send, and
-the tail stops standing in the one pass. No
-copy, layout or stop changes, and the i18n pins
-stand at 3215 and 8174 with no i18n file touched
+shares the caption pair whole, and the view-once
+and Send pairs whole while those stops stood
+standing and the tile count stands, a Send word
+the count moved interning fresh under the shared
+id, and a view-once or Send stop the standing
+tail did not name, a partial tail gaining either,
+interning its pair fresh whole. Tests lock the
+moved first tile and tail sharing the standing
+words, the count moved Send word fresh under
+the shared id, the caption pair shared behind a
+standing send, and the tail stops standing in
+the one pass. No copy, layout or stop changes,
+and the i18n pins stand at 3215 and 8174 with
+no i18n file touched
 and the dotted key literals in the diff standing
 at net zero. Bounds: the paint still pays the one
 pass over the standing stops, to the standing
@@ -30567,14 +30571,18 @@ first photo behind a GIF alone among them,
 interns fresh once and shares behind it; a tail
 with no standing words behind it, a locale move
 or an evicted cache among them, interns whole,
-and the copies the paint and its accessibility
-node own still build from the standing words,
-the caption hint and value and the Send label
-among them, the sending word still building
-while a send stands; the element id still
-materialises from the borrowed stop id inside
-gpui per paint, and the one-entry stop cache
-still rebuilds once when the tray shape moves
+and a partial tail interns whole the view-once
+or Send pair its standing tail lacked, the
+absence interning fresh where the standing tail
+named no such stop; and the copies the paint
+and its accessibility node own still build from
+the standing words, the caption hint and value
+and the Send label among them, the sending word
+still building while a send stands; the element
+id still materialises from the borrowed stop id
+inside gpui per paint, and the one-entry stop
+cache still rebuilds once when the tray shape
+moves
 or another shape evicts it. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
 
@@ -30606,13 +30614,17 @@ clear disc on the frame a search opens, stops the
 scan at the first standing seat past its own and
 interns fresh that frame, leaving the cursor on
 that seat for the stops behind the bar to share
-from, and a conversation or settings panel stop a
-fold removed from the standing registry stops the
-scan at the composer or conversation seat behind
-it instead of spending it through the picks or
-settings rows the fold appended. The resolve reads
-the borrowed entries once, settling the trap, the
-ring's liveness, the bar close, the conversation
+from, and a conversation stop a fold removed
+from the standing registry stops the scan at
+the composer seat behind it, and a settings
+panel stop a fold removed stops it at the
+conversation seat only where the conversation
+painted, else at the first standing seat past
+the panel, instead of spending it through the
+picks or settings rows the fold appended. The
+resolve reads the borrowed entries once,
+settling the trap, the ring's liveness, the bar
+close, the conversation
 and the first stop for the trap that settles and
 for no trap alike in that one pass, the dialog
 winning over the switcher and the menu as the trap
@@ -30667,9 +30679,11 @@ The shell hands the previous frame's settings and
 About stops to the collector whole. A stop the
 standing registry already names keeps its interned
 id, and its label too while the words stand
-unchanged, on one forward scan in painted order,
-the Select messages bar rule: a replayed page
-shares every pair by refcount and copies no id or
+unchanged, on the one forward scan over the
+standing stops in painted order, that scan's
+scope the standing registry alone, the Select
+messages bar rule: a replayed page shares every
+pair by refcount and copies no id or
 label afresh. The wording reads as the slice the
 paint already names, the colon parts, or the dial
 template with its digit, so the standing label
@@ -30694,8 +30708,12 @@ i18n pins stand at 3215 and 8174 with no i18n
 file touched and the dotted key literals in the
 diff standing at net zero.
 
-Bounds: the strings the paint itself reads still
-build for the paint, the accessible button
+Bounds: while a collection stands, the dedup
+guard still scans the fresh stops already
+registered once for each stop, apart from the
+one forward scan whose scope is the standing
+stops alone; the strings the paint itself reads
+still build for the paint, the accessible button
 wording beside each joined label among them; a
 stop on its first frame, a page step, and a stop
 standing behind one the scan did not reach intern

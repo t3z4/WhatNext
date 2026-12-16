@@ -414,7 +414,11 @@ impl StopLabel<'_> {
 /// stop standing nowhere the scan reaches, or
 /// whose label moved, builds the allocation it
 /// names, the id through `build_id` and the label
-/// from its parts whole.
+/// from its parts whole. The dedup guard scans
+/// the fresh stops once per stop; the label read
+/// behind it is a pure wording read that
+/// registers nothing, so no second dedup read
+/// stands behind it.
 fn register_stop<'a>(
     matches_id: impl Fn(&str) -> bool,
     build_id: impl FnOnce() -> std::rc::Rc<str>,
@@ -434,9 +438,6 @@ fn register_stop<'a>(
     let pair = FOCUS_STOPS.with(|cell| {
         let mut cell = cell.borrow_mut();
         let collect = cell.as_mut()?;
-        if collect.fresh.iter().any(|standing| matches_id(&standing.id)) {
-            return None;
-        }
         let mut shared = None;
         while collect.scan < collect.standing.len() {
             let entry = &collect.standing[collect.scan];
