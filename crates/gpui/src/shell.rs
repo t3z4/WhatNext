@@ -936,10 +936,10 @@ fn jpeg_exif_orientation(bytes: &[u8]) -> Option<u16> {
         }
         let mut marker = *bytes.get(at + 1)?;
         while marker == 0xff {
-            at += 1;
+            at = at.saturating_add(1);
             marker = *bytes.get(at + 1)?;
         }
-        at += 2;
+        at = at.saturating_add(2);
         // Start of scan or end of image: no more segments.
         if marker == 0xda || marker == 0xd9 {
             return None;
@@ -952,7 +952,7 @@ fn jpeg_exif_orientation(bytes: &[u8]) -> Option<u16> {
         if marker == 0xe1 && segment.starts_with(b"Exif\0\0") {
             return exif_orientation(&segment[6..]);
         }
-        at += len;
+        at = at.saturating_add(len);
     }
 }
 
@@ -2506,7 +2506,7 @@ fn gif_duration_secs(path: &std::path::Path) -> u32 {
         let Ok(frame) = frame else { return 0 };
         let (numer, denom) = frame.delay().numer_denom_ms();
         if denom > 0 {
-            millis += u64::from(numer) / u64::from(denom);
+            millis = millis.saturating_add(u64::from(numer) / u64::from(denom));
         }
     }
     u32::try_from(millis / 1000).unwrap_or(u32::MAX)
@@ -11201,7 +11201,7 @@ impl Shell {
             };
             match result {
                 Ok(()) => {
-                    accepted += 1;
+                    accepted = accepted.saturating_add(1);
                     accepted_ids.push(id);
                 }
                 Err(error) => {
@@ -19618,7 +19618,7 @@ impl Shell {
                     let mut failure: Option<String> = None;
                     for id in selected {
                         match self.backend.delete_message(id) {
-                            Ok(()) => deleted += 1,
+                            Ok(()) => deleted = deleted.saturating_add(1),
                             Err(error) => failure = Some(error.to_string()),
                         }
                     }
@@ -22507,7 +22507,7 @@ impl Shell {
             };
             match self.backend.send_contact(chat_id, &contact.name, &contact.phone) {
                 Ok(_) => {
-                    sent += 1;
+                    sent = sent.saturating_add(1);
                     self.contact_state.selected.remove(&id);
                 }
                 Err(error) => failure = Some(error.to_string()),
@@ -34370,7 +34370,7 @@ fn fold_message_focus_entries(
                 FocusGroup::Conversation,
                 order,
             ));
-            order += 1;
+            order = order.saturating_add(1);
         }
         if pills.safety {
             entries.push(FocusEntry::new(
@@ -36335,7 +36335,8 @@ mod tests {
                 _chat_id: ChatId,
                 _video: bool,
             ) -> crate::backend::BackendResult<()> {
-                self.shared.borrow_mut().starts += 1;
+                let mut shared = self.shared.borrow_mut();
+                shared.starts = shared.starts.saturating_add(1);
                 Ok(())
             }
             fn drain_events(&mut self) -> Vec<BackendEvent> {
