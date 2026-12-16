@@ -1391,8 +1391,8 @@ thread_local! {
     /// landed, drained by the next read,
     /// collection or maintenance over their
     /// buffer.
-    static PENDING_MAINTAINS: std::cell::RefCell<std::collections::VecDeque<PendingMaintain>> =
-        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+    static PENDING_MAINTAINS: std::cell::RefCell<Vec<PendingMaintain>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Stand one owed maintenance beside the cache
@@ -1436,20 +1436,16 @@ fn queue_pending_maintain(
                 }
             }
             if replaced.is_none() && last.is_some() {
-                // Rotate the standing deque in place,
-                // front to back, dropping this
-                // buffer's notes where they leave
-                // the front: the notes left standing
-                // keep their order and the deque
+                // Compact the standing list direct
+                // in place, dropping this buffer's
+                // notes where they stand: the notes
+                // ahead of the first dropped note
+                // stay put, the notes left standing
+                // behind it move once at most and
+                // keep their order, and the list
                 // keeps its capacity, no taken list
                 // reallocating behind the settle.
-                for _ in 0..pending.len() {
-                    if let Some(note) = pending.pop_front() {
-                        if note.buffer != buffer {
-                            pending.push_back(note);
-                        }
-                    }
-                }
+                pending.retain(|note| note.buffer != buffer);
             } else if let Some((index, replaced_version)) = replaced {
                 if let Some(note) = last.and_then(|at| pending.get_mut(at)) {
                     if note.version == replaced_version
@@ -1464,39 +1460,57 @@ fn queue_pending_maintain(
                 }
             }
             while pending.len() >= PENDING_MAINTAIN_MAX {
-                let _ = pending.pop_front();
+                // The oldest note leaves at the
+                // front, the notes behind it
+                // shifting direct in the standing
+                // list, fifteen at most past the
+                // cap.
+                pending.remove(0);
             }
-            pending.push_back(PendingMaintain { buffer, version, len, replaced });
+            pending.push(PendingMaintain { buffer, version, len, replaced });
         }
     });
 }
 
 /// Take the maintenances owed to `buffer` whole
-/// in one walk, the standing deque rotating in
-/// place front to back so the notes owed to
-/// other buffers stand beside the cache behind
-/// them in their order in the standing list
-/// itself at its standing capacity, no second
-/// list allocating for the notes left standing,
-/// no taken list reallocating behind the take
-/// and no walk ahead of it naming whether any
-/// note stands owed at all.
+/// direct over the standing list: one walk
+/// counts the notes owed to it first, so a take
+/// naming no standing note leaves every note
+/// put with no list allocating behind it, and a
+/// take naming standing notes allocates its
+/// list exact at that count once and compacts
+/// the standing list in place behind it, the
+/// notes owed to other buffers ahead of the
+/// first note taken staying put, the ones
+/// behind it moving once at most into the
+/// places the taken notes left and keeping
+/// their order in the standing list itself at
+/// its standing capacity, the notes taken
+/// landing in their order in the list handed
+/// back.
 fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
     PENDING_MAINTAINS.with(|cell| {
         let Ok(mut pending) = cell.try_borrow_mut() else {
             return Vec::new();
         };
-        let mut mine = Vec::new();
-        for _ in 0..pending.len() {
-            let Some(note) = pending.pop_front() else {
-                break;
-            };
+        let taken = pending.iter().filter(|note| note.buffer == buffer).count();
+        if taken == 0 {
+            return Vec::new();
+        }
+        let mut mine = Vec::with_capacity(taken);
+        let mut kept = 0;
+        for read in 0..pending.len() {
+            let note = pending[read];
             if note.buffer == buffer {
                 mine.push(note);
             } else {
-                pending.push_back(note);
+                if kept != read {
+                    pending[kept] = note;
+                }
+                kept += 1;
             }
         }
+        pending.truncate(kept);
         mine
     })
 }
@@ -1504,24 +1518,19 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
 /// Drop the maintenances owed to `buffer` where
 /// no entry stands for it and the next read or
 /// collection seats its index whole instead,
-/// the standing deque rotating in place front
-/// to back so the notes left standing keep
-/// their order at its standing capacity, with
-/// no list allocating for the notes dropped
-/// whole and no taken list reallocating behind
-/// the drop.
+/// compacting the standing list direct in place
+/// in the one walk: the notes ahead of the
+/// first note dropped stay put, the notes left
+/// standing behind it move once at most and
+/// keep their order at its standing capacity,
+/// with no list allocating for the notes
+/// dropped whole, no taken list reallocating
+/// behind the drop and no walk ahead of it
+/// naming whether any note stands owed at all.
 fn discard_pending_maintains(buffer: usize) {
     PENDING_MAINTAINS.with(|cell| {
         if let Ok(mut pending) = cell.try_borrow_mut() {
-            if pending.iter().any(|note| note.buffer == buffer) {
-                for _ in 0..pending.len() {
-                    if let Some(note) = pending.pop_front() {
-                        if note.buffer != buffer {
-                            pending.push_back(note);
-                        }
-                    }
-                }
-            }
+            pending.retain(|note| note.buffer != buffer);
         }
     });
 }
@@ -13161,10 +13170,11 @@ mod tests {
             "the oldest owed buffer leaves whole past the cap"
         );
         // A discard, a take and a build settle
-        // rotate the standing deque in place, so
-        // its capacity stands whole behind each
-        // instead of a taken list reallocating
-        // where the notes left standing land.
+        // compact the standing list direct in
+        // place, so its capacity stands whole
+        // behind each instead of a taken list
+        // reallocating where the notes left
+        // standing land.
         let owed_capacity = || PENDING_MAINTAINS.with(|cell| cell.borrow().capacity());
         let standing_capacity = owed_capacity();
         assert!(standing_capacity >= PENDING_MAINTAIN_MAX);
@@ -13178,6 +13188,32 @@ mod tests {
             standing_capacity,
             "the build settle keeps the capacity"
         );
+        // Interleaved notes take and leave
+        // direct in their standing order: the
+        // notes one buffer owes land in the
+        // taken list in the order they queued
+        // behind another buffer's notes, and
+        // the notes left standing keep theirs
+        // behind the take and a discard alike.
+        queue_pending_maintain(usize::MAX - 201, 31, 3, Some((0, 30)));
+        queue_pending_maintain(usize::MAX - 202, 41, 2, Some((0, 40)));
+        queue_pending_maintain(usize::MAX - 201, 33, 3, Some((1, 32)));
+        queue_pending_maintain(usize::MAX - 203, 51, 1, Some((0, 50)));
+        queue_pending_maintain(usize::MAX - 202, 43, 2, Some((1, 42)));
+        let interleaved = take_pending_maintains(usize::MAX - 201);
+        assert_eq!(interleaved.len(), 2, "both interleaved notes take whole");
+        assert_eq!(interleaved[0].version, 31, "the earlier note takes first");
+        assert_eq!(interleaved[1].version, 33, "the later note takes behind it");
+        discard_pending_maintains(usize::MAX - 203);
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 203).len(),
+            0,
+            "the discarded note leaves whole"
+        );
+        let standing = take_pending_maintains(usize::MAX - 202);
+        assert_eq!(standing.len(), 2, "the standing notes keep whole");
+        assert_eq!(standing[0].version, 41, "the standing order holds first");
+        assert_eq!(standing[1].version, 43, "the standing order holds behind it");
         PENDING_MAINTAINS.with(|cell| cell.borrow_mut().clear());
         // Page after page of new ids at one page
         // size reuses and compacts the stale seats

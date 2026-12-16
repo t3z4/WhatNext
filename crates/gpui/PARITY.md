@@ -34364,3 +34364,106 @@ entries its callers read, and the ordered find
 still walks the settlement walk to its match.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 73 settings owed direct lane
+
+The owed maintenances stand in a direct list
+instead of a deque, so a take, a discard and a
+build settle compact the standing notes in
+place where they stand instead of rotating
+every note front to back behind them, closing
+the owed rotation bound the batch 72 settings
+lane left.
+
+A take counts the notes owed to its buffer in
+one walk first, so a take naming no standing
+note, the read and maintenance drains alike,
+leaves every note put and allocates nothing,
+and a take naming standing notes allocates
+its list exact at that count once instead of
+growing it behind each note taken, then
+compacts the standing list in place: the
+notes owed to other buffers ahead of the
+first note taken stay put, the ones behind
+it move once at most into the places the
+taken notes left and keep their order in the
+standing list itself at its standing
+capacity, and the notes taken land in their
+order in the list handed back. A discard and
+the build settle in the queue compact the
+same way in the one retain walk, with no
+walk ahead of the discard naming whether any
+note stands owed at all, the notes ahead of
+the first note dropped staying put and the
+notes left standing behind it moving once at
+most in their order at the standing
+capacity. The queue walk names a note
+already standing for the buffer and stamp
+and the last note that buffer owes as it
+stood, the fold reseats that last note by
+its direct place with no ring wrap behind
+the read, and a fresh note lands at the back
+of the direct list. The cap still evicts the
+oldest note whole past sixteen buffers owing
+at once, the notes behind it shifting direct
+in the standing list, fifteen at most, for
+the whole validation or refresh that settles
+its buffer instead. No copy, layout or stop
+changes, and the i18n pins stand at 3214 and
+8173 with no i18n file touched and the dotted
+key literals in the diff standing at net zero.
+
+Tests lock the owed notes folding where a
+later note for the same buffer settles them
+whole, the same-index chain folding under
+the stamp it replaced, a note already
+standing standing once, the cap evicting the
+oldest buffer whole, the standing capacity
+holding behind a discard, a take and a build
+settle each, and interleaved notes taking
+and leaving direct in their standing order,
+both notes one buffer owes landing in the
+taken list in the order they queued behind
+another buffer's notes and the notes left
+standing keeping theirs behind the take and
+a discard alike.
+
+Bound: the settings spelling past the 1024
+byte stack width still pays its exact joined
+string ahead of the registry conversion on
+every repeat sharing nothing, no safe
+spelling filling the registry allocation
+direct from the parts, the stack zeroed at
+its tier width behind every build, a replace
+naming another id paying its hash, probe and
+reseat with a share landing between standing
+shares shifting the shorter side and a later
+share leaving by its place in the list,
+compacting stale seats whole past the load
+line and growing only where live seats
+outgrow the table, a seat list naming
+another length or a fresh stop already
+naming the seat refreshing the index whole,
+a build refreshing its entry whole and a
+clear clearing whole, owed notes capped at
+sixteen with the oldest leaving whole and
+the notes behind it shifting fifteen at
+most, unchained notes dropping whole, a
+build or clear note naming the standing
+stamp refreshing whole where it drains,
+unnamed buffers retaining their notes, a
+take counting its notes in one walk ahead of
+the compaction walk where notes stand owed
+and every take, discard and build settle
+scanning the standing notes whole, sixteen
+at most, a sequence under another stamp
+validating by pointer once on the miss,
+retired and stale seats standing for probing
+ids to reuse, version wrap, probe walks over
+collisions and stale seats, four cache
+surfaces, a nowhere interning its pair once
+that frame, and duplicate wording joining
+its own parts whole every call with the
+shared wording converting once. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
