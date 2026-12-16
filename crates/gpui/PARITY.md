@@ -32561,3 +32561,119 @@ and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 69 selection compact one-walk lane
+
+The selection removal drops by its one seat,
+the predicate compaction records only the
+seats it drops and settles them in one fused
+pass, the below-threshold walk starts at the
+last seat it landed on, and the counted label
+joins on a wider stack with no standing
+scratch, closing the bounds the batch 68
+selection compact panic-safe lane left. An
+unregister answers its seat first, off the
+standing map or the hinted walk, so naming no
+standing stop walks nothing behind that
+answer and allocates no remap at any registry
+width, and a standing stop drops by that one
+seat with no keep walk over the entries ahead
+of the settlement pass. A predicate compaction
+still answers keep whole before anything
+moves, so a keep panicking mid-answer leaves
+the registry exactly as it stood and a caller
+may catch that panic and keep using it, but
+the answer records only the dropped seats, on
+the stack while few drop and in one buffer
+past them, so a compaction dropping nothing
+allocates nothing however wide the registry
+stands where the whole remap paid its exact
+buffer past the stack; behind the answer one
+fused pass retains the entries while each
+shifted kept stop reseats in the maps and
+each leaving stop drops from them and the
+trap counts, and the walks filter and remap
+in place off the dropped seats with no hash,
+where the map pass and the entries retain
+walked the entries twice behind the answer.
+Below the standing threshold the walk starts
+at the seat the last lookup landed on and
+wraps whole, so a frame re-registering its
+stops in standing order answers each replace
+in a step or two instead of reading every
+entry ahead of it again, the hint naming no
+stop and settling nothing. A counted label at
+or under 1024 bytes joins on the stack and
+copies once into the registry allocation, and
+a wider label joins in one exact string ahead
+of that copy and drops it behind, so no
+standing scratch grows to the widest label a
+thread joins, reallocates past a retained cap
+behind a one-off width, holds joined words
+beside the next label or stands borrowed
+across a join. Tests lock an unregister
+naming no standing stop leaving a wide
+registry whole, a standing stop dropping by
+its seat, a compaction dropping past the
+stack settling whole, a replayed registration
+below the threshold replacing each stop at
+its seat with a lookup wrapping behind the
+hint, and wide and huge counted labels
+building whole on and past the stack. No
+copy, layout or stop changes, and the i18n
+pins stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero. Bounds: the first
+phase of a generation still pays the one
+counts pass over the standing roster where a
+chip row or a selection bar paints or
+registers, and the labels still rebuild once
+where the counts, locale or label chip name
+move, the standing labels cloning whole while
+they stand; below the standing threshold a
+register naming a fresh stop, a replace out
+of standing order, a reach flip and a
+standing id still walk the entries linear in
+the stops standing at worst, the hint only
+shortening the replayed order, the crossing
+registration hashing every standing id into
+the map it builds, and past the threshold
+each such call still hashes the id once, the
+map allocating, growing by doubling, taking
+an id refcount clone per fresh registration
+and cloning whole with the registry, a
+compaction leaving between the drop line and
+the threshold keeping it standing; the first
+settle over a registry still builds the
+settlement index in one pass with the walk
+sorted once and a map seat per reachable
+stop, a reachable seat landing or leaving
+still memmoves the walk seats behind its
+place, and a trap move still rescopes into a
+fresh buffer; the predicate compaction is
+panic safe against its own keep and hashes
+only in its fused pass, a shifted kept stop
+into the standing map while it stands and,
+reachable, the reachable map, and a dropped
+stop out of both, but it is not one pass, the
+keep answer still walking the entries whole
+ahead of the fused pass, the walk filters or
+the trap rescope and, where the settings head
+dropped or none stood, the settings head scan
+behind them, the dropped seats past the stack
+paying their one buffer and a walk seat
+reading its compacted place off the dropped
+seats by binary search where the remap
+answered in one read; a counted label past
+the 1024 byte stack spelling still pays its
+exact joined string ahead of the registry
+copy each build, the stack spelling standing
+zeroed at its full width behind every counted
+build under it, and a moved wide label still
+copying once into its registry allocation;
+the ordered buffer still builds for the
+ordered ids the tests and debug dumps read,
+and the ordered find still walks the
+settlement walk to its match. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
