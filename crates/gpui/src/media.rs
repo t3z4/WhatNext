@@ -57,7 +57,7 @@ use std::collections::BTreeSet;
 use gpui::{
     div, image_cache, img, prelude::*, px, retain_all, uniform_list, AnyElement, Context, Div,
     FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, SharedString, Stateful,
-    StyledImage,
+    StyledImage, Toggled,
 };
 
 use crate::a11y;
@@ -1807,8 +1807,128 @@ pub struct StagedFocusStop {
     /// Accessible name for the registry, interned
     /// the same way.
     pub label: std::rc::Rc<str>,
+    /// The element id the paint stamps, the stop id
+    /// in the shared form gpui owns, built once when
+    /// the stop interns so a repaint clones it
+    /// cheaply, inline bytes or a refcount, instead
+    /// of materialising it from the borrowed stop id
+    /// inside gpui per paint.
+    pub element_id: SharedString,
+    /// The word the paint and its accessibility node
+    /// own, the label in the same shared form, so
+    /// the painted child and the accessible name
+    /// clone the standing word instead of building
+    /// a fresh copy from it per paint.
+    pub word: SharedString,
     /// What Enter and Space dispatch.
     pub action: MediaAction,
+}
+
+/// One tray stop whole: the interned id and label
+/// the registry shares, and the shared paint forms
+/// of both, built once here where the stop interns
+/// or rebuilds, so no paint converts either word
+/// again while the stop stands.
+fn staged_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: MediaAction,
+) -> StagedFocusStop {
+    StagedFocusStop {
+        element_id: SharedString::from(&*id),
+        word: SharedString::from(&*label),
+        id,
+        label,
+        action,
+    }
+}
+
+thread_local! {
+    /// The literal tail ids, interned once per
+    /// thread: a partial tail gaining the view-once
+    /// toggle or Send, its standing tail naming
+    /// neither, shares the literal id allocation
+    /// instead of interning a fresh copy of a word
+    /// that never moves, the label alone interning
+    /// fresh where the standing tail lacked it.
+    static STAGED_LITERAL_IDS: (
+        std::rc::Rc<str>,
+        std::rc::Rc<str>,
+        SharedString,
+        SharedString,
+    ) = (
+        "media-staged-view-once".into(),
+        "media-staged-send".into(),
+        "media-staged-view-once".into(),
+        "media-staged-send".into(),
+    );
+}
+
+/// The shared literal view-once stop id.
+fn staged_view_once_id() -> std::rc::Rc<str> {
+    STAGED_LITERAL_IDS.with(|ids| ids.0.clone())
+}
+
+/// The shared literal Send stop id.
+fn staged_send_id() -> std::rc::Rc<str> {
+    STAGED_LITERAL_IDS.with(|ids| ids.1.clone())
+}
+
+/// The shared literal view-once element id, for the
+/// paint fallback a stop set built from the same
+/// items cannot reach.
+fn staged_view_once_element_id() -> SharedString {
+    STAGED_LITERAL_IDS.with(|ids| ids.2.clone())
+}
+
+/// The shared literal Send element id, the disabled
+/// control's own while a send stands.
+fn staged_send_element_id() -> SharedString {
+    STAGED_LITERAL_IDS.with(|ids| ids.3.clone())
+}
+
+/// The tray words no stop names, in the standing
+/// locale: the HD hint its chip description owns,
+/// the view-once row's short painted word beside
+/// the toggle's long accessible name, and the
+/// sending word the disabled Send control paints
+/// while a send stands and its stop leaves the
+/// registry. Each stands as a shared word the
+/// paint clones, inline bytes or a refcount, so
+/// none of the three builds fresh per paint.
+struct StagedLocaleWords {
+    hd_hint: SharedString,
+    view_once_short: SharedString,
+    sending: SharedString,
+}
+
+thread_local! {
+    /// The standing locale words beside the stop
+    /// cache: one entry, rebuilt once when the
+    /// locale moves, the harvest cache rule.
+    static STAGED_LOCALE_WORDS: std::cell::RefCell<
+        Option<(Locale, std::rc::Rc<StagedLocaleWords>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// The standing locale words for `locale`, shared
+/// whole while the locale stands.
+fn staged_locale_words(locale: Locale) -> std::rc::Rc<StagedLocaleWords> {
+    STAGED_LOCALE_WORDS.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        match &*slot {
+            Some((standing, words)) if standing == &locale => words.clone(),
+            _ => {
+                let words = std::rc::Rc::new(StagedLocaleWords {
+                    hd_hint: i18n::t("editor.hd_hint", locale).into(),
+                    view_once_short: i18n::t("view_once.label", locale).into(),
+                    sending: staged_send_label(1, true, locale).into(),
+                });
+                *slot = Some((locale, words.clone()));
+                words
+            }
+        }
+    })
 }
 
 /// The Send control's word for `count` staged files:
@@ -2145,32 +2265,32 @@ fn push_staged_tile(
     // the `staged_photo_editable` rule on it.
     let editable = kind == StagedKind::Photo;
     if editable {
-        stops.push(StagedFocusStop {
-            id: format!("staged-edit-{id}").into(),
-            label: labels
+        stops.push(staged_stop(
+            format!("staged-edit-{id}").into(),
+            labels
                 .0
                 .get_or_insert_with(|| i18n::t("composer.edit_photo", locale).into())
                 .clone(),
-            action: MediaAction::EditStaged(id),
-        });
+            MediaAction::EditStaged(id),
+        ));
     }
-    stops.push(StagedFocusStop {
-        id: format!("staged-remove-{id}").into(),
-        label: labels
+    stops.push(staged_stop(
+        format!("staged-remove-{id}").into(),
+        labels
             .1
             .get_or_insert_with(|| i18n::t("common.remove", locale).into())
             .clone(),
-        action: MediaAction::RemoveStaged(id),
-    });
+        MediaAction::RemoveStaged(id),
+    ));
     if editable {
-        stops.push(StagedFocusStop {
-            id: format!("staged-hd-{id}").into(),
-            label: labels
+        stops.push(staged_stop(
+            format!("staged-hd-{id}").into(),
+            labels
                 .2
                 .get_or_insert_with(|| i18n::t("editor.hd", locale).into())
                 .clone(),
-            action: MediaAction::ToggleStagedHd(id),
-        });
+            MediaAction::ToggleStagedHd(id),
+        ));
     }
 }
 
@@ -2184,8 +2304,11 @@ fn push_staged_tile(
 /// while the tile count stands, so the moved tail
 /// interns no pair the standing tray already names;
 /// a Send word the count moved interns fresh under
-/// the shared id, and a tail with no standing words
-/// behind it interns whole.
+/// the shared id, a partial tail gaining the
+/// view-once toggle or Send shares the literal id
+/// with its word alone interning fresh, and a tail
+/// with no standing words behind it interns its
+/// words whole under those same literal ids.
 fn push_staged_tail(
     stops: &mut Vec<StagedFocusStop>,
     seen: usize,
@@ -2199,11 +2322,11 @@ fn push_staged_tail(
         Some(stop) if &*stop.label == caption_word => {
             stops.push(stop.clone());
         }
-        _ => stops.push(StagedFocusStop {
-            id: "media-staged-caption".into(),
-            label: caption_word.into(),
-            action: MediaAction::FocusField(FieldId::Caption),
-        }),
+        _ => stops.push(staged_stop(
+            "media-staged-caption".into(),
+            caption_word.into(),
+            MediaAction::FocusField(FieldId::Caption),
+        )),
     }
     if view_once_offered_for(seen, first_kind) {
         // The egui toggle's own accessible name, the
@@ -2214,27 +2337,35 @@ fn push_staged_tail(
             Some(stop) if &*stop.label == view_once_word => {
                 stops.push(stop.clone());
             }
-            _ => stops.push(StagedFocusStop {
-                id: "media-staged-view-once".into(),
-                label: view_once_word.into(),
-                action: MediaAction::ToggleStagedViewOnce,
-            }),
+            // A partial tail gaining the toggle shares
+            // the literal id; its word alone interns
+            // fresh, the standing tail naming neither.
+            _ => stops.push(staged_stop(
+                staged_view_once_id(),
+                view_once_word.into(),
+                MediaAction::ToggleStagedViewOnce,
+            )),
         }
     }
     if !sending {
         let standing_send = standing.and_then(|words| words.send.as_ref());
-        stops.push(StagedFocusStop {
-            id: standing_send
-                .map(|stop| stop.id.clone())
-                .unwrap_or_else(|| "media-staged-send".into()),
-            label: match standing_send {
-                Some(stop) if standing.is_some_and(|words| words.tiles == seen) => {
-                    stop.label.clone()
-                }
-                _ => staged_send_label(seen, false, locale).into(),
-            },
-            action: MediaAction::SendStaged,
-        });
+        match standing_send {
+            // The count stands: the standing stop
+            // shares whole, paint forms included.
+            Some(stop) if standing.is_some_and(|words| words.tiles == seen) => {
+                stops.push(stop.clone());
+            }
+            // A partial tail gaining Send shares the
+            // literal id the same way the view-once
+            // toggle does, and a count the standing
+            // word moved interns its word fresh under
+            // the shared id.
+            _ => stops.push(staged_stop(
+                standing_send.map(|stop| stop.id.clone()).unwrap_or_else(staged_send_id),
+                staged_send_label(seen, false, locale).into(),
+                MediaAction::SendStaged,
+            )),
+        }
     }
 }
 
@@ -8025,6 +8156,9 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
         props.locale,
         props.sending,
     );
+    // The words no stop names stand beside the stops
+    // in the same locale, shared whole per paint.
+    let words = staged_locale_words(props.locale);
     // The tile row stands as the iterator the row
     // children read whole, no element list collecting
     // between the standing entries and their tiles.
@@ -8054,21 +8188,30 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
             };
             let id = item.id;
             let editable = staged_photo_editable(item);
-            // The tile element id is the standing stop's
-            // own interned id, resolved by the action the
-            // control fires: a repaint formats no tile id
-            // and registers no stop by a fresh string. The
-            // formatted form stands only as the fallback
-            // a stop set built from these same items
+            // The tile element id and word are the
+            // standing stop's own shared paint forms,
+            // resolved by the action the control fires:
+            // a repaint formats no tile id, builds no
+            // label copy and registers no stop by a
+            // fresh string, cloning each standing word
+            // cheaply instead. The formatted id and the
+            // locale word stand only as the fallback a
+            // stop set built from these same items
             // cannot reach, so the control still paints
             // if the two ever drift.
-            let tile_stop = |action: MediaAction, prefix: &str| {
+            let tile_stop = |action: MediaAction,
+                             prefix: &str,
+                             fallback: &dyn Fn() -> &'static str| {
                 match stops.iter().find(|stop| stop.action == action) {
                     Some(stop) => {
                         register_staged_stop(stop);
-                        stop.id.clone()
+                        (stop.element_id.clone(), stop.word.clone(), true)
                     }
-                    None => format!("{prefix}{id}").into(),
+                    None => (
+                        SharedString::from(format!("{prefix}{id}")),
+                        fallback().into(),
+                        false,
+                    ),
                 }
             };
             // The tile's controls are siblings, never a
@@ -8085,13 +8228,17 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
                 .bg(colors.bg_tile.gpui())
                 .child(content);
             if editable {
-                let stop_id = tile_stop(MediaAction::EditStaged(id), "staged-edit-");
+                let (stop_id, stop_word, _) = tile_stop(
+                    MediaAction::EditStaged(id),
+                    "staged-edit-",
+                    &|| i18n::t("composer.edit_photo", props.locale),
+                );
                 let ring = props.focused_stop == Some(&*stop_id);
                 tile_div = tile_div.child(
                     div()
-                        .id(&*stop_id)
+                        .id(stop_id)
                         .role(Role::Button)
-                        .aria_label(i18n::t("composer.edit_photo", props.locale))
+                        .aria_label(stop_word)
                         .absolute()
                         .top(px(0.0))
                         .left(px(0.0))
@@ -8104,13 +8251,17 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
                         })),
                 );
             }
-            let remove_id = tile_stop(MediaAction::RemoveStaged(id), "staged-remove-");
+            let (remove_id, remove_word, _) = tile_stop(
+                MediaAction::RemoveStaged(id),
+                "staged-remove-",
+                &|| i18n::t("common.remove", props.locale),
+            );
             let remove_ring = props.focused_stop == Some(&*remove_id);
             tile_div = tile_div.child(
                 div()
-                    .id(&*remove_id)
+                    .id(remove_id)
                     .role(Role::Button)
-                    .aria_label(i18n::t("common.remove", props.locale))
+                    .aria_label(remove_word)
                     .absolute()
                     .top(px(theme.spacing.s1))
                     .right(px(theme.spacing.s1))
@@ -8134,14 +8285,18 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
                 // on the scrim, and its hint rides the
                 // description. A GIF never offers it; only
                 // an editable photo is capped.
-                let hd_id = tile_stop(MediaAction::ToggleStagedHd(id), "staged-hd-");
+                let (hd_id, hd_word, hd_stood) = tile_stop(
+                    MediaAction::ToggleStagedHd(id),
+                    "staged-hd-",
+                    &|| i18n::t("editor.hd", props.locale),
+                );
                 let hd_ring = props.focused_stop == Some(&*hd_id);
                 tile_div = tile_div.child(
                     div()
-                        .id(&*hd_id)
+                        .id(hd_id)
                         .role(Role::Button)
-                        .aria_label(i18n::t("editor.hd", props.locale))
-                        .aria_description(i18n::t("editor.hd_hint", props.locale))
+                        .aria_label(hd_word.clone())
+                        .aria_description(words.hd_hint.clone())
                         .aria_selected(item.hd)
                         .absolute()
                         .bottom(px(theme.spacing.s1))
@@ -8159,7 +8314,11 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
                         .text_color(if item.hd { theme.colors.on_accent } else { ON_SCRIM }.gpui())
                         .cursor_pointer()
                         .when(hd_ring, |chip| chip.border_2().border_color(colors.accent.gpui()))
-                        .child(i18n::t("editor.hd", props.locale))
+                        .child(if hd_stood {
+                            hd_word
+                        } else {
+                            i18n::t("editor.hd", props.locale).into()
+                        })
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, MediaAction::ToggleStagedHd(id), cx);
                         })),
@@ -8197,23 +8356,41 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
     // disabled, answering no click and leaving the
     // stops, while a send stands.
     // The tail stops stand in one pass over the
-    // standing stops, so each row registers and the
-    // caption and Send words read off the stops the
+    // standing stops, so each row registers and its
+    // element id and word clone off the stop the
     // paint already resolved with no scan per row
-    // or word; the locale word stands only as the
-    // fallback a stop set built from these same
-    // items cannot reach.
+    // or word and no copy built from the standing
+    // word; the locale word and the literal id
+    // stand only as the fallback a stop set built
+    // from these same items cannot reach. The rows
+    // stamp their role and accessible name direct,
+    // the tile controls' own form, so the
+    // accessibility node owns the same shared word
+    // the paint owns instead of a string copy of
+    // it: the caption a text input carrying its
+    // value, its hint speaking as the name alone
+    // and never stamped again as a placeholder,
+    // the view-once toggle a toggled button under
+    // its long name, and Send a plain button, its
+    // disabled state answering no click while a
+    // send stands.
     let (caption_stop, view_once_stop, send_stop) = staged_tail_stops(&stops);
     if let Some(stop) = caption_stop {
         register_staged_stop(stop);
     }
     let caption_hint = caption_stop
-        .map(|stop| &*stop.label)
-        .unwrap_or_else(|| i18n::t("attach.caption_hint", props.locale));
+        .map(|stop| stop.word.clone())
+        .unwrap_or_else(|| i18n::t("attach.caption_hint", props.locale).into());
+    let caption_id = caption_stop
+        .map(|stop| stop.element_id.clone())
+        .unwrap_or_else(|| "media-staged-caption".into());
     let caption_empty = props.caption.is_empty();
     let caption_ring = props.caption_focused || props.focused_stop == Some("media-staged-caption");
-    let caption_field = a11y::text_input(caption_hint, props.caption, caption_hint)
-        .apply(div().id("media-staged-caption"))
+    let caption_field = div()
+        .id(caption_id)
+        .role(Role::TextInput)
+        .aria_label(caption_hint.clone())
+        .aria_value(props.caption)
         .min_h(px(theme.layout.search_pill))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -8234,9 +8411,9 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
                     if caption_empty { colors.text_secondary } else { colors.text_primary }.gpui(),
                 )
                 .child(if caption_empty {
-                    caption_hint.to_owned()
+                    caption_hint
                 } else {
-                    props.caption.to_owned()
+                    SharedString::from(props.caption)
                 }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -8258,9 +8435,18 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
         }
         let on = props.items[0].as_ref().view_once;
         let ring = props.focused_stop == Some("media-staged-view-once");
+        let view_once_word = view_once_stop
+            .map(|stop| stop.word.clone())
+            .unwrap_or_else(|| i18n::t("attach.view_once", props.locale).into());
+        let view_once_id = view_once_stop
+            .map(|stop| stop.element_id.clone())
+            .unwrap_or_else(staged_view_once_element_id);
         tray = tray.child(
-            a11y::toggle_button(i18n::t("attach.view_once", props.locale), on)
-                .apply(div().id("media-staged-view-once"))
+            div()
+                .id(view_once_id)
+                .role(Role::Button)
+                .aria_label(view_once_word)
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .py(px(theme.spacing.s2_5))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -8274,7 +8460,7 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
                         .flex_1()
                         .text_size(px(theme.type_scale.body2))
                         .text_color(colors.text_primary.gpui())
-                        .child(i18n::t("view_once.label", props.locale)),
+                        .child(words.view_once_short.clone()),
                 )
                 .child(
                     div()
@@ -8304,22 +8490,29 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
     if let Some(stop) = send_stop {
         register_staged_stop(stop);
     }
-    // The Send word stands on the standing stop the
-    // same way, the count already riding it for an
-    // album, so the paint formats no send word of
-    // its own; while a send stands no Send stop
-    // stands and the sending word builds as before.
+    // The Send word and element id stand on the
+    // standing stop the same way, the count already
+    // riding the word for an album, so the paint
+    // formats no send word of its own; while a send
+    // stands no Send stop stands, and the sending
+    // word and the literal element id stand in the
+    // locale words and the literal ids instead,
+    // shared whole per paint the same way.
     let send_label = if props.sending {
-        staged_send_label(props.items.len(), true, props.locale)
+        words.sending.clone()
     } else {
         send_stop
-            .map(|stop| stop.label.to_string())
-            .unwrap_or_else(|| staged_send_label(props.items.len(), false, props.locale))
+            .map(|stop| stop.word.clone())
+            .unwrap_or_else(|| staged_send_label(props.items.len(), false, props.locale).into())
     };
+    let send_id = send_stop
+        .map(|stop| stop.element_id.clone())
+        .unwrap_or_else(staged_send_element_id);
     let send_ring = !props.sending && props.focused_stop == Some("media-staged-send");
-    let send_button = a11y::button(send_label.clone())
-        .with_disabled(props.sending)
-        .apply(div().id("media-staged-send"))
+    let send_button = div()
+        .id(send_id)
+        .role(Role::Button)
+        .aria_label(send_label.clone())
         .px(px(theme.spacing.s5))
         .py(px(theme.spacing.s2_5))
         .rounded(px(theme.radius.button_medium))
@@ -12003,6 +12196,86 @@ mod tests {
         assert!(std::rc::Rc::ptr_eq(&send.id, &first[5].id));
         assert!(!std::rc::Rc::ptr_eq(&send.label, &first[5].label));
         assert_eq!(&*send.label, "Send 2");
+    }
+
+    /// The paint forms stand on the stops themselves:
+    /// every stop's element id and word read as its
+    /// interned id and label, the long view-once word
+    /// clones by refcount, a partial tail gaining the
+    /// view-once toggle or Send shares the literal id
+    /// with its word alone interning fresh, and the
+    /// locale words no stop names replay whole while
+    /// the locale stands.
+    #[test]
+    fn staged_paint_forms_and_partial_tail_ids_share_the_standing_words() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(6301, StagedKind::Photo), item(6302, StagedKind::Photo)];
+        let standing = staged_focus_stops(&album, Locale::En, false);
+        for stop in standing.iter() {
+            assert_eq!(&*stop.element_id, &*stop.id);
+            assert_eq!(&*stop.word, &*stop.label);
+        }
+        // The album tail names no view-once stop: the
+        // single gaining it shares the literal id and
+        // interns its long word fresh, and that word
+        // clones by refcount for the paint and its
+        // accessibility node.
+        let single = [item(6301, StagedKind::Photo)];
+        let gained = staged_focus_stops(&single, Locale::En, false);
+        let (_, view_once, send) = staged_tail_stops(&gained);
+        let view_once = view_once.expect("view-once stop stands");
+        let send = send.expect("send stop stands");
+        assert_eq!(&*view_once.element_id, "media-staged-view-once");
+        assert!(std::ptr::eq(
+            view_once.word.as_ptr(),
+            view_once.word.clone().as_ptr()
+        ));
+        let first_view_once_id = view_once.id.clone();
+        let first_view_once_label = view_once.label.clone();
+        let first_send_id = send.id.clone();
+        let first_send_label = send.label.clone();
+        // The toggle leaves with the album and gains
+        // again behind a moved tile: the literal id
+        // shares across both gains, the word fresh
+        // each time the standing tail lacked it.
+        let _ = staged_focus_stops(&album, Locale::En, false);
+        let moved = [item(6303, StagedKind::Photo)];
+        let regained = staged_focus_stops(&moved, Locale::En, false);
+        let (_, view_once, _) = staged_tail_stops(&regained);
+        let view_once = view_once.expect("view-once stop stands");
+        assert!(std::rc::Rc::ptr_eq(&view_once.id, &first_view_once_id));
+        assert!(!std::rc::Rc::Rc::ptr_eq(&view_once.label, &first_view_once_label));
+        // Send leaves while a send stands and gains
+        // again when it settles: the literal id shares
+        // the same way, its word interning fresh.
+        let sending = staged_focus_stops(&moved, Locale::En, true);
+        assert!(!sending.iter().any(|stop| &*stop.id == "media-staged-send"));
+        let settled = staged_focus_stops(&moved, Locale::En, false);
+        let (_, _, send) = staged_tail_stops(&settled);
+        let send = send.expect("send stop stands");
+        assert!(std::rc::Rc::Rc::ptr_eq(&send.id, &first_send_id));
+        assert!(!std::rc::Rc::Rc::ptr_eq(&send.label, &first_send_label));
+        assert_eq!(&*send.word, "Send");
+        // The words no stop names replay whole in the
+        // standing locale and rebuild once when it
+        // moves, the sending word among them.
+        let english = staged_locale_words(Locale::En);
+        assert!(std::rc::Rc::ptr_eq(&english, &staged_locale_words(Locale::En)));
+        assert_eq!(&*english.sending, "Sending\u{2026}");
+        assert_eq!(&*english.view_once_short, "View once");
+        assert!(english.hd_hint.contains("HD"));
+        let indonesian = staged_locale_words(Locale::Id);
+        assert!(!std::rc::Rc::ptr_eq(&english, &indonesian));
+        assert_eq!(&*indonesian.sending, "Mengirim\u{2026}");
+        assert!(!std::rc::Rc::ptr_eq(&english, &staged_locale_words(Locale::En)));
     }
 
     #[test]
