@@ -7808,7 +7808,8 @@ impl Shell {
         // back stop (a real registered stop) on a drilled
         // page or a door page.
         self.focus_stop = nav_id(destination).map(|stop| stop.into()).or_else(|| {
-            settings_landing_stop(destination, self.settings_state.page).map(|stop| stop.into())
+            settings_landing_stop(destination, self.settings_state.page)
+                .map(|stop| self.settings_ring_id(stop))
         });
         self.pending_focus = PendingFocus::Shell;
         // The theme door stands on the Chats page its
@@ -12910,7 +12911,7 @@ impl Shell {
         let from = editor.from;
         self.gradient_editor = None;
         self.text_target = TextTarget::None;
-        self.focus_stop = Some(gradient_row_stop(from).into());
+        self.focus_stop = Some(self.settings_ring_id(gradient_row_stop(from)));
         if let Err(error) = self.sync_settings(cx) {
             self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
@@ -13423,10 +13424,10 @@ impl Shell {
         };
         self.focus_stop = match field {
             Some(settings_deep::ProfileField::Name) => {
-                Some("settings-profile-name-field".into())
+                Some(self.settings_ring_id("settings-profile-name-field"))
             }
             Some(settings_deep::ProfileField::About) => {
-                Some("settings-about-dialog-field".into())
+                Some(self.settings_ring_id("settings-about-dialog-field"))
             }
             None => self.focus_stop.clone(),
         };
@@ -13502,7 +13503,7 @@ impl Shell {
             self.profile_editor.editing.map(profile_row_stop)
         };
         if let Some(stop) = return_stop {
-            self.focus_stop = Some(stop.into());
+            self.focus_stop = Some(self.settings_ring_id(stop));
         }
         let settings = self.backend.settings();
         self.profile_editor.seed(&settings.profile_name, &settings.about);
@@ -13535,7 +13536,7 @@ impl Shell {
         // discard the typed draft whole.
         if self.profile_editor.about_dialog.is_some() {
             self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
-            self.focus_stop = Some("settings-about-dialog-field".into());
+            self.focus_stop = Some(self.settings_ring_id("settings-about-dialog-field"));
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
@@ -13548,7 +13549,7 @@ impl Shell {
         self.profile_editor.editing = None;
         self.profile_editor.open_about_dialog();
         self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
-        self.focus_stop = Some("settings-about-dialog-field".into());
+        self.focus_stop = Some(self.settings_ring_id("settings-about-dialog-field"));
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -13564,7 +13565,8 @@ impl Shell {
         };
         self.profile_editor.about_emoji = dialog.emoji.trim().to_owned();
         self.profile_editor.about_expiry_secs = dialog.expiry_secs;
-        self.focus_stop = Some(profile_row_stop(settings_deep::ProfileField::About).into());
+        self.focus_stop =
+            Some(self.settings_ring_id(profile_row_stop(settings_deep::ProfileField::About)));
         self.save_profile_field(settings_deep::ProfileField::About, cx);
     }
 
@@ -13765,7 +13767,7 @@ impl Shell {
         // The setup prompt traps Tab on its own stops;
         // land on its header back stop, never on a rail
         // or composer stop the trap then has to rescue.
-        self.focus_stop = Some("settings-deep-back".into());
+        self.focus_stop = Some(self.settings_ring_id("settings-deep-back"));
         self.pending_focus = PendingFocus::Shell;
         if self.destination != Destination::Surface(Surface::Settings) {
             self.go(Destination::Surface(Surface::Settings), cx);
@@ -13955,7 +13957,7 @@ impl Shell {
                 true
             }
             SettingsAction::FocusPinPassword => {
-                self.focus_stop = Some("settings-app-lock-password".into());
+                self.focus_stop = Some(self.settings_ring_id("settings-app-lock-password"));
                 cx.notify();
                 true
             }
@@ -13984,6 +13986,12 @@ impl Shell {
             }
             Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
+    }
+
+    /// [`settings_literal_ring`] over the standing
+    /// settings and About stops this shell holds.
+    fn settings_ring_id(&self, literal: &str) -> Rc<str> {
+        settings_literal_ring(&self.settings_focus_stops, &self.about_focus_stops, literal)
     }
 
     /// End the standing settings field edit, when
@@ -14122,7 +14130,7 @@ impl Shell {
                     profile_back(&mut self.settings_state, self.destination)
                 {
                     self.text_target = target;
-                    self.focus_stop = Some(stop.into());
+                    self.focus_stop = Some(self.settings_ring_id(stop));
                 }
                 cx.notify();
                 return;
@@ -14132,7 +14140,7 @@ impl Shell {
                 // The clear control leaves with the query,
                 // so focus returns to the search field.
                 self.text_target = TextTarget::SettingsSearch;
-                self.focus_stop = Some("settings-deep-search".into());
+                self.focus_stop = Some(self.settings_ring_id("settings-deep-search"));
                 cx.notify();
                 return;
             }
@@ -14266,13 +14274,10 @@ impl Shell {
                     self.profile_editor.editing = Some(field);
                     self.profile_editor.failed = None;
                     self.text_target = TextTarget::Profile(field);
-                    self.focus_stop = Some(
-                        match field {
-                            settings_deep::ProfileField::Name => "settings-profile-name-field",
-                            settings_deep::ProfileField::About => "settings-profile-about-field",
-                        }
-                        .into(),
-                    );
+                    self.focus_stop = Some(self.settings_ring_id(match field {
+                        settings_deep::ProfileField::Name => "settings-profile-name-field",
+                        settings_deep::ProfileField::About => "settings-profile-about-field",
+                    }));
                     self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
@@ -14314,7 +14319,7 @@ impl Shell {
                 // back instead of the ring resolving onto
                 // the dialog close stop.
                 let (stop, target) = about_pick_landing();
-                self.focus_stop = Some(stop.into());
+                self.focus_stop = Some(self.settings_ring_id(stop));
                 self.text_target = target;
                 cx.notify();
                 return;
@@ -14333,7 +14338,7 @@ impl Shell {
                     dialog.duration_open = false;
                 }
                 let (stop, target) = about_pick_landing();
-                self.focus_stop = Some(stop.into());
+                self.focus_stop = Some(self.settings_ring_id(stop));
                 self.text_target = target;
                 cx.notify();
                 return;
@@ -14377,7 +14382,7 @@ impl Shell {
                         Some(settings_deep::GradientEditorState::open(from, hex));
                 }
                 self.text_target = TextTarget::GradientStop;
-                self.focus_stop = Some("settings-gradient-hex-field".into());
+                self.focus_stop = Some(self.settings_ring_id("settings-gradient-hex-field"));
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
                 return;
@@ -14388,7 +14393,7 @@ impl Shell {
             }
             SettingsAction::CancelGradientStop => {
                 if let Some(editor) = self.gradient_editor.take() {
-                    self.focus_stop = Some(gradient_row_stop(editor.from).into());
+                    self.focus_stop = Some(self.settings_ring_id(gradient_row_stop(editor.from)));
                 }
                 if self.text_target == TextTarget::GradientStop {
                     self.text_target = TextTarget::None;
@@ -14528,14 +14533,14 @@ impl Shell {
         }
         if action == SettingsAction::EditSpellPersonal {
             self.text_target = TextTarget::SpellPersonal;
-            self.focus_stop = Some("settings-chats-spell-personal".into());
+            self.focus_stop = Some(self.settings_ring_id("settings-chats-spell-personal"));
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
         }
         if action == SettingsAction::EditSettingsSearch {
             self.text_target = TextTarget::SettingsSearch;
-            self.focus_stop = Some("settings-deep-search".into());
+            self.focus_stop = Some(self.settings_ring_id("settings-deep-search"));
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
@@ -14548,13 +14553,13 @@ impl Shell {
                     settings_back_landing(self.destination, self.settings_state.page)
                 {
                     self.text_target = target;
-                    self.focus_stop = Some(stop.into());
+                    self.focus_stop = Some(self.settings_ring_id(stop));
                 }
             }
             if matches!(action, SettingsAction::SetLanguage(_)) {
                 // The pick closed the menu under its
                 // row: the field takes the ring back.
-                self.focus_stop = Some("settings-advanced-language".into());
+                self.focus_stop = Some(self.settings_ring_id("settings-advanced-language"));
             }
             if let Err(error) = self.sync_settings(cx) {
                 // sync_settings already reseeded the
@@ -35605,6 +35610,26 @@ fn settings_stop_for_action(
         .map(|stop| stop.id.clone())
 }
 
+/// The ring id for a settings landing or field
+/// close naming its stop by literal: the standing
+/// painted stop's interned allocation shared by
+/// refcount where the registry already holds that
+/// stop, the About dialog's stops answering first
+/// as on a click, and one fresh copy of the
+/// literal only where no standing stop names it
+/// yet, a landing ahead of its first paint.
+fn settings_literal_ring(
+    stops: &[settings_deep::SettingsFocusStop],
+    about_stops: &[settings_deep::SettingsFocusStop],
+    literal: &str,
+) -> Rc<str> {
+    about_stops
+        .iter()
+        .chain(stops.iter())
+        .find(|stop| stop.id == literal)
+        .map_or_else(|| literal.into(), |stop| stop.id.clone())
+}
+
 /// Where focus lands when an About picker pick closes
 /// the picker under its cell: the thought field, stop
 /// and typing target together, the dialog's primary
@@ -47632,6 +47657,22 @@ mod tests {
             "the About click shares its painted stop allocation"
         );
         assert_eq!(settings_stop_for_action(SettingsAction::CloseAboutDialog, &page, &[]), None);
+        // A literal landing or field close shares the
+        // standing stop allocation the same way, the
+        // About stops answering first, and names a
+        // stop no paint holds yet with one fresh copy.
+        let landed = settings_literal_ring(&page, &about, "settings-profile-about");
+        assert!(
+            Rc::ptr_eq(&landed, &page[0].id),
+            "the literal landing shares the painted stop allocation"
+        );
+        let about_landed = settings_literal_ring(&page, &about, "settings-about-dialog-field");
+        assert!(
+            Rc::ptr_eq(&about_landed, &about[0].id),
+            "the About literal shares its painted stop allocation"
+        );
+        let unpainted = settings_literal_ring(&page, &about, "settings-deep-search");
+        assert_eq!(&*unpainted, "settings-deep-search");
         // Picker and editor closes return the ring to
         // the control that opened them, stop and typing
         // together where typing stands.

@@ -29902,3 +29902,55 @@ parks its ring on a fresh literal composer
 allocation, the caller naming that home without
 the registry in hand. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 58 settings guard strings lane
+
+The strings a settings caller builds only for the
+registry no longer stand before the dedup guard,
+closing the bound the batch 57 settings and home
+share lane left. A button stop takes its label as
+a build the guard admits first, so a duplicate id
+and a paint collecting nothing pay no label clone,
+format, translation copy or digit wording the
+registry would only drop, and an indexed stop
+formats its id behind the same guard, the guard
+and the ring read naming the pair by prefix and
+index instead of a formatted string, the emoji,
+duration and preset cells, the audience and edit
+rows, the privacy contacts, the wallpaper and
+accent seats, the dial digits, the linked device
+and person rows and an indexed row among them. A
+segmented group builds its segment action list
+behind the guard straight from the painted
+options, and each segment element answers its
+arrow keys from the neighbouring actions copied
+off those options instead of cloning the whole
+list into the segment and every element. A
+settings landing or field close naming its stop
+by literal shares the standing painted stop's
+interned allocation where the shell registry
+holds it, the About stops answering first, the
+profile and About fields, the editor and picker
+closes, the search, spell, language, gradient,
+app lock and page landings among them. Tests lock
+the build count across a duplicate and a paint
+collecting nothing for a button and an indexed
+label, the indexed spelling the guard reads, and
+the shared allocation across a literal and an
+About landing beside the unpainted fallback. No
+copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched
+and the dotted key literals in the diff moving
+site at net zero. Bounds: the strings the paint
+itself reads still build for the paint, a row
+title and subtitle, a block, visibility, duration
+or radius label, a glyph and the segmented option
+lists a caller collects for its elements among
+them, only their registry copy standing behind
+the guard; the language menu row still formats
+its stop id for the ring it paints by, and a
+literal landing ahead of its stop's first paint,
+no standing stop naming it yet, still allocates
+its interned id once on that landing. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
