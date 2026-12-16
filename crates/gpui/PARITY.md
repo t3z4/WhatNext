@@ -35471,3 +35471,111 @@ read, and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 76 tray recent seed lane
+
+A tray rebuild now seeds its resolve walk
+from the most recent standing candidate
+where the recent shape in the locale
+already settles apart inside its leading
+tile or photo legs, closing the seed bound
+the batch 75 tray shape seats lane left
+standing there. The candidate direct key
+names the locale, tile count, sending leg,
+leading tile and photo legs for the first
+four tiles and the view-once leg whole, so
+its first four tiles stand matched ahead of
+the resolve walk and a tile move past the
+fourth behind an unrelated recent tray, a
+single behind an album among them, copies
+that prefix and shares its tail whole
+instead of rebuilding every tile behind the
+recent shape. Where the recent shape
+leading legs stand it stays the seed, its
+prefix standing at least as deep as the
+candidate direct key names, a sending or
+count move over the same tiles among them,
+and where no candidate stands the recent
+shape seeds the rebuild as it stood. The
+row read answers off the peeked leading
+keys under the one borrow as it stood,
+scanning the eight seats direct legs and
+cloning only the candidate shapes and the
+seed shape stops, and no painted stop,
+copy or layout changes.
+
+Tests lock a tile move past the fourth
+behind an unrelated recent single seeding
+from the standing candidate album whole,
+its first four tiles sharing the candidate
+stop ids after the tile id cache evicts
+them, the moved tile and Send word naming
+the tray standing now, and the candidate
+and the unrelated tray replaying whole
+behind the move, beside the eight standing
+shapes, the shape behind eight newer
+shapes and the count and sending moves
+standing as they stood. No i18n file is
+touched and the i18n pins stand at 3214
+and 8173 with the dotted key literals in
+the diff standing at net zero.
+
+Bounds: a tray shape still rebuilds once
+where no standing shape names it, a tile
+move past the fourth under standing
+leading tile, photo and view-once legs
+still paying the shapes walk beside the
+resolve walk over the keys where a
+candidate stands past the recent shape,
+the direct key naming no tile leg past
+the fourth, the seed standing the most
+recent candidate rather than the candidate
+the shapes walk left standing deepest
+where more than one candidate stands, and
+the recent shape keeping the seed where
+its leading legs stand however deep a
+candidate behind it would have matched
+past the fourth, the peek reading up to
+four leading keys ahead of the candidate
+answer, the row read scanning the eight
+seats direct legs and cloning each
+candidate shape whole beside the seed
+shape stops on every call, and a shape
+standing again behind eight newer shapes
+rebuilds once; the caption still builds
+once where it first stands and again
+behind its eviction past the bound of
+eight beside lengths, head and tail
+samples, 64 mask bytes and seat links, a
+paint reading up to eight same-residue
+lengths and samples and same-length bytes
+to the first difference, a hit relinking
+and a miss paying its allocation and copy
+beside sample words and mask bits; the
+drift, tile, album and Send caches still
+rebuild behind eviction, the wider caches
+hashing each key by the fold behind its
+final mix with crafted keys probing one
+bucket sequence and the narrow caches
+reading up to eight slots and the empty
+seat; the collector still walks lengths
+and samples under sixteen and reads a
+same-sample longer id whole, the first
+fresh id paying the 32 slot allocation and
+hashing four standing ids beside its own,
+admissions hashing four more a step and a
+duplicate paying its drain step beside the
+undrained walk, every registration hashing
+whole in chunks or at its sampled chunks
+behind the final mix, a growth line paying
+the grown zeroed allocation and scanning
+eight old slots a step with duplicates
+probing either table, hashes crafted onto
+one folded home and stride probing that
+one sequence, a shared hash reading each
+standing id behind it, and the index
+leaving whole at render return; and locale
+words still build once per locale with a
+drift fallback building where its stop
+first stands. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
