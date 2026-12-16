@@ -29677,3 +29677,33 @@ way; the ring itself still names its stop with an
 owned string, cloned once on a landing or a click,
 never per repaint. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 56 GIF badge ring seat lane
+
+The looping GIF badge in the gallery viewer no
+longer grows when its focus ring lands, closing
+the bound the batch 55 caption and note ring seat
+lane left. The badge carried its 2 pt border only
+while focused, so landing the ring grew the badge
+by 4 pt across and moved its word right and up
+with it. The badge is an absolute overlay with no
+padding to take the seat out of, so the seat is
+reserved around the word instead: the border
+stands from the first paint in a transparent rest
+colour, its width taken out of the left and foot
+offsets, and only the border colour answers
+focus. The word holds its 10 pt and 8 pt seat in
+both states, the outer seat stands reserved from
+the first paint, and nothing behind the overlay
+shifts in either state. The reserved seat test
+now locks the badge beside the caption and note
+seats and refuses a conditional border returning
+to it. No copy, stop or order changes, and the
+i18n pins stand at 3215 and 8174 with no i18n
+file touched. Bounds: the GIF badges that carry
+no focus ring, the conversation tile and the
+gallery cell among them, keep their standing
+paint; seats with a fixed measure of their own
+keep the rule the batch 55 lane stated. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
