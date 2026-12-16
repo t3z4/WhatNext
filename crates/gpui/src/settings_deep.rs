@@ -138,17 +138,48 @@ pub struct SettingsFocusStop {
     pub segment: Option<SegmentFocus>,
 }
 
+/// The widest segmented group the paint names:
+/// the render scale group's six seats. Every
+/// caller stands a fixed stack array at or under
+/// this width, so the registry copy stands inline
+/// with the stop instead of collecting a list.
+pub const SEGMENT_ACTIONS_MAX: usize = 6;
+
 /// A segmented group's keyboard facts: every
 /// segment's action in painted order and which one
 /// stands selected. The group is one Tab stop; the
 /// arrows move selection and the ring follows the
 /// selected segment.
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentFocus {
-    /// Each segment's action, painted order.
-    pub actions: Vec<SettingsAction>,
+    /// Each segment's action, painted order, inline
+    /// in the stop; seats past `count` stand unread.
+    actions: [SettingsAction; SEGMENT_ACTIONS_MAX],
+    /// How many seats stand painted.
+    count: usize,
     /// The selected segment's index.
     pub selected: usize,
+}
+
+impl SegmentFocus {
+    /// The painted actions in order, read off the
+    /// inline seats with no list behind them.
+    #[must_use]
+    pub fn actions(&self) -> &[SettingsAction] {
+        &self.actions[..self.count]
+    }
+
+    /// One group from its painted actions, copied
+    /// into the inline seats; a wider list than the
+    /// paint ever names keeps its first seats.
+    #[must_use]
+    pub fn new(actions: &[SettingsAction], selected: usize) -> Self {
+        let count = actions.len().min(SEGMENT_ACTIONS_MAX);
+        let mut seats = [SettingsAction::Back; SEGMENT_ACTIONS_MAX];
+        seats[..count].copy_from_slice(&actions[..count]);
+        Self { actions: seats, count, selected }
+    }
 }
 
 impl SettingsFocusStop {
@@ -158,8 +189,8 @@ impl SettingsFocusStop {
     #[must_use]
     pub fn arrow_action(&self, key: &str) -> Option<SettingsAction> {
         let segment = self.segment.as_ref()?;
-        let target = segment_arrow_target(key, segment.selected, segment.actions.len())?;
-        segment.actions.get(target).copied()
+        let target = segment_arrow_target(key, segment.selected, segment.actions().len())?;
+        segment.actions().get(target).copied()
     }
 }
 
@@ -228,14 +259,50 @@ fn indexed_id_matches(id: &str, prefix: &str, index: usize) -> bool {
         })
 }
 
-/// Register one indexed stop, formatting its id
+/// The indexed stop id `{prefix}-{index}` built
+/// straight into its registry allocation: the
+/// spelling stands on the stack, prefix, dash and
+/// decimal digits, and the interned copy is the
+/// one heap allocation, with no formatted string
+/// built ahead of it for the registry to copy and
+/// drop. A prefix too wide for the stack spelling,
+/// which no painted stop names, formats whole.
+fn indexed_id(prefix: &str, index: usize) -> std::rc::Rc<str> {
+    let mut digits = [0u8; 20];
+    let mut rest = index;
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let digits = &digits[start..];
+    let total = prefix.len() + 1 + digits.len();
+    if total > 96 {
+        return format!("{prefix}-{index}").into();
+    }
+    let mut spelling = [0u8; 96];
+    spelling[..prefix.len()].copy_from_slice(prefix.as_bytes());
+    spelling[prefix.len()] = b'-';
+    spelling[prefix.len() + 1..total].copy_from_slice(digits);
+    std::str::from_utf8(&spelling[..total])
+        .expect("prefix and decimal digits stand utf8")
+        .into()
+}
+
+/// Register one indexed stop, building its id
 /// only once the dedup guard admits the pair, so a
 /// paint collecting nothing and a duplicate pay no
-/// formatted id, label or interned pair.
+/// id, label or interned pair, and an admitted
+/// stop's id lands in its registry allocation
+/// whole, no formatted string ahead of the copy.
 fn register_indexed_focus_stop(
     prefix: &str,
     index: usize,
-    build: impl FnOnce(String) -> SettingsFocusStop,
+    build: impl FnOnce(std::rc::Rc<str>) -> SettingsFocusStop,
 ) {
     let admitted = FOCUS_STOPS.with(|cell| {
         cell.borrow().as_ref().is_some_and(|stops| {
@@ -243,7 +310,7 @@ fn register_indexed_focus_stop(
         })
     });
     if admitted {
-        push_focus_stop(build(format!("{prefix}-{index}")));
+        push_focus_stop(build(indexed_id(prefix, index)));
     }
 }
 
@@ -274,8 +341,8 @@ fn register_button_stop(
 }
 
 /// The indexed twin of [`register_button_stop`]:
-/// the formatted id and the label both build
-/// behind the guard.
+/// the id and the label both build behind the
+/// guard, the id straight into its allocation.
 fn register_indexed_button_stop(
     prefix: &str,
     index: usize,
@@ -283,7 +350,7 @@ fn register_indexed_button_stop(
     action: SettingsAction,
 ) {
     register_indexed_focus_stop(prefix, index, |id| SettingsFocusStop {
-        id: id.as_str().into(),
+        id,
         label: label(),
         action,
         segment: None,
@@ -5530,7 +5597,7 @@ fn status_audience_row<T: 'static>(
     let action = SettingsAction::SetAudience { kind: AudienceKind::Status, audience };
     let title = label(audience.label_key(), audience.label(), props.locale);
     register_indexed_focus_stop("settings-audience", index, |id| SettingsFocusStop {
-        id: id.as_str().into(),
+        id,
         label: title.into(),
         action,
         segment: None,
@@ -6158,7 +6225,7 @@ fn linked_device_row<T: 'static>(
     let action = SettingsAction::LogOutLinkedDevice(index);
     let log_out = label("account.log_out", "Log out", props.locale);
     register_indexed_focus_stop("settings-linked-device", index, |id| SettingsFocusStop {
-        id: id.as_str().into(),
+        id,
         label: format!("{}: {log_out}", device.name).into(),
         action,
         segment: None,
@@ -7806,7 +7873,8 @@ fn register_language_field(id: &str, locale: Locale) -> &'static str {
 /// Register one language menu row stop under its own
 /// choice wording, never the field title. The row
 /// names its stop by prefix and index, so the
-/// formatted id builds only behind the dedup guard
+/// id builds only behind the dedup guard, straight
+/// into its registry allocation,
 /// and the ring reads the standing stop the same
 /// way, formatting nothing per paint.
 fn register_language_menu_row(id: &str, index: usize, choice: LanguageChoice, text: &str) {
@@ -8989,7 +9057,7 @@ fn row<T: 'static>(
         }
         RowId::Indexed(name, index) => {
             register_indexed_focus_stop(name, index, |key| SettingsFocusStop {
-                id: key.as_str().into(),
+                id: key,
                 label: title.as_str().into(),
                 action,
                 segment: None,
@@ -9174,7 +9242,7 @@ fn person_row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     register_indexed_focus_stop(id.0, id.1, |key| SettingsFocusStop {
-        id: key.as_str().into(),
+        id: key,
         label: format!("{}: {}", person.name, action_label).into(),
         action,
         segment: None,
@@ -9236,14 +9304,18 @@ fn person_row<T: 'static>(
 /// regular in the secondary tone over a quiet dot, a hover
 /// wash on the unselected stops. The Advanced page's own
 /// WhatNext craft, reused for auto-download rows.
-fn segmented<T: 'static>(
+fn segmented<T: 'static, const N: usize>(
     props: &SettingsDeepProps<'_>,
     id_prefix: &'static str,
     label: &'static str,
-    options: &[(&'static str, bool, SettingsAction)],
+    options: &[(&'static str, bool, SettingsAction); N],
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
+    // Every caller names a fixed stack array at or
+    // under the inline seat width, so the registry
+    // action copy below collects no list.
+    const { assert!(N <= SEGMENT_ACTIONS_MAX, "segmented group past the inline seats") };
     let theme = props.theme;
     let current =
         options.iter().find(|(_, selected, _)| *selected).map(|(label, _, _)| *label).unwrap_or("");
@@ -9252,10 +9324,12 @@ fn segmented<T: 'static>(
     let selected_index = options.iter().position(|(_, selected, _)| *selected).unwrap_or(0);
     // One registry stop for the whole radio group;
     // the arrows move selection from there. The
-    // segment action list builds behind the guard,
-    // straight from the painted options, so a
-    // duplicate group and a paint collecting nothing
-    // build no list the registry would only drop.
+    // segment actions copy behind the guard into
+    // the stop's inline seats, straight from the
+    // painted options, so a duplicate group and a
+    // paint collecting nothing copy no action the
+    // registry would only drop, and an admitted
+    // group collects no action list at all.
     register_focus_stop(id_prefix, || SettingsFocusStop {
         id: id_prefix.into(),
         label: group_label.into(),
@@ -9264,12 +9338,18 @@ fn segmented<T: 'static>(
             .map(|(_, _, action)| *action)
             .unwrap_or(SettingsAction::Back),
         segment: Some(SegmentFocus {
-            actions: options.iter().map(|(_, _, action)| *action).collect(),
+            actions: std::array::from_fn(|seat| {
+                options.get(seat).map_or(SettingsAction::Back, |(_, _, action)| *action)
+            }),
+            count: N,
             selected: selected_index,
         }),
     });
     let group_focused = props.focused_stop == Some(id_prefix);
-    let segments: Vec<AnyElement> = options
+    // The segment elements stand as the iterator
+    // the rail's children read whole, so the paint
+    // collects no element list to hand back.
+    let segments = options
         .iter()
         .enumerate()
         .map(|(index, (label, selected, action))| {
@@ -9350,8 +9430,7 @@ fn segmented<T: 'static>(
                 }
             }))
             .into_any_element()
-        })
-        .collect();
+        });
     div()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -10138,19 +10217,38 @@ mod tests {
         assert!(!indexed_id_matches("row-01", "row", 1), "no leading zero");
         assert!(!indexed_id_matches("row-edit-1", "row", 1), "no longer prefix");
         assert!(!indexed_id_matches("row-", "row", 0));
+        // The admitted id spells prefix, dash and
+        // digits whole into its one allocation, the
+        // zero and the two-digit index included, and
+        // a prefix past the stack spelling still
+        // lands exact through the formatted fallback.
+        assert_eq!(&*indexed_id("row", 0), "row-0");
+        assert_eq!(&*indexed_id("row", 10), "row-10");
+        let wide = "p".repeat(96);
+        assert_eq!(&*indexed_id(&wide, 7), format!("{wide}-7"));
         let group = SettingsFocusStop {
             id: "group".into(),
             label: "Group".into(),
             action: SettingsAction::Back,
-            segment: Some(SegmentFocus {
-                actions: vec![
+            segment: Some(SegmentFocus::new(
+                &[
                     SettingsAction::Back,
                     SettingsAction::ClearSearch,
                     SettingsAction::EditSpellPersonal,
                 ],
-                selected: 2,
-            }),
+                2,
+            )),
         };
+        assert_eq!(
+            group.segment.as_ref().expect("group").actions(),
+            [
+                SettingsAction::Back,
+                SettingsAction::ClearSearch,
+                SettingsAction::EditSpellPersonal
+            ]
+            .as_slice(),
+            "the inline seats read back in painted order"
+        );
         assert_eq!(group.arrow_action("right"), Some(SettingsAction::Back), "wraps");
         assert_eq!(group.arrow_action("left"), Some(SettingsAction::ClearSearch));
     }
