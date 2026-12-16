@@ -37196,3 +37196,75 @@ ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy,
 check or capture ran.
+
+## Batch 81 tray shape seats lane
+
+The bounded tray row now seats sixteen
+standing shapes whole, oldest to recent,
+the candidate mask and the alive mask
+standing at sixteen bits beside the
+retained and row arrays at sixteen seats,
+closing the shape standing again behind
+eight newer shapes rebuilding once bound
+the batch 80 tray seed lane alias lane
+left standing there. A tray shape
+standing again behind eight to fifteen
+newer shapes replays its standing buffer
+whole with no rebuild, the oldest shape
+alone leaving behind a seventeenth. The
+matched candidate, the deepest
+candidate, the seed depth off the
+candidate alive bit, the seed takeover
+past the fourth tile and every answer
+stand tile for tile as they stood. No
+painted stop, copy or layout changes,
+the wider seats naming only how many
+standing shapes the row keeps whole.
+
+Tests lock sixteen standing shapes named
+again oldest first replaying whole, the
+oldest behind the other fifteen, and a
+seventeenth shape evicting the oldest
+alone, that shape rebuilding once while
+the sixteen standing replay whole, beside
+the eight standing shapes and the shape
+behind eight newer shapes cases standing
+within the sixteen, the seed candidate,
+tied deepest, whole candidate, deep
+candidate, settling candidate and five
+against six seed cases standing as they
+stood. No i18n file is touched and the
+i18n pins stand at 3214 and 8173 with
+the dotted key literals in the diff
+standing at net zero.
+
+Bounds: a tray shape still rebuilds once
+where no standing shape names it, a tile
+move past the fourth under standing
+leading tile, photo and view-once legs
+still paying the shapes walk beside the
+resolve walk over the keys where a
+candidate stands past the recent shape,
+the direct key naming no tile leg past
+the fourth, the deepest candidate and
+the standing seed depth proven only
+where that shapes walk stood, a
+candidate settling at the fifth tile or
+standing shallower than the seed leaving
+the seed the row read named standing, a
+seed outside the candidates still paying
+one seed lane compare a tile until it
+drifts, the peek reading up to four
+leading keys ahead of the candidate
+answer, the row read now scanning the
+sixteen seats direct legs on every call
+and cloning each candidate stops
+refcount beside the seed stops refcount
+where the seed stands outside the
+candidates, and a shape standing again
+behind sixteen newer shapes rebuilds
+once; the caption, drift, tile, album
+and Send cache bounds and the locale
+words stand as the batch 79 tray section
+named them. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.

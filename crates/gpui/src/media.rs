@@ -2873,12 +2873,12 @@ const STAGED_DIRECT_TILES: usize = 4;
 
 /// How many standing tray shapes the bounded
 /// row seats whole, oldest to recent: a shape
-/// standing again behind up to seven newer
+/// standing again behind up to fifteen newer
 /// shapes replays its buffer whole, and a
-/// shape behind eight newer shapes rebuilds
+/// shape behind sixteen newer shapes rebuilds
 /// once, the oldest shape alone leaving past
 /// the bound.
-const STAGED_SHAPE_SEATS: usize = 8;
+const STAGED_SHAPE_SEATS: usize = 16;
 
 /// One standing tray shape whole: its interned
 /// stops beside the direct key the caller names
@@ -3016,15 +3016,15 @@ where
 /// and the standing locale words, so a miss pays
 /// no pass over the standing stops and no second
 /// walk over the keys while one shape stands. A
-/// bounded row of eight standing shapes stands
+/// bounded row of sixteen standing shapes stands
 /// beside the last, so a tray shape standing
 /// again behind another shape or a locale
 /// move, an album behind a single, a settled
 /// Send behind a sending tray, and a shape
-/// standing again behind up to seven newer
+/// standing again behind up to fifteen newer
 /// shapes alike, replays its buffer whole
 /// instead of rebuilding it, only a shape
-/// behind eight newer shapes rebuilding once.
+/// behind sixteen newer shapes rebuilding once.
 /// The row read clones the candidate stops
 /// the direct key leaves standing alone,
 /// compacted in seat order with no direct
@@ -3189,11 +3189,12 @@ where
         recent_candidate,
     ) = STAGED_STOP_CACHE.with(|row| {
         let row = row.borrow();
-        let mut retained: [Option<std::rc::Rc<[StagedFocusStop]>>;
-            STAGED_SHAPE_SEATS] =
-            [None, None, None, None, None, None, None, None];
+        let mut retained: [Option<std::rc::Rc<[StagedFocusStop]>>; STAGED_SHAPE_SEATS] = [
+            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+            None, None,
+        ];
         let mut candidate_count = 0usize;
-        let mut candidate_mask = 0u8;
+        let mut candidate_mask = 0u16;
         let mut recent_at = None;
         let mut recent_head_stands = false;
         for (seat, standing) in row.iter().enumerate() {
@@ -3214,7 +3215,7 @@ where
             {
                 retained[candidate_count] = Some(shape.stops.clone());
                 candidate_count += 1;
-                candidate_mask |= 1u8 << seat;
+                candidate_mask |= 1u16 << seat;
             }
         }
         // The most recent candidate stands at
@@ -3227,15 +3228,15 @@ where
         // scans those entries behind the row
         // read.
         let candidate_at = (candidate_mask != 0).then(|| {
-            (u8::BITS - 1 - candidate_mask.leading_zeros()) as usize
+            (u16::BITS - 1 - candidate_mask.leading_zeros()) as usize
         });
         let seed_at = match candidate_at {
             Some(seat) if !recent_head_stands => Some(seat),
             _ => recent_at,
         };
         let seed_candidate = seed_at.and_then(|seat| {
-            (candidate_mask & (1u8 << seat) != 0).then(|| {
-                (candidate_mask & ((1u16 << seat) - 1) as u8).count_ones()
+            (candidate_mask & (1u16 << seat) != 0).then(|| {
+                (candidate_mask & ((1u32 << seat) - 1) as u16).count_ones()
                     as usize
             })
         });
@@ -3250,7 +3251,7 @@ where
             _ => None,
         };
         let recent_candidate = recent_at
-            .is_some_and(|seat| candidate_mask & (1u8 << seat) != 0);
+            .is_some_and(|seat| candidate_mask & (1u16 << seat) != 0);
         (
             retained,
             candidate_count,
@@ -3439,7 +3440,7 @@ fn staged_shapes_match(
     // the seat order the entries keep naming
     // the recent order the tie and tail reads
     // answer by.
-    let mut alive_mask = ((1u16 << retained.len()) - 1) as u8;
+    let mut alive_mask = ((1u32 << retained.len()) - 1) as u16;
     let mut pos = 0usize;
     let mut seen = 0usize;
     let mut first_kind = None;
@@ -3447,7 +3448,7 @@ fn staged_shapes_match(
     let mut seed_pos = 0usize;
     let mut seed_depth = 0usize;
     let mut seed_alive = seed_candidate.is_none() && seed_stops.is_some();
-    let mut seed_candidate_bit = seed_candidate.map(|at| 1u8 << at);
+    let mut seed_candidate_bit = seed_candidate.map(|at| 1u16 << at);
     for (id, kind) in keys {
         if seen == 0 {
             first_kind = Some(kind);
@@ -3471,7 +3472,7 @@ fn staged_shapes_match(
                 _ => false,
             };
             if !stands {
-                alive_mask &= !(1u8 << at);
+                alive_mask &= !(1u16 << at);
             }
         }
         // Every candidate still standing matched
@@ -3487,7 +3488,7 @@ fn staged_shapes_match(
         if alive_mask != 0 {
             deepest = Some((
                 seen,
-                (u8::BITS - 1 - alive_mask.leading_zeros()) as usize,
+                (u16::BITS - 1 - alive_mask.leading_zeros()) as usize,
             ));
         }
         // A seed naming a candidate derives its
@@ -3535,7 +3536,7 @@ fn staged_shapes_match(
         return (None, deepest, seed_depth);
     }
     for at in (0..retained.len()).rev() {
-        if alive_mask & (1u8 << at) == 0 {
+        if alive_mask & (1u16 << at) == 0 {
             continue;
         }
         let standing = retained[at]
@@ -3551,11 +3552,11 @@ fn staged_shapes_match(
 /// Stand `shape` as the recent shape in the
 /// bounded row, an older standing of the same
 /// buffer leaving its seat and the oldest shape
-/// alone leaving past the row's bound, the eight
-/// seats standing in the row itself with no
-/// list allocation beside them and the seats
-/// behind a leaving shape closing over it in
-/// place.
+/// alone leaving past the row's bound, the
+/// sixteen seats standing in the row itself
+/// with no list allocation beside them and
+/// the seats behind a leaving shape closing
+/// over it in place.
 fn staged_remember_shape(shape: StagedShape) {
     STAGED_STOP_CACHE.with(|row| {
         let mut row = row.borrow_mut();
@@ -3837,7 +3838,7 @@ fn staged_tail_matches(
 
 thread_local! {
     /// The standing staged trays' shapes in a
-    /// bounded row of eight fixed seats, oldest to
+    /// bounded row of sixteen fixed seats, oldest to
     /// recent: the direct key each shape stands
     /// by, the locale, tile count, sending leg,
     /// the leading tile and photo legs for the
@@ -3845,7 +3846,7 @@ thread_local! {
     /// beside its interned stops, so a frame
     /// that repaints the standing tray, and a tray
     /// shape standing again behind another shape,
-    /// a locale move or up to seven newer shapes,
+    /// a locale move or up to fifteen newer shapes,
     /// replays its buffer
     /// instead of deriving every tile id and label
     /// again, and a shape a moved count, sending,
@@ -3862,7 +3863,10 @@ thread_local! {
     static STAGED_STOP_CACHE: std::cell::RefCell<
         [Option<StagedShape>; STAGED_SHAPE_SEATS],
     > = const {
-        std::cell::RefCell::new([None, None, None, None, None, None, None, None])
+        std::cell::RefCell::new([
+            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+            None, None,
+        ])
     };
 }
 
@@ -15012,10 +15016,13 @@ mod tests {
     /// and the narrow caches answer direct: a
     /// count or sending move pays the resolve walk
     /// alone with no shapes walk behind it, a
-    /// shape behind seven newer shapes replays
-    /// whole and a shape behind eight newer
-    /// shapes rebuilds while the eight standing
-    /// replay whole, a tile move past the fourth
+    /// shape behind fifteen newer shapes replays
+    /// whole and a shape behind sixteen newer
+    /// shapes rebuilds once while the sixteen
+    /// standing replay whole, the eight standing
+    /// shapes and the shape behind eight newer
+    /// shapes standing within the sixteen, a tile
+    /// move past the fourth
     /// behind an unrelated recent tray seeds its
     /// rebuild from the standing candidate whole
     /// and a deeper move seeds from the candidate
@@ -15103,12 +15110,12 @@ mod tests {
             &single_stops,
             &staged_focus_stops(&single, Locale::En, false)
         ));
-        // Eight newer shapes evict the oldest
-        // standing shape alone: the eight standing
-        // replay whole in turn, the first of them
-        // behind the seven newer shapes behind it,
-        // and the evicted shape rebuilds in a fresh
-        // buffer.
+        // The eight standing shapes and the shape
+        // behind eight newer shapes stand within
+        // the sixteen seats: the eight replay whole
+        // in turn and the oldest shape behind the
+        // eight newer shapes replays whole beside
+        // them, no shape leaving the row.
         let shapes: Vec<std::rc::Rc<[StagedFocusStop]>> = (0..9)
             .map(|at| {
                 staged_focus_stops(
@@ -15128,10 +15135,73 @@ mod tests {
                 )
             ));
         }
-        assert!(!std::rc::Rc::ptr_eq(
+        assert!(std::rc::Rc::ptr_eq(
             &shapes[0],
             &staged_focus_stops(
                 &[item(9_680_300, StagedKind::Photo)],
+                Locale::En,
+                false,
+            )
+        ));
+        // Sixteen standing shapes named again
+        // oldest first replay whole, the oldest
+        // behind the other fifteen, and a
+        // seventeenth shape evicts the oldest alone:
+        // the sixteen standing replay whole in turn
+        // and the evicted shape rebuilds once in a
+        // fresh buffer, standing whole behind it.
+        let wide_shapes: Vec<std::rc::Rc<[StagedFocusStop]>> = (0..16)
+            .map(|at| {
+                staged_focus_stops(
+                    &[item(9_680_320 + at, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            })
+            .collect();
+        for at in 0..16 {
+            assert!(std::rc::Rc::ptr_eq(
+                &wide_shapes[at],
+                &staged_focus_stops(
+                    &[item(9_680_320 + at as u64, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            ));
+        }
+        let seventeenth_stops = staged_focus_stops(
+            &[item(9_680_336, StagedKind::Photo)],
+            Locale::En,
+            false,
+        );
+        for at in 1..16 {
+            assert!(std::rc::Rc::ptr_eq(
+                &wide_shapes[at],
+                &staged_focus_stops(
+                    &[item(9_680_320 + at as u64, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            ));
+        }
+        assert!(std::rc::Rc::ptr_eq(
+            &seventeenth_stops,
+            &staged_focus_stops(
+                &[item(9_680_336, StagedKind::Photo)],
+                Locale::En,
+                false,
+            )
+        ));
+        let rebuilt_stops = staged_focus_stops(
+            &[item(9_680_320, StagedKind::Photo)],
+            Locale::En,
+            false,
+        );
+        assert!(!std::rc::Rc::ptr_eq(&wide_shapes[0], &rebuilt_stops));
+        assert!(std::rc::Rc::ptr_eq(
+            &rebuilt_stops,
+            &staged_focus_stops(
+                &[item(9_680_320, StagedKind::Photo)],
                 Locale::En,
                 false,
             )
