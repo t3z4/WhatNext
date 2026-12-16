@@ -4361,6 +4361,25 @@ struct DemoBusiness {
 }
 
 impl DemoBusiness {
+    /// No business data at all: both profiles stand
+    /// unasked (Loading, never a fetched answer), so
+    /// a default backend paints no demo shop, catalog
+    /// or quick reply as if it were the account's.
+    fn empty() -> Self {
+        Self {
+            own_profile: BusinessProfileState::Loading,
+            categories: BusinessCategories::default(),
+            catalog: BusinessCatalog::default(),
+            chat_id: None,
+            chat_profile: BusinessProfileState::Loading,
+            chat_catalog: BusinessCatalog::default(),
+            quick_replies: Vec::new(),
+            orders: Vec::new(),
+            order_loads: BTreeMap::new(),
+            next_quick_reply_id: 1,
+        }
+    }
+
     fn demo() -> Self {
         let day = |day: &str, mode: &str, open: Option<u32>, close: Option<u32>| BusinessDayHours {
             day: day.to_owned(),
@@ -4551,8 +4570,28 @@ pub struct DemoBackend {
 }
 
 impl Default for DemoBackend {
+    /// The empty backend, never the demo dataset: a
+    /// default taken on the live path (the respawn
+    /// stand-in, a reset) must paint no sample chats
+    /// and claim no connection. Demo data stands
+    /// only behind the explicit [`DemoBackend::demo`],
+    /// and `from_model` seeds its demo records only
+    /// for that labelled path, so the default builds
+    /// its empty parts directly instead of routing
+    /// through it.
     fn default() -> Self {
-        Self::demo()
+        Self {
+            model: DemoModel::empty(),
+            events: Vec::new(),
+            next_label_id: 1,
+            business: DemoBusiness::empty(),
+            broadcasts: Vec::new(),
+            privacy: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            channel_reactions: BTreeMap::new(),
+            local_sticker_favorites: Vec::new(),
+            receipts: BTreeMap::new(),
+        }
     }
 }
 
@@ -7287,7 +7326,14 @@ mod tests {
         let mut backend = DemoBackend::demo();
         assert_eq!(backend.drain_events(), vec![BackendEvent::Connected]);
         assert!(backend.drain_events().is_empty());
-        assert_eq!(DemoBackend::default().model(), &DemoModel::demo());
+        // The default is empty and claims no
+        // connection, never the demo dataset, so a
+        // stand-in taken on the live path paints no
+        // sample chats as the account.
+        let mut empty = DemoBackend::default();
+        assert_eq!(empty.model(), &DemoModel::empty());
+        assert!(empty.drain_events().is_empty());
+        assert_eq!(empty.own_business_profile(), BusinessProfileState::Loading);
     }
 
     #[test]
