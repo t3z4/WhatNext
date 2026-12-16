@@ -480,7 +480,7 @@ impl Recorder {
         if paused {
             clock.paused_since = Some(Instant::now());
         } else if let Some(since) = clock.paused_since.take() {
-            clock.accumulated += since.elapsed();
+            clock.accumulated = clock.accumulated.saturating_add(since.elapsed());
         }
         paused
     }
