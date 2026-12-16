@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1895 keys) and the module tables in
+//! this central catalog (1900 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 649 keys only
+//! keys resolves in both locales, plus 654 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -84,6 +84,12 @@
 //! Indonesian is authored here in the catalogs' style,
 //! beside the update failure sentences resolving through
 //! the `about_page.failure_*` keys they already carried.
+//! The inspector log severity labels joined the same way
+//! in the log-severity-copy audit, five GPUI-only keys
+//! whose English is the standing paint and whose
+//! Indonesian is authored here in the catalogs' style,
+//! their stable focus stop ids standing apart from the
+//! wording in diagnostics.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -1214,6 +1220,11 @@ pub const EN: &[(&str, &str)] = &[
     ("debug.export_contents", "The bundle contains: the redacted debug logs, the event timeline (JSON), a state summary (counts and mode only, no names or bodies), app/build info, and the latest crash report if one exists. It is written to the app data dir under debug/, nothing is uploaded anywhere; attach it to a GitHub issue yourself if you want to share it."),
     ("debug.export_timeline", "Timeline right now: {entries} entries, none carrying a message body."),
     ("debug.live_logs", "Live logs"),
+    ("debug.log_severity_all", "All"),
+    ("debug.log_severity_debug", "Debug+"),
+    ("debug.log_severity_error", "Error"),
+    ("debug.log_severity_info", "Info+"),
+    ("debug.log_severity_warn", "Warn+"),
     ("debug.no_log_entries", "(no log entries match)"),
     ("debug.overlay_backend", "backend events {rate}/s \u{b7} queued {queued}"),
     ("debug.overlay_frame", "frame p95 {p95} ms \u{b7} {fps} fps over {measured} frames \u{b7} budget 16.7 ms"),
@@ -3127,6 +3138,11 @@ pub const ID: &[(&str, &str)] = &[
     ("debug.export_contents", "Bundle ini berisi: log debug yang sudah disensor, linimasa event (JSON), ringkasan status (hanya hitungan dan mode, tanpa nama atau isi pesan), info aplikasi/build, dan laporan crash terbaru jika ada. Bundle ditulis ke folder data aplikasi di bawah debug/, tidak ada yang diunggah ke mana pun; lampirkan sendiri ke issue GitHub jika ingin membagikannya."),
     ("debug.export_timeline", "Linimasa saat ini: {entries} entri, tidak ada yang membawa isi pesan."),
     ("debug.live_logs", "Log langsung"),
+    ("debug.log_severity_all", "Semua"),
+    ("debug.log_severity_debug", "Debug+"),
+    ("debug.log_severity_error", "Error"),
+    ("debug.log_severity_info", "Info+"),
+    ("debug.log_severity_warn", "Peringatan+"),
     ("debug.no_log_entries", "(tidak ada entri log yang cocok)"),
     ("debug.overlay_backend", "event backend {rate}/s \u{b7} antre {queued}"),
     ("debug.overlay_frame", "frame p95 {p95} ms \u{b7} {fps} fps dari {measured} frame \u{b7} anggaran 16.7 ms"),
@@ -4209,7 +4225,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1895, "central catalog key count");
+            assert_eq!(table.len(), 1900, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4242,7 +4258,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (649), with no key in two tables: a duplicate would
+        // (654), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4262,7 +4278,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2131, "1482 egui keys plus 649 GPUI-only");
+        assert_eq!(seen.len(), 2136, "1482 egui keys plus 654 GPUI-only");
     }
 
     #[test]
@@ -5473,8 +5489,11 @@ mod tests {
         // name their count and position keys (+14), ten
         // catalog rows added and the loading, banned,
         // crashed and muted lines over keys the catalog
-        // already carried.
-        assert_eq!(checked, 3177, "statically named lookup keys scanned");
+        // already carried. 3182 at the
+        // log-severity-copy lane: the diagnostics severity
+        // table names its five label keys at their field
+        // sites (+5), five catalog rows added.
+        assert_eq!(checked, 3182, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17999,8 +18018,12 @@ mod tests {
         // catalog rows stand in both tables (+20), the
         // connect strings table and its mapping rows
         // name their ten keys (+20), and the channel and
-        // status labels name their four keys (+4).
-        assert_eq!(checked, 7707, "key-shaped literal sites scanned");
+        // status labels name their four keys (+4). 7722 at
+        // the log-severity-copy lane: the five new catalog
+        // rows stand in both tables (+10) and the
+        // diagnostics severity table names its five label
+        // keys (+5).
+        assert_eq!(checked, 7722, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18614,7 +18637,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 649 GPUI-only keys have no file to lock
+        // keys; the 654 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18638,6 +18661,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x1d12_03aa_deeb_9989, "a table value changed; see the test note");
+        assert_eq!(hash, 0x7526_6988_2f21_2401, "a table value changed; see the test note");
     }
 }
