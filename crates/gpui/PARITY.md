@@ -31909,3 +31909,108 @@ and a duplicate naming other words and a paint
 collecting nothing still join their own parts
 whole. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 67 settings wide exact lane
+
+A wide settings label, dial template and indexed
+spelling no longer join or replace whole through
+concat and replace ahead of the registry copy,
+and a literal standing nowhere no longer
+validates the standing seats whole on every
+call, closing the bounds the batch 66 settings
+one hash lane left.
+
+The stack spelling stands at 512 bytes, so a
+wide label, a wide dial template and a wide
+indexed spelling at or under it land part by
+part on the stack and copy once into the one
+registry allocation, a long device or person
+name among them, with no joined or replaced
+string built whole ahead of it in safe code
+alone. Past the stack spelling the parts land
+in one exact allocation sized whole to the
+spelling ahead of the first part, growing and
+reallocating nothing, ahead of the registry
+copy, the dial template landing template part
+and digit by digit seat the same way and a
+duplicate naming other words and a paint
+collecting nothing joining their own parts
+into that exact allocation instead of concat
+whole. A replay and a stamped duplicate naming
+the admitted words still share the standing
+label and wording by refcount, joining
+nothing. The last literal a miss validated
+standing nowhere stands in its surface cache
+beside the index, so that same literal answers
+none again off the one hash probe alone, with
+no seat validation whole behind it, until a
+collection settles the surface again, a length
+the cache did not seat refreshes it, or a miss
+naming another literal validates once and
+reseats it. A miss naming another literal
+still validates the standing seats by pointer
+once and refreshes only where a same-length
+replace or a reorder left them stale, so the
+replaced-in stop answers its standing
+allocation direct behind that refresh, and a
+registry no collection indexed yet builds its
+index once and seats its validated nowhere
+literal behind that build.
+
+Tests lock the wide label, dial template and
+indexed spelling landing exact inside the
+stack spelling and past it in the exact
+allocation, a literal validated nowhere
+answering none again, and a same-length
+replace naming that literal answering its
+standing allocation behind a miss naming
+another literal. No copy, layout or stop
+changes, and the i18n pins stand at 3214 and
+8173 with no i18n file touched and the dotted
+key literals in the diff standing at net zero.
+
+Bounds: each stop still hashes its id once,
+byte by byte over its spelling, and a probe
+still walks the collisions and stale seats
+ahead of its slot to the first empty slot on a
+miss; a spelling past the 512 byte stack still
+copies its parts into the one exact allocation
+and that allocation into the registry copy
+where the stop first stands or its words move,
+and the shared wording still converts once
+where a stamped stop interns or its words move
+and the strings the paint itself reads still
+build for the paint; the first stop standing
+nowhere in a collection still validates the
+standing seats by pointer once that collection,
+and a literal miss naming another literal than
+the one validated nowhere still validates them
+whole once, so two nowhere literals naming in
+turn still validate on every call, the one
+nowhere seat standing per surface, and a
+same-length replace, or a buffer address
+standing again at the seated length, naming
+the validated nowhere literal between two
+calls naming it answers none until a
+collection, a length the cache did not seat
+or a miss naming another literal refreshes
+the index, the validated literal itself
+allocating its cached spelling once per
+surface; a stale index, a length the cache
+did not seat and a registry built outside the
+collector still refresh or build the index
+whole over the stops standing now, stale seats
+still compact whole where they would grow the
+table and the table still grows where a page
+outgrows the reserve its standing size sized,
+the buffer and index still build on a
+surface's first collection, the per-surface
+cache standing four surfaces at most with the
+oldest leaving whole past it; a stop standing
+nowhere still interns its pair once that
+frame, the ring allocation sharing where a
+literal landing named it, and the first
+landing on a literal in a thread still
+allocates its interned id once. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

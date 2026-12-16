@@ -758,12 +758,20 @@ impl StopIndex {
 /// another stop refreshes the index over the stops
 /// standing now, so a buffer address standing again
 /// under other stops shares nothing it does not
-/// name and a literal landing still hits direct.
+/// name, the validated nowhere literal below
+/// standing as its one bound, and a literal
+/// landing still hits direct.
+/// The last literal a miss validated standing
+/// nowhere stands beside the index, so that same
+/// literal answers none again with no seat
+/// validation whole behind it, while a miss
+/// naming another literal still validates once.
 struct FocusCache {
     buffer: usize,
     len: usize,
     spare: Option<Vec<SettingsFocusStop>>,
     index: StopIndex,
+    nowhere: Option<std::rc::Rc<str>>,
 }
 
 /// How many surfaces stand cached at once: the
@@ -831,12 +839,18 @@ fn stand_focus_cache(entry: FocusCache) {
 /// standing allocation direct behind the refresh
 /// instead of interning fresh. A literal
 /// standing nowhere answers none behind that
-/// pointer validation, and pays it on every
-/// such call: the walk reads the standing seats
-/// whole each time, since a same-length replace
-/// in the standing buffer between two calls is
-/// exactly what the validation stands to catch,
-/// so no cached answer stands behind it.
+/// pointer validation once, and that validated
+/// literal stands in the surface cache, so the
+/// same literal answers none again off the one
+/// hash probe alone, with no seat validation
+/// whole behind it, until a collection, a length
+/// the cache did not seat, or a miss naming
+/// another literal validates and reseats it. A
+/// miss naming another literal still validates
+/// the standing seats by pointer once, so a
+/// same-length replace naming another stop
+/// refreshes behind it and that stop answers
+/// its standing allocation direct.
 #[must_use]
 pub fn standing_stop_id(stops: &[SettingsFocusStop], id: &str) -> Option<std::rc::Rc<str>> {
     if stops.is_empty() {
@@ -861,25 +875,35 @@ pub fn standing_stop_id(stops: &[SettingsFocusStop], id: &str) -> Option<std::rc
             if entry.len != stops.len() {
                 entry.index.refresh(stops, &[]);
                 entry.len = stops.len();
-                return answer(&entry.index);
+                let found = answer(&entry.index);
+                entry.nowhere = found.is_none().then(|| id.into());
+                return found;
             }
             if let Some(found) = answer(&entry.index) {
                 return Some(found);
             }
+            if entry.nowhere.as_deref() == Some(id) {
+                return None;
+            }
             if !entry.index.matches_standing(stops) {
                 entry.index.refresh(stops, &[]);
                 entry.len = stops.len();
-                return answer(&entry.index);
+                let found = answer(&entry.index);
+                entry.nowhere = found.is_none().then(|| id.into());
+                return found;
             }
+            entry.nowhere = Some(id.into());
             return None;
         }
+        let index = StopIndex::over(stops);
+        let found = answer(&index);
         let entry = FocusCache {
             buffer,
             len: stops.len(),
             spare: None,
-            index: StopIndex::over(stops),
+            index,
+            nowhere: found.is_none().then(|| id.into()),
         };
-        let found = answer(&entry.index);
         while cache.len() >= FOCUS_CACHE_MAX {
             cache.remove(0);
         }
@@ -953,6 +977,7 @@ pub fn collect_focus_stops<R>(
                 len: collect.fresh.len(),
                 spare: Some(std::mem::take(&mut collect.standing)),
                 index: std::mem::take(&mut collect.index),
+                nowhere: None,
             };
             stand_focus_cache(entry);
             collect.fresh
@@ -1040,8 +1065,9 @@ impl StopId<'_> {
     /// The id interned whole, the registry
     /// allocation a stop standing nowhere pays,
     /// joined from its parts, a spelling wider
-    /// than the stack joining through a string
-    /// whole ahead of that copy.
+    /// than the stack landing in one exact
+    /// allocation ahead of that copy, with no
+    /// joined string built whole by concat.
     fn build(self) -> std::rc::Rc<str> {
         match self {
             Self::Text(id) => id.into(),
@@ -1055,26 +1081,43 @@ impl StopId<'_> {
     }
 }
 
+/// The parts joined into one exact allocation,
+/// sized whole to their spelling ahead of the
+/// first part landing in it, so the join grows
+/// nothing, reallocates nothing and builds no
+/// joined string whole by concat ahead of the
+/// copy that reads it.
+fn joined_string(parts: &[&str]) -> String {
+    let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
+    let mut spelling = String::with_capacity(total);
+    for part in parts {
+        spelling.push_str(part);
+    }
+    spelling
+}
+
 /// A formatted registry label joined from its
 /// parts straight into its interned allocation:
 /// the wording stands on the stack at or under
-/// 192 bytes and copies once into the registry
+/// 512 bytes and copies once into the registry
 /// copy, so an admitted stop pays that one heap
 /// allocation and no formatted string ahead of
 /// it for the registry to copy and drop. A label
 /// wider than the stack spelling, a long device
-/// or person name among them, still joins
-/// through a string whole by the exact concat
-/// on the frame it first stands or its words
-/// move, ahead of the registry copy; a replay
-/// and a duplicate naming the same words share
-/// the standing label and join nothing at all.
+/// or person name among them, lands part by
+/// part in one exact allocation sized to its
+/// whole spelling on the frame it first stands
+/// or its words move, ahead of the registry
+/// copy, with no joined string built whole by
+/// concat; a replay and a duplicate naming the
+/// same words share the standing label and join
+/// nothing at all.
 fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
     let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
-    if total > 192 {
-        return parts.concat().into();
+    if total > 512 {
+        return joined_string(parts).into();
     }
-    let mut spelling = [0u8; 192];
+    let mut spelling = [0u8; 512];
     let mut at = 0;
     for part in parts {
         spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
@@ -1093,19 +1136,28 @@ fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
 /// which no catalog entry does, formats no string
 /// ahead of that copy either, and a template
 /// naming it never stands as itself. A joined
-/// label wider than the stack spelling still
-/// replaces whole by the exact replace, ahead
-/// of the registry copy.
+/// label wider than the stack spelling lands
+/// template part and digit by digit seat in
+/// one exact allocation sized to its whole
+/// spelling, ahead of the registry copy, with
+/// no replaced string built whole by replace.
 fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
     let seats = template.matches("{digit}").count();
     if seats == 0 {
         return template.into();
     }
     let total = template.len() - seats * "{digit}".len() + seats * digit.len();
-    if total > 192 {
-        return template.replace("{digit}", digit).into();
+    if total > 512 {
+        let mut spelling = String::with_capacity(total);
+        for (index, part) in template.split("{digit}").enumerate() {
+            if index > 0 {
+                spelling.push_str(digit);
+            }
+            spelling.push_str(part);
+        }
+        return spelling.into();
     }
-    let mut spelling = [0u8; 192];
+    let mut spelling = [0u8; 512];
     let mut at = 0;
     for (index, part) in template.split("{digit}").enumerate() {
         if index > 0 {
@@ -1386,11 +1438,12 @@ fn register_button_stop(id: &str, label: impl FnOnce() -> &str, action: Settings
 /// the admitted words sharing that wording the
 /// same way and a duplicate naming other words,
 /// or a paint collecting nothing, joining its own
-/// parts whole as the formatted wording did.
+/// parts into one exact allocation as the
+/// formatted wording did.
 fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) -> SharedString {
     match register_stop(StopId::Text(id), || StopLabel::Parts(parts), action, || None, true) {
         RegisterOutcome::Admitted(Some(word)) | RegisterOutcome::Duplicate(Some(word)) => word,
-        _ => parts.concat().into(),
+        _ => joined_string(parts).into(),
     }
 }
 
@@ -1434,7 +1487,7 @@ fn register_indexed_joined_button_stop(
         true,
     ) {
         RegisterOutcome::Admitted(Some(word)) | RegisterOutcome::Duplicate(Some(word)) => word,
-        _ => parts.concat().into(),
+        _ => joined_string(parts).into(),
     }
 }
 
@@ -11313,10 +11366,10 @@ mod tests {
         // into the registry allocation, the colon
         // pair and the dial digit alike, a template
         // naming its digit twice joins every seat,
-        // and a name or template past the stack
-        // spelling still lands exact, the wide
-        // join and replace standing whole ahead
-        // of the registry copy.
+        // and a wide name or template inside the
+        // stack spelling still lands exact in the
+        // one registry allocation, with no concat
+        // or replace string built whole.
         assert_eq!(&*joined_label(&["Copy", ": ", "+62 812"]), "Copy: +62 812");
         assert_eq!(&*digit_label_parts("Digit {digit} of {digit}", "7"), "Digit 7 of 7");
         assert_eq!(&*digit_label_parts("Digit", "7"), "Digit");
@@ -11329,6 +11382,25 @@ mod tests {
         assert_eq!(
             &*digit_label_parts(&wide_template, "7"),
             format!("{} 7", "t".repeat(200))
+        );
+        // Past the stack spelling the wide label,
+        // dial template and indexed spelling land
+        // part by part in one exact allocation and
+        // still read back exact whole.
+        let wider_name = "n".repeat(600);
+        assert_eq!(
+            &*joined_label(&[&wider_name, ": ", "Unblock"]),
+            format!("{wider_name}: Unblock")
+        );
+        let wider_template = format!("{} {{digit}}", "t".repeat(600));
+        assert_eq!(
+            &*digit_label_parts(&wider_template, "7"),
+            format!("{} 7", "t".repeat(600))
+        );
+        let wider_prefix = "p".repeat(600);
+        assert_eq!(
+            &*StopId::Indexed(&wider_prefix, 7).build(),
+            format!("{wider_prefix}-7")
         );
         // A replayed page shares each admitted stop's
         // standing interned id and label pair whole,
@@ -11548,6 +11620,30 @@ mod tests {
                 "the replaced-in stop shares its label"
             );
         }
+        // A literal validated standing nowhere
+        // answers none again with no seat
+        // validation whole behind it, and a miss
+        // naming another literal still validates
+        // once, so a same-length replace naming
+        // the first literal refreshes behind that
+        // other miss and the replaced-in literal
+        // then answers its standing allocation.
+        let ((), mut nowhere_ring) = collect_focus_stops(Vec::new(), None, || {
+            register_button_stop("settings-deep-back", || "Back", SettingsAction::Back);
+            register_button_stop("settings-deep-search", || "Search", SettingsAction::Back);
+        });
+        assert!(standing_stop_id(&nowhere_ring, "settings-deep-nowhere").is_none());
+        assert!(standing_stop_id(&nowhere_ring, "settings-deep-nowhere").is_none());
+        nowhere_ring[0] = SettingsFocusStop::new(
+            "settings-deep-nowhere".into(),
+            "Nowhere".into(),
+            SettingsAction::Back,
+            None,
+        );
+        assert!(standing_stop_id(&nowhere_ring, "settings-deep-absent").is_none());
+        let nowhere_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
+            .expect("the replaced-in literal answers behind the other miss");
+        assert!(std::rc::Rc::ptr_eq(&nowhere_id, &nowhere_ring[0].id));
         // One hash answers the read and the record
         // behind it: each id seats whole under its
         // own spelling, an id standing nowhere
