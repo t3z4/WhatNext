@@ -29775,3 +29775,46 @@ pair before the dedup check, so a duplicate there
 pays the pair it built. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 57 settings and home share lane
+
+A settings click and a literal dead-ring home no
+longer copy the stop id they land on, and a
+settings row no longer interns its pair before
+the dedup check, closing the bounds the batch 56
+ring and registry intern lanes left. The settings
+click resolution hands the ring the painted
+stop's interned id whole, the About dialog's
+field ahead of the profile row as before, and
+the dead-ring home shares the registry entry
+allocation for every literal it resolves
+through, the beside, panel, conversation,
+composer and rail homes alike, since each names
+a stop the registry already holds. A settings
+stop now builds only once the dedup guard admits
+its id, so a paint collecting nothing and a
+duplicate id intern no id or label pair and
+build no formatted label or segment list the
+registry would only drop, the button stops
+reading the same guard; a row also builds its
+key once for the guard, the intern and the
+focused check instead of twice. Tests lock the
+shared allocation across a settings click, an
+About click and each literal home, and the
+build count across a duplicate and a paint
+collecting nothing. No copy, layout or stop
+changes, and the i18n pins stand at 3215 and
+8174 with no i18n file touched. Bounds: a
+settings landing or field close that names its
+stop by literal still allocates its interned id
+once on that landing, as does a ring home a
+caller names without the registry in hand, the
+tray and conversation exits among them; the
+viewer door handoff and the selection resolve
+still name their successor from a borrowed id
+and the selection pick still formats its stop
+id; the staged tray stops still stand plain;
+the strings a settings caller builds for the
+paint itself, a row key or title among them,
+still stand before the guard. Still UNVERIFIED:
+no build, test, clippy, check or capture ran.

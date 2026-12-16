@@ -14057,7 +14057,7 @@ impl Shell {
         if let Some(stop) =
             settings_stop_for_action(action, &self.settings_focus_stops, &self.about_focus_stops)
         {
-            self.focus_stop = Some(stop.into());
+            self.focus_stop = Some(stop);
         }
         if self.on_lock_settings_action(action, cx) {
             return;
@@ -35585,12 +35585,14 @@ fn settings_button_action(
 /// stands, so its field wins over the profile row
 /// behind it that shares the open action. A control
 /// with no painted stop (the dialog scrim) names
-/// none and the ring keeps its place.
-fn settings_stop_for_action<'a>(
+/// none and the ring keeps its place. The ring
+/// shares the painted stop's interned id, so a
+/// settings click copies no string onto it.
+fn settings_stop_for_action(
     action: SettingsAction,
-    stops: &'a [settings_deep::SettingsFocusStop],
-    about_stops: &'a [settings_deep::SettingsFocusStop],
-) -> Option<&'a str> {
+    stops: &[settings_deep::SettingsFocusStop],
+    about_stops: &[settings_deep::SettingsFocusStop],
+) -> Option<Rc<str>> {
     about_stops
         .iter()
         .chain(stops.iter())
@@ -35598,7 +35600,7 @@ fn settings_stop_for_action<'a>(
             stop.action == action
                 || stop.segment.as_ref().is_some_and(|segment| segment.actions.contains(&action))
         })
-        .map(|stop| &*stop.id)
+        .map(|stop| stop.id.clone())
 }
 
 /// Where focus lands when an About picker pick closes
@@ -37798,7 +37800,13 @@ fn dead_ring_home(
     if registry.contains_reachable(dead) {
         return None;
     }
-    let live = |id: &str| ordered.iter().any(|entry| entry.id == id);
+    // A literal home names a stop the registry
+    // already holds, so the ring shares that entry's
+    // interned id instead of allocating a fresh copy
+    // of the literal on the landing.
+    let live = |id: &str| {
+        ordered.iter().find(|entry| entry.id == id).map(|entry| entry.id.clone())
+    };
     let beside = match dead {
         "info-drawer" => Some("conversation"),
         "media-attach" => Some("composer"),
@@ -37806,21 +37814,17 @@ fn dead_ring_home(
         _ => None,
     };
     let home = beside
-        .filter(|id| live(id))
-        .map(|id| id.into())
-        .or_else(|| {
-            let panel = panel_focus_stop(destination);
-            live(panel).then(|| panel.into())
-        })
+        .and_then(|id| live(id))
+        .or_else(|| live(panel_focus_stop(destination)))
         .or_else(|| {
             ordered
                 .iter()
                 .find(|entry| entry.group == FocusGroup::Settings)
                 .map(|entry| entry.id.clone())
         })
-        .or_else(|| live("conversation").then(|| "conversation".into()))
-        .or_else(|| live("composer").then(|| "composer".into()))
-        .or_else(|| nav_id(destination).filter(|id| live(id)).map(|id| id.into()))
+        .or_else(|| live("conversation"))
+        .or_else(|| live("composer"))
+        .or_else(|| nav_id(destination).and_then(|id| live(id)))
         .or_else(|| ordered.first().map(|entry| entry.id.clone()));
     Some(home)
 }
@@ -47528,13 +47532,16 @@ mod tests {
             segment,
         ];
         let about = vec![stop("settings-about-dialog-field", SettingsAction::OpenAboutDialog)];
-        assert_eq!(
-            settings_stop_for_action(
-                SettingsAction::Toggle(SettingToggle::AppLockEnabled),
-                &page,
-                &[]
-            ),
-            Some("settings-app-lock-enable")
+        let clicked = settings_stop_for_action(
+            SettingsAction::Toggle(SettingToggle::AppLockEnabled),
+            &page,
+            &[],
+        )
+        .expect("the clicked row names its stop");
+        assert_eq!(&*clicked, "settings-app-lock-enable");
+        assert!(
+            Rc::ptr_eq(&clicked, &page[1].id),
+            "the click shares the painted stop allocation"
         );
         assert_eq!(
             settings_stop_for_action(
@@ -47544,12 +47551,17 @@ mod tests {
                 },
                 &page,
                 &[]
-            ),
+            )
+            .as_deref(),
             Some("settings-download-audio")
         );
-        assert_eq!(
-            settings_stop_for_action(SettingsAction::OpenAboutDialog, &page, &about),
-            Some("settings-about-dialog-field")
+        let about_clicked =
+            settings_stop_for_action(SettingsAction::OpenAboutDialog, &page, &about)
+                .expect("the About field names its stop");
+        assert_eq!(&*about_clicked, "settings-about-dialog-field");
+        assert!(
+            Rc::ptr_eq(&about_clicked, &about[0].id),
+            "the About click shares its painted stop allocation"
         );
         assert_eq!(settings_stop_for_action(SettingsAction::CloseAboutDialog, &page, &[]), None);
         // Picker and editor closes return the ring to
@@ -48658,6 +48670,31 @@ mod tests {
             .expect("a dead ring re-parks")
             .expect("the first standing stop is the home");
         assert!(Rc::ptr_eq(&home, &id), "the home shares the registry allocation");
+        // A literal home shares the same way: the
+        // beside, panel, conversation, composer and
+        // rail homes each name a stop the registry
+        // already holds, never a fresh copy of the
+        // literal they resolved through.
+        let literal_home = |dead: &str, home_id: &str, destination: Destination| {
+            let home_id: Rc<str> = home_id.into();
+            let mut registry = FocusRegistry::new();
+            registry
+                .register(FocusEntry::new(home_id.clone(), "Home", FocusGroup::ChatList, 0))
+                .expect("home stop");
+            let home = dead_ring_home(Some(dead), &registry, destination)
+                .expect("a dead ring re-parks")
+                .expect("the literal home stands");
+            assert!(
+                Rc::ptr_eq(&home, &home_id),
+                "the {dead} home shares the registry allocation"
+            );
+        };
+        literal_home("info-drawer", "conversation", Destination::Chats);
+        literal_home("media-attach", "composer", Destination::Chats);
+        literal_home("dead-stop", "chat-list", Destination::Chats);
+        literal_home("dead-stop", "conversation", Destination::Business);
+        literal_home("dead-stop", "composer", Destination::Business);
+        literal_home("dead-stop", "nav-calls", Destination::Surface(Surface::Calls));
     }
 
     #[test]

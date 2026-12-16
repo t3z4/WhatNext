@@ -181,14 +181,32 @@ pub fn collect_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<SettingsFoc
     (rendered, stops)
 }
 
-fn register_focus_stop(stop: SettingsFocusStop) {
+/// Whether a stop under `id` stands admitted: a
+/// collection stands open and no standing stop
+/// already names it, the dedup guard every
+/// registration reads before building its stop.
+fn stop_admitted(id: &str) -> bool {
     FOCUS_STOPS.with(|cell| {
-        if let Some(stops) = cell.borrow_mut().as_mut() {
-            if !stops.iter().any(|standing| standing.id == stop.id) {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|stops| !stops.iter().any(|standing| standing.id == id))
+    })
+}
+
+/// Register one stop, building it only once the
+/// dedup guard admits its id, so a paint collecting
+/// nothing and a duplicate id intern no id or label
+/// pair and build no label or segment list the
+/// registry would only drop.
+fn register_focus_stop(id: &str, build: impl FnOnce() -> SettingsFocusStop) {
+    if stop_admitted(id) {
+        let stop = build();
+        FOCUS_STOPS.with(|cell| {
+            if let Some(stops) = cell.borrow_mut().as_mut() {
                 stops.push(stop);
             }
-        }
-    });
+        });
+    }
 }
 
 /// Register one plain button stop (header back,
@@ -200,19 +218,12 @@ fn register_button_stop(id: &str, label: String, action: SettingsAction) {
     // Intern only once the stop stands admitted, so a
     // paint collecting nothing and a duplicate id pay
     // no interned copy of the label the caller built.
-    let admitted = FOCUS_STOPS.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .is_some_and(|stops| !stops.iter().any(|standing| standing.id == id))
+    register_focus_stop(id, || SettingsFocusStop {
+        id: id.into(),
+        label: label.into(),
+        action,
+        segment: None,
     });
-    if admitted {
-        register_focus_stop(SettingsFocusStop {
-            id: id.into(),
-            label: label.into(),
-            action,
-            segment: None,
-        });
-    }
 }
 
 /// Whether the registry's standing stop names `id`:
@@ -5441,7 +5452,7 @@ fn status_audience_row<T: 'static>(
     let action = SettingsAction::SetAudience { kind: AudienceKind::Status, audience };
     let title = label(audience.label_key(), audience.label(), props.locale).to_string();
     let row_id = format!("settings-audience-{index}");
-    register_focus_stop(SettingsFocusStop {
+    register_focus_stop(&row_id, || SettingsFocusStop {
         id: row_id.as_str().into(),
         label: title.as_str().into(),
         action,
@@ -6063,7 +6074,7 @@ fn linked_device_row<T: 'static>(
     let action = SettingsAction::LogOutLinkedDevice(index);
     let log_out = label("account.log_out", "Log out", props.locale);
     let key = RowId::Indexed("settings-linked-device", index).key();
-    register_focus_stop(SettingsFocusStop {
+    register_focus_stop(&key, || SettingsFocusStop {
         id: key.as_str().into(),
         label: format!("{}: {log_out}", device.name).into(),
         action,
@@ -6267,7 +6278,7 @@ fn spell_personal_editor<T: 'static>(
     let colors = theme.colors;
     let text = props.spell_personal_text;
     let hint = label("chats_page.spell_personal_hint", "Separate words by commas", props.locale);
-    register_focus_stop(SettingsFocusStop {
+    register_focus_stop("settings-chats-spell-personal", || SettingsFocusStop {
         id: "settings-chats-spell-personal".into(),
         label: label("chats_page.spell_personal", "Personal dictionary", props.locale).into(),
         action: SettingsAction::EditSpellPersonal,
@@ -8898,13 +8909,14 @@ fn row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let node = row_a11y(&title, &subtitle, &trailing);
-    register_focus_stop(SettingsFocusStop {
-        id: id.key().into(),
+    let key = id.key();
+    register_focus_stop(&key, || SettingsFocusStop {
+        id: key.as_str().into(),
         label: title.as_str().into(),
         action,
         segment: None,
     });
-    let focused = props.focused_stop == Some(id.key().as_str());
+    let focused = props.focused_stop == Some(key.as_str());
     let ink = if danger { theme.colors.danger } else { theme.colors.text_primary };
     let value_one_line = matches!(trailing, Trailing::Chevron);
     let mut el = div()
@@ -9082,7 +9094,7 @@ fn person_row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let key = RowId::Indexed(id.0, id.1).key();
-    register_focus_stop(SettingsFocusStop {
+    register_focus_stop(&key, || SettingsFocusStop {
         id: key.as_str().into(),
         label: format!("{}: {}", person.name, action_label).into(),
         action,
@@ -9162,7 +9174,7 @@ fn segmented<T: 'static>(
     let selected_index = options.iter().position(|(_, selected, _)| *selected).unwrap_or(0);
     // One registry stop for the whole radio group;
     // the arrows move selection from there.
-    register_focus_stop(SettingsFocusStop {
+    register_focus_stop(id_prefix, || SettingsFocusStop {
         id: id_prefix.into(),
         label: group_label.into(),
         action: actions.get(selected_index).copied().unwrap_or(SettingsAction::Back),
@@ -9935,11 +9947,27 @@ mod tests {
                 segment: None,
             }
         };
-        let ((), stops) = collect_focus_stops(|| {
-            register_focus_stop(stop("a"));
-            register_focus_stop(stop("b"));
-            register_focus_stop(stop("a"));
+        // The dedup guard stands before the build, so
+        // a duplicate and a paint collecting nothing
+        // build no stop and intern no pair.
+        let builds = std::cell::Cell::new(0);
+        register_focus_stop("a", || {
+            builds.set(builds.get() + 1);
+            stop("a")
         });
+        assert_eq!(builds.get(), 0, "no collection builds nothing");
+        let ((), stops) = collect_focus_stops(|| {
+            register_focus_stop("a", || {
+                builds.set(builds.get() + 1);
+                stop("a")
+            });
+            register_focus_stop("b", || stop("b"));
+            register_focus_stop("a", || {
+                builds.set(builds.get() + 1);
+                stop("a")
+            });
+        });
+        assert_eq!(builds.get(), 1, "the duplicate builds nothing");
         assert_eq!(stops.iter().map(|s| &*s.id).collect::<Vec<_>>(), ["a", "b"]);
         let group = SettingsFocusStop {
             id: "group".into(),
