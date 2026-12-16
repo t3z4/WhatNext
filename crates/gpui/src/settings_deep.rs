@@ -255,10 +255,19 @@ fn register_indexed_focus_stop(
 /// so a caller string the paint itself never reads
 /// costs a duplicate and a paint collecting
 /// nothing no clone, format or translation copy.
-fn register_button_stop(id: &str, label: impl FnOnce() -> String, action: SettingsAction) {
+/// The build hands back the interned label whole,
+/// so a wording the paint already names as a slice
+/// copies once into the registry allocation
+/// instead of cloning into a string the registry
+/// then copies again.
+fn register_button_stop(
+    id: &str,
+    label: impl FnOnce() -> std::rc::Rc<str>,
+    action: SettingsAction,
+) {
     register_focus_stop(id, || SettingsFocusStop {
         id: id.into(),
-        label: label().into(),
+        label: label(),
         action,
         segment: None,
     });
@@ -270,12 +279,12 @@ fn register_button_stop(id: &str, label: impl FnOnce() -> String, action: Settin
 fn register_indexed_button_stop(
     prefix: &str,
     index: usize,
-    label: impl FnOnce() -> String,
+    label: impl FnOnce() -> std::rc::Rc<str>,
     action: SettingsAction,
 ) {
     register_indexed_focus_stop(prefix, index, |id| SettingsFocusStop {
         id: id.as_str().into(),
-        label: label().into(),
+        label: label(),
         action,
         segment: None,
     });
@@ -3497,7 +3506,7 @@ fn header<T: 'static>(
     if page.parent().is_some() {
         register_button_stop(
             "settings-deep-back",
-            || label("common.back", "Back", props.locale).to_string(),
+            || label("common.back", "Back", props.locale).into(),
             SettingsAction::Back,
         );
     }
@@ -3505,7 +3514,7 @@ fn header<T: 'static>(
     if page == SettingsPage::BlockedContacts {
         register_button_stop(
             "settings-blocked-add",
-            || add_label.to_string(),
+            || add_label.into(),
             SettingsAction::BlockContact,
         );
     }
@@ -3876,13 +3885,13 @@ fn search_field<T: 'static>(
     let query = props.search_query;
     register_button_stop(
         "settings-deep-search",
-        || label("settings.panel_search", "Search", props.locale).to_string(),
+        || label("settings.panel_search", "Search", props.locale).into(),
         SettingsAction::EditSettingsSearch,
     );
     if !query.is_empty() {
         register_button_stop(
             "settings-deep-search-clear",
-            || label("settings.clear_search", "Clear search", props.locale).to_string(),
+            || label("settings.clear_search", "Clear search", props.locale).into(),
             SettingsAction::ClearSearch,
         );
     }
@@ -3998,7 +4007,7 @@ fn account_block<T: 'static>(
     let block_label = if name.is_empty() { bubble.clone() } else { format!("{name}, {bubble}") };
     register_button_stop(
         "settings-deep-account",
-        || block_label.clone(),
+        || block_label.as_str().into(),
         SettingsAction::OpenAccountMenu,
     );
     let focused = stop_focused(props, "settings-deep-account");
@@ -4094,7 +4103,7 @@ fn root_row<T: 'static>(
     };
     register_button_stop(
         id,
-        || label(entry.title_key, entry.title, props.locale).to_string(),
+        || label(entry.title_key, entry.title, props.locale).into(),
         action,
     );
     let focused = stop_focused(props, id);
@@ -4264,7 +4273,7 @@ fn profile_avatar<T: 'static>(
     if !saving {
         register_button_stop(
             "settings-profile-photo",
-            || label("profile.my_change_photo", "Change profile photo", props.locale).to_string(),
+            || label("profile.my_change_photo", "Change profile photo", props.locale).into(),
             SettingsAction::ChangeProfilePhoto,
         );
     }
@@ -4378,7 +4387,7 @@ fn profile_field_section<T: 'static>(
         };
         register_button_stop(
             field_id,
-            || label(field.label_key(), field.label(), props.locale).to_string(),
+            || label(field.label_key(), field.label(), props.locale).into(),
             SettingsAction::EditProfileField(field),
         );
         let field_focused = stop_focused(props, field_id);
@@ -4547,7 +4556,7 @@ fn profile_value_row<T: 'static>(
         ProfileField::About => SettingsAction::OpenAboutDialog,
     };
     if !saving {
-        register_button_stop(id, || value.clone(), action);
+        register_button_stop(id, || value.as_str().into(), action);
     }
     let focused = stop_focused(props, id);
     let row = a11y::button(value.clone())
@@ -4615,7 +4624,7 @@ fn profile_readout_row<T: 'static>(
     if let Some(action) = action {
         register_button_stop(
             "settings-profile-phone",
-            || format!("{}: {value}", label("common.copy", "Copy", props.locale)),
+            || format!("{}: {value}", label("common.copy", "Copy", props.locale)).into(),
             action,
         );
     }
@@ -4690,7 +4699,7 @@ fn profile_icon_button<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     if enabled {
-        register_button_stop(id, || stop_label.to_string(), action);
+        register_button_stop(id, || stop_label.into(), action);
     }
     let focused = enabled && stop_focused(props, id);
     let button = a11y::button(stop_label.to_string())
@@ -4781,7 +4790,7 @@ pub fn render_about_dialog<T: 'static>(
     let emoji = dialog.emoji.trim();
     register_button_stop(
         "settings-about-dialog-emoji",
-        || label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+        || label("profile.my_about_prompt", "Share a thought", props.locale).into(),
         SettingsAction::ToggleAboutEmojiPicker,
     );
     let emoji_focused = stop_focused(props, "settings-about-dialog-emoji");
@@ -4820,7 +4829,7 @@ pub fn render_about_dialog<T: 'static>(
     };
     register_button_stop(
         "settings-about-dialog-field",
-        || label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+        || label("profile.my_about_prompt", "Share a thought", props.locale).into(),
         SettingsAction::OpenAboutDialog,
     );
     let field_focused = stop_focused(props, "settings-about-dialog-field");
@@ -4888,7 +4897,7 @@ pub fn render_about_dialog<T: 'static>(
                 register_indexed_button_stop(
                     "settings-about-emoji-cell",
                     index,
-                    || glyph.clone(),
+                    || glyph.as_str().into(),
                     SettingsAction::PickAboutEmoji(index),
                 );
                 let focused = stop_focused_indexed(props, "settings-about-emoji-cell", index);
@@ -4952,7 +4961,7 @@ pub fn render_about_dialog<T: 'static>(
     };
     register_button_stop(
         "settings-about-dialog-visibility",
-        || visibility.clone(),
+        || visibility.as_str().into(),
         SettingsAction::OpenAboutVisibility,
     );
     let visibility_focused = stop_focused(props, "settings-about-dialog-visibility");
@@ -5004,7 +5013,7 @@ pub fn render_about_dialog<T: 'static>(
         );
     register_button_stop(
         "settings-about-dialog-duration",
-        || duration_label.to_string(),
+        || duration_label.into(),
         SettingsAction::ToggleAboutDurationPicker,
     );
     let duration_focused = stop_focused(props, "settings-about-dialog-duration");
@@ -5078,7 +5087,7 @@ pub fn render_about_dialog<T: 'static>(
             register_indexed_button_stop(
                 "settings-about-duration",
                 index,
-                || text.to_string(),
+                || text.into(),
                 SettingsAction::PickAboutDuration(secs),
             );
             let focused = stop_focused_indexed(props, "settings-about-duration", index);
@@ -5125,7 +5134,7 @@ pub fn render_about_dialog<T: 'static>(
         register_indexed_button_stop(
             "settings-about-preset",
             index,
-            || text.to_string(),
+            || text.into(),
             SettingsAction::PickAboutPreset(index),
         );
         let focused = stop_focused_indexed(props, "settings-about-preset", index);
@@ -5180,7 +5189,7 @@ pub fn render_about_dialog<T: 'static>(
     // Confirm check FAB, bottom right.
     register_button_stop(
         "settings-about-dialog-confirm",
-        || label("common.save", "Save", props.locale).to_string(),
+        || label("common.save", "Save", props.locale).into(),
         SettingsAction::ConfirmAboutDialog,
     );
     let confirm_focused = stop_focused(props, "settings-about-dialog-confirm");
@@ -5437,7 +5446,7 @@ fn learn_more_link<T: 'static>(
     let text = label("privacy.learn_more", "Learn more", props.locale);
     register_button_stop(
         "settings-privacy-link-previews-learn",
-        || text.to_string(),
+        || text.into(),
         SettingsAction::OpenHelpCenter,
     );
     let focused = stop_focused(props, "settings-privacy-link-previews-learn");
@@ -5570,7 +5579,7 @@ fn status_audience_row<T: 'static>(
         register_indexed_button_stop(
             "settings-audience-edit",
             index,
-            || format!("{edit_word}: {title}"),
+            || format!("{edit_word}: {title}").into(),
             action,
         );
         let edit_focused = stop_focused_indexed(props, "settings-audience-edit", index);
@@ -5888,7 +5897,7 @@ fn privacy_contacts_body<T: 'static>(
         register_indexed_button_stop(
             "settings-privacy-contact",
             index,
-            || contact.name.to_string(),
+            || contact.name.into(),
             action,
         );
         let focused = stop_focused_indexed(props, "settings-privacy-contact", index);
@@ -6736,7 +6745,7 @@ fn wallpaper_body<T: 'static>(
             register_indexed_button_stop(
                 "settings-wallpaper",
                 index,
-                || label(choice.label_key(), choice.label(), props.locale).to_string(),
+                || label(choice.label_key(), choice.label(), props.locale).into(),
                 SettingsAction::SetWallpaper(choice),
             );
             let focused = stop_focused_indexed(props, "settings-wallpaper", index);
@@ -7179,16 +7188,13 @@ fn storage_body<T: 'static>(
         .into_any_element(),
     );
     for kind in [MediaKind::Photos, MediaKind::Audio, MediaKind::Videos] {
-        let options: Vec<(&'static str, bool, SettingsAction)> = AutoDownload::ALL
-            .iter()
-            .map(|choice| {
-                (
-                    label(choice.label_key(), choice.label(), props.locale),
-                    state.auto_download(kind) == *choice,
-                    SettingsAction::SetAutoDownload { kind, choice: *choice },
-                )
-            })
-            .collect();
+        let options = AutoDownload::ALL.map(|choice| {
+            (
+                label(choice.label_key(), choice.label(), props.locale),
+                state.auto_download(kind) == choice,
+                SettingsAction::SetAutoDownload { kind, choice },
+            )
+        });
         let id_prefix = match kind {
             MediaKind::Photos => "settings-download-photos",
             MediaKind::Audio => "settings-download-audio",
@@ -7646,37 +7652,30 @@ fn advanced_body<T: 'static>(
             _ => "",
         }
     };
-    let render_scale: Vec<(&'static str, bool, SettingsAction)> = [75, 90, 100, 110, 125, 150]
-        .iter()
-        .map(|value| {
-            (percent(*value), state.render_scale == *value, SettingsAction::SetRenderScale(*value))
-        })
-        .collect();
-    let frame_cap: Vec<(&'static str, bool, SettingsAction)> = [
+    // The segmented options stand as stack arrays
+    // the paint names whole, so no caller collects a
+    // list for the elements to read back.
+    let render_scale = [75, 90, 100, 110, 125, 150].map(|value| {
+        (percent(value), state.render_scale == value, SettingsAction::SetRenderScale(value))
+    });
+    let frame_cap = [
         (label("advanced_page.frame_cap_unlimited", "Unlimited", props.locale), 0),
         ("30 fps", 30),
         ("60 fps", 60),
         ("120 fps", 120),
     ]
-    .iter()
-    .map(|(text, value)| (*text, state.frame_cap == *value, SettingsAction::SetFrameCap(*value)))
-    .collect();
-    let media_quality: Vec<(&'static str, bool, SettingsAction)> = [
+    .map(|(text, value)| (text, state.frame_cap == value, SettingsAction::SetFrameCap(value)));
+    let media_quality = [
         (label("advanced_page.media_low", "Low (512 px)", props.locale), 512),
         (label("advanced_page.media_standard", "Standard (1024 px)", props.locale), 1024),
         (label("advanced_page.media_high", "High (2048 px)", props.locale), 2048),
     ]
-    .iter()
     .map(|(text, value)| {
-        (*text, state.media_quality_px == *value, SettingsAction::SetMediaQuality(*value))
-    })
-    .collect();
-    let cache: Vec<(&'static str, bool, SettingsAction)> = [50, 100, 200, 400]
-        .iter()
-        .map(|value| {
-            (percent(*value), state.cache_scale == *value, SettingsAction::SetCacheScale(*value))
-        })
-        .collect();
+        (text, state.media_quality_px == value, SettingsAction::SetMediaQuality(value))
+    });
+    let cache = [50, 100, 200, 400].map(|value| {
+        (percent(value), state.cache_scale == value, SettingsAction::SetCacheScale(value))
+    });
     div().flex().flex_col().children(vec![
         prose(
             theme,
@@ -7800,22 +7799,23 @@ fn advanced_body<T: 'static>(
 /// title comes back for the combobox and group label.
 fn register_language_field(id: &str, locale: Locale) -> &'static str {
     let title = label("advanced_page.language", "App language", locale);
-    register_button_stop(id, || title.to_string(), SettingsAction::ToggleLanguageMenu);
+    register_button_stop(id, || title.into(), SettingsAction::ToggleLanguageMenu);
     title
 }
 
 /// Register one language menu row stop under its own
-/// choice wording, never the field title, and hand
-/// back the stop id the row paints its ring by.
-fn register_language_menu_row(
-    id: &str,
-    index: usize,
-    choice: LanguageChoice,
-    text: &str,
-) -> String {
-    let stop_id = format!("{id}-{index}");
-    register_button_stop(&stop_id, || text.to_string(), SettingsAction::SetLanguage(choice));
-    stop_id
+/// choice wording, never the field title. The row
+/// names its stop by prefix and index, so the
+/// formatted id builds only behind the dedup guard
+/// and the ring reads the standing stop the same
+/// way, formatting nothing per paint.
+fn register_language_menu_row(id: &str, index: usize, choice: LanguageChoice, text: &str) {
+    register_indexed_button_stop(
+        id,
+        index,
+        || text.into(),
+        SettingsAction::SetLanguage(choice),
+    );
 }
 
 /// The language group, the egui combobox whole: the
@@ -7837,10 +7837,8 @@ fn language_dropdown<T: 'static>(
     let colors = theme.colors;
     let state = props.state;
     let title = register_language_field(id, props.locale);
-    let choices: Vec<(LanguageChoice, &'static str)> = LanguageChoice::ALL
-        .iter()
-        .map(|choice| (*choice, label(choice.label_key(), choice.label(), props.locale)))
-        .collect();
+    let choices = LanguageChoice::ALL
+        .map(|choice| (choice, label(choice.label_key(), choice.label(), props.locale)));
     let current = choices
         .iter()
         .find(|(choice, _)| *choice == state.language)
@@ -7902,8 +7900,8 @@ fn language_dropdown<T: 'static>(
                 let choice = *choice;
                 let text = *text;
                 let selected = choice == state.language;
-                let stop_id = register_language_menu_row(id, index, choice, text);
-                let focused = stop_focused(props, &stop_id);
+                register_language_menu_row(id, index, choice, text);
+                let focused = stop_focused_indexed(props, id, index);
                 a11y::menu_item(text, focused)
                     .with_selected(selected)
                     .apply(div().id((id, index)))
@@ -7986,7 +7984,7 @@ fn gradient_stop_editor<T: 'static>(
     };
     register_button_stop(
         "settings-gradient-hex-field",
-        || field_label.to_string(),
+        || field_label.into(),
         SettingsAction::EditGradientStop { from: editor.from },
     );
     let field_focused = stop_focused(props, "settings-gradient-hex-field");
@@ -8146,7 +8144,7 @@ fn custom_theme_body<T: 'static>(
             register_indexed_button_stop(
                 "settings-accent",
                 index,
-                || label(choice.label_key(), choice.label(), props.locale).to_string(),
+                || label(choice.label_key(), choice.label(), props.locale).into(),
                 SettingsAction::SetAccent(choice),
             );
             let focused = stop_focused_indexed(props, "settings-accent", index);
@@ -8242,7 +8240,7 @@ fn custom_theme_body<T: 'static>(
             };
             register_button_stop(
                 stop_id,
-                || stop_label.to_string(),
+                || stop_label.into(),
                 SettingsAction::EditGradientStop { from },
             );
             let focused = stop_focused(props, stop_id);
@@ -8301,18 +8299,16 @@ fn custom_theme_body<T: 'static>(
         section_label(theme, label("custom_theme.radius", "Corner radius", props.locale))
             .into_any_element(),
     );
-    let presets: Vec<(&'static str, bool, SettingsAction)> = [
+    let presets = [
         (label("custom_theme.radius_sharp", "Sharp", props.locale), 50),
         (label("custom_theme.radius_native", "Native", props.locale), 100),
         (label("custom_theme.radius_soft", "Soft", props.locale), 150),
         (label("custom_theme.radius_round", "Round", props.locale), 200),
     ]
-    .iter()
     .map(|(label, scale_x100)| {
-        let selected = (state.radius_slider.value * 100.0).round() as i32 == *scale_x100 as i32;
-        (*label, selected, SettingsAction::RadiusPreset(*scale_x100))
-    })
-    .collect();
+        let selected = (state.radius_slider.value * 100.0).round() as i32 == scale_x100 as i32;
+        (label, selected, SettingsAction::RadiusPreset(scale_x100))
+    });
     children.push(segmented(
         props,
         "settings-custom-radius-preset",
@@ -8346,7 +8342,7 @@ fn custom_theme_body<T: 'static>(
         // The label carries the standing value, the egui
         // slider's widget_info value in button form.
         let stop_label = format!("{stop_label}: {radius_value:.2}");
-        register_button_stop(id, || stop_label.clone(), SettingsAction::RadiusStep(steps));
+        register_button_stop(id, || stop_label.as_str().into(), SettingsAction::RadiusStep(steps));
         let focused = stop_focused(props, id);
         a11y::button(stop_label)
             .apply(div().id(id))
@@ -8594,18 +8590,21 @@ fn app_lock_body<T: 'static>(
             register_indexed_button_stop(
                 "settings-app-lock-digit",
                 usize::from(digit),
-                || i18n::tf("app_lock.digit", props.locale, &[("digit", &digit.to_string())]),
+                || {
+                    i18n::tf("app_lock.digit", props.locale, &[("digit", &digit.to_string())])
+                        .into()
+                },
                 SettingsAction::PinDigit(digit),
             );
         }
         register_button_stop(
             "settings-app-lock-clear",
-            || label("app_lock.clear", "Clear", props.locale).to_string(),
+            || label("app_lock.clear", "Clear", props.locale).into(),
             SettingsAction::PinClear,
         );
         register_button_stop(
             "settings-app-lock-delete",
-            || label("app_lock.delete_digit", "Delete digit", props.locale).to_string(),
+            || label("app_lock.delete_digit", "Delete digit", props.locale).into(),
             SettingsAction::PinDelete,
         );
     }
@@ -8646,7 +8645,7 @@ fn app_lock_body<T: 'static>(
     if ready {
         register_button_stop(
             "settings-app-lock-continue",
-            || continue_label.to_string(),
+            || continue_label.into(),
             SettingsAction::PinContinue,
         );
     }
@@ -8733,12 +8732,12 @@ fn password_setup_field<T: 'static>(
     };
     register_button_stop(
         "settings-app-lock-password",
-        || label("app_lock.password", "Password", props.locale).to_string(),
+        || label("app_lock.password", "Password", props.locale).into(),
         SettingsAction::FocusPinPassword,
     );
     register_button_stop(
         "settings-app-lock-reveal",
-        || reveal_label.to_string(),
+        || reveal_label.into(),
         SettingsAction::TogglePinReveal,
     );
     let field_focused = stop_focused(props, "settings-app-lock-password");
@@ -10073,7 +10072,7 @@ mod tests {
             "c",
             || {
                 labels.set(labels.get() + 1);
-                "C".to_string()
+                "C".into()
             },
             SettingsAction::Back,
         );
@@ -10082,7 +10081,7 @@ mod tests {
             1,
             || {
                 labels.set(labels.get() + 1);
-                "Row".to_string()
+                "Row".into()
             },
             SettingsAction::Back,
         );
@@ -10092,7 +10091,7 @@ mod tests {
                 "c",
                 || {
                     labels.set(labels.get() + 1);
-                    "C".to_string()
+                    "C".into()
                 },
                 SettingsAction::Back,
             );
@@ -10100,7 +10099,7 @@ mod tests {
                 "c",
                 || {
                     labels.set(labels.get() + 1);
-                    "C again".to_string()
+                    "C again".into()
                 },
                 SettingsAction::Back,
             );
@@ -10109,7 +10108,7 @@ mod tests {
                 1,
                 || {
                     labels.set(labels.get() + 1);
-                    "Row".to_string()
+                    "Row".into()
                 },
                 SettingsAction::Back,
             );
@@ -10118,14 +10117,14 @@ mod tests {
                 1,
                 || {
                     labels.set(labels.get() + 1);
-                    "Row again".to_string()
+                    "Row again".into()
                 },
                 SettingsAction::Back,
             );
             register_indexed_button_stop(
                 "row",
                 10,
-                || "Row ten".to_string(),
+                || "Row ten".into(),
                 SettingsAction::Back,
             );
         });
@@ -11203,10 +11202,7 @@ mod tests {
                 assert_eq!(register_language_field("language", locale), title);
                 for (index, choice) in LanguageChoice::ALL.iter().enumerate() {
                     let wording = label(choice.label_key(), choice.label(), locale);
-                    assert_eq!(
-                        register_language_menu_row("language", index, *choice, wording),
-                        format!("language-{index}")
-                    );
+                    register_language_menu_row("language", index, *choice, wording);
                 }
             });
             assert_eq!(stops.len(), 1 + LanguageChoice::ALL.len());
@@ -11228,6 +11224,17 @@ mod tests {
                 assert_eq!(stop.segment, None);
             }
         }
+        // A duplicate row registers nothing twice:
+        // the indexed guard admits the pair once, so
+        // the second paint of the same row formats
+        // no id and copies no wording for the
+        // registry to drop.
+        let ((), stops) = collect_focus_stops(|| {
+            register_language_menu_row("language", 1, LanguageChoice::English, "English");
+            register_language_menu_row("language", 1, LanguageChoice::English, "English");
+        });
+        assert_eq!(stops.len(), 1, "the duplicate language row builds nothing");
+        assert_eq!(&*stops[0].id, "language-1");
         // The dropdown wires those helpers in, checked
         // with every whitespace run dropped so a
         // reformat of the call sites cannot break it.
@@ -11241,13 +11248,17 @@ mod tests {
         );
         assert!(
             compact.contains(
-                ".map(|choice|(*choice,label(choice.label_key(),choice.label(),props.locale)))"
+                ".map(|choice|(choice,label(choice.label_key(),choice.label(),props.locale)))"
             ),
             "the dropdown derives each row wording from its choice"
         );
         assert!(
-            compact.contains("letstop_id=register_language_menu_row(id,index,choice,text);"),
+            compact.contains("register_language_menu_row(id,index,choice,text);"),
             "the dropdown registers menu rows through their helper"
+        );
+        assert!(
+            compact.contains("letfocused=stop_focused_indexed(props,id,index);"),
+            "the menu row ring reads the standing stop without formatting its id"
         );
     }
 }
