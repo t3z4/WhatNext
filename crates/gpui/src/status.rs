@@ -2953,15 +2953,44 @@ fn feed_items_matches(
     feed: &[StatusItem],
     rows: &[FeedRow],
 ) -> bool {
+    // Cheap legs first, whole feed: locale, the Hidden
+    // flag, both lengths, the row scalar legs and
+    // segment counts, the string lengths, the photo
+    // stamps and identities answer before any string
+    // or segment content compares, so a moved count
+    // misses without walking a name. The content pass
+    // then compares whole, never hashed, exactly the
+    // row equality it replaces, the harvest walk rule
+    // carried to the flattening in front of it.
     key.locale == locale
         && key.muted_expanded == muted_expanded
-        && key.rows.as_slice() == rows
+        && key.rows.len() == rows.len()
         && key.photos.len() == feed.len()
+        && key.rows.iter().zip(rows.iter()).all(|(cached, row)| {
+            cached.latest == row.latest
+                && cached.count == row.count
+                && cached.unviewed == row.unviewed
+                && cached.open_index == row.open_index
+                && cached.muted == row.muted
+                && cached.segments.len() == row.segments.len()
+                && cached.author_id.len() == row.author_id.len()
+                && cached.name.len() == row.name.len()
+        })
         && key.photos.iter().zip(feed.iter()).all(|(cached, item)| {
-            cached.0 == item.author_id
-                && cached.1 == item.posted_at
+            cached.1 == item.posted_at
+                && cached.0.len() == item.author_id.len()
                 && photo_same(&cached.2, &item.author_photo)
         })
+        && key.rows.iter().zip(rows.iter()).all(|(cached, row)| {
+            cached.author_id == row.author_id
+                && cached.name == row.name
+                && cached.segments == row.segments
+        })
+        && key
+            .photos
+            .iter()
+            .zip(feed.iter())
+            .all(|(cached, item)| cached.0 == item.author_id)
 }
 
 /// The flattened feed items owned for the window
@@ -8350,6 +8379,33 @@ mod batch11_chip_tests {
         assert_eq!(builds.get(), 9);
         let _ = harvest(Locale::Id, now + 86_400, &items);
         assert_eq!(builds.get(), 12);
+    }
+
+    #[test]
+    fn feed_items_match_answers_the_whole_key() {
+        // The cheap pass never stands for the key: a
+        // same length name move, a segment flip at the
+        // same count and a scalar move all miss, the
+        // standing rows alone hit.
+        let row = |name: &str, viewed: bool, unviewed: usize| FeedRow {
+            author_id: "walk-author".to_owned(),
+            name: name.to_owned(),
+            segments: vec![viewed],
+            latest: 1_796_896_400,
+            count: 1,
+            unviewed,
+            open_index: 0,
+            muted: false,
+        };
+        let rows = vec![row("Walk Author", false, 1)];
+        let key = feed_items_key(Locale::En, false, &[], &rows);
+        assert!(feed_items_matches(&key, Locale::En, false, &[], &rows));
+        let moved = vec![row("Walk Authos", false, 1)];
+        assert!(!feed_items_matches(&key, Locale::En, false, &[], &moved));
+        let moved = vec![row("Walk Author", true, 1)];
+        assert!(!feed_items_matches(&key, Locale::En, false, &[], &moved));
+        let moved = vec![row("Walk Author", false, 2)];
+        assert!(!feed_items_matches(&key, Locale::En, false, &[], &moved));
     }
 
     #[test]

@@ -1710,6 +1710,7 @@ fn snapshot_row_key(
 fn snapshot_key(
     model: &DemoModel,
     locale: Locale,
+    visible: &[&Chat],
     selection: Option<&ChatSelection>,
     hovered: Option<ChatId>,
     focused: Option<ChatId>,
@@ -1718,9 +1719,8 @@ fn snapshot_key(
         locale,
         profile_name: model.settings.profile_name.clone(),
         now_day: model.now_minutes().div_euclid(24 * 60),
-        rows: model
-            .visible_chats()
-            .into_iter()
+        rows: visible
+            .iter()
             .map(|chat| snapshot_row_key(model, chat, selection, hovered, focused))
             .collect(),
     }
@@ -1730,10 +1730,14 @@ fn parent_same(cached: &Option<ParentData>, standing: &Option<ParentData>) -> bo
     match (cached, standing) {
         (None, None) => true,
         (Some(cached), Some(standing)) => {
-            cached.name == standing.name
-                && photo_same(&cached.photo, &standing.photo)
+            // Cheap legs first: the photo identity, the
+            // scalar legs and the name length answer
+            // before the name content compares.
+            photo_same(&cached.photo, &standing.photo)
                 && cached.photo_loading == standing.photo_loading
                 && cached.avatar_seed == standing.avatar_seed
+                && cached.name.len() == standing.name.len()
+                && cached.name == standing.name
         }
         _ => false,
     }
@@ -1743,84 +1747,130 @@ fn snapshot_matches(
     key: &SnapshotKey,
     model: &DemoModel,
     locale: Locale,
+    visible: &[&Chat],
     selection: Option<&ChatSelection>,
     hovered: Option<ChatId>,
     focused: Option<ChatId>,
 ) -> bool {
+    // Cheap legs first, whole list: locale, the profile
+    // name length, the standing day, the row count and
+    // per row the id, the scalar legs, the photo
+    // identity and the string lengths answer before any
+    // string content compares and before the parent,
+    // last message and tag lookups walk the model, so
+    // a hover move or a moved count misses without
+    // scanning a community, a message run or a label
+    // roster. The content pass then compares whole,
+    // never hashed, exactly the key equality it
+    // replaces, the harvest walk rule carried to the
+    // snapshot in front of the window.
     if key.locale != locale
-        || key.profile_name != model.settings.profile_name
+        || key.profile_name.len() != model.settings.profile_name.len()
         || key.now_day != model.now_minutes().div_euclid(24 * 60)
+        || key.rows.len() != visible.len()
     {
         return false;
     }
-    let visible = model.visible_chats();
-    key.rows.len() == visible.len()
-        && key.rows.iter().zip(visible.iter()).all(|(cached, chat)| {
-            if cached.id != chat.id
-                || cached.name != chat.name
-                || cached.group != chat.is_group()
-                || cached.channel != chat.is_channel()
-                || cached.meta_ai != chat.meta_ai
-                || cached.verified != chat.verified
-                || cached.own != chat.own
-                || !photo_same(&cached.photo, &chat.photo)
-                || cached.photo_loading != chat.photo_loading
-                || cached.avatar_seed != chat.avatar_seed
-                || !parent_same(&cached.parent, &parent_of(model, chat))
-                || cached.preview != chat.preview
-                || cached.preview_sender != chat.preview_sender
-                || cached.typing != chat.typing
-                || cached.draft.as_deref() != model.draft_preview(chat.id)
-                || cached.last_activity != chat.last_activity
-                || cached.unread != chat.unread_count
-                || cached.mentions != chat.mention_count
-                || cached.pinned != chat.pinned
-                || cached.muted != chat.muted
-                || cached.selected != (model.selected_chat() == Some(chat.id))
-                || cached.selecting != selection.is_some()
-                || cached.picked
-                    != (!chat.is_channel()
-                        && selection.is_some_and(|selection| selection.contains(chat.id)))
-                || cached.hovered != (hovered == Some(chat.id))
-                || cached.focused != (focused == Some(chat.id))
-            {
-                return false;
-            }
-            let last = match (&cached.last, model.last_message(chat.id)) {
-                (None, None) => true,
-                (Some(cached), Some(message)) => {
-                    cached.sender.as_deref()
+    let cheap = key.rows.iter().zip(visible.iter()).all(|(cached, chat)| {
+        cached.id == chat.id
+            && cached.group == chat.is_group()
+            && cached.channel == chat.is_channel()
+            && cached.meta_ai == chat.meta_ai
+            && cached.verified == chat.verified
+            && cached.own == chat.own
+            && photo_same(&cached.photo, &chat.photo)
+            && cached.photo_loading == chat.photo_loading
+            && cached.avatar_seed == chat.avatar_seed
+            && cached.typing == chat.typing
+            && cached.last_activity == chat.last_activity
+            && cached.unread == chat.unread_count
+            && cached.mentions == chat.mention_count
+            && cached.pinned == chat.pinned
+            && cached.muted == chat.muted
+            && cached.selected == (model.selected_chat() == Some(chat.id))
+            && cached.selecting == selection.is_some()
+            && cached.picked
+                == (!chat.is_channel()
+                    && selection.is_some_and(|selection| selection.contains(chat.id)))
+            && cached.hovered == (hovered == Some(chat.id))
+            && cached.focused == (focused == Some(chat.id))
+            && cached.name.len() == chat.name.len()
+            && cached.preview.len() == chat.preview.len()
+            && cached.preview_sender.as_ref().map(String::len)
+                == chat.preview_sender.as_ref().map(String::len)
+            && cached.draft.as_ref().map(String::len)
+                == model.draft_preview(chat.id).map(str::len)
+    });
+    if !cheap {
+        return false;
+    }
+    if key.profile_name != model.settings.profile_name {
+        return false;
+    }
+    key.rows.iter().zip(visible.iter()).all(|(cached, chat)| {
+        if cached.name != chat.name
+            || cached.preview != chat.preview
+            || cached.preview_sender != chat.preview_sender
+            || cached.draft.as_deref() != model.draft_preview(chat.id)
+            || !parent_same(&cached.parent, &parent_of(model, chat))
+        {
+            return false;
+        }
+        let last = match (&cached.last, model.last_message(chat.id)) {
+            (None, None) => true,
+            (Some(cached), Some(message)) => {
+                cached.kind == message.kind
+                    && cached.deleted == message.deleted
+                    && cached.view_once == message.view_once
+                    && cached.voice_secs == message.voice_secs
+                    && cached.video_note == message.video_note
+                    && cached.status == message.status
+                    && cached.mention_spans.len() == message.mention_spans.len()
+                    && cached.sender.as_ref().map(String::len)
+                        == match &message.sender {
+                            Sender::Me => None,
+                            Sender::Other(sender) => Some(sender.len()),
+                        }
+                    && cached.body.len() == message.body.len()
+                    && cached.display_body.as_ref().map(String::len)
+                        == message.display_body.as_ref().map(String::len)
+                    && cached.document_name.as_ref().map(String::len)
+                        == message.document_name.as_ref().map(String::len)
+                    && cached
+                        .mention_spans
+                        .iter()
+                        .zip(message.mention_spans.iter())
+                        .all(|(cached, span)| {
+                            cached.0.len() == span.text.len() && cached.1 == span.range
+                        })
+                    && cached.sender.as_deref()
                         == match &message.sender {
                             Sender::Me => None,
                             Sender::Other(sender) => Some(sender.as_str()),
                         }
-                        && cached.kind == message.kind
-                        && cached.body == message.body
-                        && cached.display_body == message.display_body
-                        && cached.mention_spans.len() == message.mention_spans.len()
-                        && cached.mention_spans.iter().zip(message.mention_spans.iter()).all(
-                            |(cached, span)| cached.0 == span.text && cached.1 == span.range,
-                        )
-                        && cached.document_name == message.document_name
-                        && cached.deleted == message.deleted
-                        && cached.view_once == message.view_once
-                        && cached.voice_secs == message.voice_secs
-                        && cached.video_note == message.video_note
-                        && cached.status == message.status
-                }
-                _ => false,
-            };
-            if !last {
-                return false;
+                    && cached.body == message.body
+                    && cached.display_body == message.display_body
+                    && cached.mention_spans.iter().zip(message.mention_spans.iter()).all(
+                        |(cached, span)| cached.0 == span.text,
+                    )
+                    && cached.document_name == message.document_name
             }
-            let tags = model.chat_tags(chat.id);
-            cached.tags.len() == tags.len()
-                && cached
-                    .tags
-                    .iter()
-                    .zip(tags.iter())
-                    .all(|(cached, label)| cached.0 == label.name && cached.1 == label.color)
-        })
+            _ => false,
+        };
+        if !last {
+            return false;
+        }
+        let tags = model.chat_tags(chat.id);
+        cached.tags.len() == tags.len()
+            && cached.tags.iter().zip(tags.iter()).all(|(cached, label)| {
+                cached.1 == label.color && cached.0.len() == label.name.len()
+            })
+            && cached
+                .tags
+                .iter()
+                .zip(tags.iter())
+                .all(|(cached, label)| cached.0 == label.name)
+    })
 }
 
 /// The standing rows owned for the window closure,
@@ -1834,11 +1884,15 @@ fn snapshot(
     hovered: Option<ChatId>,
     focused: Option<ChatId>,
 ) -> Rc<[RowData]> {
+    // The visible run stands once for the match, the
+    // rebuild and the key, so a repaint filters and
+    // sorts it one time instead of once per leg.
+    let visible = model.visible_chats();
     let cached = SNAPSHOT.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
             Some((key, rows))
-                if snapshot_matches(key, model, locale, selection, hovered, focused) =>
+                if snapshot_matches(key, model, locale, &visible, selection, hovered, focused) =>
             {
                 Some(rows.clone())
             }
@@ -1848,15 +1902,14 @@ fn snapshot(
     match cached {
         Some(rows) => rows,
         None => {
-            let rows: Rc<[RowData]> = model
-                .visible_chats()
-                .into_iter()
+            let rows: Rc<[RowData]> = visible
+                .iter()
                 .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered, focused))
                 .collect::<Vec<_>>()
                 .into();
             SNAPSHOT.with(|slot| {
                 *slot.borrow_mut() = Some((
-                    snapshot_key(model, locale, selection, hovered, focused),
+                    snapshot_key(model, locale, &visible, selection, hovered, focused),
                     rows.clone(),
                 ));
             });
@@ -3302,6 +3355,60 @@ mod tests {
         assert_eq!(flatten_preview(" \n\t "), "");
         let large = "word ".repeat(10_000);
         assert_eq!(flatten_preview(&large), large.trim_end());
+    }
+
+    #[test]
+    fn snapshot_match_answers_the_whole_key() {
+        // The cheap pass never stands for the key: a
+        // same length name move, a locale move and a
+        // hover move all miss, the standing rows alone
+        // hit.
+        let mut model = DemoModel::demo();
+        let visible = model.visible_chats();
+        let key = snapshot_key(&model, Locale::En, &visible, None, None, None);
+        assert!(snapshot_matches(
+            &key,
+            &model,
+            Locale::En,
+            &visible,
+            None,
+            None,
+            None
+        ));
+        assert!(!snapshot_matches(
+            &key,
+            &model,
+            Locale::Id,
+            &visible,
+            None,
+            None,
+            None
+        ));
+        assert!(!snapshot_matches(
+            &key,
+            &model,
+            Locale::En,
+            &visible,
+            None,
+            Some(visible[0].id),
+            None
+        ));
+        let id = visible[0].id;
+        let mut chars: Vec<char> = visible[0].name.chars().collect();
+        chars[0] = if chars[0] == 'Z' { 'Y' } else { 'Z' };
+        let moved: String = chars.into_iter().collect();
+        drop(visible);
+        assert!(model.rename_chat(id, &moved));
+        let visible = model.visible_chats();
+        assert!(!snapshot_matches(
+            &key,
+            &model,
+            Locale::En,
+            &visible,
+            None,
+            None,
+            None
+        ));
     }
 
     #[test]

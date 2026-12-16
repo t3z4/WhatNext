@@ -28342,3 +28342,40 @@ stranded by a tab, category or query change still
 resolves into the trap on the next Tab, whose landing
 then reveals. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 48 snapshot key walk lane
+
+The snapshot and flattening caches in front of the
+harvests now answer their keys the harvest walk way,
+closing the bound the batch 47 harvest lane left
+standing. On the chat list snapshot, the Channels
+followed snapshot, the Communities overview snapshot
+and home flattening, and the Status feed flattening,
+the cheap legs answer first across the whole list:
+locale and state legs, lengths, scalar legs, string
+lengths and the photo identity before any string or
+segment content compares, and before the chat list
+parent, last message and tag lookups walk the model,
+so a hover move, an expander flip or a moved count
+misses without walking a name, a preview, a roster
+or a message run. The content pass then compares
+whole, never hashed, exactly the key equality each
+match replaces, a same length content move still
+missing. The overview walk counts and walks its
+active run in place and its key builds the preview
+and See all gate the same way, allocating no preview
+vector on either path, and the chat list visible run
+stands once for the match, the rebuild and the key
+instead of once per leg on a miss. No copy, layout
+or behaviour changes: one entry still bounds each
+cache, a hit reuses exactly the standing snapshot or
+flattening, and the i18n pins stand at 3211 and
+8166. Bounds: the frame data in front of these
+caches is rebuilt each render, so no input allocation
+identity can stand for the key the way the snapshot
+identity stands for a harvest; a hit still walks the
+whole key, cheap pass and content pass, and the
+saving is the early miss, the preview vector and the
+repeated visible run, not the hit comparisons. Still
+UNVERIFIED: no build, test, clippy, check or capture
+ran.

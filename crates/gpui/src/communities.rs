@@ -2323,7 +2323,9 @@ fn group_snapshot_key(group: &GroupRow) -> GroupSnapshotKey {
 }
 
 fn group_snapshot_matches(key: &GroupSnapshotKey, group: &GroupRow) -> bool {
-    group_harvest_matches(&key.harvest, group) && photo_same(&key.photo, &group.photo)
+    // The photo identity is the cheapest leg: a moved
+    // seat misses before the harvest legs walk at all.
+    photo_same(&key.photo, &group.photo) && group_harvest_matches(&key.harvest, group)
 }
 
 /// One member row as the home items cache reads it:
@@ -2338,7 +2340,8 @@ fn member_snapshot_key(member: &MemberRow) -> MemberSnapshotKey {
 }
 
 fn member_snapshot_matches(key: &MemberSnapshotKey, member: &MemberRow) -> bool {
-    member_harvest_matches(&key.harvest, member) && photo_same(&key.photo, &member.photo)
+    // The group rule: photo identity before the walk.
+    photo_same(&key.photo, &member.photo) && member_harvest_matches(&key.harvest, member)
 }
 
 /// The overview snapshot cache key: every input an
@@ -2393,24 +2396,49 @@ fn overview_snapshot_key(communities: &[Community]) -> OverviewSnapshotKey {
                 photo: community.photo.clone(),
                 announcement: community.announcement.as_ref().map(group_snapshot_key),
                 preview: community
-                    .preview_groups()
+                    .groups
                     .iter()
-                    .map(|group| group_snapshot_key(group))
+                    .filter(|group| !group.archived)
+                    .take(INLINE_GROUP_PREVIEW)
+                    .map(group_snapshot_key)
                     .collect(),
-                has_more: community.has_more_groups(),
+                has_more: community
+                    .groups
+                    .iter()
+                    .filter(|group| !group.archived)
+                    .take(INLINE_GROUP_PREVIEW + 1)
+                    .count()
+                    > INLINE_GROUP_PREVIEW,
             })
             .collect(),
     }
 }
 
 fn overview_snapshot_matches(key: &OverviewSnapshotKey, communities: &[Community]) -> bool {
+    // Cheap legs first, whole list: per block the See
+    // all gate, the announcement shape, the preview
+    // count, the string lengths and the photo identity
+    // answer before any string content compares. The
+    // active run is counted and walked in place, so
+    // the walk allocates no preview vector, the
+    // harvest fallback rule carried to the snapshot in
+    // front of it. The string pass then compares
+    // whole, never hashed.
     key.blocks.len() == communities.len()
         && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
-            if cached.id != community.id
-                || cached.name != community.name
-                || cached.has_more != community.has_more_groups()
-                || !photo_same(&cached.photo, &community.photo)
-            {
+            let active = community.groups.iter().filter(|group| !group.archived);
+            cached.has_more
+                == (active.clone().take(INLINE_GROUP_PREVIEW + 1).count()
+                    > INLINE_GROUP_PREVIEW)
+                && cached.announcement.is_some() == community.announcement.is_some()
+                && cached.preview.len()
+                    == active.clone().take(INLINE_GROUP_PREVIEW).count()
+                && cached.id.len() == community.id.len()
+                && cached.name.len() == community.name.len()
+                && photo_same(&cached.photo, &community.photo)
+        })
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            if cached.id != community.id || cached.name != community.name {
                 return false;
             }
             let announcement = match (&cached.announcement, &community.announcement) {
@@ -2418,15 +2446,17 @@ fn overview_snapshot_matches(key: &OverviewSnapshotKey, communities: &[Community
                 (Some(cached), Some(group)) => group_snapshot_matches(cached, group),
                 _ => false,
             };
-            if !announcement {
-                return false;
-            }
-            let preview = community.preview_groups();
-            cached.preview.len() == preview.len()
+            announcement
                 && cached
                     .preview
                     .iter()
-                    .zip(preview.iter())
+                    .zip(
+                        community
+                            .groups
+                            .iter()
+                            .filter(|group| !group.archived)
+                            .take(INLINE_GROUP_PREVIEW),
+                    )
                     .all(|(cached, group)| group_snapshot_matches(cached, group))
         })
 }
@@ -2533,11 +2563,53 @@ fn home_items_matches(
     community: &Community,
 ) -> bool {
     let state = props.state;
+    // Cheap legs first, whole home: locale, the load
+    // shape and its message length, the state and
+    // scalar legs, every list length, the announcement
+    // shape and the string lengths answer before any
+    // group, member or string content walks, so an
+    // expander flip or a moved count misses without
+    // walking a roster. The content pass then compares
+    // whole, never hashed, the harvest walk rule
+    // carried to the flattening in front of it.
     key.locale == props.locale
+        && match (&key.load, props.load) {
+            (LoadState::Ready, LoadState::Ready) => true,
+            (LoadState::Loading, LoadState::Loading) => true,
+            (LoadState::Failed(cached), LoadState::Failed(standing)) => {
+                cached.len() == standing.len()
+            }
+            _ => false,
+        }
+        && key.own_admin == community.own_admin
+        && key.permissions == community.permissions
+        && key.desc_expanded == state.desc_expanded(&community.id)
+        && key.archive_open == state.archive_open(&community.id)
+        && key.add_group_open == state.add_group_open(&community.id)
+        && key.link_picker_open == state.link_picker_open
+        && key.subgroup_pending == state.subgroup_pending
+        && key.focused == state.focused
+        && key.announcement.is_some() == community.announcement.is_some()
+        && key.groups.len() == community.groups.len()
+        && key.other_groups.len() == community.other_groups.len()
+        && key.members.len() == community.members.len()
+        && key.link_candidates.len() == community.link_candidates.len()
+        && key.joining.len() == community.other_groups.len()
+        && key.own_addresses.len() == props.own_addresses.len()
+        && key.id.len() == community.id.len()
+        && key.description.as_ref().map(String::len)
+            == community.description.as_ref().map(String::len)
+        && key.invite_link.as_ref().map(String::len)
+            == community.invite_link.as_ref().map(String::len)
+        && key.subgroup_name.len() == state.subgroup_name.len()
+        && key
+            .own_addresses
+            .iter()
+            .zip(props.own_addresses.iter())
+            .all(|(cached, standing)| cached.len() == standing.len())
         && key.load == *props.load
         && key.id == community.id
         && key.description == community.description
-        && key.own_admin == community.own_admin
         && match (&key.announcement, &community.announcement) {
             (None, None) => true,
             (Some(cached), Some(group)) => group_snapshot_matches(cached, group),
@@ -2545,23 +2617,14 @@ fn home_items_matches(
         }
         && group_snapshot_list_matches(&key.groups, &community.groups)
         && group_snapshot_list_matches(&key.other_groups, &community.other_groups)
-        && key.members.len() == community.members.len()
         && key
             .members
             .iter()
             .zip(community.members.iter())
             .all(|(cached, member)| member_snapshot_matches(cached, member))
         && key.invite_link == community.invite_link
-        && key.permissions == community.permissions
         && group_snapshot_list_matches(&key.link_candidates, &community.link_candidates)
-        && key.desc_expanded == state.desc_expanded(&community.id)
-        && key.archive_open == state.archive_open(&community.id)
-        && key.add_group_open == state.add_group_open(&community.id)
-        && key.link_picker_open == state.link_picker_open
         && key.subgroup_name == state.subgroup_name
-        && key.subgroup_pending == state.subgroup_pending
-        && key.focused == state.focused
-        && key.joining.len() == community.other_groups.len()
         && key
             .joining
             .iter()
@@ -6927,6 +6990,41 @@ mod tests {
         assert_eq!(builds.get(), 9);
         let _ = harvest_home(Locale::Id, &items);
         assert_eq!(builds.get(), 12);
+    }
+
+    #[test]
+    fn overview_and_home_snapshot_matches_answer_the_whole_key() {
+        // The cheap pass never stands for the key: a
+        // same length name or description move and a
+        // scalar move both miss, the standing blocks
+        // and home alone hit.
+        let mut block = community();
+        block.description = Some("Alpha".to_owned());
+        let key = overview_snapshot_key(std::slice::from_ref(&block));
+        assert!(overview_snapshot_matches(&key, std::slice::from_ref(&block)));
+        block.name = "Weekene".to_owned();
+        assert!(!overview_snapshot_matches(&key, std::slice::from_ref(&block)));
+        block.name = "Weekend".to_owned();
+        block.groups[0].unread += 1;
+        assert!(!overview_snapshot_matches(&key, std::slice::from_ref(&block)));
+        block.groups[0].unread -= 1;
+
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let props = CommunitiesProps {
+            theme: Theme::dark(),
+            locale: Locale::En,
+            state: &state,
+            communities: &[],
+            load: &load,
+            own_addresses: &[],
+            live_mode: true,
+            create_photo: None,
+        };
+        let key = home_items_key(&props, &block);
+        assert!(home_items_matches(&key, &props, &block));
+        block.description = Some("Alphb".to_owned());
+        assert!(!home_items_matches(&key, &props, &block));
     }
 
     #[test]
