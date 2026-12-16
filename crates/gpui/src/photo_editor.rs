@@ -1241,15 +1241,12 @@ fn composite(
                 composite_text(&mut image, text, center_px, size * full[1], *color);
             }
             OverlayElement::Sticker { path, center, width, .. } => {
-                let decoded = image::ImageReader::open(path)
-                    .ok()
-                    .and_then(|r| r.with_guessed_format().ok())
-                    .and_then(|r| r.decode().ok());
-                if let Some(sticker) = decoded {
-                    let w = (width * full[0]).round().max(1.0) as u32;
-                    let h = (w as f32 * sticker.height() as f32 / sticker.width().max(1) as f32)
-                        .round()
-                        .max(1.0) as u32;
+                if let Some(sticker) = decode_sticker(path) {
+                    let Some((w, h)) =
+                        sticker_stamp_size(*width, full[0], sticker.width(), sticker.height())
+                    else {
+                        continue;
+                    };
                     let resized = sticker.resize_exact(w, h, image::imageops::FilterType::Triangle);
                     let x = (center[0] * full[0] - origin[0] - w as f32 / 2.0).round() as i64;
                     let y = (center[1] * full[1] - origin[1] - h as f32 / 2.0).round() as i64;
@@ -1259,6 +1256,61 @@ fn composite(
         }
     }
     image::DynamicImage::ImageRgba8(image)
+}
+
+/// Decodes one sticker file under the same allocation
+/// bound as a pasted image: a sticker pack file is
+/// untrusted bytes on disk, so its header must not ask
+/// the decoder for an unbounded bitmap. `None` skips the
+/// stamp, the composite's standing rule for a sticker
+/// that no longer decodes.
+fn decode_sticker(path: &Path) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    reader.limits(image_limits());
+    reader.decode().ok()
+}
+
+/// The pixel size a sticker stamps at: its placed width
+/// fraction of the working image, its own aspect for the
+/// height, capped before any resize allocates. The
+/// decode bound alone does not bound the stamp: a
+/// 1x8192 sticker passes it, yet stamping it 480 px wide
+/// would resize to 480x3932160. Each side rests at the
+/// decode side bound and the whole stamp at the decode
+/// allocation bound in RGBA pixels, scaled down
+/// proportionally so the aspect survives the cap. A
+/// stray non-finite or empty measure stamps nothing.
+fn sticker_stamp_size(
+    width: f32,
+    full_width: f32,
+    sticker_width: u32,
+    sticker_height: u32,
+) -> Option<(u32, u32)> {
+    if !width.is_finite()
+        || width <= 0.0
+        || !full_width.is_finite()
+        || full_width <= 0.0
+        || sticker_width == 0
+        || sticker_height == 0
+    {
+        return None;
+    }
+    let desired_w = (f64::from(width) * f64::from(full_width)).round().max(1.0);
+    let desired_h =
+        (desired_w * f64::from(sticker_height) / f64::from(sticker_width)).round().max(1.0);
+    if !desired_w.is_finite() || !desired_h.is_finite() {
+        return None;
+    }
+    let side = f64::from(MAX_DECODE_SIDE);
+    let pixels = (MAX_DECODE_ALLOC / 4) as f64;
+    if desired_w <= side && desired_h <= side && desired_w * desired_h <= pixels {
+        return Some((desired_w as u32, desired_h as u32));
+    }
+    let scale = (side / desired_w)
+        .min(side / desired_h)
+        .min((pixels / (desired_w * desired_h)).sqrt());
+    let capped = |desired: f64| ((desired * scale).floor() as u32).clamp(1, MAX_DECODE_SIDE);
+    Some((capped(desired_w), capped(desired_h)))
 }
 
 /// Transforms photo bytes to native standard quality:
@@ -1299,12 +1351,27 @@ fn decode_image_limited(bytes: &[u8]) -> Option<image::DynamicImage> {
 pub fn decode_pasted_image(bytes: &[u8]) -> Result<image::DynamicImage, String> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     reader = reader.with_guessed_format().map_err(|error| error.to_string())?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(64 * 1024 * 1024);
-    reader.limits(limits);
+    reader.limits(image_limits());
     reader.decode().map_err(|error| error.to_string())
+}
+
+/// The longest side an untrusted image may decode at,
+/// the egui shell's bound.
+const MAX_DECODE_SIDE: u32 = 8192;
+
+/// The most a decoder may allocate for one untrusted
+/// image, the egui shell's bound.
+const MAX_DECODE_ALLOC: u64 = 64 * 1024 * 1024;
+
+/// The allocation bound every untrusted decode in the
+/// editor shares: pasted bytes, staged photo bytes and
+/// sticker files alike.
+fn image_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    limits
 }
 
 /// The directory holding pasted-image temp files under
@@ -3039,6 +3106,41 @@ mod tests {
         // Undo removes the placement whole.
         editor.undo();
         assert!(editor.elements.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An extreme-aspect sticker stamps inside the side
+    /// and pixel caps instead of resizing to millions of
+    /// rows, and a sticker past the decode side bound
+    /// does not decode at all: the stamp cap and the
+    /// decode limit together bound the composite's
+    /// allocations.
+    #[test]
+    fn extreme_sticker_stamp_and_decode_stay_bounded() {
+        // The placed size stands when it fits.
+        assert_eq!(sticker_stamp_size(0.3, 100.0, 10, 10), Some((30, 30)));
+        // 1x8192 at 480 px wide would resize to
+        // 480x3932160 uncapped; the cap keeps the aspect
+        // inside both bounds.
+        assert_eq!(sticker_stamp_size(0.3, 1600.0, 1, 8192), Some((1, 8192)));
+        // A huge placed width rests at the pixel budget.
+        assert_eq!(sticker_stamp_size(100.0, 8192.0, 8192, 8192), Some((4096, 4096)));
+        // Stray measures stamp nothing.
+        assert_eq!(sticker_stamp_size(f32::NAN, 100.0, 10, 10), None);
+        assert_eq!(sticker_stamp_size(0.3, 100.0, 0, 10), None);
+
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-sticker-limit-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let wide = dir.join("wide.png");
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            MAX_DECODE_SIDE + 1,
+            1,
+            image::Rgba([255, 0, 0, 255]),
+        ))
+        .save(&wide)
+        .expect("save wide sticker");
+        assert!(decode_sticker(&wide).is_none(), "past the side bound never decodes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
