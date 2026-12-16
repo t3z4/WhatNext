@@ -564,8 +564,12 @@ impl Canvas {
             bytes.push((unpremultiply(b) * 255.0).round() as u8);
             bytes.push((a.clamp(0.0, 1.0) * 255.0).round() as u8);
         }
+        // An overflowing edge pair rested empty in
+        // Canvas::new, so its byte count cannot match
+        // the named dimensions; it rests a 0x0 image
+        // instead of panicking the capture.
         RgbaImage::from_raw(self.width, self.height, bytes)
-            .expect("canvas byte count matches its dimensions")
+            .unwrap_or_else(|| RgbaImage::new(0, 0))
     }
 
     /// Source-over blend of a straight-alpha color at the
@@ -575,8 +579,13 @@ impl Canvas {
         if alpha <= 0.0 || x >= self.width || y >= self.height {
             return;
         }
-        let index = (y * self.width + x) as usize;
-        let dst = &mut self.pixels[index];
+        // Wide index math and a checked slot: an
+        // overflowing canvas rested empty, so no
+        // slot stands behind a huge edge pair.
+        let index = y as usize * self.width as usize + x as usize;
+        let Some(dst) = self.pixels.get_mut(index) else {
+            return;
+        };
         let keep = 1.0 - alpha;
         dst[0] = color[0] * alpha + dst[0] * keep;
         dst[1] = color[1] * alpha + dst[1] * keep;
@@ -838,7 +847,10 @@ impl Canvas {
                 if x >= self.width || y >= self.height {
                     continue;
                 }
-                let pixel = &mut self.pixels[(y * self.width + x) as usize];
+                let index = y as usize * self.width as usize + x as usize;
+                let Some(pixel) = self.pixels.get_mut(index) else {
+                    continue;
+                };
                 for channel in 0..3 {
                     let alpha = (color[3] * coverage[channel]).clamp(0.0, 1.0);
                     pixel[channel] = color[channel] * alpha + pixel[channel] * (1.0 - alpha);

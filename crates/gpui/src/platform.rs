@@ -1525,6 +1525,12 @@ pub fn play_outgoing_sound() {
             let Ok(config) = device.default_output_config() else { return };
             let sample_rate = config.sample_rate() as f32;
             let channels = config.channels() as usize;
+            // A device reporting no channels or rate
+            // rests silent: chunks_mut panics on zero
+            // and the tone math divides by the rate.
+            if channels == 0 || !sample_rate.is_finite() || sample_rate <= 0.0 {
+                return;
+            }
             let total = (sample_rate * 0.14) as usize;
             let mut frame = 0_usize;
             let stream = device.build_output_stream(

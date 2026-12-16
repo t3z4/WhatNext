@@ -432,9 +432,16 @@ pub fn paint_items<T: 'static>(
     if virtualize {
         scroll.sync_keyed(items.len(), identity, revision);
         let items: Rc<[RowThunk<T>]> = items.into();
-        gpui::list(scroll.state(), move |index, _window, _app| items[index](&weak))
-            .size_full()
-            .into_any_element()
+        gpui::list(scroll.state(), move |index, _window, _app| {
+            // A stale list index past the synced count
+            // rests empty instead of panicking the frame.
+            match items.get(index) {
+                Some(item) => item(&weak),
+                None => gpui::div().into_any_element(),
+            }
+        })
+        .size_full()
+        .into_any_element()
     } else {
         gpui::div()
             .flex()

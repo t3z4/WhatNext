@@ -526,13 +526,17 @@ impl DialogState {
                 DialogOutcome::Cancelled
             }
             NavKey::Tab if self.focus_count > 0 => {
-                self.focus_index = (self.focus_index % self.focus_count + 1) % self.focus_count;
+                // Wrap by comparison: a stale focus index
+                // beside a huge trap count overflowed the
+                // add before the modulo could land.
+                let current = self.focus_index % self.focus_count;
+                self.focus_index = if current + 1 < self.focus_count { current + 1 } else { 0 };
                 DialogOutcome::None
             }
             NavKey::BackTab if self.focus_count > 0 => {
+                let current = self.focus_index % self.focus_count;
                 self.focus_index =
-                    (self.focus_index % self.focus_count + self.focus_count - 1)
-                        % self.focus_count;
+                    if current == 0 { self.focus_count - 1 } else { current - 1 };
                 DialogOutcome::None
             }
             _ => DialogOutcome::None,
