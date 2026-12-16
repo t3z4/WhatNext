@@ -5473,8 +5473,12 @@ mod tests {
         // name their count and position keys (+14), ten
         // catalog rows added and the loading, banned,
         // crashed and muted lines over keys the catalog
-        // already carried.
-        assert_eq!(checked, 3177, "statically named lookup keys scanned");
+        // already carried. 3178 at the sheet focus
+        // lane: the calls link field focus stop names
+        // the paste hint key the calls table already
+        // carried at its registry label site (+1), no
+        // catalog row added.
+        assert_eq!(checked, 3178, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18000,7 +18004,11 @@ mod tests {
         // connect strings table and its mapping rows
         // name their ten keys (+20), and the channel and
         // status labels name their four keys (+4).
-        assert_eq!(checked, 7707, "key-shaped literal sites scanned");
+        // 7708 at the sheet focus lane: the calls link
+        // field focus stop names its paste hint key
+        // literal (+1) over the key the calls table
+        // already carried, no catalog row added.
+        assert_eq!(checked, 7708, "key-shaped literal sites scanned");
     }
 
     #[test]
