@@ -1472,6 +1472,31 @@ fn register_focus_stop(id: &str, label: &str, action: ConnectAction) -> Option<C
     })
 }
 
+/// Whether a focus collection stands open, so the bug
+/// list reveals its Tab landing only for the shell
+/// registry, never for a screenshot paint.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for
+/// the bug list to reveal the entry row it stands on.
+/// `None` outside a collection or with no ring.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow().as_ref().and_then(|(focused, _, _)| focused.clone())
+    })
+}
+
+/// The bug entry index a focus stop id names: the
+/// severity and dismiss stops carry it whole, the row
+/// actions carry it times eight plus their slot.
+fn bug_stop_entry(stop: Option<&str>) -> Option<usize> {
+    crate::r#virtual::stop_suffix(stop, &["bug-severity-", "bug-dismiss-"]).or_else(|| {
+        crate::r#virtual::stop_suffix(stop, &["bug-row-action-"]).map(|coded| coded / 8)
+    })
+}
+
 /// The status line for a phase, in the locale's voice. The
 /// card carries no standing status line while pairing; this
 /// speaks only where a state must name itself (the QR slot's
@@ -1723,6 +1748,10 @@ pub struct BugCenterView<'a> {
     pub width: f32,
     /// Panel height in points; the entry list scrolls inside.
     pub height: f32,
+    /// The entry list scroll, kept by the caller across
+    /// frames so a Tab landing on an off-screen entry
+    /// row scrolls it into view.
+    pub scroll: &'a crate::r#virtual::StandingScroll,
 }
 
 /// Which bug center whole-set actions stand enabled, decided
@@ -4334,6 +4363,7 @@ pub fn bug_center<T: 'static>(
             .id("bug-center-list")
             .flex_1()
             .overflow_y_scroll()
+            .track_scroll(view.scroll.handle())
             .flex()
             .flex_col()
             .gap(px(theme.spacing.s2));
@@ -4352,7 +4382,15 @@ pub fn bug_center<T: 'static>(
                 }
             }
         }
+        // The list child the Tab ring stands on, counted
+        // as headers and rows paint: the reveal below
+        // scrolls that child into view, so Enter never
+        // fires on a row below the fold.
+        let focused_entry = bug_stop_entry(collecting_focused_stop().as_deref());
+        let mut focused_child = None;
+        let mut child_index = 0usize;
         for (group, members) in &groups {
+            child_index = child_index.saturating_add(1);
             list = list.child(
                 div()
                     .flex()
@@ -4374,6 +4412,10 @@ pub fn bug_center<T: 'static>(
             );
             for &index in members {
                 if let Some(entry) = view.log.entries().get(index) {
+                    if focused_entry == Some(index) {
+                        focused_child = Some(child_index);
+                    }
+                    child_index = child_index.saturating_add(1);
                     list = list.child(bug_entry_row(
                         theme,
                         entry,
@@ -4387,6 +4429,9 @@ pub fn bug_center<T: 'static>(
                     ));
                 }
             }
+        }
+        if focus_collection_active() {
+            view.scroll.reveal_focused_child(focused_child);
         }
         panel = panel.child(list);
     }
@@ -5344,6 +5389,16 @@ mod tests {
         );
         assert!(phase_is_failure(&ConnectPhase::Lost("x".into())));
         assert!(!phase_is_failure(&ConnectPhase::WaitingQr));
+    }
+
+    #[test]
+    fn bug_stop_entry_reads_the_row_stops() {
+        assert_eq!(bug_stop_entry(Some("bug-severity-41")), Some(41));
+        assert_eq!(bug_stop_entry(Some("bug-dismiss-41")), Some(41));
+        assert_eq!(bug_stop_entry(Some("bug-row-action-331")), Some(41));
+        assert_eq!(bug_stop_entry(Some("bug-close")), None);
+        assert_eq!(bug_stop_entry(Some("bug-search")), None);
+        assert_eq!(bug_stop_entry(None), None);
     }
 
     #[test]

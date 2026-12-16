@@ -28229,3 +28229,41 @@ exact to the standing paint; the lookup pin moves
 3217 to 3211 and the literal pin 7838 to 8166. Still
 UNVERIFIED: no build, test, clippy, check or capture
 ran.
+
+## Batch 47 tab scroll lane
+
+Tab landing now scrolls the ringed row or picker cell
+into view on the virtual lists, the modal rows and the
+popovers, closing the bounds the batch 43 to 46 lanes
+left standing. The virtual row harvest tags every stop
+with its item index, cache replay included, so landing
+on a Status feed row or the Hidden toggle, a Channels
+followed row or its menu, a Communities overview block
+or home item, or a Business list item queues the least
+scroll that shows it, once per landing: an unchanged
+landing queues nothing, so a hand scroll is never
+fought, and leaving the rows clears the landing, so
+tabbing back reveals again, the chat list latch carried
+to every scroll shape. The bug center, contact picker
+and forward picker rows are their scroll bodies'
+direct children and reveal the same way, the emoji,
+sticker and GIF picker sections and grid rows likewise,
+categories, pack chips, favorite discs and skin tones
+included, and a menu highlight reveals its row inside
+the capped surface, the plain menu now capped like the
+context menu, the reaction strip counted as the first
+child while it stands. A fresh bug center, picker or
+menu opening stands at the top. Bounds: the standing
+short lists below the virtualization line keep their
+panel scroll with no landing reveal; virtual rows that
+register no per-row stops (gallery, calls, drawer
+members) have no Tab landing to reveal; the location
+place rows and the poll and event form controls stand
+outside a scroll body and reveal nothing; the attach
+menu and mute flyout rows fit without scrolling; the
+category and pack chip rows clip sideways, so their
+reveal answers the vertical fold only; a picker ring
+stranded by a tab, category or query change still
+resolves into the trap on the next Tab, whose landing
+then reveals. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

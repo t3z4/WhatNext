@@ -2731,8 +2731,9 @@ thread_local! {
     /// instead of building every row element again. One
     /// entry bounds it; another list evicts and rebuilds
     /// once.
-    static FEED_HARVEST: std::cell::RefCell<Option<(FeedHarvestKey, std::rc::Rc<[FocusStop]>)>> =
-        const { std::cell::RefCell::new(None) };
+    static FEED_HARVEST: std::cell::RefCell<
+        Option<(FeedHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
+    > = const { std::cell::RefCell::new(None) };
 }
 
 fn feed_harvest_key(
@@ -2793,20 +2794,23 @@ fn feed_harvest_matches(
 }
 
 /// Harvest the feed items' stops into the standing
-/// collection, building every item through `build` only
+/// collection, building each item through `build` only
 /// when the cache key moved. A miss harvests inside a
 /// nested collection and replays, so the standing
 /// collection sees the same sequence either way: the
 /// replay registers through the one registry rule, and
 /// a stop the chrome already registered keeps its first
 /// place exactly as a direct harvest would leave it.
+/// Each stop carries its item index, so the caller
+/// reveals the item a Tab landing rings however far
+/// off-screen it stands.
 fn harvest_feed_stops(
     locale: Locale,
     tz_offset_minutes: i32,
     now_unix: i64,
     items: &[FeedItem],
-    build: impl FnOnce(),
-) {
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
     let cached = FEED_HARVEST.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
@@ -2821,8 +2825,13 @@ fn harvest_feed_stops(
     let stops = match cached {
         Some(stops) => stops,
         None => {
-            let (_, harvested) = collect_focus_stops(None, build);
-            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items.len() {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             FEED_HARVEST.with(|slot| {
                 *slot.borrow_mut() = Some((
                     feed_harvest_key(locale, tz_offset_minutes, now_unix, items),
@@ -2832,9 +2841,10 @@ fn harvest_feed_stops(
             stops
         }
     };
-    for stop in stops.iter() {
+    for (stop, _) in stops.iter() {
         register_focus_stop(&stop.id, &stop.label, stop.action.clone());
     }
+    stops
 }
 
 /// Whether two photo seats hold the one picture: the
@@ -3865,21 +3875,30 @@ fn feed_list<T: 'static>(
     if focus_collection_active() {
         let harvest_items = items.clone();
         let harvest_weak = weak.clone();
-        harvest_feed_stops(locale, tz_offset_minutes, now_unix, &items, move || {
-            for item in harvest_items.iter() {
+        let stops =
+            harvest_feed_stops(locale, tz_offset_minutes, now_unix, &items, move |index| {
                 let _ = feed_list_item(
                     theme,
                     locale,
                     now_unix,
                     tz_offset_minutes,
                     muted_expanded,
-                    Some(item),
+                    harvest_items.get(index),
                     total,
                     &harvest_weak,
                     on_action,
                 );
-            }
-        });
+            });
+        // Tab landing on an author row or the Hidden
+        // toggle reveals that item: the harvest tags
+        // every stop with its item, so the ring never
+        // stands outside the window, and the latch keeps
+        // a hand scroll from being fought.
+        let focused = collecting_focused_stop();
+        let focused_item = focused
+            .as_deref()
+            .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
+        props.state.feed_scroll.reveal_focused(focused_item);
     }
     let focused_stop = collecting_focused_stop();
     div().flex_1().min_h(px(0.0)).child(
@@ -8250,34 +8269,38 @@ mod batch11_chip_tests {
         };
         let harvest = |locale: Locale, now_unix: i64, items: &[FeedItem]| {
             collect_focus_stops(None, || {
-                harvest_feed_stops(locale, 480, now_unix, items, || {
+                harvest_feed_stops(locale, 480, now_unix, items, |index| {
                     builds.set(builds.get() + 1);
-                    let _ = register_focus_stop(
-                        "status-feed-row-1",
-                        "Cache Author",
-                        StatusAction::RetryFeed,
-                    );
-                    let _ = register_focus_stop(
-                        "status-hidden-toggle",
-                        "Hidden",
-                        StatusAction::ToggleMutedSection,
-                    );
+                    if index == 1 {
+                        let _ = register_focus_stop(
+                            "status-feed-row-1",
+                            "Cache Author",
+                            StatusAction::RetryFeed,
+                        );
+                    }
+                    if index == 2 {
+                        let _ = register_focus_stop(
+                            "status-hidden-toggle",
+                            "Hidden",
+                            StatusAction::ToggleMutedSection,
+                        );
+                    }
                 });
             })
             .1
         };
         let items = vec![FeedItem::Section("Recent".to_owned()), row(1), FeedItem::Hidden];
         let first = harvest(Locale::En, now, &items);
-        assert_eq!(builds.get(), 1);
+        assert_eq!(builds.get(), 3, "one build per item on a miss");
         assert_eq!(harvest(Locale::En, now + 3_600, &items), first);
-        assert_eq!(builds.get(), 1);
+        assert_eq!(builds.get(), 3);
         let items = vec![FeedItem::Section("Recent".to_owned()), row(2), FeedItem::Hidden];
         let _ = harvest(Locale::En, now, &items);
-        assert_eq!(builds.get(), 2);
+        assert_eq!(builds.get(), 6);
         let _ = harvest(Locale::En, now + 86_400, &items);
-        assert_eq!(builds.get(), 3);
+        assert_eq!(builds.get(), 9);
         let _ = harvest(Locale::Id, now + 86_400, &items);
-        assert_eq!(builds.get(), 4);
+        assert_eq!(builds.get(), 12);
     }
 
     #[test]

@@ -1491,7 +1491,7 @@ pub fn menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Stateful<Div> {
-    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, None)
+    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, None, None)
 }
 
 /// [`menu`] reporting row hovers, so the pointer washes
@@ -1508,8 +1508,20 @@ pub fn menu_with_hover<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
+    scroll: &ScrollHandle,
 ) -> Stateful<Div> {
-    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, Some(on_hover))
+    menu_full(
+        theme,
+        state,
+        items,
+        width,
+        id_prefix,
+        label,
+        cx,
+        on_pick,
+        Some(on_hover),
+        Some(scroll),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1523,6 +1535,7 @@ fn menu_full<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: Option<PickHandler<T>>,
+    scroll: Option<&ScrollHandle>,
 ) -> Stateful<Div> {
     let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
@@ -1544,6 +1557,12 @@ fn menu_full<T: 'static>(
     a11y::menu(label.to_owned())
         .apply(surface(theme).id(id_prefix))
         .w(px(menu_width(width)))
+        // A long menu scrolls inside the context menu's
+        // cap instead of running off the window foot, so
+        // the keyboard highlight can reveal its row.
+        .max_h(px(520.0))
+        .overflow_y_scroll()
+        .when_some(scroll, |menu, scroll| menu.track_scroll(scroll))
         .py(px(theme.layout.menu_pad_y))
         .flex()
         .flex_col()
@@ -1574,7 +1593,7 @@ pub fn context_menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Stateful<Div> {
-    context_menu_with_header(theme, state, items, width, id_prefix, label, cx, on_pick, None)
+    context_menu_with_header(theme, state, items, width, id_prefix, label, cx, on_pick, None, None)
 }
 
 /// A context menu with a header row standing above its
@@ -1592,9 +1611,10 @@ pub fn context_menu_with_header<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     header: Option<Div>,
+    scroll: Option<&ScrollHandle>,
 ) -> Stateful<Div> {
     context_menu_full(
-        theme, state, items, width, 520.0, None, id_prefix, label, cx, on_pick, None, header,
+        theme, state, items, width, 520.0, scroll, id_prefix, label, cx, on_pick, None, header,
     )
 }
 
@@ -1612,6 +1632,7 @@ pub fn context_menu_with_hover<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
+    scroll: Option<&ScrollHandle>,
 ) -> Stateful<Div> {
     context_menu_full(
         theme,
@@ -1619,7 +1640,7 @@ pub fn context_menu_with_hover<T: 'static>(
         items,
         width,
         520.0,
-        None,
+        scroll,
         id_prefix,
         label,
         cx,

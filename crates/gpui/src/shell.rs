@@ -1961,6 +1961,7 @@ fn picker_fresh_opening(state: &mut PickerState, tab: PickerTab) {
     state.query.clear();
     state.category = media::EmojiCategory::Recent;
     state.tab = tab;
+    state.scroll.reset_top();
 }
 
 /// Switch the standing picker to `tab`. The egui picker
@@ -3539,6 +3540,9 @@ pub struct Shell {
     /// egui classification.
     update_system_package: bool,
     bug_open: bool,
+    /// The bug center entry list scroll, so a Tab
+    /// landing on an off-screen entry reveals it.
+    bug_scroll: crate::r#virtual::StandingScroll,
     /// The catch-up sync state behind a bug report's
     /// session summary, the egui syncing and synced_once
     /// pair fed by the sync events.
@@ -3699,6 +3703,10 @@ pub struct Shell {
     /// highlight reveals its row inside the capped
     /// surface.
     checklist_scroll: ScrollHandle,
+    /// The open menu's scroll, tracked so Tab and arrow
+    /// highlight reveals its row inside the capped
+    /// surface, the checklist rule for every menu.
+    menu_scroll: crate::r#virtual::StandingScroll,
     /// The standing Select chats mode, entered from the
     /// list kebab and left by its close, Escape, or a
     /// bulk action.
@@ -4236,6 +4244,7 @@ impl Shell {
                 core::update::InstallKind::SystemPackage
             ),
             bug_open: false,
+            bug_scroll: crate::r#virtual::StandingScroll::new(),
             bug_sync: platform::BugSyncTracker::default(),
             bug_filter: IssueFilter::default(),
             bug_query: String::new(),
@@ -4291,6 +4300,7 @@ impl Shell {
             flyout_focused: false,
             kebab_rows: Vec::new(),
             checklist_scroll: ScrollHandle::new(),
+            menu_scroll: crate::r#virtual::StandingScroll::new(),
             chat_selection: None,
             clear_keep_starred: false,
             pending_busy: PendingBusy::new(),
@@ -10219,6 +10229,7 @@ impl Shell {
         if matches!(kind, MenuKind::RowLabels(_)) {
             self.checklist_scroll.set_offset(gpui::Point::default());
         }
+        self.menu_scroll.reset_top();
         self.capture_popover_return();
         self.focus_stop = Some("shell-menu".to_owned());
         self.menu = Some(kind);
@@ -23069,6 +23080,7 @@ impl Shell {
         self.end_caption_edit();
         self.end_settings_field_edit();
         self.platform.bugs.mark_opened();
+        self.bug_scroll.reset_top();
         self.bug_open = true;
         self.settle_connect_text_target();
         self.focus_return = self.focus_stop.clone();
@@ -30707,6 +30719,27 @@ impl Shell {
         // it: the context menu paint reads its own state,
         // so it mirrors the keyboard state every frame.
         self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
+        // Tab and arrow highlight reveals its row: the
+        // rows are the capped surface's direct children,
+        // behind the reaction strip while it stands, and
+        // the latch keeps a hand scroll from being
+        // fought. The label checklist keeps its own
+        // handle and highlight reveal.
+        if !matches!(kind, MenuKind::RowLabels(_)) {
+            let header_offset = match kind {
+                MenuKind::Message(id) => usize::from(
+                    self.open_message(id)
+                        .is_some_and(|message| msgmenu::reaction_strip_allowed(&message)),
+                ),
+                _ => 0,
+            };
+            let focused_child = self
+                .menu_state
+                .highlighted
+                .filter(|index| *index < items.len())
+                .map(|index| index + header_offset);
+            self.menu_scroll.reveal_focused_child(focused_child);
+        }
         let surface = match kind {
             MenuKind::Message(id) | MenuKind::FailedMessage(id) => {
                 // A tombstone menu carries no reaction
@@ -30729,6 +30762,7 @@ impl Shell {
                     cx,
                     Self::on_menu_pick,
                     strip,
+                    Some(self.menu_scroll.handle()),
                 )
                 .into_any_element()
             }
@@ -30742,6 +30776,7 @@ impl Shell {
                 cx,
                 Self::on_menu_pick,
                 Self::on_menu_hover,
+                Some(self.menu_scroll.handle()),
             )
             .into_any_element(),
             MenuKind::RowLabels(_) => {
@@ -30794,6 +30829,7 @@ impl Shell {
                     cx,
                     Self::on_menu_pick,
                     Self::on_menu_row_hover,
+                    self.menu_scroll.handle(),
                 )
                 .into_any_element()
             }
@@ -30823,6 +30859,7 @@ impl Shell {
                     cx,
                     Self::on_mute_pick,
                     Self::on_flyout_hover,
+                    None,
                 ))
         });
         // The catcher owns the dismissal press, every
@@ -32081,6 +32118,7 @@ impl Shell {
             locale: self.locale,
             width: 560.0_f32.min((self.platform.window.width - 32.0).max(280.0)),
             height: 520.0_f32.min((self.platform.window.height - 32.0).max(280.0)),
+            scroll: &self.bug_scroll,
         };
         // The center controls register their stops while
         // they paint, the channels sheet shape.
@@ -46772,6 +46810,7 @@ mod tests {
             query: "cat".to_owned(),
             skin_tone: media::SkinTone::Medium,
             pack: Some(1),
+            scroll: crate::r#virtual::StandingScroll::new(),
         };
         // A tab switch drops the query (egui searches
         // per tab) and keeps category, pack and tone.

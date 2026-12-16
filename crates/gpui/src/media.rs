@@ -1885,6 +1885,20 @@ fn register_focus_stop(id: &str, label: &str, action: MediaAction) -> bool {
     })
 }
 
+/// Whether a focus collection stands open, so a modal
+/// or popover body reveals its Tab landing only for
+/// the shell registry, never for a screenshot paint.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for
+/// a scroll body to reveal the row or cell it stands
+/// on. `None` outside a collection or with no ring.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+}
+
 /// Whether the view-once toggle may show: a single staged
 /// photo or video, never a document and never an album, the
 /// egui staging rule.
@@ -2792,6 +2806,10 @@ pub struct PickerState {
     pub skin_tone: SkinTone,
     /// Open sticker pack index; `None` for favorites/recents.
     pub pack: Option<usize>,
+    /// The popover body scroll, kept across frames so
+    /// a Tab landing on an off-screen cell scrolls it
+    /// into view.
+    pub scroll: crate::r#virtual::StandingScroll,
 }
 
 impl PickerState {
@@ -3049,6 +3067,10 @@ pub struct ContactState {
     pub selected: BTreeSet<u64>,
     /// Stage several contacts behind Send, or send on tap.
     pub multi: bool,
+    /// The row list scroll, kept across frames so a
+    /// Tab landing on an off-screen row scrolls it
+    /// into view.
+    pub scroll: crate::r#virtual::StandingScroll,
 }
 
 impl ContactState {
@@ -3127,6 +3149,10 @@ pub struct ForwardState {
     pub query: String,
     /// Picked destination chats, in pick order.
     pub picked: Vec<ChatId>,
+    /// The row list scroll, kept across frames so a
+    /// Tab landing on an off-screen row scrolls it
+    /// into view.
+    pub scroll: crate::r#virtual::StandingScroll,
 }
 
 impl ForwardState {
@@ -3134,7 +3160,13 @@ impl ForwardState {
     /// search from any earlier forward are dropped.
     #[must_use]
     pub fn new(messages: Vec<MediaId>) -> Self {
-        Self { messages, status: None, query: String::new(), picked: Vec::new() }
+        Self {
+            messages,
+            status: None,
+            query: String::new(),
+            picked: Vec::new(),
+            scroll: crate::r#virtual::StandingScroll::new(),
+        }
     }
 
     /// A fresh picker over one status update, the status
@@ -3146,6 +3178,7 @@ impl ForwardState {
             status: Some(status),
             query: String::new(),
             picked: Vec::new(),
+            scroll: crate::r#virtual::StandingScroll::new(),
         }
     }
 
@@ -6530,11 +6563,18 @@ pub fn render_picker<T: 'static>(
         cx,
         on_action,
     );
-    let body: AnyElement = match state.tab {
-        PickerTab::Emoji => emoji_body(props, cx, on_action).into_any_element(),
-        PickerTab::Stickers => sticker_body(props, cx, on_action).into_any_element(),
-        PickerTab::Gifs => gif_body(props, cx, on_action).into_any_element(),
+    // The body sections are the scroll body's direct
+    // children, grid rows included, and the body names
+    // the child the Tab ring stands on: landing on a
+    // cell below the fold scrolls its row into view.
+    let (body, focused_child) = match state.tab {
+        PickerTab::Emoji => emoji_body(props, cx, on_action),
+        PickerTab::Stickers => sticker_body(props, cx, on_action),
+        PickerTab::Gifs => gif_body(props, cx, on_action),
     };
+    if focus_collection_active() {
+        state.scroll.reveal_focused_child(focused_child);
+    }
     let panel = surface(theme)
         .w(px(props.width))
         .flex()
@@ -6546,9 +6586,10 @@ pub fn render_picker<T: 'static>(
                 .id("media-picker-scroll")
                 .h(px(320.0))
                 .overflow_y_scroll()
+                .track_scroll(state.scroll.handle())
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     image_cache(retain_all("media-picker")).child(panel).into_any_element()
 }
@@ -6557,7 +6598,7 @@ fn emoji_body<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
@@ -6601,7 +6642,7 @@ fn emoji_body<T: 'static>(
         })
         .collect();
     let visible = state.visible_emoji(props.emojis);
-    let content: AnyElement = if visible.is_empty() {
+    let content: Vec<AnyElement> = if visible.is_empty() {
         let (title, body) = if !state.query.trim().is_empty() {
             (
                 i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
@@ -6618,7 +6659,7 @@ fn emoji_body<T: 'static>(
                 i18n::t("picker.no_emoji_body", props.locale).to_string(),
             )
         };
-        empty_state(theme, Icon::Smile, title, body).into_any_element()
+        vec![empty_state(theme, Icon::Smile, title, body).into_any_element()]
     } else {
         // A stray pane width rests at an empty cell
         // instead of painting a negative or non-finite grid.
@@ -6670,10 +6711,10 @@ fn emoji_body<T: 'static>(
                             .into_any_element()
                     })
                     .collect();
-                div().flex().children(cells).into_any_element()
+                div().px(px(theme.spacing.s4)).flex().children(cells).into_any_element()
             })
             .collect();
-        div().px(px(theme.spacing.s4)).flex().flex_col().children(rows).into_any_element()
+        rows
     };
     // The tone row paints under the grid, so it
     // builds after the cells and its stops register
@@ -6713,52 +6754,74 @@ fn emoji_body<T: 'static>(
                 .into_any_element()
         })
         .collect();
-    div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s2))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s1))
-                .overflow_hidden()
-                .children(categories),
-        )
-        .child(content)
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s1))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(i18n::t("emoji.skin_tone", props.locale)),
-                )
-                .children(tones),
-        )
+    let focused = collecting_focused_stop();
+    let focused_child = if crate::r#virtual::stop_suffix(
+        focused.as_deref(),
+        &["media-emoji-category-"],
+    )
+    .is_some()
+    {
+        Some(0)
+    } else if let Some(index) =
+        crate::r#virtual::stop_suffix(focused.as_deref(), &["media-emoji-cell-"])
+            .filter(|index| *index < visible.len())
+    {
+        Some(1 + index / EMOJI_COLS)
+    } else if crate::r#virtual::stop_suffix(focused.as_deref(), &["media-skin-tone-"]).is_some() {
+        Some(1 + content.len())
+    } else {
+        None
+    };
+    let mut sections = vec![
+        div()
+            .px(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s2))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s1))
+            .overflow_hidden()
+            .children(categories)
+            .into_any_element(),
+    ];
+    sections.extend(content);
+    sections.push(
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s2))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s1))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(i18n::t("emoji.skin_tone", props.locale)),
+            )
+            .children(tones)
+            .into_any_element(),
+    );
+    (sections, focused_child)
 }
 
 fn sticker_body<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
     if props.packs.is_empty() {
-        return empty_state(
-            theme,
-            Icon::Sticker,
-            i18n::t("picker.no_stickers_title", props.locale).to_string(),
-            i18n::t("pickers.no_packs_yet", props.locale).to_string(),
+        return (
+            vec![empty_state(
+                theme,
+                Icon::Sticker,
+                i18n::t("picker.no_stickers_title", props.locale).to_string(),
+                i18n::t("pickers.no_packs_yet", props.locale).to_string(),
+            )
+            .into_any_element()],
+            None,
         );
     }
     // A standing query searches every pack, so no pack
@@ -6790,7 +6853,7 @@ fn sticker_body<T: 'static>(
         ));
     }
     let visible = state.visible_stickers(props.packs);
-    let content: AnyElement = if visible.is_empty() {
+    let content: Vec<AnyElement> = if visible.is_empty() {
         let (title, body) = if !state.query.trim().is_empty() {
             (
                 i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
@@ -6807,7 +6870,7 @@ fn sticker_body<T: 'static>(
                 i18n::t("picker.pack_empty_body", props.locale).to_string(),
             )
         };
-        empty_state(theme, Icon::Sticker, title, body).into_any_element()
+        vec![empty_state(theme, Icon::Sticker, title, body).into_any_element()]
     } else {
         // A stray pane width rests at an empty cell
         // instead of painting a negative or non-finite grid.
@@ -6818,6 +6881,7 @@ fn sticker_body<T: 'static>(
         } else {
             0.0
         };
+        let row_total = visible.len().div_ceil(STICKER_COLS);
         let rows: Vec<AnyElement> = visible
             .chunks(STICKER_COLS)
             .enumerate()
@@ -6920,16 +6984,16 @@ fn sticker_body<T: 'static>(
                             .into_any_element()
                     })
                     .collect();
-                div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
+                div()
+                    .px(px(theme.spacing.s4))
+                    .when(row_index + 1 < row_total, |row| row.mb(px(GRID_GAP)))
+                    .flex()
+                    .gap(px(GRID_GAP))
+                    .children(cells)
+                    .into_any_element()
             })
             .collect();
-        div()
-            .px(px(theme.spacing.s4))
-            .flex()
-            .flex_col()
-            .gap(px(GRID_GAP))
-            .children(rows)
-            .into_any_element()
+        rows
     };
     let pack_name = state.pack.and_then(|index| props.packs.get(index)).map_or_else(
         || i18n::t("picker.favorites_recents", props.locale).to_string(),
@@ -6945,27 +7009,41 @@ fn sticker_body<T: 'static>(
             )
         },
     );
-    div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s2))
-                .flex()
-                .gap(px(theme.spacing.s2))
-                .overflow_hidden()
-                .children(pack_row),
+    let focused = collecting_focused_stop();
+    let focused_child = if crate::r#virtual::stop_suffix(
+        focused.as_deref(),
+        &["media-sticker-pack-"],
+    )
+    .is_some()
+    {
+        Some(0)
+    } else {
+        crate::r#virtual::stop_suffix(
+            focused.as_deref(),
+            &["media-sticker-cell-", "media-sticker-favorite-"],
         )
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s2))
-                .text_size(px(theme.type_scale.caption))
-                .text_color(colors.text_secondary.gpui())
-                .child(pack_name),
-        )
-        .child(content)
+        .filter(|index| *index < visible.len())
+        .map(|index| 2 + index / STICKER_COLS)
+    };
+    let mut sections = vec![
+        div()
+            .px(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s2))
+            .flex()
+            .gap(px(theme.spacing.s2))
+            .overflow_hidden()
+            .children(pack_row)
+            .into_any_element(),
+        div()
+            .px(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s2))
+            .text_size(px(theme.type_scale.caption))
+            .text_color(colors.text_secondary.gpui())
+            .child(pack_name)
+            .into_any_element(),
+    ];
+    sections.extend(content);
+    (sections, focused_child)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7016,7 +7094,7 @@ fn gif_body<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let visible = props.state.visible_gifs(props.gifs);
@@ -7036,7 +7114,7 @@ fn gif_body<T: 'static>(
                 i18n::t("picker.gif_empty_body", props.locale).to_string(),
             )
         };
-        return empty_state(theme, Icon::Play, title, body);
+        return (vec![empty_state(theme, Icon::Play, title, body).into_any_element()], None);
     }
     // A stray pane width rests at an empty cell
     // instead of painting a negative or non-finite grid.
@@ -7046,6 +7124,7 @@ fn gif_body<T: 'static>(
         0.0
     };
     let cell_h = cell_w * 0.66;
+    let row_total = visible.len().div_ceil(GIF_COLS);
     let rows: Vec<AnyElement> = visible
         .chunks(GIF_COLS)
         .enumerate()
@@ -7122,10 +7201,20 @@ fn gif_body<T: 'static>(
                         .into_any_element()
                 })
                 .collect();
-            div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
+            div()
+                .px(px(theme.spacing.s4))
+                .when(row_index + 1 < row_total, |row| row.mb(px(GRID_GAP)))
+                .flex()
+                .gap(px(GRID_GAP))
+                .children(cells)
+                .into_any_element()
         })
         .collect();
-    div().px(px(theme.spacing.s4)).flex().flex_col().gap(px(GRID_GAP)).children(rows)
+    let focused = collecting_focused_stop();
+    let focused_child = crate::r#virtual::stop_suffix(focused.as_deref(), &["media-gif-cell-"])
+        .filter(|index| *index < visible.len())
+        .map(|index| index / GIF_COLS);
+    (rows, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -7650,7 +7739,9 @@ pub fn render_contacts<T: 'static>(
         on_action,
     ));
     let visible = state.visible(props.contacts);
-    let body: AnyElement = if visible.is_empty() {
+    let rows_stand = !visible.is_empty();
+    let body: Vec<AnyElement> = if visible.is_empty() {
+        vec![
         if !state.query.trim().is_empty() {
             empty_state(
                 theme,
@@ -7667,7 +7758,7 @@ pub fn render_contacts<T: 'static>(
                 i18n::t("attach.contact_empty", props.locale).to_string(),
             )
             .into_any_element()
-        }
+        }]
     } else {
         let rows: Vec<AnyElement> = visible
             .iter()
@@ -7780,8 +7871,19 @@ pub fn render_contacts<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        div().py(px(theme.spacing.s2)).flex().flex_col().children(rows).into_any_element()
+        rows
     };
+    if focus_collection_active() {
+        // Tab landing on a contact row reveals it: the
+        // rows are the scroll body's direct children,
+        // so the carried index is the child to show.
+        let focused = collecting_focused_stop();
+        let focused_child = rows_stand
+            .then(|| crate::r#virtual::stop_suffix(focused.as_deref(), &["media-contact-row-"]))
+            .flatten()
+            .filter(|index| *index < visible.len());
+        state.scroll.reveal_focused_child(focused_child);
+    }
     let mut panel = surface(theme)
         .w(px(props.width))
         .flex()
@@ -7793,9 +7895,11 @@ pub fn render_contacts<T: 'static>(
                 .id("media-contact-scroll")
                 .h(px(360.0))
                 .overflow_y_scroll()
+                .track_scroll(state.scroll.handle())
+                .when(rows_stand, |scroll| scroll.py(px(theme.spacing.s2)))
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     if state.multi {
         let label = if state.selected.is_empty() {
@@ -7907,8 +8011,10 @@ pub fn render_forward<T: 'static>(
                 .into_any_element()
         })
         .collect();
-    let body: AnyElement = if visible.is_empty() {
-        if !state.query.trim().is_empty() {
+    let rows_stand = !visible.is_empty();
+    let caption_stands = rows_stand && state.query.trim().is_empty();
+    let body: Vec<AnyElement> = if visible.is_empty() {
+        vec![if !state.query.trim().is_empty() {
             empty_state(
                 theme,
                 Icon::Search,
@@ -7924,7 +8030,7 @@ pub fn render_forward<T: 'static>(
                 i18n::t("forward.empty_body", props.locale).to_string(),
             )
             .into_any_element()
-        }
+        }]
     } else {
         let rows: Vec<AnyElement> = visible
             .iter()
@@ -8020,19 +8126,33 @@ pub fn render_forward<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        let mut list = div().py(px(theme.spacing.s2)).flex().flex_col();
-        if state.query.trim().is_empty() {
-            list = list.child(
+        let mut list: Vec<AnyElement> = Vec::new();
+        if caption_stands {
+            list.push(
                 div()
                     .px(px(theme.spacing.s4))
                     .py(px(theme.spacing.s2))
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child(i18n::t("forward.recent_chats", props.locale)),
+                    .child(i18n::t("forward.recent_chats", props.locale))
+                    .into_any_element(),
             );
         }
-        list.children(rows).into_any_element()
+        list.extend(rows);
+        list
     };
+    if focus_collection_active() {
+        // Tab landing on a destination row reveals it:
+        // the caption, while it stands, is the scroll
+        // body's first child and the rows follow.
+        let focused = collecting_focused_stop();
+        let focused_child = rows_stand
+            .then(|| crate::r#virtual::stop_suffix(focused.as_deref(), &["media-forward-row-"]))
+            .flatten()
+            .filter(|index| *index < visible.len())
+            .map(|index| index + usize::from(caption_stands));
+        state.scroll.reveal_focused_child(focused_child);
+    }
     let mut panel = surface(theme)
         .w(px(props.width))
         .flex()
@@ -8055,9 +8175,11 @@ pub fn render_forward<T: 'static>(
             .id("media-forward-scroll")
             .h(px(360.0))
             .overflow_y_scroll()
+            .track_scroll(state.scroll.handle())
+            .when(rows_stand, |scroll| scroll.py(px(theme.spacing.s2)))
             .flex()
             .flex_col()
-            .child(body),
+            .children(body),
     );
     if state.can_send() {
         panel = panel.child(
