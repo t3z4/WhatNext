@@ -1835,23 +1835,58 @@ pub fn staged_send_label(count: usize, sending: bool, locale: Locale) -> String 
 /// The standing tray replays the one interned stop
 /// list its key names, so a repaint, the shell
 /// registry walk and an activation resolve share the
-/// id and label allocations instead of building them
-/// fresh from the staged items each frame; only the
-/// returned list's own buffer is fresh per call.
+/// stop buffer and its id and label allocations
+/// instead of building them fresh from the staged
+/// items each frame; a replay clones the one
+/// refcount alone.
 #[must_use]
 pub fn staged_focus_stops(
     items: &[StagedItem],
     locale: Locale,
     sending: bool,
-) -> Vec<StagedFocusStop> {
-    if items.is_empty() {
-        return Vec::new();
+) -> std::rc::Rc<[StagedFocusStop]> {
+    staged_focus_stops_by(
+        || items.iter().map(|item| (item.id, item.kind)),
+        items.len(),
+        locale,
+        sending,
+    )
+}
+
+/// The tray stops from the staging keys alone, for a
+/// caller whose items stand inside a wider entry:
+/// the shell registry walk, the re-park and the
+/// activation resolve read each entry's id and kind
+/// in place instead of cloning every staged item
+/// (name, thumbnail and size label included) into a
+/// list the stops never read. `keys` is a factory so
+/// a cache hit walks it once against the standing
+/// key and a miss walks it again to build, and
+/// neither walk allocates; only a miss collects the
+/// key list the cache then holds.
+#[must_use]
+pub fn staged_focus_stops_by<I>(
+    keys: impl Fn() -> I,
+    count: usize,
+    locale: Locale,
+    sending: bool,
+) -> std::rc::Rc<[StagedFocusStop]>
+where
+    I: Iterator<Item = (u64, StagedKind)>,
+{
+    if count == 0 {
+        return Vec::new().into();
     }
     let cached = STAGED_STOP_CACHE.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
-            Some((key, stops)) if staged_stop_key_matches(key, items, locale, sending) => {
-                Some(stops.to_vec())
+            Some((key, stops))
+                if key.locale == locale
+                    && key.sending == sending
+                    && key.items.len() == count
+                    && key.items.iter().copied().eq(keys()) =>
+            {
+                Some(stops.clone())
             }
             _ => None,
         }
@@ -1859,14 +1894,11 @@ pub fn staged_focus_stops(
     if let Some(stops) = cached {
         return stops;
     }
-    let stops = build_staged_focus_stops(items, locale, sending);
-    let key = StagedStopKey {
-        locale,
-        sending,
-        items: items.iter().map(|item| (item.id, item.kind)).collect(),
-    };
+    let key_items: Vec<(u64, StagedKind)> = keys().collect();
+    let stops = build_staged_focus_stops(&key_items, locale, sending);
+    let key = StagedStopKey { locale, sending, items: key_items };
     STAGED_STOP_CACHE.with(|slot| {
-        *slot.borrow_mut() = Some((key, stops.clone().into()));
+        *slot.borrow_mut() = Some((key, stops.clone()));
     });
     stops
 }
@@ -1882,7 +1914,7 @@ pub fn staged_focus_stops(
 /// Paint-only legs (names, thumbnails, sizes, the
 /// view-once and HD flags) never invalidate. The key
 /// stands whole and compares whole against the
-/// borrowed items, cheap legs first, and builds its
+/// borrowed keys, cheap legs first, and builds its
 /// owned form only on a miss, so a repaint clones no
 /// string. One entry bounds it; another tray shape
 /// or a moved leg evicts and rebuilds once.
@@ -1890,25 +1922,6 @@ struct StagedStopKey {
     locale: Locale,
     sending: bool,
     items: Vec<(u64, StagedKind)>,
-}
-
-/// Whether the standing key still answers `items`
-/// under `locale` and `sending`, the scalar legs
-/// before the per-item walk.
-fn staged_stop_key_matches(
-    key: &StagedStopKey,
-    items: &[StagedItem],
-    locale: Locale,
-    sending: bool,
-) -> bool {
-    key.locale == locale
-        && key.sending == sending
-        && key.items.len() == items.len()
-        && key
-            .items
-            .iter()
-            .zip(items.iter())
-            .all(|((id, kind), item)| *id == item.id && *kind == item.kind)
 }
 
 thread_local! {
@@ -1928,38 +1941,41 @@ thread_local! {
 /// one remove and one HD label however many tiles
 /// stand.
 fn build_staged_focus_stops(
-    items: &[StagedItem],
+    items: &[(u64, StagedKind)],
     locale: Locale,
     sending: bool,
-) -> Vec<StagedFocusStop> {
+) -> std::rc::Rc<[StagedFocusStop]> {
     let mut stops = Vec::new();
     let mut edit_label: Option<std::rc::Rc<str>> = None;
     let mut remove_label: Option<std::rc::Rc<str>> = None;
     let mut hd_label: Option<std::rc::Rc<str>> = None;
-    for item in items {
-        if staged_photo_editable(item) {
+    for &(id, kind) in items {
+        // The editor and HD stops read the kind alone,
+        // the `staged_photo_editable` rule on the key.
+        let editable = kind == StagedKind::Photo;
+        if editable {
             stops.push(StagedFocusStop {
-                id: format!("staged-edit-{}", item.id).into(),
+                id: format!("staged-edit-{id}").into(),
                 label: edit_label
                     .get_or_insert_with(|| i18n::t("composer.edit_photo", locale).into())
                     .clone(),
-                action: MediaAction::EditStaged(item.id),
+                action: MediaAction::EditStaged(id),
             });
         }
         stops.push(StagedFocusStop {
-            id: format!("staged-remove-{}", item.id).into(),
+            id: format!("staged-remove-{id}").into(),
             label: remove_label
                 .get_or_insert_with(|| i18n::t("common.remove", locale).into())
                 .clone(),
-            action: MediaAction::RemoveStaged(item.id),
+            action: MediaAction::RemoveStaged(id),
         });
-        if staged_photo_editable(item) {
+        if editable {
             stops.push(StagedFocusStop {
-                id: format!("staged-hd-{}", item.id).into(),
+                id: format!("staged-hd-{id}").into(),
                 label: hd_label
                     .get_or_insert_with(|| i18n::t("editor.hd", locale).into())
                     .clone(),
-                action: MediaAction::ToggleStagedHd(item.id),
+                action: MediaAction::ToggleStagedHd(id),
             });
         }
     }
@@ -1969,7 +1985,7 @@ fn build_staged_focus_stops(
             label: i18n::t("attach.caption_hint", locale).into(),
             action: MediaAction::FocusField(FieldId::Caption),
         });
-        if view_once_offered(items) {
+        if view_once_offered_for(items.len(), items.first().map(|item| item.1)) {
             stops.push(StagedFocusStop {
                 id: "media-staged-view-once".into(),
                 // The egui toggle's own accessible name,
@@ -1987,7 +2003,7 @@ fn build_staged_focus_stops(
             });
         }
     }
-    stops
+    stops.into()
 }
 
 /// The action Enter and Space dispatch on the tray stop
@@ -2003,9 +2019,30 @@ pub fn staged_stop_action(
     id: &str,
 ) -> Option<MediaAction> {
     staged_focus_stops(items, locale, sending)
-        .into_iter()
+        .iter()
         .find(|stop| stop.id == id)
-        .map(|stop| stop.action)
+        .map(|stop| stop.action.clone())
+}
+
+/// The tray stop action from the staging keys alone,
+/// the activation resolve's form of
+/// [`staged_focus_stops_by`]: no staged item clones
+/// into a list for one key press.
+#[must_use]
+pub fn staged_stop_action_by<I>(
+    keys: impl Fn() -> I,
+    count: usize,
+    locale: Locale,
+    sending: bool,
+    id: &str,
+) -> Option<MediaAction>
+where
+    I: Iterator<Item = (u64, StagedKind)>,
+{
+    staged_focus_stops_by(keys, count, locale, sending)
+        .iter()
+        .find(|stop| stop.id == id)
+        .map(|stop| stop.action.clone())
 }
 
 thread_local! {
@@ -2032,10 +2069,11 @@ pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<Stag
 /// when one stands: the paint calls this where the
 /// control paints, so the collected order is the
 /// painted order, never the registry list re-read.
-fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
-    let Some(stop) = stops.iter().find(|stop| stop.id == id) else {
-        return;
-    };
+/// A tile hands its standing stop whole, the one the
+/// paint already resolved for its element id; the
+/// caption, view-once and Send rows name theirs by
+/// literal through the lookup form below.
+fn register_staged_stop(stop: &StagedFocusStop) {
     STAGED_FOCUS_STOPS.with(|cell| {
         if let Some(painted) = cell.borrow_mut().as_mut() {
             if !painted.iter().any(|standing| standing.id == stop.id) {
@@ -2043,6 +2081,15 @@ fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
             }
         }
     });
+}
+
+/// The literal-id form of [`register_staged_stop`]:
+/// a stop that does not stand (Send while a send
+/// stands) records nothing.
+fn register_staged_stop_id(stops: &[StagedFocusStop], id: &str) {
+    if let Some(stop) = stops.iter().find(|stop| stop.id == id) {
+        register_staged_stop(stop);
+    }
 }
 
 /// One keyboard focus stop on a modal picker, the
@@ -3046,7 +3093,16 @@ fn harvest_gallery_stops(
 /// egui staging rule.
 #[must_use]
 pub fn view_once_offered(items: &[StagedItem]) -> bool {
-    items.len() == 1 && matches!(items[0].kind, StagedKind::Photo | StagedKind::Video)
+    view_once_offered_for(items.len(), items.first().map(|item| item.kind))
+}
+
+/// The view-once rule on the count and first kind
+/// alone, for a caller whose items stand inside a
+/// wider entry and who would otherwise clone every
+/// staged item to answer it.
+#[must_use]
+pub fn view_once_offered_for(count: usize, kind: Option<StagedKind>) -> bool {
+    count == 1 && matches!(kind, Some(StagedKind::Photo | StagedKind::Video))
 }
 
 /// Whether a staged send may carry view-once at all:
@@ -3075,14 +3131,27 @@ pub fn staged_reorder_target(
     stop: &str,
     delta: isize,
 ) -> Option<(u64, usize)> {
+    staged_reorder_target_by(items.iter().map(|item| item.id), items.len(), stop, delta)
+}
+
+/// The reorder target from the staging ids alone,
+/// for a caller whose items stand inside a wider
+/// entry: no staged item clones for one Alt+arrow.
+#[must_use]
+pub fn staged_reorder_target_by(
+    ids: impl Iterator<Item = u64>,
+    count: usize,
+    stop: &str,
+    delta: isize,
+) -> Option<(u64, usize)> {
     let id: u64 = ["staged-edit-", "staged-remove-", "staged-hd-"]
         .iter()
         .find_map(|prefix| stop.strip_prefix(prefix))?
         .parse()
         .ok()?;
-    let at = items.iter().position(|item| item.id == id)?;
+    let at = ids.position(|standing| standing == id)?;
     let to = at.checked_add_signed(delta)?;
-    (to < items.len()).then_some((id, to))
+    (to < count).then_some((id, to))
 }
 
 // ----------------------------------------------------------------
@@ -7709,7 +7778,23 @@ pub fn render_staged<T: 'static>(
             };
             let id = item.id;
             let editable = staged_photo_editable(item);
-            let focused = |stop: String| props.focused_stop == Some(stop.as_str());
+            // The tile element id is the standing stop's
+            // own interned id, resolved by the action the
+            // control fires: a repaint formats no tile id
+            // and registers no stop by a fresh string. The
+            // formatted form stands only as the fallback
+            // a stop set built from these same items
+            // cannot reach, so the control still paints
+            // if the two ever drift.
+            let tile_stop = |action: MediaAction, prefix: &str| {
+                match stops.iter().find(|stop| stop.action == action) {
+                    Some(stop) => {
+                        register_staged_stop(stop);
+                        stop.id.clone()
+                    }
+                    None => format!("{prefix}{id}").into(),
+                }
+            };
             // The tile's controls are siblings, never a
             // button inside a button: the edit surface
             // covers the photo, the remove badge and the
@@ -7724,12 +7809,11 @@ pub fn render_staged<T: 'static>(
                 .bg(colors.bg_tile.gpui())
                 .child(content);
             if editable {
-                let stop_id = format!("staged-edit-{id}");
-                register_staged_stop(&stops, &stop_id);
-                let ring = focused(stop_id.clone());
+                let stop_id = tile_stop(MediaAction::EditStaged(id), "staged-edit-");
+                let ring = props.focused_stop == Some(&*stop_id);
                 tile_div = tile_div.child(
                     div()
-                        .id(stop_id)
+                        .id(&*stop_id)
                         .role(Role::Button)
                         .aria_label(i18n::t("composer.edit_photo", props.locale))
                         .absolute()
@@ -7744,12 +7828,11 @@ pub fn render_staged<T: 'static>(
                         })),
                 );
             }
-            let remove_id = format!("staged-remove-{id}");
-            register_staged_stop(&stops, &remove_id);
-            let remove_ring = focused(remove_id.clone());
+            let remove_id = tile_stop(MediaAction::RemoveStaged(id), "staged-remove-");
+            let remove_ring = props.focused_stop == Some(&*remove_id);
             tile_div = tile_div.child(
                 div()
-                    .id(remove_id)
+                    .id(&*remove_id)
                     .role(Role::Button)
                     .aria_label(i18n::t("common.remove", props.locale))
                     .absolute()
@@ -7775,12 +7858,11 @@ pub fn render_staged<T: 'static>(
                 // on the scrim, and its hint rides the
                 // description. A GIF never offers it; only
                 // an editable photo is capped.
-                let hd_id = format!("staged-hd-{id}");
-                register_staged_stop(&stops, &hd_id);
-                let hd_ring = focused(hd_id.clone());
+                let hd_id = tile_stop(MediaAction::ToggleStagedHd(id), "staged-hd-");
+                let hd_ring = props.focused_stop == Some(&*hd_id);
                 tile_div = tile_div.child(
                     div()
-                        .id(hd_id)
+                        .id(&*hd_id)
                         .role(Role::Button)
                         .aria_label(i18n::t("editor.hd", props.locale))
                         .aria_description(i18n::t("editor.hd_hint", props.locale))
@@ -7839,7 +7921,7 @@ pub fn render_staged<T: 'static>(
     // long description, Send a button that rests
     // disabled, answering no click and leaving the
     // stops, while a send stands.
-    register_staged_stop(&stops, "media-staged-caption");
+    register_staged_stop_id(&stops, "media-staged-caption");
     let caption_hint = i18n::t("attach.caption_hint", props.locale);
     let caption_empty = props.caption.is_empty();
     let caption_ring = props.caption_focused || props.focused_stop == Some("media-staged-caption");
@@ -7881,7 +7963,7 @@ pub fn render_staged<T: 'static>(
         .child(div().flex().gap(px(theme.spacing.s3)).overflow_hidden().children(tiles))
         .child(caption_field);
     if view_once_offered(props.items) {
-        register_staged_stop(&stops, "media-staged-view-once");
+        register_staged_stop_id(&stops, "media-staged-view-once");
         let on = props.items[0].view_once;
         let ring = props.focused_stop == Some("media-staged-view-once");
         tray = tray.child(
@@ -7927,7 +8009,7 @@ pub fn render_staged<T: 'static>(
                 })),
         );
     }
-    register_staged_stop(&stops, "media-staged-send");
+    register_staged_stop_id(&stops, "media-staged-send");
     let send_label = staged_send_label(props.items.len(), props.sending, props.locale);
     let send_ring = !props.sending && props.focused_stop == Some("media-staged-send");
     let send_button = a11y::button(send_label.clone())
@@ -11374,6 +11456,18 @@ mod tests {
         let first = staged_focus_stops(&album, Locale::En, false);
         let replay = staged_focus_stops(&album, Locale::En, false);
         assert_eq!(first, replay);
+        // The replay shares the stop buffer itself, not
+        // only the interned pair inside it, and the
+        // keys-only form a shell entry walk uses shares
+        // the same buffer without an item list.
+        assert!(std::rc::Rc::ptr_eq(&first, &replay));
+        let by_keys = staged_focus_stops_by(
+            || album.iter().map(|item| (item.id, item.kind)),
+            album.len(),
+            Locale::En,
+            false,
+        );
+        assert!(std::rc::Rc::ptr_eq(&first, &by_keys));
         for (standing, replayed) in first.iter().zip(replay.iter()) {
             assert!(std::rc::Rc::ptr_eq(&standing.id, &replayed.id));
             assert!(std::rc::Rc::ptr_eq(&standing.label, &replayed.label));
