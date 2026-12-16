@@ -68,7 +68,7 @@
 //! skeleton rows and no empty copy.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{
@@ -81,8 +81,8 @@ use crate::business::label_tag_pill;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    civil_from_wall_minutes, format_clock, Chat, ChatFilter, ChatId, DemoModel, MessageKind,
-    MessageStatus, PhotoBytes, Sender,
+    civil_from_wall_minutes, format_clock, Chat, ChatFilter, ChatId, DemoModel, Label, Message,
+    MessageKind, MessageStatus, PhotoBytes, Sender,
 };
 use crate::rowmenu::{self, BulkAction, ChatSelection};
 use crate::theme::{Color, Theme};
@@ -1548,6 +1548,139 @@ fn parent_of(model: &DemoModel, chat: &Chat) -> Option<ParentData> {
     Some(parent_data(&community.name, announcement))
 }
 
+/// The model walks standing in front of the snapshot
+/// cache, answered once for the whole visible run:
+/// each row's last message, its first two label tags
+/// in label order, and its community parent line.
+/// The per-row reads these replace scanned the whole
+/// message run, re-sorted the label roster and walked
+/// every community's subgroup list for every row, on
+/// the cache hit's content pass and twice more on a
+/// miss (the rebuild and the key), so the front walk
+/// stood rows-times-model in front of the key walk
+/// itself. One front now serves the content pass and,
+/// on a miss, the rebuild and the key together, each
+/// leg answering exactly the per-row read it replaces:
+/// the last message by the model's one-pass index,
+/// the tags in the sorted label order truncated to
+/// two, the parent from the first named community
+/// whose joined subgroups carry the group, its own
+/// announcement chat never carrying it.
+struct SnapshotFront<'a> {
+    last: HashMap<ChatId, &'a Message>,
+    tags: HashMap<ChatId, Vec<&'a Label>>,
+    parents: HashMap<ChatId, ParentData>,
+}
+
+impl<'a> SnapshotFront<'a> {
+    /// The front for one visible run, built in one
+    /// pass over each model roster it reads.
+    fn build(model: &'a DemoModel, visible: &[&Chat]) -> Self {
+        let visible_ids: HashSet<ChatId> = visible.iter().map(|chat| chat.id).collect();
+        let mut last = model.last_messages_by_chat();
+        last.retain(|id, _| visible_ids.contains(id));
+        let mut tags: HashMap<ChatId, Vec<&'a Label>> = HashMap::new();
+        for label in model.labels() {
+            for id in &label.chat_ids {
+                if !visible_ids.contains(id) {
+                    continue;
+                }
+                let standing = tags.entry(*id).or_default();
+                // One label files once per chat however
+                // often its association list repeats the
+                // id, the per-row filter's answer.
+                if standing.len() < 2
+                    && !standing.iter().any(|standing| std::ptr::eq(*standing, label))
+                {
+                    standing.push(label);
+                }
+            }
+        }
+        let group_ids: HashSet<ChatId> = visible
+            .iter()
+            .filter(|chat| chat.is_group())
+            .map(|chat| chat.id)
+            .collect();
+        let mut parents: HashMap<ChatId, ParentData> = HashMap::new();
+        if !group_ids.is_empty() {
+            // The announcement seats resolve through
+            // one roster index, built only when a
+            // contributing community names one, never
+            // a roster scan per community.
+            let mut announcement_chats: Option<HashMap<ChatId, &'a Chat>> = None;
+            for community in model.communities() {
+                if community.name.trim().is_empty() {
+                    continue;
+                }
+                let mut data: Option<ParentData> = None;
+                for group in &community.groups {
+                    if !group_ids.contains(group)
+                        || community.announcement_chat == Some(*group)
+                        || parents.contains_key(group)
+                    {
+                        continue;
+                    }
+                    let parent = match &data {
+                        Some(data) => data.clone(),
+                        None => {
+                            let announcement =
+                                community.announcement_chat.and_then(|id| {
+                                    let chats = announcement_chats.get_or_insert_with(|| {
+                                        model.chats().iter().map(|chat| (chat.id, chat)).collect()
+                                    });
+                                    chats.get(&id).copied()
+                                });
+                            let built = parent_data(&community.name, announcement);
+                            data = Some(built.clone());
+                            built
+                        }
+                    };
+                    parents.insert(*group, parent);
+                }
+            }
+        }
+        Self { last, tags, parents }
+    }
+
+    /// The front for one row alone, through the
+    /// per-row reads, so a single-row build pays no
+    /// whole-roster index.
+    fn single(model: &'a DemoModel, chat: &Chat) -> Self {
+        let mut front = Self {
+            last: HashMap::new(),
+            tags: HashMap::new(),
+            parents: HashMap::new(),
+        };
+        if let Some(message) = model.last_message(chat.id) {
+            front.last.insert(chat.id, message);
+        }
+        let tags = model.chat_tags(chat.id);
+        if !tags.is_empty() {
+            front.tags.insert(chat.id, tags);
+        }
+        if let Some(parent) = parent_of(model, chat) {
+            front.parents.insert(chat.id, parent);
+        }
+        front
+    }
+
+    fn last(&self, id: ChatId) -> Option<&'a Message> {
+        self.last.get(&id).copied()
+    }
+
+    fn tags(&self, id: ChatId) -> &[&'a Label] {
+        self.tags.get(&id).map_or(&[], Vec::as_slice)
+    }
+
+    fn parent(&self, chat: &Chat) -> Option<&ParentData> {
+        if chat.is_group() {
+            self.parents.get(&chat.id)
+        } else {
+            None
+        }
+    }
+}
+
 /// Whether two photo seats hold the one picture: the
 /// same delivered bytes allocation, or no picture on
 /// either side. A fresh allocation rebuilds rather than
@@ -1647,6 +1780,7 @@ thread_local! {
 
 fn snapshot_row_key(
     model: &DemoModel,
+    front: &SnapshotFront<'_>,
     chat: &Chat,
     selection: Option<&ChatSelection>,
     hovered: Option<ChatId>,
@@ -1663,10 +1797,10 @@ fn snapshot_row_key(
         photo: chat.photo.clone(),
         photo_loading: chat.photo_loading,
         avatar_seed: chat.avatar_seed,
-        parent: parent_of(model, chat),
+        parent: front.parent(chat).cloned(),
         preview: chat.preview.clone(),
         preview_sender: chat.preview_sender.clone(),
-        last: model.last_message(chat.id).map(|message| LastMessageKey {
+        last: front.last(chat.id).map(|message| LastMessageKey {
             sender: match &message.sender {
                 Sender::Me => None,
                 Sender::Other(sender) => Some(sender.clone()),
@@ -1686,9 +1820,9 @@ fn snapshot_row_key(
             video_note: message.video_note,
             status: message.status,
         }),
-        tags: model
-            .chat_tags(chat.id)
-            .into_iter()
+        tags: front
+            .tags(chat.id)
+            .iter()
             .map(|label| (label.name.clone(), label.color))
             .collect(),
         typing: chat.typing,
@@ -1715,18 +1849,38 @@ fn snapshot_key(
     hovered: Option<ChatId>,
     focused: Option<ChatId>,
 ) -> SnapshotKey {
+    snapshot_key_with_front(
+        model,
+        &SnapshotFront::build(model, visible),
+        locale,
+        visible,
+        selection,
+        hovered,
+        focused,
+    )
+}
+
+fn snapshot_key_with_front(
+    model: &DemoModel,
+    front: &SnapshotFront<'_>,
+    locale: Locale,
+    visible: &[&Chat],
+    selection: Option<&ChatSelection>,
+    hovered: Option<ChatId>,
+    focused: Option<ChatId>,
+) -> SnapshotKey {
     SnapshotKey {
         locale,
         profile_name: model.settings.profile_name.clone(),
         now_day: model.now_minutes().div_euclid(24 * 60),
         rows: visible
             .iter()
-            .map(|chat| snapshot_row_key(model, chat, selection, hovered, focused))
+            .map(|chat| snapshot_row_key(model, front, chat, selection, hovered, focused))
             .collect(),
     }
 }
 
-fn parent_same(cached: &Option<ParentData>, standing: &Option<ParentData>) -> bool {
+fn parent_same(cached: &Option<ParentData>, standing: Option<&ParentData>) -> bool {
     match (cached, standing) {
         (None, None) => true,
         (Some(cached), Some(standing)) => {
@@ -1743,7 +1897,7 @@ fn parent_same(cached: &Option<ParentData>, standing: &Option<ParentData>) -> bo
     }
 }
 
-fn snapshot_matches(
+fn snapshot_cheap_matches(
     key: &SnapshotKey,
     model: &DemoModel,
     locale: Locale,
@@ -1756,14 +1910,13 @@ fn snapshot_matches(
     // name length, the standing day, the row count and
     // per row the id, the scalar legs, the photo
     // identity and the string lengths answer before any
-    // string content compares and before the parent,
-    // last message and tag lookups walk the model, so
-    // a hover move or a moved count misses without
-    // scanning a community, a message run or a label
-    // roster. The content pass then compares whole,
-    // never hashed, exactly the key equality it
-    // replaces, the harvest walk rule carried to the
-    // snapshot in front of the window.
+    // string content compares and before the front
+    // index builds, so a hover move or a moved count
+    // misses without scanning a community, a message
+    // run or a label roster at all. The content pass
+    // then compares whole, never hashed, exactly the
+    // key equality it replaces, the harvest walk rule
+    // carried to the snapshot in front of the window.
     if key.locale != locale
         || key.profile_name.len() != model.settings.profile_name.len()
         || key.now_day != model.now_minutes().div_euclid(24 * 60)
@@ -1807,16 +1960,30 @@ fn snapshot_matches(
     if key.profile_name != model.settings.profile_name {
         return false;
     }
+    true
+}
+
+/// The snapshot key's content pass, behind the cheap
+/// legs: every string whole and the front legs (the
+/// parent line, the last message, the label tags)
+/// answered from the one front index instead of a
+/// model walk per row.
+fn snapshot_content_matches(
+    key: &SnapshotKey,
+    model: &DemoModel,
+    front: &SnapshotFront<'_>,
+    visible: &[&Chat],
+) -> bool {
     key.rows.iter().zip(visible.iter()).all(|(cached, chat)| {
         if cached.name != chat.name
             || cached.preview != chat.preview
             || cached.preview_sender != chat.preview_sender
             || cached.draft.as_deref() != model.draft_preview(chat.id)
-            || !parent_same(&cached.parent, &parent_of(model, chat))
+            || !parent_same(&cached.parent, front.parent(chat))
         {
             return false;
         }
-        let last = match (&cached.last, model.last_message(chat.id)) {
+        let last = match (&cached.last, front.last(chat.id)) {
             (None, None) => true,
             (Some(cached), Some(message)) => {
                 cached.kind == message.kind
@@ -1860,7 +2027,7 @@ fn snapshot_matches(
         if !last {
             return false;
         }
-        let tags = model.chat_tags(chat.id);
+        let tags = front.tags(chat.id);
         cached.tags.len() == tags.len()
             && cached.tags.iter().zip(tags.iter()).all(|(cached, label)| {
                 cached.1 == label.color && cached.0.len() == label.name.len()
@@ -1871,6 +2038,26 @@ fn snapshot_matches(
                 .zip(tags.iter())
                 .all(|(cached, label)| cached.0 == label.name)
     })
+}
+
+/// The whole snapshot key match, cheap legs first
+/// and the front index built only behind them.
+fn snapshot_matches(
+    key: &SnapshotKey,
+    model: &DemoModel,
+    locale: Locale,
+    visible: &[&Chat],
+    selection: Option<&ChatSelection>,
+    hovered: Option<ChatId>,
+    focused: Option<ChatId>,
+) -> bool {
+    snapshot_cheap_matches(key, model, locale, visible, selection, hovered, focused)
+        && snapshot_content_matches(
+            key,
+            model,
+            &SnapshotFront::build(model, visible),
+            visible,
+        )
 }
 
 /// The standing rows owned for the window closure,
@@ -1886,36 +2073,40 @@ fn snapshot(
 ) -> Rc<[RowData]> {
     // The visible run stands once for the match, the
     // rebuild and the key, so a repaint filters and
-    // sorts it one time instead of once per leg.
+    // sorts it one time instead of once per leg. The
+    // front index stands the same way: built only
+    // behind the cheap legs, it answers the content
+    // pass and, on a miss, the rebuild and the key
+    // together, so no frame walks the model per row
+    // more than the one pass.
     let visible = model.visible_chats();
-    let cached = SNAPSHOT.with(|slot| {
-        let slot = slot.borrow();
-        match &*slot {
-            Some((key, rows))
-                if snapshot_matches(key, model, locale, &visible, selection, hovered, focused) =>
-            {
-                Some(rows.clone())
+    let standing = SNAPSHOT.with(|slot| slot.borrow_mut().take());
+    let mut front: Option<SnapshotFront<'_>> = None;
+    if let Some((key, rows)) = standing {
+        if snapshot_cheap_matches(&key, model, locale, &visible, selection, hovered, focused) {
+            let built = SnapshotFront::build(model, &visible);
+            if snapshot_content_matches(&key, model, &built, &visible) {
+                SNAPSHOT.with(|slot| *slot.borrow_mut() = Some((key, rows.clone())));
+                return rows;
             }
-            _ => None,
-        }
-    });
-    match cached {
-        Some(rows) => rows,
-        None => {
-            let rows: Rc<[RowData]> = visible
-                .iter()
-                .map(|chat| RowData::from_chat(model, chat, locale, selection, hovered, focused))
-                .collect::<Vec<_>>()
-                .into();
-            SNAPSHOT.with(|slot| {
-                *slot.borrow_mut() = Some((
-                    snapshot_key(model, locale, &visible, selection, hovered, focused),
-                    rows.clone(),
-                ));
-            });
-            rows
+            front = Some(built);
         }
     }
+    let front = front.unwrap_or_else(|| SnapshotFront::build(model, &visible));
+    let rows: Rc<[RowData]> = visible
+        .iter()
+        .map(|chat| {
+            RowData::from_chat_front(model, &front, chat, locale, selection, hovered, focused)
+        })
+        .collect::<Vec<_>>()
+        .into();
+    SNAPSHOT.with(|slot| {
+        *slot.borrow_mut() = Some((
+            snapshot_key_with_front(model, &front, locale, &visible, selection, hovered, focused),
+            rows.clone(),
+        ));
+    });
+    rows
 }
 
 /// Flatten a composed preview into the one-line snippet
@@ -1945,7 +2136,27 @@ impl RowData {
         hovered: Option<ChatId>,
         focused: Option<ChatId>,
     ) -> Self {
-        let last = model.last_message(chat.id);
+        Self::from_chat_front(
+            model,
+            &SnapshotFront::single(model, chat),
+            chat,
+            locale,
+            selection,
+            hovered,
+            focused,
+        )
+    }
+
+    fn from_chat_front(
+        model: &DemoModel,
+        front: &SnapshotFront<'_>,
+        chat: &Chat,
+        locale: Locale,
+        selection: Option<&ChatSelection>,
+        hovered: Option<ChatId>,
+        focused: Option<ChatId>,
+    ) -> Self {
+        let last = front.last(chat.id);
         let preview = match last {
             // Group rows name the sender whole, the egui
             // `chat_preview_line` prefix the roster path
@@ -2002,11 +2213,11 @@ impl RowData {
             photo: chat.photo.clone(),
             photo_loading: chat.photo_loading,
             avatar_seed: chat.avatar_seed,
-            parent: parent_of(model, chat),
+            parent: front.parent(chat).cloned(),
             preview,
-            tags: model
-                .chat_tags(chat.id)
-                .into_iter()
+            tags: front
+                .tags(chat.id)
+                .iter()
                 .map(|label| (label.name.clone(), label.color))
                 .collect(),
             ticks,
@@ -3409,6 +3620,43 @@ mod tests {
             None,
             None
         ));
+    }
+
+    #[test]
+    fn snapshot_front_answers_the_per_row_reads() {
+        // The one-pass front stands for the per-row
+        // model walks whole: the same last message,
+        // the same first two tags in label order and
+        // the same parent line for every visible row,
+        // group and direct alike.
+        let model = DemoModel::demo();
+        let visible = model.visible_chats();
+        let front = SnapshotFront::build(&model, &visible);
+        for chat in &visible {
+            assert_eq!(
+                front.last(chat.id).map(|message| message.id),
+                model.last_message(chat.id).map(|message| message.id),
+                "last message for chat {}",
+                chat.id.0
+            );
+            let front_tags: Vec<(&str, i32)> = front
+                .tags(chat.id)
+                .iter()
+                .map(|label| (label.name.as_str(), label.color))
+                .collect();
+            let row_tags: Vec<(&str, i32)> = model
+                .chat_tags(chat.id)
+                .iter()
+                .map(|label| (label.name.as_str(), label.color))
+                .collect();
+            assert_eq!(front_tags, row_tags, "tags for chat {}", chat.id.0);
+            assert_eq!(
+                front.parent(chat),
+                parent_of(&model, chat).as_ref(),
+                "parent for chat {}",
+                chat.id.0
+            );
+        }
     }
 
     #[test]

@@ -2823,6 +2823,37 @@ impl<'a> CallsProps<'a> {
     }
 }
 
+/// Each Recent row's contact seat, resolved for the
+/// whole run at once. The per-row roster scan this
+/// replaces stood rows-times-roster in front of the
+/// harvest cache, on the virtual list and the short
+/// list alike, so a repaint paid the product before
+/// the key walk could replay anything. A short run
+/// over a short roster keeps the plain scan and pays
+/// no hashing; past both lines one hash index over
+/// the roster answers every row, the first contact
+/// under a repeated id standing exactly as the
+/// scan's first match did.
+fn resolve_contacts<'a>(
+    contacts: &'a [Contact],
+    rows: &[GroupedRow],
+) -> Vec<Option<&'a Contact>> {
+    if rows.len() <= 8 || contacts.len() <= 32 {
+        return rows
+            .iter()
+            .map(|row| contacts.iter().find(|contact| contact.id == row.entry.peer_id))
+            .collect();
+    }
+    let mut by_id: std::collections::HashMap<&str, &Contact> =
+        std::collections::HashMap::with_capacity(contacts.len());
+    for contact in contacts {
+        by_id.entry(contact.id.as_str()).or_insert(contact);
+    }
+    rows.iter()
+        .map(|row| by_id.get(row.entry.peer_id.as_str()).copied())
+        .collect()
+}
+
 // ----------------------------------------------------------------
 // Keyboard focus stops
 // ----------------------------------------------------------------
@@ -2852,7 +2883,9 @@ pub struct FocusStop {
 }
 
 thread_local! {
-    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Vec<FocusStop>, crate::primitives::FocusIdIndex)>,
+    > =
         const { std::cell::RefCell::new(None) };
     static SHEET_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -2874,12 +2907,16 @@ pub fn collect_focus_stops<R>(
     render: impl FnOnce() -> R,
 ) -> (R, Vec<FocusStop>) {
     let previous = FOCUS_COLLECT.with(|slot| {
-        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
     });
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
-        collected.map(|(_, stops)| stops).unwrap_or_default()
+        collected.map(|(_, stops, _)| stops).unwrap_or_default()
     });
     (painted, stops)
 }
@@ -2893,10 +2930,10 @@ pub fn collect_focus_stops<R>(
 fn register_focus_stop(id: &str, label: &str, action: CallsAction) -> bool {
     FOCUS_COLLECT.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let Some((focused, stops)) = slot.as_mut() else {
+        let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.id.as_str())) {
             let label = if label.trim().is_empty() { id } else { label };
             stops.push(FocusStop {
                 id: id.to_owned(),
@@ -2913,7 +2950,11 @@ fn register_focus_stop(id: &str, label: &str, action: CallsAction) -> bool {
 /// stage render to carry in. `None` outside a
 /// collection or with no ring standing.
 fn collecting_focused_stop() -> Option<String> {
-    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|(focused, _, _)| focused.clone())
+    })
 }
 
 /// Whether a focus collection stands open, so a
@@ -4345,12 +4386,12 @@ fn list_body<T: 'static>(
         body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
     let total = rows.len();
     if crate::r#virtual::virtualizes(total) {
-        // Resolve each row's contact seat once: the
-        // harvest key, the harvest build and the
-        // window snapshot all read the same seat, so
-        // no frame scans the roster twice a row.
-        let resolved: Vec<Option<&Contact>> =
-            rows.iter().map(|row| props.contact(&row.entry.peer_id)).collect();
+        // Resolve each row's contact seat once, for
+        // the whole run: the harvest key, the harvest
+        // build and the window snapshot all read the
+        // same seat, and no frame scans the roster
+        // per row in front of the harvest cache.
+        let resolved: Vec<Option<&Contact>> = resolve_contacts(props.contacts, &rows);
         // The list closure runs after the shell
         // collection closes, so harvest every Recent
         // row and disc stop here in painted order,
@@ -4447,14 +4488,19 @@ fn list_body<T: 'static>(
             ),
         );
     }
-    body.children(rows.into_iter().enumerate().map(|(i, row)| {
+    // The short list resolves its seats for the
+    // whole run the virtual list's way, so a short
+    // Recent over a long roster pays no per-row scan
+    // in front of its direct paint either.
+    let resolved = resolve_contacts(props.contacts, &rows);
+    body.children(rows.into_iter().zip(resolved).enumerate().map(|(i, (row, contact))| {
         history_row(
             theme,
             locale,
             props.now_unix,
             props.tz_offset_minutes,
             &row,
-            props.contact(&row.entry.peer_id),
+            contact,
             i + 1,
             total,
             cx,
@@ -7901,6 +7947,46 @@ mod tests {
             channel: false,
             avatar: None,
         }
+    }
+
+    #[test]
+    fn resolve_contacts_answers_the_roster_scan() {
+        // Both seats answer the per-row scan whole:
+        // the plain scan on a short run and the hash
+        // index past it, the first contact under a
+        // repeated id standing and a dropped peer
+        // resolving to nothing.
+        let mut contacts: Vec<Contact> = (0..40)
+            .map(|n| contact(&format!("peer-{n}"), &format!("Peer {n}")))
+            .collect();
+        contacts.push(contact("peer-7", "Later Duplicate"));
+        let row = |peer: &str| GroupedRow {
+            entry: entry("1", peer, CallKind::Voice, Direction::Incoming, false, 0, 0),
+            count: 1,
+        };
+        let short = vec![row("peer-7"), row("dropped")];
+        let resolved = resolve_contacts(&contacts, &short);
+        assert_eq!(resolved[0].map(|contact| contact.name.as_str()), Some("Peer 7"));
+        assert!(resolved[1].is_none());
+        let long: Vec<GroupedRow> = (0..20)
+            .map(|n| row(&format!("peer-{}", n * 2)))
+            .chain([row("peer-7"), row("dropped")])
+            .collect();
+        let resolved = resolve_contacts(&contacts, &long);
+        for (row, contact) in long.iter().zip(&resolved) {
+            assert_eq!(
+                contact.map(|contact| contact.id.as_str()),
+                contacts
+                    .iter()
+                    .find(|contact| contact.id == row.entry.peer_id)
+                    .map(|contact| contact.id.as_str())
+            );
+        }
+        assert_eq!(
+            resolved[20].map(|contact| contact.name.as_str()),
+            Some("Peer 7")
+        );
+        assert!(resolved[21].is_none());
     }
 
     #[test]

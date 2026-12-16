@@ -28886,3 +28886,62 @@ as before, only the virtualized Recent, Favorites
 and drawer root harvests caching here. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 51 front key walk lane
+
+The walks standing in front of the snapshot,
+flattening and harvest caches no longer multiply
+per row. The chat list snapshot answers its last
+message, label tag and community parent legs from
+one front index built in a single pass over each
+model roster, only behind the cheap key legs, and
+the same front serves the content pass and, on a
+miss, the rebuild and the key together, where each
+row scanned the whole message run, re-sorted the
+label roster and walked every community's subgroup
+list on the hit and twice more on the miss; the
+label order itself now folds each name once per
+sort instead of once per comparison. The Calls
+Recent contact seats resolve for the whole run at
+once, on the virtual list and the short list alike,
+and the shell resolves each call's peer chat
+through one name index, both past a short run over
+a short roster keeping the plain scan, the first
+contact or chat under a repeated id or name
+standing exactly as the scan's first match did.
+The Status feed grouping resolves its author seats
+through one hash index past a short feed and names
+each row once, where each item scanned every
+author standing in front of the flattening cache.
+Every focus collection (Business, Calls, Channels,
+Communities, the drawer, the gallery and Status)
+answers its one-id registry rule through a hash
+index past 64 standing stops, so a virtual harvest
+replay and a long direct short-list or sub-page
+paint register in linear time instead of walking
+every standing id again per stop; a short
+collection keeps the plain walk, a hash hit still
+walks the whole ids so a collision admits exactly
+as before, and the index never decides equality
+alone. No copy, layout, stop or behaviour changes:
+every index answers exactly the scan it replaces,
+the keys still compare whole and never hashed for
+equality, one entry still bounds each cache, and
+the i18n pins stand at 3211 and 8166. Bounds: the
+front index, the contact and author indexes and
+the registration index rebuild each frame or
+collection because the caller rebuilds its frame
+data with no snapshot identity to answer for it,
+so a hit still pays one linear pass and the whole
+key walk, the saving being the per-row product,
+not the pass; short lists, the collapsed
+favorites section, the history detail, the sheets
+and the drawer sub-pages still paint and derive
+their stops direct, only their registration walk
+linear now, because their paint builds every row
+beside the stops and a stop cache would add a key
+walk without skipping the paint; the drawer root
+flattening and the Recent snapshot cloning still
+stand each frame beside their harvest caches.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran.

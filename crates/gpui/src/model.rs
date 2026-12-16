@@ -12,7 +12,7 @@
 //! message is sent or received, which keeps ordering, previews, and
 //! tests fully deterministic.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 pub const MAX_PINNED_CHATS: usize = 3;
@@ -3110,6 +3110,29 @@ impl DemoModel {
             .max_by_key(|message| (message.sent_at, message.id))
     }
 
+    /// Every chat's last message in one pass, the
+    /// [`Self::last_message`] rule answered for the
+    /// whole roster at once: the chat list snapshot
+    /// front reads a last message per visible row, so
+    /// the per-row scan stood rows-times-messages in
+    /// front of its cache key. A tie on the sent
+    /// minute and id keeps the later message in the
+    /// run, exactly `max_by_key`'s answer.
+    #[must_use]
+    pub fn last_messages_by_chat(&self) -> HashMap<ChatId, &Message> {
+        let mut last: HashMap<ChatId, &Message> = HashMap::new();
+        for message in &self.messages {
+            match last.get(&message.chat_id) {
+                Some(standing)
+                    if (standing.sent_at, standing.id) > (message.sent_at, message.id) => {}
+                _ => {
+                    last.insert(message.chat_id, message);
+                }
+            }
+        }
+        last
+    }
+
     #[must_use]
     pub fn chat_preview(&self, chat_id: ChatId) -> Option<String> {
         self.chat_preview_in(chat_id, crate::i18n::Locale::En)
@@ -4444,9 +4467,11 @@ impl DemoModel {
     #[must_use]
     pub fn labels(&self) -> Vec<&Label> {
         let mut labels: Vec<&Label> = self.labels.iter().collect();
-        labels.sort_by(|a, b| {
-            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
-        });
+        // The folded name stands once per label, not
+        // once per comparison: the tag walk in front
+        // of the chat list snapshot reads this order
+        // every frame.
+        labels.sort_by_cached_key(|label| (label.name.to_lowercase(), label.name.clone()));
         labels
     }
 
@@ -4957,6 +4982,27 @@ mod tests {
         // Ava is muted but not pinned, so she leads the unpinned rows.
         assert_eq!(visible_ids(&model), vec![1, 2, 7, 8, 3, 4, 5]);
         assert_eq!(model.chat(ChatId(7)).unwrap().unread_count, 0);
+    }
+
+    #[test]
+    fn last_messages_by_chat_answers_the_per_chat_rule() {
+        // The one-pass index stands for the per-chat
+        // scan whole: every chat with a message maps
+        // to the same message, and a chat with none
+        // maps to nothing.
+        let mut model = DemoModel::demo();
+        assert!(model.receive_message(ChatId(3), "Liam Carter", "Ping.").is_some());
+        assert!(model.send_message_to(ChatId(7), "On my way.").is_some());
+        let last = model.last_messages_by_chat();
+        for chat in model.chats() {
+            assert_eq!(
+                last.get(&chat.id).map(|message| message.id),
+                model.last_message(chat.id).map(|message| message.id),
+                "chat {}",
+                chat.id.0
+            );
+        }
+        assert!(last.get(&ChatId(99)).is_none());
     }
 
     #[test]

@@ -31,6 +31,8 @@
 //! UNVERIFIED against a native snackbar capture.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -42,6 +44,95 @@ use gpui::{
 use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
+
+/// The standing count past which a focus collection
+/// answers its one-id rule through a hash index
+/// instead of walking every standing id again for
+/// each registration: a virtual harvest replay and a
+/// long direct sub-page list register hundreds of
+/// stops into one collection, so the walk stood
+/// quadratic in front of every harvest cache hit,
+/// while a short list keeps the plain walk and pays
+/// no hashing at all.
+pub(crate) const FOCUS_ID_INDEX_ABOVE: usize = 64;
+
+/// The one-id index a focus collection carries beside
+/// its stops. Below [`FOCUS_ID_INDEX_ABOVE`] it holds
+/// nothing and the standing ids answer whole; past
+/// it, it holds the hash of every standing id, so a
+/// fresh id whose hash stands nowhere is admitted
+/// with no walk (a duplicate would carry the same
+/// hash), and only a hash hit walks the standing ids
+/// whole, so a hash collision between two different
+/// ids still admits the second exactly as the plain
+/// walk did. The index never decides equality alone.
+#[derive(Debug, Default)]
+pub(crate) struct FocusIdIndex {
+    hashes: Option<HashSet<u64>>,
+}
+
+impl FocusIdIndex {
+    /// An empty index, the collection opening shape.
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether `id` may register beside the
+    /// `standing_count` stops whose ids `standing`
+    /// walks, recording it when it may. A blank id
+    /// never registers, the registry rule whole.
+    pub(crate) fn admits<'a>(
+        &mut self,
+        id: &str,
+        standing_count: usize,
+        standing: impl Iterator<Item = &'a str>,
+    ) -> bool {
+        if id.trim().is_empty() {
+            return false;
+        }
+        let hash = focus_id_hash(id);
+        match &mut self.hashes {
+            Some(hashes) => {
+                if hashes.contains(&hash) {
+                    // A duplicate or a collision: only
+                    // the whole ids can tell them apart.
+                    !standing.into_iter().any(|standing| standing == id)
+                } else {
+                    hashes.insert(hash);
+                    true
+                }
+            }
+            None if standing_count < FOCUS_ID_INDEX_ABOVE => {
+                !standing.into_iter().any(|standing| standing == id)
+            }
+            None => {
+                // The collection just crossed the line:
+                // index every standing id in the one
+                // walk that also answers this id whole.
+                let mut hashes = HashSet::with_capacity(standing_count + 1);
+                let mut duplicate = false;
+                for standing in standing {
+                    duplicate |= standing == id;
+                    hashes.insert(focus_id_hash(standing));
+                }
+                if !duplicate {
+                    hashes.insert(hash);
+                }
+                self.hashes = Some(hashes);
+                !duplicate
+            }
+        }
+    }
+}
+
+/// One focus id's index hash. The value never leaves
+/// the collection, so the hasher needs no keying
+/// beyond the standard one.
+fn focus_id_hash(id: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
+}
 
 /// Whether `haystack` contains `needle`, where `needle`
 /// stands already lowercased by the caller: exactly
@@ -2794,5 +2885,34 @@ mod batch12_combobox_tests {
         let mut state = ComboboxState { highlighted: usize::MAX, ..Default::default() };
         state.move_highlight(&options, 1);
         assert_eq!(state.highlighted, 1);
+    }
+}
+
+#[cfg(test)]
+mod focus_id_index_tests {
+    use super::*;
+
+    #[test]
+    fn focus_id_index_admits_each_id_once_below_and_past_the_line() {
+        // The plain walk answers a short collection,
+        // the hash index a long one, and both keep the
+        // first registration: a duplicate never admits
+        // twice and a blank id never admits at all.
+        let mut index = FocusIdIndex::new();
+        let mut standing: Vec<String> = Vec::new();
+        for n in 0..(FOCUS_ID_INDEX_ABOVE + 40) {
+            let id = format!("stop-{n}");
+            assert!(index.admits(&id, standing.len(), standing.iter().map(String::as_str)));
+            standing.push(id);
+        }
+        assert!(!index.admits("stop-0", standing.len(), standing.iter().map(String::as_str)));
+        assert!(!index.admits(
+            &format!("stop-{}", FOCUS_ID_INDEX_ABOVE + 39),
+            standing.len(),
+            standing.iter().map(String::as_str)
+        ));
+        assert!(index.admits("stop-fresh", standing.len(), standing.iter().map(String::as_str)));
+        assert!(!index.admits("  ", standing.len(), standing.iter().map(String::as_str)));
+        assert!(!index.admits("", 0, std::iter::empty()));
     }
 }

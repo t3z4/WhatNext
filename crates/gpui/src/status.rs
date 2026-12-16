@@ -1076,13 +1076,30 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
     // fallback label never overwrites one, whatever the
     // newest item carried.
     let mut named: Vec<bool> = Vec::new();
+    // The author seat resolves through one hash index
+    // past a short feed: the per-item author scan
+    // stood items-times-authors in front of the feed
+    // flattening cache, so a repaint paid the product
+    // before the key walk could replay anything. A
+    // short feed keeps the plain scan and pays no
+    // hashing.
+    let mut index: Option<std::collections::HashMap<&str, usize>> =
+        (feed.len() > 32).then(std::collections::HashMap::new);
     for item in feed.iter().filter(|item| item.is_live(now_unix)) {
-        let idx = match authors.iter().position(|row| row.author_id == item.author_id) {
+        let found = match &index {
+            Some(index) => index.get(item.author_id.as_str()).copied(),
+            None => authors.iter().position(|row| row.author_id == item.author_id),
+        };
+        let idx = match found {
             Some(idx) => idx,
             None => {
                 authors.push(FeedRow {
                     author_id: item.author_id.clone(),
-                    name: author_label(item).0,
+                    // The label below names the row in
+                    // the same pass: a fresh row's
+                    // latest stands at the floor, so
+                    // its first item always names it.
+                    name: String::new(),
                     segments: Vec::new(),
                     latest: i64::MIN,
                     count: 0,
@@ -1092,7 +1109,11 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
                 });
                 runs.push(Vec::new());
                 named.push(false);
-                authors.len() - 1
+                let idx = authors.len() - 1;
+                if let Some(index) = &mut index {
+                    index.insert(item.author_id.as_str(), idx);
+                }
+                idx
             }
         };
         runs[idx].push((item.posted_at, item.viewed));
@@ -2628,7 +2649,9 @@ pub fn author_context_action(action: &StatusAction) -> Option<StatusAction> {
 }
 
 thread_local! {
-    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Vec<FocusStop>, crate::primitives::FocusIdIndex)>,
+    > =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -2643,12 +2666,17 @@ pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
     render: impl FnOnce() -> R,
 ) -> (R, Vec<FocusStop>) {
-    let previous = FOCUS_COLLECT
-        .with(|slot| slot.replace(Some((focused_stop.map(str::to_owned), Vec::new()))));
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
+    });
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
-        collected.map(|(_, stops)| stops).unwrap_or_default()
+        collected.map(|(_, stops, _)| stops).unwrap_or_default()
     });
     (painted, stops)
 }
@@ -2662,10 +2690,10 @@ pub fn collect_focus_stops<R>(
 fn register_focus_stop(id: &str, label: &str, action: StatusAction) -> bool {
     FOCUS_COLLECT.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let Some((focused, stops)) = slot.as_mut() else {
+        let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.id.as_str())) {
             let label = if label.trim().is_empty() { id } else { label };
             stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
         }
@@ -2689,7 +2717,11 @@ fn focus_collection_active() -> bool {
 /// [`collect_closure_ring`]). `None` outside a
 /// collection or with no ring standing.
 fn collecting_focused_stop() -> Option<String> {
-    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|(focused, _, _)| focused.clone())
+    })
 }
 
 /// Build one virtualized row inside a ring-only
