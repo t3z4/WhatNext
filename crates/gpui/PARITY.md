@@ -29440,3 +29440,43 @@ the disc still painting over the poster; the
 intent starts playback only, seeking and muting
 keep their transport doors. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 54 disc ring handoff lane
+
+A ring on the status poster disc now parks on the
+disc across the player's first-frame decode and
+hands to the transport play when the frame lands,
+instead of landing on the footer while the player
+decodes and staying there once the transport
+registers. The transport still paints only once a
+frame presents, the egui waiting rule, so the disc
+stands while no transport does: before the player
+lands it is the fetch or play gesture over a
+fetched poster as before, and while the player
+waits for its first frame it keeps the toggle door
+over the poster or the loading block, its glyph
+and name following the standing playing state, so
+Enter, Space and the click toggle the decoding
+player instead of stepping the run. The frame
+landing unpaints the disc in the same paint the
+transport registers after the tap zones, and the
+standing door handoff lands the ring on the
+transport play; a failure in the decode unpaints
+it beside the failure note the same way, the ring
+handing to the note. No copy, layout or stop
+changes beyond the disc standing through the
+decode and naming the pause while it plays, and
+the i18n pins stand at 3215 and 8174 with no i18n
+file touched, the disc naming itself through the
+play label derivation the transport already
+carried. Bounds: a fetch leaving Ready under a
+waiting player unpaints the disc and the ring
+hands to its successor as before; the gallery
+disc keeps its standing rule, its transport
+registering with the player and a looping GIF
+waiting for its frame handing the ring to the
+next survivor, no transport ever standing there;
+a player that neither presents nor fails keeps
+the disc and its toggle until the viewer steps
+or closes. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

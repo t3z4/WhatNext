@@ -129,12 +129,13 @@
 //! the arc geometry for that port and the row's a11y label
 //! carries the counts meanwhile. Video statuses paint the
 //! caller's poster with a play disc until the caller's
-//! player stands on the shown item (the shared video
-//! crate, presented through `crate::video_stage`); then
-//! the presented frame replaces the poster and the
-//! transport bar rides the stage foot. Live playback
-//! against a real account stays UNVERIFIED until the
-//! owner runs it.
+//! player presents its first frame on the shown item
+//! (the shared video crate, presented through
+//! `crate::video_stage`), the disc parking the ring
+//! across the decode; then the presented frame replaces
+//! the poster and the transport bar rides the stage
+//! foot. Live playback against a real account stays
+//! UNVERIFIED until the owner runs it.
 
 use gpui::{
     div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
@@ -543,7 +544,9 @@ pub enum MediaFetch {
 /// the caller owns the player (the shared video stage)
 /// and snapshots its facts per frame. `None` on the kind
 /// while no player stands: the poster and its play disc
-/// paint, exactly the pre-fetch stage.
+/// paint, exactly the pre-fetch stage, and the disc
+/// stands on across a standing player's first-frame
+/// decode until its frame or failure replaces it.
 #[derive(Clone)]
 pub struct VideoPlayback {
     /// The presented frame's pixels, once one presents;
@@ -603,8 +606,8 @@ pub enum StatusKind {
         fetch: MediaFetch,
     },
     /// A video status. The poster paints with a play disc
-    /// until the caller's player stands; then its frame
-    /// and transport paint the stage.
+    /// until the caller's player presents a frame; then
+    /// its frame and transport paint the stage.
     Video {
         /// Poster frame, once fetched.
         poster: Option<ImageSource>,
@@ -2777,16 +2780,46 @@ fn register_viewer_audio_note_stop(id: &str, note: &str) -> bool {
     register_focus_stop(id, note, StatusAction::ViewerAudioNote)
 }
 
+/// Whether the poster play disc stands on the shown
+/// item: while no player stands it is the fetch or
+/// play gesture over a fetched poster, and while a
+/// player stands waiting for its first frame it
+/// parks the ring and the toggle door across the
+/// decode, the transport painting only once a frame
+/// presents, the egui waiting rule. The frame
+/// landing unpaints the disc in the same paint the
+/// transport registers, so the ring hands to the
+/// transport play instead of landing on the footer
+/// while the player decodes and staying there; a
+/// failure unpaints it beside the failure note the
+/// same way. `playback` names the standing player's
+/// frame and failure legs, `None` while none stands.
+fn viewer_play_disc_stands(
+    is_video: bool,
+    fetch: MediaFetch,
+    has_image: bool,
+    playback: Option<(bool, bool)>,
+) -> bool {
+    if !is_video || fetch != MediaFetch::Ready {
+        return false;
+    }
+    match playback {
+        None => has_image,
+        Some((has_frame, failed)) => !has_frame && !failed,
+    }
+}
+
 /// Register the poster play disc as a viewer focus
 /// stop and answer whether the ring stands on it,
 /// with its label: the disc click whole, asking the
-/// player owner to play the shown video, named by
-/// the transport play toggle's own derivation, the
-/// gallery disc's rule. The disc paints only while
-/// no player stands, so its stop and the transport
-/// play stop never stand together.
-fn register_viewer_play_disc_stop(locale: Locale) -> (bool, String) {
-    let label = crate::video_stage::play_label(false, locale);
+/// player owner to toggle the shown video, named by
+/// the transport play toggle's own derivation at the
+/// standing playing state, the gallery disc's rule.
+/// The disc paints only while no transport stands,
+/// so its stop and the transport play stop never
+/// stand together.
+fn register_viewer_play_disc_stop(locale: Locale, playing: bool) -> (bool, String) {
+    let label = crate::video_stage::play_label(playing, locale);
     let focused =
         register_focus_stop("status-viewer-play-disc", &label, StatusAction::VideoTogglePlay);
     (focused, label)
@@ -6183,19 +6216,28 @@ fn viewer_stage<T: 'static>(
             );
     }
     // The poster play disc stands over the tap zones
-    // at the stage centre while no player stands: its
-    // click stops at the disc and asks the player
-    // owner to play, never stepping the run the zones
-    // behind it step, and its stop registers after
-    // the zones in painted order. The centring seat
+    // at the stage centre while no transport stands:
+    // before the player lands, and parked across its
+    // first-frame decode, when the transport still
+    // waits for a presented frame. Its click stops
+    // at the disc and asks the player owner to
+    // toggle, never stepping the run the zones
+    // behind it step, its glyph and name follow the
+    // standing playing state, and its stop registers
+    // after the zones in painted order, so a ring on
+    // it hands to the transport play in the paint
+    // the frame lands instead of parking on the
+    // footer for the decode. The centring seat
     // paints nothing and answers no tap, so the zones
     // keep every press outside the disc itself.
-    if item.kind.is_video()
-        && playback.is_none()
-        && item.kind.fetch() == MediaFetch::Ready
-        && item.kind.image().is_some()
-    {
-        let (disc_focused, disc_label) = register_viewer_play_disc_stop(props.locale);
+    let disc_playing = playback.is_some_and(|playback| playback.playing);
+    if viewer_play_disc_stands(
+        item.kind.is_video(),
+        item.kind.fetch(),
+        item.kind.image().is_some(),
+        playback.map(|playback| (playback.frame.is_some(), playback.failed.is_some())),
+    ) {
+        let (disc_focused, disc_label) = register_viewer_play_disc_stop(props.locale, disc_playing);
         stage = stage.child(
             div()
                 .absolute()
@@ -6221,7 +6263,7 @@ fn viewer_stage<T: 'static>(
                             .justify_center()
                             .cursor_pointer()
                             .child(icons::element(
-                                Icon::Play,
+                                if disc_playing { Icon::Pause } else { Icon::Play },
                                 icons::SIZE_LARGE,
                                 STAGE_INK,
                                 false,
@@ -6235,14 +6277,16 @@ fn viewer_stage<T: 'static>(
         );
     }
     // The video transport stands over the tap zones at
-    // the stage foot: its buttons and seek track own
-    // their gestures and register their stops after
-    // the zones in painted order, the zones keep the
-    // rest. A failed stream states its line instead
-    // of a dead transport, and the note line above
-    // the transport is a stop ahead of it in painted
-    // order, its click claiming the ring instead of
-    // stepping the run behind it.
+    // the stage foot once a frame presents, the egui
+    // waiting rule, the disc above parking the ring
+    // and the toggle until then: its buttons and seek
+    // track own their gestures and register their
+    // stops after the zones in painted order, the
+    // zones keep the rest. A failed stream states
+    // its line instead of a dead transport, and the
+    // note line above the transport is a stop ahead
+    // of it in painted order, its click claiming
+    // the ring instead of stepping the run behind it.
     if let Some(playback) = playback {
         if let Some(failed) = &playback.failed {
             let note_focused =
@@ -8368,13 +8412,14 @@ mod tests {
         assert_eq!(stops.len(), 1);
         assert_eq!(stops[0].action, StatusAction::VideoTogglePlay);
         // The poster disc registers after the tap
-        // zones under the transport play name, asking
-        // the player owner to play; the note line
+        // zones under the transport toggle name at
+        // the standing playing state, asking the
+        // player owner to toggle; the note line
         // registers named by its words, its claim
         // settling in place without stepping the run.
         let (rings, stops) = collect_focus_stops(Some("video-audio-note"), || {
             (
-                register_viewer_play_disc_stop(Locale::Id),
+                register_viewer_play_disc_stop(Locale::Id, false),
                 register_viewer_audio_note_stop("video-audio-note", "No audio output"),
                 register_viewer_audio_note_stop(
                     "status-viewer-failure-note",
@@ -8395,6 +8440,60 @@ mod tests {
         assert_eq!(stops[1].action, StatusAction::ViewerAudioNote);
         assert_eq!(stops[2].action, StatusAction::ViewerAudioNote);
         assert!(state.apply(&StatusAction::ViewerAudioNote, Locale::En));
+        // Parked across a playing player's decode,
+        // the disc names the pause its toggle fires.
+        let (ring, stops) = collect_focus_stops(Some("status-viewer-play-disc"), || {
+            register_viewer_play_disc_stop(Locale::Id, true)
+        });
+        assert_eq!(ring, (true, "Jeda".to_owned()));
+        assert_eq!(stops[0].label, "Jeda");
+    }
+
+    #[test]
+    fn play_disc_parks_across_the_first_frame_decode() {
+        // Before the player lands the disc is the
+        // gesture over a fetched poster alone.
+        assert!(viewer_play_disc_stands(true, MediaFetch::Ready, true, None));
+        assert!(!viewer_play_disc_stands(true, MediaFetch::Ready, false, None));
+        assert!(!viewer_play_disc_stands(true, MediaFetch::Loading, true, None));
+        assert!(!viewer_play_disc_stands(false, MediaFetch::Ready, true, None));
+        // A player waiting for its first frame keeps
+        // the disc, poster or none, so the ring parks
+        // on it until the transport registers in the
+        // paint the frame lands.
+        assert!(viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            true,
+            Some((false, false))
+        ));
+        assert!(viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            false,
+            Some((false, false))
+        ));
+        // The frame landing hands the stage to the
+        // transport, and a failure to its note: the
+        // disc stands with neither.
+        assert!(!viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            true,
+            Some((true, false))
+        ));
+        assert!(!viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            true,
+            Some((false, true))
+        ));
+        assert!(!viewer_play_disc_stands(
+            true,
+            MediaFetch::Failed,
+            true,
+            Some((false, false))
+        ));
     }
 
     #[test]
