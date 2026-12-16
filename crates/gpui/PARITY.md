@@ -36866,3 +36866,85 @@ ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy,
 check or capture ran.
+
+## Batch 80 tray seed lane alias lane
+
+Where the seed stops are the retained
+candidate entry itself, the shapes walk
+now takes that candidate index instead of
+the seed stops lane and derives the seed
+depth from its alive mask bit, closing
+the seed lane compare a tile bound for
+that case the batch 79 tray seat mask
+lane left standing there. The depth
+stands at the tile count while the bit
+stands after a tile and one short of it
+at the tile that settles the candidate,
+standing frozen there behind later tiles,
+and the early empty-mask return and the
+short-walk return name that same depth,
+so that case pays zero seed lane compare
+a tile beside the candidate compare the
+walk already pays. A seed standing
+outside the candidates still answers the
+walk as one lane more beside them. The
+matched candidate, the deepest
+candidate, the seed depth, the seed
+takeover past the fourth tile at no
+shallower than the seed depth and the
+tail answer stand as they stood tile for
+tile. No painted stop, copy or layout
+changes, the candidate index naming only
+which alive bit the seed depth reads
+off.
+
+Tests lock a seed candidate settling at
+the fifth tile leaving the seed standing
+beside the deepest candidate at the
+direct four, its depth standing frozen
+behind later tiles and at a short walk
+ending behind its settling, a seed
+candidate tied deepest taken over only
+past the fourth and no shallower, and a
+seed candidate standing whole naming the
+seed depth at the full count beside a
+tail miss, the tied deepest, whole
+candidate, deep candidate, settling
+candidate, five against six seed, eight
+standing shapes and shape behind eight
+newer shapes cases standing as they
+stood. No i18n file is touched and the
+i18n pins stand at 3214 and 8173 with
+the dotted key literals in the diff
+standing at net zero.
+
+Bounds: a tray shape still rebuilds once
+where no standing shape names it, a tile
+move past the fourth under standing
+leading tile, photo and view-once legs
+still paying the shapes walk beside the
+resolve walk over the keys where a
+candidate stands past the recent shape,
+the direct key naming no tile leg past
+the fourth, the deepest candidate and
+the standing seed depth proven only
+where that shapes walk stood, a
+candidate settling at the fifth tile or
+standing shallower than the seed leaving
+the seed the row read named standing, a
+seed outside the candidates still paying
+one seed lane compare a tile until it
+drifts, the peek reading up to four
+leading keys ahead of the candidate
+answer, the row read still scanning the
+eight seats direct legs on every call
+and cloning each candidate stops
+refcount beside the seed stops refcount
+where the seed stands outside the
+candidates, and a shape standing again
+behind eight newer shapes rebuilds once;
+the caption, drift, tile, album and Send
+cache bounds and the locale words stand
+as the batch 79 tray section named them.
+Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

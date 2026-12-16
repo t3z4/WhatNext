@@ -3058,10 +3058,15 @@ where
 /// and misses, it leaves the candidate it
 /// left standing deepest beside the miss, the
 /// most recent of them where depths tie, and
-/// the seed stops answer that same walk as
-/// one lane more, so the depth the standing
+/// the seed depth answers that same walk
+/// beside them, off the candidate alive bit
+/// where the seed names a candidate and off
+/// its stops as one lane more where it stands
+/// outside them, so the depth the standing
 /// seed matched stands proven beside it with
-/// no walk again to name it. A deepest
+/// no walk again to name it and no seed lane
+/// compare a tile where the seed candidate
+/// compare already stands. A deepest
 /// candidate matched past the fourth tile
 /// and at least as deep as that standing
 /// seed takes the seed over the recent shape
@@ -3274,13 +3279,18 @@ where
     // builds nothing and a miss pays that one
     // walk beside the resolve walk alone.
     if candidate_count > 1 || (candidate_count == 1 && !recent_candidate) {
-        let seed_lane = match seed_candidate {
-            Some(at) => retained[at].as_ref(),
-            None => seed_stops.as_ref(),
-        };
+        // A seed naming a candidate passes that
+        // candidate index instead of its stops as
+        // a lane more, the seed stops standing
+        // empty there beside it, so the walk
+        // derives the seed depth off the
+        // candidate alive bit and pays no seed
+        // lane compare a tile beside the
+        // candidate compare it already pays.
         let (matched, deepest, seed_depth) = staged_shapes_match(
             &retained[..candidate_count],
-            seed_lane,
+            seed_stops.as_ref(),
+            seed_candidate,
             StagedKeysWalk::Peeked {
                 head,
                 at: 0,
@@ -3394,18 +3404,28 @@ where
 /// deepest compare a candidate tile, so a
 /// rebuild seeds
 /// from its proven prefix with no walk again
-/// to name it. The standing seed stops answer
+/// to name it. Where the standing seed names
+/// a candidate, its depth derives off that
+/// candidate alive bit beside the candidate
+/// compare the walk already pays, at the
+/// tile count while the bit stands after a
+/// tile and one short of it at the tile that
+/// settles the candidate, with no seed lane
+/// compare a tile. Where the seed stands
+/// outside the candidates, its stops answer
 /// the same walk as one lane more, a tile
 /// matching in painted order standing its
 /// depth one deeper and the first tile
 /// drifting from it settling that depth where
-/// it stands, so the seed a candidate would
-/// leave stands measured in the same pass
-/// and no candidate shallower than it takes
-/// the seed over a deeper standing prefix.
+/// it stands, so either way the seed a
+/// candidate would leave stands measured in
+/// the same pass and no candidate shallower
+/// than it takes the seed over a deeper
+/// standing prefix.
 fn staged_shapes_match(
     retained: &[Option<std::rc::Rc<[StagedFocusStop]>>],
     seed_stops: Option<&std::rc::Rc<[StagedFocusStop]>>,
+    seed_candidate: Option<usize>,
     keys: impl Iterator<Item = (u64, StagedKind)>,
     count: usize,
     sending: bool,
@@ -3426,7 +3446,8 @@ fn staged_shapes_match(
     let mut deepest: Option<(usize, usize)> = None;
     let mut seed_pos = 0usize;
     let mut seed_depth = 0usize;
-    let mut seed_alive = seed_stops.is_some();
+    let mut seed_alive = seed_candidate.is_none() && seed_stops.is_some();
+    let mut seed_candidate_bit = seed_candidate.map(|at| 1u8 << at);
     for (id, kind) in keys {
         if seen == 0 {
             first_kind = Some(kind);
@@ -3468,6 +3489,26 @@ fn staged_shapes_match(
                 seen,
                 (u8::BITS - 1 - alive_mask.leading_zeros()) as usize,
             ));
+        }
+        // A seed naming a candidate derives its
+        // depth off that candidate alive bit
+        // beside the candidate compare the walk
+        // already paid this tile, with no seed
+        // lane compare a tile: the depth stands
+        // at the tile count while the bit stands
+        // after a tile and one short of it at
+        // the tile that settles the candidate,
+        // standing frozen there behind later
+        // tiles, so the early empty-mask return
+        // and the short-walk return below name
+        // that same depth the seed lane named.
+        if let Some(bit) = seed_candidate_bit {
+            if alive_mask & bit != 0 {
+                seed_depth = seen;
+            } else {
+                seed_depth = seen - 1;
+                seed_candidate_bit = None;
+            }
         }
         if seed_alive {
             let standing = seed_stops.expect("the seed lane stands");
@@ -15356,6 +15397,7 @@ mod tests {
             staged_shapes_match(
                 &tied_retained,
                 Some(&tied_seed),
+                None,
                 (9_680_800..9_680_807)
                     .map(|id| (id, StagedKind::Photo)),
                 7,
@@ -15387,6 +15429,7 @@ mod tests {
         let (whole_matched, whole_deepest, _) = staged_shapes_match(
             &whole_retained,
             Some(&tied_seed),
+            None,
             (9_680_800..9_680_807)
                 .map(|id| (id, StagedKind::Photo)),
             7,
@@ -15445,6 +15488,7 @@ mod tests {
             staged_shapes_match(
                 &masked_retained,
                 Some(&tied_seed),
+                None,
                 (9_680_800..9_680_807)
                     .map(|id| (id, StagedKind::Photo)),
                 7,
@@ -15465,6 +15509,7 @@ mod tests {
             staged_shapes_match(
                 &fallen_retained,
                 Some(&tied_seed),
+                None,
                 (9_680_800..9_680_807)
                     .map(|id| (id, StagedKind::Photo)),
                 7,
@@ -15473,6 +15518,115 @@ mod tests {
         assert_eq!(fallen_matched, None);
         assert_eq!(fallen_deepest, Some((6, 0)));
         assert_eq!(fallen_seed_depth, 6);
+        // A seed naming a candidate derives its
+        // depth off that candidate alive bit
+        // with no seed lane beside it. A seed
+        // candidate settling at the fifth tile
+        // beside a candidate settling there too
+        // names the seed depth one short of that
+        // tile at the early empty-mask return,
+        // the deepest candidate standing at the
+        // direct four alone, so no candidate
+        // past the fourth takes the seed over
+        // and the seed candidate stands.
+        let alias_settling_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(seated_shape(shallow_ids)),
+            Some(seated_shape([
+                9_680_800, 9_680_801, 9_680_802, 9_680_803, 9_680_830,
+                9_680_831, 9_680_832,
+            ])),
+        ];
+        let (alias_settling_matched, alias_settling_deepest, alias_settling_seed_depth) =
+            staged_shapes_match(
+                &alias_settling_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_settling_matched, None);
+        assert_eq!(alias_settling_deepest, Some((4, 1)));
+        assert_eq!(alias_settling_seed_depth, 4);
+        // The seed depth stands frozen where the
+        // seed candidate settles behind later
+        // tiles a deeper candidate still stands
+        // through, and a short walk ending behind
+        // that settling names the same frozen
+        // depth beside the deepest candidate the
+        // walked tiles left standing.
+        let alias_frozen_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(seated_shape(shallow_ids)),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (alias_frozen_matched, alias_frozen_deepest, alias_frozen_seed_depth) =
+            staged_shapes_match(
+                &alias_frozen_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_frozen_matched, None);
+        assert_eq!(alias_frozen_deepest, Some((6, 1)));
+        assert_eq!(alias_frozen_seed_depth, 4);
+        let (alias_short_matched, alias_short_deepest, alias_short_seed_depth) =
+            staged_shapes_match(
+                &alias_frozen_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_806)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_short_matched, None);
+        assert_eq!(alias_short_deepest, Some((6, 1)));
+        assert_eq!(alias_short_seed_depth, 4);
+        // A seed candidate tied deepest past the
+        // fourth tile names the seed depth at
+        // that tied depth whole, no deeper at
+        // the tile settling both, so the most
+        // recent tied candidate stands no
+        // shallower than the seed and takes it
+        // over.
+        let (alias_tied_matched, alias_tied_deepest, alias_tied_seed_depth) =
+            staged_shapes_match(
+                &tied_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_tied_matched, None);
+        assert_eq!(alias_tied_deepest, Some((6, 1)));
+        assert_eq!(alias_tied_seed_depth, 6);
+        // A seed candidate standing whole beside
+        // a tail miss names the seed depth at
+        // the full count, its tiles matching
+        // whole where its tail settles it apart.
+        let alias_whole_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(tied_shape(9_680_806).stops),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (alias_whole_matched, alias_whole_deepest, alias_whole_seed_depth) =
+            staged_shapes_match(
+                &alias_whole_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_whole_matched, None);
+        assert_eq!(alias_whole_deepest, Some((7, 0)));
+        assert_eq!(alias_whole_seed_depth, 7);
         // Same-length captions sharing their head
         // and tail samples stand apart on the
         // middle byte between them, each sharing
