@@ -420,29 +420,67 @@ enum Seat {
 }
 
 /// The one hash a stop id seats under, read over
-/// its spelling parts in order with the string
-/// terminator behind them, so an indexed id hashes
+/// its spelling parts in order as one byte stream
+/// in eight byte chunks, a four, two and one byte
+/// tail behind them, each chunk folding by one
+/// rotate, xor and multiply instead of a multiply
+/// per byte whole, the whole length folding first
+/// so a spelling standing apart on its length
+/// alone seats apart. The chunk stream crosses
+/// part boundaries whole, so an indexed id hashes
 /// its prefix, dash and digits direct with no
-/// spelled string built ahead of the guard, and
-/// the same hash answers the index read and the
-/// record behind it. The byte walk and avalanche
-/// stand deterministic across frames, which the
-/// standing seats rely on.
+/// spelled string built ahead of the guard and
+/// seats under the same hash its spelled form
+/// names, and the same hash answers the index
+/// read and the record behind it. Equality never
+/// rests on the hash alone, a hit reading the
+/// seated id whole before a duplicate answers,
+/// so a set of ids crafted onto one folded home,
+/// a full hash shared included, still probes that
+/// one sequence. The fold stands deterministic
+/// across frames, which the standing seats rely
+/// on.
 fn hash_id_parts(parts: &[&str]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    fn add(hash: u64, value: u64) -> u64 {
+        (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
+    }
+    let total = parts.iter().fold(0usize, |sum, part| sum + part.len());
+    let mut hash = add(0, total as u64);
+    let mut pending = [0u8; 8];
+    let mut pending_len = 0usize;
     for part in parts {
-        for &byte in part.as_bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        let mut rest = part.as_bytes();
+        if pending_len > 0 {
+            let take = (8 - pending_len).min(rest.len());
+            pending[pending_len..pending_len + take].copy_from_slice(&rest[..take]);
+            pending_len += take;
+            rest = &rest[take..];
+            if pending_len == 8 {
+                hash = add(hash, u64::from_le_bytes(pending));
+                pending_len = 0;
+            }
+        }
+        while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+            hash = add(hash, u64::from_le_bytes(*chunk));
+            rest = tail;
+        }
+        if !rest.is_empty() {
+            pending[..rest.len()].copy_from_slice(rest);
+            pending_len = rest.len();
         }
     }
-    hash ^= 0xff;
-    hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    hash ^= hash >> 33;
-    hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    hash ^= hash >> 33;
-    hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    hash ^= hash >> 33;
+    let mut rest = &pending[..pending_len];
+    if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
+        hash = add(hash, u64::from(u32::from_le_bytes(*chunk)));
+        rest = tail;
+    }
+    if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
+        hash = add(hash, u64::from(u16::from_le_bytes(*chunk)));
+        rest = tail;
+    }
+    if let Some((&byte, _)) = rest.split_first() {
+        hash = add(hash, u64::from(byte));
+    }
     hash
 }
 
@@ -481,10 +519,15 @@ struct StopSlot {
     /// it: a replace behind the head share reads
     /// the next share off this list direct
     /// instead of scanning the standing slot
-    /// list whole for it, and a replace behind a
-    /// later share leaves the list naming the
-    /// shares left standing exact.
-    extra_shares: Option<Box<Vec<usize>>>,
+    /// list whole for it, the head leaving and a
+    /// new head landing at the front alone with
+    /// no share behind either memmoving whole,
+    /// a share landing between standing shares
+    /// shifting the shorter side alone, and a
+    /// replace behind a later share leaves the
+    /// list naming the shares left standing
+    /// exact.
+    extra_shares: Option<Box<std::collections::VecDeque<usize>>>,
 }
 
 /// One probe of the index under a hash already
@@ -588,16 +631,21 @@ impl StopIndex {
             return Probe { slot: None, insert_at: 0 };
         }
         let mask = self.slots.len() - 1;
+        let fresh = self.fresh_generation();
         let mut at = (hash as usize) & mask;
         let mut step = 1usize;
         let mut stale = None;
-        for _ in 0..self.slots.len() {
+        for _ in 0..=mask {
             match &self.slots[at] {
                 None => return Probe { slot: None, insert_at: stale.unwrap_or(at) },
                 Some(slot) if slot.hash == hash && eq(&slot.id) => {
                     return Probe { slot: Some(at), insert_at: at };
                 }
-                Some(slot) if self.classify(slot).is_none() && stale.is_none() => {
+                Some(slot)
+                    if slot.generation != self.generation
+                        && slot.generation != fresh
+                        && stale.is_none() =>
+                {
                     stale = Some(at);
                 }
                 Some(_) => {}
@@ -712,6 +760,19 @@ impl StopIndex {
         }
     }
 
+    /// Whether seating a miss at its probed slot
+    /// stands past the three-quarter load line,
+    /// the one read the record and the reseat
+    /// share behind their probes.
+    fn past_load(&self, probe: Probe) -> bool {
+        probe.slot.is_none()
+            && self
+                .slots
+                .get(probe.insert_at)
+                .is_none_or(|slot| slot.is_none())
+            && (self.occupied + 1).saturating_mul(4) > self.slots.len().saturating_mul(3)
+    }
+
     /// Record the fresh stop at `index` into the
     /// slot its read probed under `hash`, hashing
     /// and probing nothing again where the table
@@ -746,16 +807,7 @@ impl StopIndex {
         } else {
             self.probe(hash, &eq)
         };
-        let past_load = |index: &Self, probe: Probe| {
-            probe.slot.is_none()
-                && index
-                    .slots
-                    .get(probe.insert_at)
-                    .is_none_or(|slot| slot.is_none())
-                && (index.occupied + 1).saturating_mul(4)
-                    > index.slots.len().saturating_mul(3)
-        };
-        if past_load(self, probe) && self.stale_seats > 0 {
+        if self.past_load(probe) && self.stale_seats > 0 {
             // The table stands full of seats the
             // paint dropped: compact them away at
             // the standing capacity before growing,
@@ -767,7 +819,7 @@ impl StopIndex {
             self.compact();
             probe = self.probe(hash, &eq);
         }
-        if past_load(self, probe) {
+        if self.past_load(probe) {
             self.ensure_capacity(self.occupied + 1);
             probe = self.probe(hash, &eq);
         }
@@ -923,8 +975,8 @@ impl StopIndex {
                         self.duplicate_seats += 1;
                     }
                     slot.extra_shares
-                        .get_or_insert_with(|| Box::new(Vec::new()))
-                        .push(index);
+                        .get_or_insert_with(|| Box::new(std::collections::VecDeque::new()))
+                        .push_back(index);
                 }
                 self.standing_slots.push(at);
                 continue;
@@ -995,7 +1047,7 @@ impl StopIndex {
                 old.shares -= 1;
                 if old.index == index {
                     let next = match &mut old.extra_shares {
-                        Some(extra) if !extra.is_empty() => Some(extra.remove(0)),
+                        Some(extra) => extra.pop_front(),
                         _ => None,
                     };
                     if let Some(next) = next {
@@ -1006,7 +1058,7 @@ impl StopIndex {
                     }
                 } else if let Some(extra) = &mut old.extra_shares {
                     if let Some(at) = extra.iter().position(|&share| share == index) {
-                        extra.remove(at);
+                        let _ = extra.remove(at);
                     }
                 }
                 if old
@@ -1071,6 +1123,28 @@ impl StopIndex {
         if !old_stands {
             return false;
         }
+        if self.slots[old_at]
+            .as_ref()
+            .is_some_and(|slot| &*slot.id == &*stop.id)
+        {
+            // The replace names the id standing
+            // there already, alone or behind
+            // duplicates sharing its seat: the
+            // seat takes that allocation whole
+            // where this index names it first and
+            // stands for the first share where it
+            // does not, with no hash or probe
+            // spent naming the seat it stands on.
+            if self.slots[old_at]
+                .as_ref()
+                .is_some_and(|slot| slot.index == index)
+            {
+                if let Some(slot) = &mut self.slots[old_at] {
+                    slot.id = stop.id.clone();
+                }
+            }
+            return true;
+        }
         let hash = hash_id(&stop.id);
         let probe = self.probe(hash, |seated| seated == &*stop.id);
         let seat = probe.slot.and_then(|at| {
@@ -1109,19 +1183,30 @@ impl StopIndex {
                             slot.shares += 1;
                             if index < other {
                                 match &mut slot.extra_shares {
-                                    Some(extra) => extra.insert(0, other),
+                                    Some(extra) => extra.push_front(other),
                                     None => {
-                                        slot.extra_shares = Some(Box::new(vec![other]));
+                                        slot.extra_shares = Some(Box::new(
+                                            std::collections::VecDeque::from([other]),
+                                        ));
                                     }
                                 }
                                 slot.index = index;
                                 slot.id = stop.id.clone();
                             } else {
-                                let extra = slot
-                                    .extra_shares
-                                    .get_or_insert_with(|| Box::new(Vec::new()));
-                                let at = extra.partition_point(|&share| share < index);
-                                extra.insert(at, index);
+                                let extra = slot.extra_shares.get_or_insert_with(|| {
+                                    Box::new(std::collections::VecDeque::new())
+                                });
+                                let mut lo = 0usize;
+                                let mut hi = extra.len();
+                                while lo < hi {
+                                    let mid = lo + (hi - lo) / 2;
+                                    if extra[mid] < index {
+                                        lo = mid + 1;
+                                    } else {
+                                        hi = mid;
+                                    }
+                                }
+                                extra.insert(lo, index);
                             }
                         }
                         self.standing_slots[index] = at;
@@ -1150,16 +1235,7 @@ impl StopIndex {
         } else {
             self.remove_standing_share(index, old_at, standing);
             let mut probe = probe;
-            let past_load = |index: &Self, probe: Probe| {
-                probe.slot.is_none()
-                    && index
-                        .slots
-                        .get(probe.insert_at)
-                        .is_none_or(|slot| slot.is_none())
-                    && (index.occupied + 1).saturating_mul(4)
-                        > index.slots.len().saturating_mul(3)
-            };
-            if past_load(self, probe) && self.stale_seats > 0 {
+            if self.past_load(probe) && self.stale_seats > 0 {
                 // The retired seat and the stale
                 // seats beside it compact away at
                 // the standing capacity before the
@@ -1174,7 +1250,7 @@ impl StopIndex {
                 self.compact();
                 probe = self.probe(hash, |seated| seated == &*stop.id);
             }
-            if past_load(self, probe) {
+            if self.past_load(probe) {
                 self.ensure_capacity(self.occupied + 1);
                 probe = self.probe(hash, |seated| seated == &*stop.id);
             }
@@ -1300,8 +1376,8 @@ thread_local! {
     /// landed, drained by the next read,
     /// collection or maintenance over their
     /// buffer.
-    static PENDING_MAINTAINS: std::cell::RefCell<Vec<PendingMaintain>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    static PENDING_MAINTAINS: std::cell::RefCell<std::collections::VecDeque<PendingMaintain>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
 /// Stand one owed maintenance beside the cache
@@ -1329,70 +1405,87 @@ fn queue_pending_maintain(
 ) {
     PENDING_MAINTAINS.with(|cell| {
         if let Ok(mut pending) = cell.try_borrow_mut() {
-            if pending
-                .iter()
-                .any(|note| note.buffer == buffer && note.version == version)
-            {
-                return;
+            // One walk over the owed notes names a
+            // note already standing for this buffer
+            // and stamp and the last note this
+            // buffer owes, instead of a walk each
+            // for the standing note, the fold and
+            // the notes a build settles whole.
+            let mut last = None;
+            for (at, note) in pending.iter().enumerate() {
+                if note.buffer == buffer {
+                    if note.version == version {
+                        return;
+                    }
+                    last = Some(at);
+                }
             }
             if replaced.is_none() {
-                pending.retain(|note| note.buffer != buffer);
+                if last.is_some() {
+                    let notes = std::mem::take(&mut *pending);
+                    pending.extend(notes.into_iter().filter(|note| note.buffer != buffer));
+                }
             } else if let Some((index, replaced_version)) = replaced {
-                if let Some(last) = pending
-                    .iter_mut()
-                    .rev()
-                    .find(|note| note.buffer == buffer)
-                {
-                    if last.version == replaced_version
-                        && last
+                if let Some(note) = last.and_then(|at| pending.get_mut(at)) {
+                    if note.version == replaced_version
+                        && note
                             .replaced
                             .is_some_and(|(last_index, _)| last_index == index)
                     {
-                        last.version = version;
-                        last.len = len;
+                        note.version = version;
+                        note.len = len;
                         return;
                     }
                 }
             }
             while pending.len() >= PENDING_MAINTAIN_MAX {
-                pending.remove(0);
+                let _ = pending.pop_front();
             }
-            pending.push(PendingMaintain { buffer, version, len, replaced });
+            pending.push_back(PendingMaintain { buffer, version, len, replaced });
         }
     });
 }
 
-/// Take the maintenances owed to `buffer` whole,
-/// the notes owed to other buffers standing
-/// beside the cache behind them in place, no
+/// Take the maintenances owed to `buffer` whole
+/// in one walk, the notes owed to other buffers
+/// standing beside the cache behind them in
+/// their order in the standing list itself, no
 /// second list allocating for the notes left
-/// standing.
+/// standing and no walk ahead of it naming
+/// whether any note stands owed at all.
 fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
     PENDING_MAINTAINS.with(|cell| {
         let Ok(mut pending) = cell.try_borrow_mut() else {
             return Vec::new();
         };
-        if !pending.iter().any(|note| note.buffer == buffer) {
-            return Vec::new();
-        }
         let mut mine = Vec::new();
-        pending.retain(|note| {
+        let notes = std::mem::take(&mut *pending);
+        for note in notes {
             if note.buffer == buffer {
-                mine.push(*note);
-                false
+                mine.push(note);
             } else {
-                true
+                pending.push_back(note);
             }
-        });
+        }
         mine
     })
 }
 
 /// Drop the maintenances owed to `buffer` where
 /// no entry stands for it and the next read or
-/// collection seats its index whole instead.
+/// collection seats its index whole instead,
+/// the notes left standing keeping their order
+/// with no list allocating for the notes dropped
+/// whole.
 fn discard_pending_maintains(buffer: usize) {
-    let _ = take_pending_maintains(buffer);
+    PENDING_MAINTAINS.with(|cell| {
+        if let Ok(mut pending) = cell.try_borrow_mut() {
+            if pending.iter().any(|note| note.buffer == buffer) {
+                let notes = std::mem::take(&mut *pending);
+                pending.extend(notes.into_iter().filter(|note| note.buffer != buffer));
+            }
+        }
+    });
 }
 
 /// Settle the maintenances owed to `entry` over
@@ -1795,8 +1888,9 @@ impl StopId<'_> {
     /// tiered to their width at or under 1024
     /// bytes ahead of that copy, and a spelling
     /// past the stack joining in one exact
-    /// string ahead of the registry copy, that
-    /// string dropping behind it.
+    /// string standing as the boxed spelling
+    /// the registry allocation converts from
+    /// whole.
     fn build(self) -> std::rc::Rc<str> {
         match self {
             Self::Text(id) => id.into(),
@@ -1822,8 +1916,12 @@ impl StopId<'_> {
 /// next, or standing borrowed across the join
 /// and the copy for a panic or a re-entrant
 /// build to leave behind it, and a wider
-/// spelling joins in one exact string ahead of
-/// that copy and drops it behind.
+/// spelling joins in one exact string standing
+/// as the boxed spelling its allocation
+/// converts from whole, the tiers standing at
+/// 32, 64, 128, 256, 512 and 1024 bytes so a
+/// narrow spelling zeroes its narrow tier
+/// alone behind every build.
 const LABEL_STACK_BYTES: usize = 1024;
 
 /// The spelling `fill` joins at or under the
@@ -1859,8 +1957,10 @@ fn with_stack_spelling<T>(
         read(std::str::from_utf8(&spelling[..total]).expect("label parts stand utf8"))
     }
     match total {
-        0..=64 => joined::<64, T>(total, fill, read),
-        65..=256 => joined::<256, T>(total, fill, read),
+        0..=32 => joined::<32, T>(total, fill, read),
+        33..=64 => joined::<64, T>(total, fill, read),
+        65..=128 => joined::<128, T>(total, fill, read),
+        129..=256 => joined::<256, T>(total, fill, read),
         257..=512 => joined::<512, T>(total, fill, read),
         _ => joined::<LABEL_STACK_BYTES, T>(total, fill, read),
     }
@@ -1868,11 +1968,10 @@ fn with_stack_spelling<T>(
 
 /// The spelling `fill` joins past the stack
 /// width, `total` bytes whole, in one exact
-/// string ahead of the copy the caller answers
-/// with, that string dropping behind the copy
-/// on every repeat instead of a standing
-/// scratch retaining the width beside every
-/// later label.
+/// string standing as the boxed spelling the
+/// caller converts from whole on every repeat
+/// instead of a standing scratch retaining
+/// the width beside every later label.
 fn exact_label(total: usize, fill: impl FnOnce(&mut dyn FnMut(&str))) -> String {
     let mut exact = String::with_capacity(total);
     fill(&mut |part: &str| exact.push_str(part));
@@ -1884,13 +1983,16 @@ fn exact_label(total: usize, fill: impl FnOnce(&mut dyn FnMut(&str))) -> String 
 /// one exact registry allocation, on the
 /// tiered stack spelling at or under the stack
 /// width and in one exact string past it, that
-/// string dropping behind the registry copy.
+/// string standing as the boxed spelling the
+/// registry allocation converts from whole
+/// instead of copying out of a string dropping
+/// behind the copy on every repeat.
 fn registry_label(
     total: usize,
     fill: impl FnOnce(&mut dyn FnMut(&str)),
 ) -> std::rc::Rc<str> {
     if total > LABEL_STACK_BYTES {
-        return std::rc::Rc::from(exact_label(total, fill).as_str());
+        return std::rc::Rc::from(exact_label(total, fill).into_boxed_str());
     }
     with_stack_spelling(total, fill, std::rc::Rc::from)
 }
@@ -1944,9 +2046,9 @@ fn joined_word(parts: &[&str]) -> SharedString {
 /// the stack width, a long device or person
 /// name among them, joins in one exact string
 /// on the frame it first stands or its words
-/// move and copies once into the one exact
-/// registry allocation, that string dropping
-/// behind the copy on every repeat sharing
+/// move and stands as the boxed spelling the
+/// one exact registry allocation converts
+/// from whole on every repeat sharing
 /// nothing; a replay and a duplicate naming
 /// the same words share the standing label and
 /// join nothing at all.
@@ -1969,9 +2071,9 @@ fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
 /// and a template naming it never stands as
 /// itself. A joined label past the stack width
 /// lands template part and digit by digit seat
-/// in one exact string and copies once into
-/// the one exact registry allocation, that
-/// string dropping behind the copy.
+/// in one exact string standing as the boxed
+/// spelling the one exact registry allocation
+/// converts from whole.
 fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
     let seats = template.matches("{digit}").count();
     if seats == 0 {
@@ -12251,9 +12353,9 @@ mod tests {
             format!("{wide_again}: Unblock")
         );
         // A spelling past the stack width joins in
-        // one exact string ahead of the registry
-        // copy whole, that string dropping behind
-        // the copy on every repeat sharing nothing,
+        // one exact string standing as the boxed
+        // spelling the registry allocation
+        // converts from whole on every repeat,
         // the dial template and indexed spelling
         // past the width alike, and the next wide
         // spelling under it joins on the tiered
@@ -12935,6 +13037,44 @@ mod tests {
             stale_index.seat("settings-deep-load-new"),
             Some(Seat::Fresh(2))
         ));
+        // The chunk fold seats an id under one
+        // hash however its spelling stands in
+        // parts, across a chunk boundary
+        // included, tells neighbours apart on
+        // their last byte short or past one
+        // chunk, and stands still on the same
+        // id whole, so an indexed stop and its
+        // spelled form probe the one seat.
+        assert_eq!(hash_id("settings-deep-12"), hash_id_parts(&["settings-deep", "-", "12"]));
+        assert_eq!(hash_id("abcdefghij"), hash_id_parts(&["abc", "defgh", "ij"]));
+        assert_eq!(hash_id("abcdefghij"), hash_id_parts(&["abcdefgh", "ij"]));
+        assert_ne!(hash_id("stop-0"), hash_id("stop-1"));
+        assert_ne!(hash_id("settings-deep-load-0"), hash_id("settings-deep-load-1"));
+        assert_eq!(hash_id("settings-deep"), hash_id("settings-deep"));
+        // A replace naming the id standing there
+        // reseats that seat alone, behind
+        // duplicates sharing it included, the
+        // seat taking the fresh allocation where
+        // the replaced index names it first.
+        let mut same_stops = vec![
+            stop("settings-deep-same", "Same"),
+            stop("settings-deep-same", "Same again"),
+            stop("settings-deep-other", "Other"),
+        ];
+        let mut same_index = StopIndex::over(&same_stops);
+        same_stops[1] = stop("settings-deep-same", "Same relabelled");
+        assert!(same_index.reseat_standing(1, &same_stops));
+        assert!(matches!(
+            same_index.seat("settings-deep-same"),
+            Some(Seat::Standing(0))
+        ));
+        same_stops[0] = stop("settings-deep-same", "Same head");
+        assert!(same_index.reseat_standing(0, &same_stops));
+        assert!(matches!(
+            same_index.seat("settings-deep-same"),
+            Some(Seat::Standing(0))
+        ));
+        assert_eq!(same_index.duplicate_seats, 1);
         // Owed notes fold where a later note for
         // the same buffer settles them whole: a
         // build note leaves the notes before it

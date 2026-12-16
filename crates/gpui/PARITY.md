@@ -33878,3 +33878,102 @@ callers read, and the ordered find still
 walks the settlement walk to its match.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran.
+
+## Batch 72 settings hash chunk lane
+
+The settings stop id hashes by a chunk fold over
+its spelling parts as one byte stream instead of
+a multiply per byte whole, a replace naming the
+id standing there reseats its seat alone with no
+hash or probe, the duplicate share list and the
+owed notes stand in deques whose heads leave and
+land with no memmove whole, the stack spelling
+tiers narrower at 32 and 128 bytes beside the
+standing tiers, and a spelling past the stack
+width stands as the boxed spelling its registry
+allocation converts from whole.
+
+The one hash reads the whole length first, then
+the parts in spelling order in eight byte chunks
+crossing part boundaries whole, a four, two and
+one byte tail behind them, each chunk folding by
+one rotate, xor and multiply, so an indexed id
+hashes its prefix, dash and digits direct with
+no spelled string built ahead of the guard and
+seats under the same hash its spelled form
+names, and the same hash answers the index read
+and the record behind it. Equality never rests
+on the hash alone, a hit reading the seated id
+whole before a duplicate answers, so a set of
+ids crafted onto one folded home, a full hash
+shared included, still probes that one sequence
+over collisions and stale seats, the probe
+reading the standing and fresh generations
+direct beside each seat. A replace naming the id
+standing at its seat already, alone or behind
+duplicates sharing that seat, takes that
+allocation whole where the replaced index names
+the seat first and stands for the first share
+where it does not, spending no hash or probe
+naming the seat it stands on; a replace naming
+another id still pays its hash, probe and
+reseat, the share list memmoving only the
+shorter side where a share lands between
+standing shares, compacting stale seats whole
+past the load line and growing only where live
+seats outgrow the table, a seat list naming
+another length or a fresh stop already naming
+the seat refreshing the index whole behind it.
+The duplicate shares stand in a deque boxed only
+where duplicates stand, its head leaving and a
+new head landing at the front alone. Owed
+maintenances stand in a deque capped at sixteen,
+the oldest leaving at the front whole past it,
+one walk over the notes naming a note already
+standing for the buffer and stamp and the last
+note that buffer owes beside the fold and the
+build settle, a take answering in one walk with
+the notes left standing keeping their order in
+the standing list itself, and a discard dropping
+its notes with no list allocating for them. The
+stack spelling tiers at 32, 64, 128, 256, 512
+and 1024 bytes, the narrow label zeroing its
+narrow tier alone, and a spelling past the stack
+width joins in one exact string standing as the
+boxed spelling the registry allocation converts
+from whole instead of copying out of a string
+dropping behind the copy on every repeat sharing
+nothing.
+
+Bound: the settings spelling past the 1024 byte
+stack width still pays its exact joined string
+ahead of the registry conversion on every repeat
+sharing nothing, no safe spelling filling the
+registry allocation direct from the parts, the
+stack zeroed at its tier width behind every
+build, a replace naming another id paying its
+hash, probe and reseat with a share landing
+between standing shares shifting the shorter
+side and a later share leaving by its place in
+the list, compacting stale seats whole past the
+load line and growing only where live seats
+outgrow the table, a seat list naming another
+length or a fresh stop already naming the seat
+refreshing the index whole, a build refreshing
+its entry whole and a clear clearing whole, owed
+notes capped at sixteen with the oldest leaving
+whole, unchained notes dropping whole, a build
+or clear note naming the standing stamp
+refreshing whole where it drains, unnamed
+buffers retaining their notes and a take moving
+the notes other buffers owe in place beside it,
+a sequence under another stamp validating by
+pointer once on the miss, retired and stale
+seats standing for probing ids to reuse, version
+wrap, probe walks over collisions and stale
+seats, four cache surfaces, a nowhere interning
+its pair once that frame, and duplicate wording
+joining its own parts whole every call with the
+shared wording converting once. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
