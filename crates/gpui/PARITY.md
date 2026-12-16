@@ -28421,7 +28421,8 @@ empty-state tiles, and the drawer chrome around the
 members (header, entry rows, member search toggle,
 Add member, See all, the self row member-tag chip)
 register no stop yet, so Tab reaches the rows
-without those doors; short lists keep their panel
+without those doors (superseded by the batch 49
+chrome stops lane below); short lists keep their panel
 scroll with no landing reveal, the standing bound
 (superseded for the Status, Channels, Communities
 and Business short lists by the batch 48 short list
@@ -28483,3 +28484,63 @@ same ring after leaving the panel queues no reveal
 until the ring moves or leaves the children while
 the panel stands. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 49 chrome stops lane
+
+The gallery, calls and drawer chrome around the
+rows now registers keyboard focus stops in painted
+order, closing the batch 48 virtual row stops bound
+that left Tab reaching the rows without those doors.
+Gallery tabs register ahead of the item stops with
+the painted count label and the select action, the
+picker tab shape with its selected state. Calls
+filter chips, the Favorites See all pill ahead of
+its rows, the wide new-call circle and the
+empty-state tiles register their tap actions, and
+the calls header now builds before the body so its
+doors and chips tab ahead of the rows under them
+instead of behind them. The drawer header control
+registers ahead of the body on the root and every
+sub-page, the header building before the body the
+same way; entry rows register through the one row
+primitive at any count, Add member included, the
+member search toggle and field register ahead of
+the members, the self row member-tag chip registers
+behind its row stop while it paints, and the See
+all tail registers behind the members. Past the
+virtualization line the flattened root harvest
+registers every root item's stops in flattened
+order, off-screen items included, and a Tab landing
+on any of them reveals that item; below the line
+the standing paint registers the same stops in the
+same order. Enter and Space dispatch the tap action
+whole through the standing shell activation, the
+member search field stop claiming nothing while a
+field edit stands so Space still types, a click
+moves the ring to the stop sharing its action, and
+the Add to list row's keyboard open keeps its
+screen-centre anchor fallback. No copy changes and
+the i18n pins stand at 3211 and 8166. Bounds: the
+drawer identity action circles, business circles
+and common-group rows register no stop yet; drawer
+sub-page controls past the header and entry rows
+(the media gallery tabs, tiles and rows, starred
+entries, disappearing radios and links, group
+fields, buttons and radios, invite, request and
+add-participant controls, and the member label
+editor field and save) register no stop yet, so Tab
+walks a sub-page's rows without its other doors;
+the gallery item menu rows register no stop and
+the viewer keeps its whole-viewer dialog trap, the
+standing bound; a drawer row stop's label is the
+painted label alone, its subtitle and trailing
+value unspelled, the row aria rule; chrome stops
+standing in a standing panel scroll (the drawer
+root below the line, the calls favorites section)
+keep that scroll with no landing reveal, the
+standing short list bound; a click on a control
+whose action another stop shares (the new-call
+circle and the empty-state Start a call tile) moves
+the ring to the first stop with that action. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

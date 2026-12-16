@@ -3037,6 +3037,41 @@ fn register_history_disc_stops(
     );
 }
 
+/// Register one portrait filter chip as a focus
+/// stop and answer whether the ring stands on it.
+/// The position is the chip's one-based place in
+/// the strip, the element id's flat spelling, and
+/// the action is the tap action: pick the filter.
+fn register_filter_chip_stop(filter: CallFilter, position: usize, label: &str) -> bool {
+    register_focus_stop(
+        &format!("calls-filter-{position}"),
+        label,
+        CallsAction::SetFilter(filter),
+    )
+}
+
+/// Register the Favorites See all pill as a focus
+/// stop, ahead of the favorite rows it expands
+/// past in painted order.
+fn register_see_all_stop(label: &str) -> bool {
+    register_focus_stop("calls-see-all", label, CallsAction::SeeAllFavorites)
+}
+
+/// Register the wide header's green new-call
+/// circle as a focus stop. The portrait New call
+/// pill registers through the pill button under
+/// the same id and action, one door at a time.
+fn register_new_call_stop(label: &str) -> bool {
+    register_focus_stop("calls-new-call", label, CallsAction::OpenNewCallPicker)
+}
+
+/// Register one empty-state action tile as a
+/// focus stop, the tile's own id, label and tap
+/// action whole.
+fn register_action_tile_stop(id: &str, label: &str, action: CallsAction) -> bool {
+    register_focus_stop(id, label, action)
+}
+
 /// Park the sheet stops the last sheet render painted,
 /// so the shell can trap Tab on the sheet standing
 /// over its panel or the call stage. A render painting
@@ -3162,6 +3197,7 @@ fn see_all_pill<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = s("calls.see_all", locale).to_owned();
+    let focused = register_see_all_stop(&label);
     let node = a11y::button(label.clone());
     let pill = div()
         .id("calls-see-all")
@@ -3171,6 +3207,7 @@ fn see_all_pill<T: 'static>(
         .rounded_full()
         .border_1()
         .border_color(colors.accent.gpui())
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .flex()
         .items_center()
         .justify_center()
@@ -3358,9 +3395,11 @@ fn filter_chip<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = s(filter.label_key(), locale).to_owned();
+    let focused = register_filter_chip_stop(filter, position, &label);
     let node = a11y::tab(label.clone(), selected, position, CallFilter::ALL.len());
     let chip = div()
-        .id(("calls-filter", position))
+        .id(format!("calls-filter-{position}"))
+        .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(32.0))
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s1_5))
@@ -3644,6 +3683,10 @@ pub fn render<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    // The header builds before the body so its
+    // stops register in painted order, header doors
+    // and chips ahead of the rows under them.
+    let header = panel_header(props, cx, on_action);
     let body: AnyElement = match &props.state.page {
         CallsPage::List => list_body(props, cx, on_action).into_any_element(),
         CallsPage::FavoritesAll => favorites_page(props, cx, on_action).into_any_element(),
@@ -3673,7 +3716,7 @@ pub fn render<T: 'static>(
         .flex_col()
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(panel_header(props, cx, on_action));
+        .child(header);
     panel = if virtualized {
         panel.child(body)
     } else {
@@ -3838,12 +3881,16 @@ fn new_call_circle<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let label = s("calls.new_call", props.locale).to_owned();
+    let focused = register_new_call_stop(&label);
     let node = a11y::button(label);
     let circle = div()
         .id("calls-new-call")
         .size(px(40.0))
         .flex_none()
         .rounded_full()
+        .when(focused, |circle| {
+            circle.border_2().border_color(colors.focus_ring.gpui())
+        })
         .bg(colors.accent.gpui())
         .flex()
         .items_center()
@@ -4570,9 +4617,13 @@ fn action_tile<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let tile = if tile.is_finite() { tile.clamp(0.0, 16_384.0) } else { 0.0 };
+    let focused = register_action_tile_stop(id, label, action.clone());
     let node = a11y::button(label.to_owned());
     let element = div()
         .id(id)
+        .when(focused, |element| {
+            element.border_2().border_color(colors.focus_ring.gpui())
+        })
         .w(px(tile.max(72.0)))
         .flex()
         .flex_col()
@@ -8589,6 +8640,55 @@ mod tests {
         assert_eq!(stops[4].action, CallsAction::OpenHistoryDetail("sofia".to_owned()));
         assert!(stops[3].label.starts_with("Sofia (2), "), "{}", stops[3].label);
         assert!(!register_favorite_row_stop(1, &favorite, Locale::En), "no collection");
+    }
+
+    #[test]
+    fn calls_chrome_stops_register_in_painted_order() {
+        let (rings, stops) = collect_focus_stops(Some("calls-see-all"), || {
+            [
+                register_new_call_stop("New call"),
+                register_filter_chip_stop(CallFilter::All, 1, "All"),
+                register_filter_chip_stop(CallFilter::Missed, 2, "Missed"),
+                register_see_all_stop("See all"),
+                register_action_tile_stop(
+                    "calls-tile-start",
+                    "Start a call",
+                    CallsAction::OpenNewCallPicker,
+                ),
+                register_action_tile_stop(
+                    "calls-tile-link",
+                    "New call link",
+                    CallsAction::OpenLinkCreate,
+                ),
+                register_action_tile_stop(
+                    "calls-tile-dial",
+                    "Call a number",
+                    CallsAction::OpenDialpad,
+                ),
+            ]
+        });
+        assert_eq!(rings, [false, false, false, true, false, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "calls-new-call",
+                "calls-filter-1",
+                "calls-filter-2",
+                "calls-see-all",
+                "calls-tile-start",
+                "calls-tile-link",
+                "calls-tile-dial",
+            ]
+        );
+        assert_eq!(stops[0].action, CallsAction::OpenNewCallPicker);
+        assert_eq!(stops[1].action, CallsAction::SetFilter(CallFilter::All));
+        assert_eq!(stops[2].action, CallsAction::SetFilter(CallFilter::Missed));
+        assert_eq!(stops[3].action, CallsAction::SeeAllFavorites);
+        assert_eq!(stops[5].action, CallsAction::OpenLinkCreate);
+        assert_eq!(stops[6].action, CallsAction::OpenDialpad);
+        assert!(stops.iter().all(|stop| !stop.label.trim().is_empty()));
+        assert!(!register_see_all_stop("See all"), "no collection");
     }
 
     #[test]

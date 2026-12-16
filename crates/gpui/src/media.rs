@@ -2011,6 +2011,24 @@ fn register_gallery_row_stop(
     register_focus_stop(&format!("media-row-{index}"), &title, action)
 }
 
+/// Register one gallery tab as a focus stop and
+/// answer whether the ring stands on it, ahead of
+/// the item stops in painted order. The label is
+/// the painted tab text whole, count included, and
+/// the action is the tap action: select the tab.
+fn register_gallery_tab_stop(
+    index: usize,
+    tab: GalleryTab,
+    count: usize,
+    locale: Locale,
+) -> bool {
+    register_focus_stop(
+        &format!("media-gallery-tab-{index}"),
+        &format!("{} ({})", tab.label(locale), count),
+        MediaAction::SelectTab(tab),
+    )
+}
+
 /// Whether the view-once toggle may show: a single staged
 /// photo or video, never a document and never an album, the
 /// egui staging rule.
@@ -4668,8 +4686,17 @@ fn gallery_tabs<T: 'static>(
         .map(|(index, tab)| {
             let tab = *tab;
             let active = props.state.tab == tab;
+            let stop_id = format!("media-gallery-tab-{index}");
+            let focused =
+                register_gallery_tab_stop(index, tab, counts.of(tab), props.locale);
             div()
-                .id(("media-gallery-tab", index))
+                .id(stop_id)
+                .role(Role::Button)
+                .aria_label(format!("{} ({})", tab.label(props.locale), counts.of(tab)))
+                .aria_selected(active)
+                .when(focused, |tab| {
+                    tab.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .flex_1()
                 .h(px(TAB_H))
                 .flex()
@@ -10128,6 +10155,36 @@ mod modal_focus_tests {
         // Outside a collection nothing registers and no
         // ring paints, the screenshot paint rule.
         assert!(!register_gallery_cell_stop(0, &items[0], Locale::En, false));
+    }
+
+    #[test]
+    fn gallery_tab_stops_register_ahead_of_items() {
+        let (rings, stops) = collect_focus_stops(Some("media-gallery-tab-1"), || {
+            GalleryTab::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, tab)| {
+                    register_gallery_tab_stop(index, *tab, index + 2, Locale::En)
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "media-gallery-tab-0",
+                "media-gallery-tab-1",
+                "media-gallery-tab-2",
+                "media-gallery-tab-3",
+            ]
+        );
+        assert_eq!(stops[0].action, MediaAction::SelectTab(GalleryTab::Photos));
+        assert_eq!(stops[1].action, MediaAction::SelectTab(GalleryTab::Videos));
+        // The label is the painted tab text, count
+        // included.
+        assert!(stops[0].label.ends_with(" (2)"), "{}", stops[0].label);
+        assert!(!register_gallery_tab_stop(0, GalleryTab::Photos, 2, Locale::En));
     }
 }
 
