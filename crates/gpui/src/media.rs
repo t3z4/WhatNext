@@ -2309,7 +2309,10 @@ thread_local! {
 /// the label word builds from the control's
 /// locale word only where the stop first stands,
 /// so no drifted control builds its stop, its HD
-/// label included, per paint.
+/// label included, per paint. A hit answers off
+/// the map with no scan; a miss past the bound
+/// reads the stamps of its 97 entries to evict
+/// the least recent.
 fn staged_drift_tile_stop(
     control: u8,
     prefix: &str,
@@ -2393,8 +2396,12 @@ fn staged_drift_view_once_stop(locale: Locale) -> std::rc::Rc<StagedFocusStop> {
 
 /// The drift Send stop for `count` in `locale`,
 /// shared whole while its count stands in its
-/// bounded row, a hit standing most recent by
-/// its stamp alone.
+/// bounded row: a hit scans the row of eight
+/// counts at most to find its count, then stands
+/// most recent by its stamp alone with no walk
+/// or shift to move it, and a miss past the
+/// bound reads the nine row stamps to evict the
+/// least recent.
 fn staged_drift_send_stop(
     count: usize,
     locale: Locale,
@@ -3179,7 +3186,12 @@ pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<Stag
 /// nothing. A second registration under one id
 /// keeps the first, answered off the one-id index
 /// with no hash set allocating under a short tray
-/// and no id refcount cloning into one.
+/// and no id refcount cloning into one, and a
+/// blank id never registers at all, the registry
+/// rule the index carries whole: no painted tray
+/// stop names one, its ids standing literal or
+/// staged, so the qualification moves no stop
+/// the tray paints.
 fn register_staged_stop(stop: &StagedFocusStop) {
     STAGED_FOCUS_STOPS.with(|cell| {
         if let Some((painted, index)) = cell.borrow_mut().as_mut() {

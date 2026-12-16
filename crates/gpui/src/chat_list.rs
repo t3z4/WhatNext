@@ -849,10 +849,17 @@ impl ChatListState {
         // The cause reads whether a label stands,
         // never its name: the standing stamp answers
         // it whole, and behind no stamp the roster
-        // resolves it once for the stamp below.
-        let label_stands = match slot.as_ref() {
-            Some(legs) if legs.stands_for(model, locale) => legs.label_name.is_some(),
-            _ => model.label_filter_label().is_some(),
+        // resolves the label name once here, the
+        // cause reading whether it stands and the
+        // stamp below taking that one resolution
+        // whole instead of scanning the roster again
+        // for the name it stamps.
+        let (label_stands, cold_label_name) = match slot.as_ref() {
+            Some(legs) if legs.stands_for(model, locale) => (legs.label_name.is_some(), None),
+            _ => {
+                let label_name = model.label_filter_label().map(|label| label.name.clone());
+                (label_name.is_some(), label_name)
+            }
         };
         let link = match painted_rows_empty {
             Some(rows_empty) => {
@@ -881,9 +888,7 @@ impl ChatListState {
                     filter: model.filter(),
                     search_empty: model.search_query().is_empty(),
                     label_filter: model.label_filter().map(str::to_owned),
-                    label_name: model
-                        .label_filter_label()
-                        .map(|label| label.name.clone()),
+                    label_name: cold_label_name,
                     selection: None,
                     counts_standing: false,
                     counts: [0; 4],

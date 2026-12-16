@@ -1407,7 +1407,12 @@ impl FocusRegistry {
 
     /// Register or replace a stop. Replacing keeps the original
     /// registration slot, so tie-breaking stays stable across
-    /// frames even as labels and enabled state change.
+    /// frames even as labels and enabled state change. The
+    /// standing seat answers off a position walk over the
+    /// entries, linear in the stops standing, on every call,
+    /// settled or not: the settlement maps settle the reads
+    /// behind the registration, not the registration itself,
+    /// and the reach flips below walk the same way.
     pub fn register(&mut self, entry: FocusEntry) -> Result<(), FocusError> {
         if entry.id.trim().is_empty() {
             return Err(FocusError::EmptyId);
@@ -1497,7 +1502,17 @@ impl FocusRegistry {
     /// compacted entries, and the walk order, the
     /// trap and the settings head answer from the
     /// remapped index instead of a rebuild whole.
-    /// Returns how many stops dropped.
+    /// Behind a standing settlement the compaction
+    /// is multi-pass with its own allocations: the
+    /// kept flags, the seat remap and the leaving
+    /// stops each build a buffer, the entries
+    /// retain behind them, and the standing and
+    /// reachable maps, the unscoped walk and,
+    /// where the trap stands, the scoped walk each
+    /// remap in a pass of their own, a trap move
+    /// rescoping the scoped walk into a fresh
+    /// buffer beside them. Returns how many stops
+    /// dropped.
     fn compact(&mut self, keep: impl Fn(&FocusEntry) -> bool) -> usize {
         // Behind no settlement the entries compact
         // direct: no remap stands to build for an

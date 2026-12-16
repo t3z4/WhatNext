@@ -615,7 +615,11 @@ impl StopIndex {
 
     /// Record the fresh stop at `index` under its
     /// interned id, the key sharing that
-    /// allocation by refcount.
+    /// allocation by refcount. The paint records
+    /// through `record_at` under the hash its read
+    /// already paid; this whole-id form stands for
+    /// the tests alone.
+    #[cfg(test)]
     fn record(&mut self, id: std::rc::Rc<str>, index: usize) {
         let hash = hash_id(&id);
         let probe = self.probe(hash, |seated| seated == &*id);
@@ -825,9 +829,14 @@ fn stand_focus_cache(entry: FocusCache) {
 /// same-length replace or a reorder left them
 /// stale, so the replaced-in stop answers its
 /// standing allocation direct behind the refresh
-/// instead of interning fresh, and a literal
-/// standing nowhere answers none behind the one
-/// pointer validation.
+/// instead of interning fresh. A literal
+/// standing nowhere answers none behind that
+/// pointer validation, and pays it on every
+/// such call: the walk reads the standing seats
+/// whole each time, since a same-length replace
+/// in the standing buffer between two calls is
+/// exactly what the validation stands to catch,
+/// so no cached answer stands behind it.
 #[must_use]
 pub fn standing_stop_id(stops: &[SettingsFocusStop], id: &str) -> Option<std::rc::Rc<str>> {
     if stops.is_empty() {
@@ -1028,10 +1037,11 @@ impl StopId<'_> {
         }
     }
 
-    /// The id interned whole, the one registry
+    /// The id interned whole, the registry
     /// allocation a stop standing nowhere pays,
-    /// joined from its parts with no formatted
-    /// string ahead of it.
+    /// joined from its parts, a spelling wider
+    /// than the stack joining through a string
+    /// whole ahead of that copy.
     fn build(self) -> std::rc::Rc<str> {
         match self {
             Self::Text(id) => id.into(),
@@ -1053,17 +1063,16 @@ impl StopId<'_> {
 /// allocation and no formatted string ahead of
 /// it for the registry to copy and drop. A label
 /// wider than the stack spelling, a long device
-/// or person name among them, joins from its
-/// parts direct into the registry allocation on
-/// the frame it first stands or its words move,
-/// with no joined string built whole ahead of
-/// it; a replay and a duplicate naming the same
-/// words share the standing label and join
-/// nothing at all.
+/// or person name among them, still joins
+/// through a string whole by the exact concat
+/// on the frame it first stands or its words
+/// move, ahead of the registry copy; a replay
+/// and a duplicate naming the same words share
+/// the standing label and join nothing at all.
 fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
     let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
     if total > 192 {
-        return parts.iter().flat_map(|part| part.chars()).collect();
+        return parts.concat().into();
     }
     let mut spelling = [0u8; 192];
     let mut at = 0;
@@ -1084,10 +1093,9 @@ fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
 /// which no catalog entry does, formats no string
 /// ahead of that copy either, and a template
 /// naming it never stands as itself. A joined
-/// label wider than the stack spelling joins
-/// from its template parts and digit direct
-/// into the registry allocation, replacing
-/// nothing whole.
+/// label wider than the stack spelling still
+/// replaces whole by the exact replace, ahead
+/// of the registry copy.
 fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
     let seats = template.matches("{digit}").count();
     if seats == 0 {
@@ -1095,14 +1103,7 @@ fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
     }
     let total = template.len() - seats * "{digit}".len() + seats * digit.len();
     if total > 192 {
-        return template
-            .split("{digit}")
-            .enumerate()
-            .flat_map(|(index, part)| {
-                let digit = if index > 0 { digit } else { "" };
-                digit.chars().chain(part.chars())
-            })
-            .collect();
+        return template.replace("{digit}", digit).into();
     }
     let mut spelling = [0u8; 192];
     let mut at = 0;
@@ -11313,9 +11314,9 @@ mod tests {
         // pair and the dial digit alike, a template
         // naming its digit twice joins every seat,
         // and a name or template past the stack
-        // spelling still lands exact from its
-        // parts, replacing and joining nothing
-        // whole ahead of the allocation.
+        // spelling still lands exact, the wide
+        // join and replace standing whole ahead
+        // of the registry copy.
         assert_eq!(&*joined_label(&["Copy", ": ", "+62 812"]), "Copy: +62 812");
         assert_eq!(&*digit_label_parts("Digit {digit} of {digit}", "7"), "Digit 7 of 7");
         assert_eq!(&*digit_label_parts("Digit", "7"), "Digit");

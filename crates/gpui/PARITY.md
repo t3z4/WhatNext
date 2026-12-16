@@ -31060,113 +31060,6 @@ the first landing on a literal in a thread still
 allocating its interned id once. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
 
-## Batch 66 settings one hash lane
-
-The settings index read and record no longer hash
-a stop twice, settling no longer reads its entries
-whole, a same-length replace no longer interns
-fresh where its seat stood stale, and the wide
-label, dial and indexed prefix spellings no longer
-join, replace or format whole ahead of the guard,
-closing the bounds the batch 65 settings spare
-largest lane left.
-
-Each stop hashes once, an indexed stop over its
-prefix, dash and digits in spelling order under
-the hash its whole spelling seats under, however
-wide the prefix stands, and that one hash answers
-the dedup and standing read and seats the record
-into the slot the read probed, a duplicate and a
-collision between two different ids told apart by
-the whole ids exactly as the plain walk did. The
-index seats each id in its own table at the
-capacity its surface sized, the settings and About
-tables apart, each slot keeping its hash so a
-rebuild reseats it with no id hashed again.
-Settling advances the generation alone and reads
-no entry whole: the fresh seats stand as the
-standing seats behind it, the seats the paint
-dropped stand stale in place, seating nothing, and
-their slots are reused by the ids probing past
-them and compacted away only where they would
-grow the table, page after page of new ids at one
-page size standing at the capacity that page
-sized. The first stop standing nowhere, or a seat
-naming another stop, validates the standing seats
-by allocation pointer once that collection and
-refreshes the index whole, preserving the stops
-already admitted, only where a same-length
-replace, a reorder or a refill left it stale, so
-the replaced-in stop shares its standing id and
-label pair instead of interning fresh and a replay
-of standing hits pays no validation at all. A
-literal landing reads its standing allocation
-direct under the one hash on a hit, and a miss
-validates the standing seats by pointer the same
-way, the replaced-in literal answering its
-standing allocation behind the refresh and a
-literal standing nowhere answering none. A wide
-label and a wide dial template join from their
-parts direct into the registry allocation where
-the stop first stands or its words move, with no
-joined or replaced string built whole ahead of
-it, a replay sharing the standing label whole and
-a stamped duplicate naming the admitted words
-sharing its wide wording by refcount, joining
-nothing. The largest settings buffer and index
-still stand through an About collection and
-through the About clear and reopen, the index
-reserving the standing seats and a fresh page
-naming none of them beside them ahead of the
-collection that records them.
-
-Tests lock the indexed hash standing as its whole
-spelling hash at the zero, two-digit and wide
-prefix spellings, the wide label and dial template
-landing exact from their parts, a same-length
-replace answering the replaced-in literal first
-and sharing both replaced pairs in the next
-collection, the settle seating the fresh stop and
-dropping the unpainted id by generation alone,
-twelve pages of new ids at one page size standing
-at the sized capacity, and a wide indexed
-duplicate sharing the wide wording by refcount
-behind a replay. No copy, layout or stop changes,
-and the i18n pins stand at 3214 and 8173 with no
-i18n file touched and the dotted key literals in
-the diff standing at net zero.
-
-Bounds: each stop still hashes its id once, byte
-by byte over its spelling, and a probe still walks
-the collisions and stale seats ahead of its slot
-to the first empty slot on a miss; the first stop
-standing nowhere in a collection, and a literal
-standing nowhere, still validate the standing
-seats by pointer once, and a stale index, a length
-the cache did not seat and a registry built
-outside the collector still refresh or build the
-index whole over the stops standing now; stale
-seats still compact whole where they would grow
-the table and the table still grows where a page
-outgrows the reserve its standing size sized, the
-buffer and index still build on a surface's first
-collection, the per-surface cache standing four
-surfaces at most with the oldest leaving whole
-past it; the shared wording still converts once
-where a stamped stop interns or its words move,
-and the strings the paint itself reads still build
-for the paint; a stop standing nowhere still
-interns its pair once that frame, the ring
-allocation sharing where a literal landing named
-it, and the first landing on a literal in a thread
-still allocates its interned id once; a wide label
-and a wide dial template still build their
-registry copy where the stop first stands or its
-words move, and a duplicate naming other words and
-a paint collecting nothing still join their own
-parts whole. Still UNVERIFIED: no build, test,
-clippy, check or capture ran.
-
 ## Batch 65 settings spare largest lane
 
 The largest settings buffer pair no longer leaves
@@ -31432,8 +31325,7 @@ and a locale move and back, and the caption
 value sharing while it stands; the doubled Rc
 path in three standing test asserts stands
 repaired to the plain path. No copy, layout or
-stop changes, and the i18n pins stand at 3214
-and 8173 with no i18n file touched and the
+stop changes, and the i18n pins stand at 3214 and 8173 with no i18n file touched and the
 dotted key literals in the diff standing at net
 zero, the tile and tail label literals moving
 into the locale words whole. Bounds: a paint
@@ -31692,7 +31584,10 @@ answers off the standing ids whole, allocating
 no hash set and cloning no id refcount into one,
 and past the index line a fresh id answers off
 its hash alone, a second registration under one
-id keeping the first either way. The tile id
+id keeping the first either way and a blank id
+never registering at all, the registry rule the
+index carries whole, no painted tray stop naming
+one. The tile id
 map, the album Send row and the caption row each
 carry the stamp an entry last stood at beside
 their counter, so a hit stands most recent by
@@ -31719,7 +31614,9 @@ whole behind a fill past its bound, the drift
 tail stops sharing whole behind another Send
 count, and the probe keeping the first stop
 under one id past its index line. No copy, layout
-or stop changes, and the i18n pins stand at 3214
+or painted stop changes, the blank-id rule above
+standing as its one qualification, and the i18n
+pins stand at 3214
 and 8173 with no i18n file touched and the
 dotted key literals in the diff standing at net
 zero. Bounds: a drift stop still builds once
@@ -31727,9 +31624,17 @@ where its control, staging id and locale first
 stand on the drift leg, its label allocation
 standing per tile rather than across tiles, a
 drift stop standing again behind 96 newer drift
-stops rebuilds once, the drift Send stop behind
-eight newer counts rebuilds once, and the
-collected stop still clones whole into a probe;
+stops rebuilds once, a drift hit answering off
+the map with no scan and a drift miss past the
+bound reading the stamps of its 97 entries to
+evict the least recent, the drift Send hit still
+scanning its row of eight counts to find its
+count before its stamp stands it most recent
+with no walk or shift to move it, a drift Send
+miss past the bound reading the nine row stamps
+to evict and the drift Send stop behind eight
+newer counts rebuilding once, and the collected
+stop still clones whole into a probe;
 the collector still hashes each id it registers
 while a probe collects, a short tray walking its
 standing ids whole per registration and a tray
@@ -31795,7 +31700,12 @@ behind the paint, and behind no paint the first
 registry read pays the one visible pass and
 stamps it for its generation, the cause reading
 whether a label stands from the standing legs
-and never its name. A counted label wider than
+and never its name, and behind no standing legs
+at all the cold read resolving the label name
+once against the roster, the cause reading
+whether that one resolution stands and the stamp
+taking the name whole instead of scanning the
+roster again for it. A counted label wider than
 the stack spelling still joins through a
 string, while one part standing whole, a wide
 label chip name included, interns direct into
@@ -31864,10 +31774,138 @@ standing stop, a reachable seat landing or
 leaving still memmoves the walk seats behind
 its place, a trap move still rescopes in one
 pass over the unscoped walk, a compacting
-removal still remaps in one pass over the
-standing seats and maps, the ordered buffer
+removal behind a standing settlement still
+remaps multi-pass with its own allocations, the
+kept flags, the seat remap and the leaving stops
+each building a buffer and the standing and
+reachable maps, the unscoped walk and, where the
+trap stands, the scoped walk each remapping in a
+pass of their own beside the entries retain, a
+trap move rescoping into a fresh buffer, and
+registering a stop, and flipping its reach legs,
+still walks a position scan over the entries
+linear in the stops standing on every call,
+settled or not, the ordered buffer
 still builds for the ordered ids the tests and
 debug dumps read, and the ordered find still
 walks the settlement walk to its match.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 66 settings one hash lane
+
+The settings index read and record no longer hash
+a stop twice, settling no longer reads its entries
+whole, a same-length replace no longer interns
+fresh where its seat stood stale, and a wide
+indexed prefix no longer formats whole ahead of
+the guard, closing the bounds the batch 65
+settings spare largest lane left, the wide label
+and dial spellings standing in the bounds below.
+
+Each stop hashes once, an indexed stop over its
+prefix, dash and digits in spelling order under
+the hash its whole spelling seats under, however
+wide the prefix stands, and that one hash answers
+the dedup and standing read and seats the record
+into the slot the read probed, a duplicate and a
+collision between two different ids told apart by
+the whole ids exactly as the plain walk did. The
+index seats each id in its own table at the
+capacity its surface sized, the settings and About
+tables apart, each slot keeping its hash so a
+rebuild reseats it with no id hashed again.
+Settling advances the generation alone and reads
+no entry whole: the fresh seats stand as the
+standing seats behind it, the seats the paint
+dropped stand stale in place, seating nothing, and
+their slots are reused by the ids probing past
+them and compacted away only where they would
+grow the table, page after page of new ids at one
+page size standing at the capacity that page
+sized. The first stop standing nowhere, or a seat
+naming another stop, validates the standing seats
+by allocation pointer once that collection and
+refreshes the index whole, preserving the stops
+already admitted, only where a same-length
+replace, a reorder or a refill left it stale, so
+the replaced-in stop shares its standing id and
+label pair instead of interning fresh and a replay
+of standing hits pays no validation at all. A
+literal landing reads its standing allocation
+direct under the one hash on a hit, and a miss
+validates the standing seats by pointer the same
+way, the replaced-in literal answering its
+standing allocation behind the refresh and a
+literal standing nowhere answering none behind
+the pointer validation it pays on every such
+call. A wide label and a wide dial template
+still join and replace whole, by the exact
+concat and the exact replace through a string
+ahead of the registry copy, where the stop first
+stands or its words move, a replay sharing the
+standing label whole and a stamped duplicate
+naming the admitted words sharing its wide
+wording by refcount, joining nothing. The largest settings buffer and index
+still stand through an About collection and
+through the About clear and reopen, the index
+reserving the standing seats and a fresh page
+naming none of them beside them ahead of the
+collection that records them.
+
+Tests lock the indexed hash standing as its whole
+spelling hash at the zero, two-digit and wide
+prefix spellings, the wide label and dial template
+landing exact by their concat and replace, a
+same-length replace answering the replaced-in literal first
+and sharing both replaced pairs in the next
+collection, the settle seating the fresh stop and
+dropping the unpainted id by generation alone,
+twelve pages of new ids at one page size standing
+at the sized capacity, and a wide indexed
+duplicate sharing the wide wording by refcount
+behind a replay. No copy, layout or stop changes,
+and the i18n pins stand at 3214 and 8173 with no
+i18n file touched and the dotted key literals in
+the diff standing at net zero.
+
+Bounds: each stop still hashes its id once, byte
+by byte over its spelling, and a probe still walks
+the collisions and stale seats ahead of its slot
+to the first empty slot on a miss; the first stop
+standing nowhere in a collection still validates
+the standing seats by pointer once that
+collection, and a literal standing nowhere still
+validates them whole on every such call, linear
+in the standing stops, since a same-length
+replace in the standing buffer between two calls
+is what the validation stands to catch and no
+cached answer stands behind it, and a stale
+index, a length
+the cache did not seat and a registry built
+outside the collector still refresh or build the
+index whole over the stops standing now; stale
+seats still compact whole where they would grow
+the table and the table still grows where a page
+outgrows the reserve its standing size sized, the
+buffer and index still build on a surface's first
+collection, the per-surface cache standing four
+surfaces at most with the oldest leaving whole
+past it; the shared wording still converts once
+where a stamped stop interns or its words move,
+and the strings the paint itself reads still build
+for the paint; a stop standing nowhere still
+interns its pair once that frame, the ring
+allocation sharing where a literal landing named
+it, and the first landing on a literal in a thread
+still allocates its interned id once; a wide label
+still joins through a string whole by the exact
+concat and a wide dial template still replaces
+whole by the exact replace, each ahead of its
+registry copy where the stop first stands or its
+words move, a wide indexed spelling standing
+nowhere joining through a string the same way,
+and a duplicate naming other words and a paint
+collecting nothing still join their own parts
+whole. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
