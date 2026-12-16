@@ -1886,6 +1886,16 @@ pub struct StatusState {
     /// Tab landing on a picker row reveals it below
     /// the fold.
     pub picker_scroll: crate::r#virtual::StandingScroll,
+    /// Composer privacy sheet scroll, apart from the
+    /// privacy page scroll above it, so a Tab landing
+    /// on a sheet control reveals it below the fold
+    /// and the sheet opens fresh each time.
+    pub privacy_sheet_scroll: crate::r#virtual::StandingScroll,
+    /// Composer emoji sheet grid scroll, keyed by the
+    /// standing tab and query, so a Tab landing on a
+    /// cell reveals it and another tab or query opens
+    /// at the top.
+    pub emoji_sheet_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl StatusState {
@@ -4487,9 +4497,9 @@ fn privacy_controls<T: 'static>(
         return (children, focused_child);
     }
     // Every control stands as its own piece, so the
-    // panel page reveals the piece a Tab landing
-    // rings; the composer sheet paints the same
-    // pieces in its own scroll.
+    // panel page and the composer sheet each reveal
+    // the piece a Tab landing rings in their own
+    // scroll.
     let (mut children, mut focused_child) = audience_rows(props, cx, on_action);
     push_standing_piece(&mut children, &mut focused_child, || {
         div()
@@ -6604,6 +6614,8 @@ pub fn render_composer<T: 'static>(
     on_action: StatusHandler<T>,
 ) -> Div {
     let Some(composer) = &props.state.composer else {
+        props.state.privacy_sheet_scroll.reset_top();
+        props.state.emoji_sheet_scroll.reset_top();
         return div();
     };
     let media = composer.staged.is_some();
@@ -6631,9 +6643,13 @@ pub fn render_composer<T: 'static>(
     root = root.child(composer_bottom_bar(props, cx, on_action));
     if composer.emoji_open {
         root = root.child(emoji_sheet(props, cx, on_action));
+    } else {
+        props.state.emoji_sheet_scroll.reset_top();
     }
     if composer.privacy_open {
         root = root.child(privacy_sheet(props, cx, on_action));
+    } else {
+        props.state.privacy_sheet_scroll.reset_top();
     }
     if props.state.picker.as_ref().is_some_and(|picker| picker.origin == PickerOrigin::Composer) {
         root = root.child(composer_picker(props, cx, on_action));
@@ -7067,7 +7083,12 @@ fn composer_bottom_bar<T: 'static>(
 /// field, the category tabs and the grid. A pick appends
 /// to the draft. The caller supplies the catalog; while
 /// the query rests empty the standing tab paints, a query
-/// searches the whole catalog.
+/// searches the whole catalog. The cells stand direct
+/// in the tracked grid scroll, keyed by tab and query,
+/// so a Tab landing on a cell reveals it below the
+/// fold once per landing and another tab or query
+/// opens at the top; a ring on the search or a tab
+/// clears the landing.
 fn emoji_sheet<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -7127,10 +7148,10 @@ fn emoji_sheet<T: 'static>(
             node.apply(tab).into_any_element()
         })
         .collect();
-    let cells: Vec<AnyElement> = matches
-        .into_iter()
-        .enumerate()
-        .map(|(index, entry)| {
+    let mut cells: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    for (index, entry) in matches.into_iter().enumerate() {
+        push_standing_piece(&mut cells, &mut focused_child, || {
             let glyph = entry.glyph.clone();
             let focused = register_focus_stop(
                 &format!("status-emoji-cell-{index}"),
@@ -7155,8 +7176,15 @@ fn emoji_sheet<T: 'static>(
                     on_action(this, StatusAction::PickEmoji(glyph.clone()), cx);
                 }));
             node.apply(cell).into_any_element()
-        })
-        .collect();
+        });
+    }
+    props
+        .state
+        .emoji_sheet_scroll
+        .reset_for((composer.emoji_tab, composer.emoji_query.as_str()));
+    if focus_collection_active() {
+        props.state.emoji_sheet_scroll.reveal_focused_child(focused_child);
+    }
     let mut sheet = div()
         .absolute()
         .left(px(0.0))
@@ -7202,6 +7230,7 @@ fn emoji_sheet<T: 'static>(
                 .id("status-emoji-grid")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.emoji_sheet_scroll.handle())
                 .px(px(theme.spacing.s4))
                 .flex()
                 .flex_wrap()
@@ -7216,7 +7245,13 @@ fn emoji_sheet<T: 'static>(
 /// audiences with their Edit sublines, then the
 /// cross-post section with the Instagram story toggle.
 /// Writes go through the same actions as the panel page.
-/// The dim behind the sheet closes it.
+/// The dim behind the sheet closes it. The control
+/// pieces stand direct in the tracked sheet scroll,
+/// apart from the privacy page scroll, so a Tab
+/// landing on a control reveals it below the fold
+/// once per landing; the sheet rests at the top
+/// while closed, so the next open starts fresh, and
+/// a ring on the close control clears the landing.
 fn privacy_sheet<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -7226,6 +7261,52 @@ fn privacy_sheet<T: 'static>(
     let colors = theme.colors;
     let width = stage_width(props.width, 32.0, 460.0);
     let node = a11y::dialog(s("updates.status_privacy", props.locale).to_owned());
+    // The header and caption build first, so the close
+    // stop keeps its painted place ahead of the
+    // controls below them.
+    let header = div()
+        .px(px(theme.spacing.s5))
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(19.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(s("updates.status_privacy", props.locale).to_owned()),
+        )
+        .child(icon_button(
+            theme,
+            "status-privacy-sheet-close",
+            Icon::X,
+            s("common.close", props.locale).to_owned(),
+            colors.text_primary,
+            false,
+            StatusAction::CloseSheet,
+            cx,
+            on_action,
+        ));
+    let caption = div()
+        .px(px(theme.spacing.s5))
+        .pb(px(theme.spacing.s2))
+        .text_size(px(theme.type_scale.body2))
+        .text_color(colors.text_secondary.gpui())
+        .child(s("privacy.status_privacy_caption", props.locale).to_owned());
+    let (mut children, mut focused_child) = privacy_controls(props, true, cx, on_action);
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .pt(px(theme.spacing.s2))
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(s("privacy.status_privacy_footnote", props.locale).to_owned())
+            .into_any_element()
+    });
+    props.state.privacy_sheet_scroll.reset_for("status-privacy-sheet");
+    if focus_collection_active() {
+        props.state.privacy_sheet_scroll.reveal_focused_child(focused_child);
+    }
     let sheet = div()
         .id("status-privacy-sheet")
         .w(px(width))
@@ -7236,54 +7317,16 @@ fn privacy_sheet<T: 'static>(
         .flex()
         .flex_col()
         .py(px(theme.spacing.s3))
-        .child(
-            div()
-                .px(px(theme.spacing.s5))
-                .flex()
-                .items_center()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(19.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(s("updates.status_privacy", props.locale).to_owned()),
-                )
-                .child(icon_button(
-                    theme,
-                    "status-privacy-sheet-close",
-                    Icon::X,
-                    s("common.close", props.locale).to_owned(),
-                    colors.text_primary,
-                    false,
-                    StatusAction::CloseSheet,
-                    cx,
-                    on_action,
-                )),
-        )
-        .child(
-            div()
-                .px(px(theme.spacing.s5))
-                .pb(px(theme.spacing.s2))
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(s("privacy.status_privacy_caption", props.locale).to_owned()),
-        )
+        .child(header)
+        .child(caption)
         .child(
             div()
                 .id("status-privacy-sheet-scroll")
                 .overflow_y_scroll()
+                .track_scroll(props.state.privacy_sheet_scroll.handle())
                 .flex()
                 .flex_col()
-                .children(privacy_controls(props, true, cx, on_action).0)
-                .child(
-                    div()
-                        .px(px(theme.spacing.s4))
-                        .pt(px(theme.spacing.s2))
-                        .text_size(px(theme.type_scale.body2))
-                        .line_height(px(theme.type_scale.leading_body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_privacy_footnote", props.locale).to_owned()),
-                ),
+                .children(children),
         )
         .on_mouse_down(
             gpui::MouseButton::Left,

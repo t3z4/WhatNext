@@ -4218,10 +4218,10 @@ pub fn render<T: 'static>(
     // virtualization line, or their one virtual body
     // past it; the non-list pages hand back their
     // pieces direct in the panel scroll the same way,
-    // so a Tab landing reveals the piece it rings.
-    // The lists create page alone stands as one child
-    // with no landing to reveal: its create pill pins
-    // to the foot of its full-height column.
+    // so a Tab landing reveals the piece it rings,
+    // the lists create page and its member picker
+    // included, a spacer piece pinning its create
+    // pill to the foot.
     let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) = match props
         .state
         .page
@@ -4250,9 +4250,7 @@ pub fn render<T: 'static>(
             BusinessPage::Labels => labels_body(props, &weak, on_action),
         BusinessPage::LabelEditor => standing_page(label_editor_body(props, &weak, on_action)),
             BusinessPage::Payments => payments_body(props, &weak, on_action),
-        BusinessPage::ListsCreate => {
-            (vec![lists_create_body(props, &weak, on_action).into_any_element()], None, false)
-        }
+        BusinessPage::ListsCreate => standing_page(lists_create_body(props, &weak, on_action)),
         };
     // Record the page identity at any count, so a page
     // that virtualized still breaks the standing key:
@@ -4262,9 +4260,8 @@ pub fn render<T: 'static>(
     if focus_collection_active() {
         // Tab landing on a standing item or non-list
         // piece reveals it once, the virtual list's
-        // rule; a virtualized page, the lists create
-        // page and a ring outside the children clear
-        // the landing instead.
+        // rule; a virtualized page and a ring outside
+        // the children clear the landing instead.
         props.state.standing_scroll.reveal_focused_child(if virtualized {
             None
         } else {
@@ -4886,6 +4883,16 @@ fn standing_identity(props: &BusinessProps<'_>) -> u64 {
         BusinessPage::QuickReplies | BusinessPage::Labels | BusinessPage::Payments => {
             key_hash(&(state.page,))
         }
+        // The member picker drills over the create
+        // form: each surface opens at its own top, so
+        // a scrolled form never strands the picker
+        // rows below the fold and back.
+        BusinessPage::ListsCreate => key_hash(&(
+            state.page,
+            props.own,
+            props.business_chat,
+            state.lists_create.picker_open,
+        )),
         page => key_hash(&(
             page,
             props.own,
@@ -8635,42 +8642,60 @@ fn lists_avatar(theme: Theme, row: &ListsRosterRow, size: f32) -> AnyElement {
 /// that matches nothing paints the composed empty
 /// state. Picked rows name chats the roster still
 /// holds; a picked chat that left the roster paints
-/// nothing and tags nothing on create.
+/// nothing and tags nothing on create. Every piece
+/// stands direct in the panel scroll, so a Tab landing
+/// on the search, a roster row, a form control, a
+/// picked row or the create pill reveals that piece
+/// below the fold; a spacer piece pins the pill to
+/// the foot the full-height column pinned it to.
 fn lists_create_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
     on_action: BusinessHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let draft = &props.state.lists_create;
     if draft.picker_open {
         let needle = draft.picker_search.trim().to_lowercase();
-        let mut body = div().flex().flex_col().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3));
-        body = body.child(search_field(
-            theme,
-            locale,
-            "business-lists-picker-search",
-            &draft.picker_search,
-            text("chats.search_hint", locale, "Search or start new chat"),
-            FieldId::ListsPickerSearch,
-            SearchTarget::ListsPicker,
-            weak,
-            on_action,
-        ));
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .px(px(theme.spacing.s4))
+                .pt(px(theme.spacing.s3))
+                .child(search_field(
+                    theme,
+                    locale,
+                    "business-lists-picker-search",
+                    &draft.picker_search,
+                    text("chats.search_hint", locale, "Search or start new chat"),
+                    FieldId::ListsPickerSearch,
+                    SearchTarget::ListsPicker,
+                    weak,
+                    on_action,
+                ))
+                .into_any_element()
+        });
         let visible: Vec<&ListsRosterRow> = props
             .lists_roster
             .iter()
             .filter(|row| contains_lowercased(&row.name, &needle))
             .collect();
         if visible.is_empty() {
-            return body.child(empty_state(
-                theme,
-                Icon::Search,
-                text("chats.no_match", locale, "No chats match this filter."),
-                text("chats.no_match_caption", locale, "Try a different search or filter."),
-            ));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div()
+                    .px(px(theme.spacing.s4))
+                    .child(empty_state(
+                        theme,
+                        Icon::Search,
+                        text("chats.no_match", locale, "No chats match this filter."),
+                        text("chats.no_match_caption", locale, "Try a different search or filter."),
+                    ))
+                    .into_any_element()
+            });
+            return (children, focused_child);
         }
         for (index, row) in visible.into_iter().enumerate() {
             let picked = draft.picked.contains(&row.chat_id);
@@ -8692,12 +8717,13 @@ fn lists_create_body<T: 'static>(
                     .border_1()
                     .border_color(colors.text_secondary.gpui())
             };
-            let pick_focused = register_focus_stop(
-                &format!("business-lists-pick-{index}"),
-                &row.name,
-                BusinessAction::ToggleListsPick(row.chat_id),
-            );
-            body = body.child(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                let pick_focused = register_focus_stop(
+                    &format!("business-lists-pick-{index}"),
+                    &row.name,
+                    BusinessAction::ToggleListsPick(row.chat_id),
+                );
+                div().px(px(theme.spacing.s4)).child(
                 crate::a11y::checkbox(row.name.clone(), crate::a11y::TriState::from_bool(picked))
                     .apply(
                         div()
@@ -8728,21 +8754,25 @@ fn lists_create_body<T: 'static>(
                         BusinessAction::ToggleListsPick(row.chat_id),
                         false,
                     )),
-            );
+                )
+                .into_any_element()
+            });
         }
-        return body;
+        return (children, focused_child);
     }
     let name_empty = draft.name.trim().is_empty();
     let name_label = text("lists.name_label", locale, "List name");
-    let name_focused = register_focus_stop(
-        "business-lists-name",
-        name_label,
-        BusinessAction::FocusField(FieldId::ListsName),
-    );
-    let mut body = div()
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        let name_focused = register_focus_stop(
+            "business-lists-name",
+            name_label,
+            BusinessAction::FocusField(FieldId::ListsName),
+        );
+        div()
         .flex()
         .flex_col()
-        .h_full()
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s4))
         .child(
@@ -8814,7 +8844,12 @@ fn lists_create_body<T: 'static>(
             }
             .gpui()),
         )
-        .child(
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .child(
             div()
                 .pt(px(theme.spacing.s6))
                 .pb(px(theme.spacing.s2))
@@ -8823,13 +8858,15 @@ fn lists_create_body<T: 'static>(
                 .text_color(colors.text_secondary.gpui())
                 .child(text("lists.includes", locale, "Included")),
         )
-        ;
-    let add_focused = register_focus_stop(
-        "business-lists-add-people",
-        text("lists.add_people", locale, "Add people or groups"),
-        BusinessAction::OpenListsPicker,
-    );
-    body = body.child(
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        let add_focused = register_focus_stop(
+            "business-lists-add-people",
+            text("lists.add_people", locale, "Add people or groups"),
+            BusinessAction::OpenListsPicker,
+        );
+        div().px(px(theme.spacing.s4)).child(
             div()
                 .id("business-lists-add-people")
                 .when(add_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
@@ -8863,13 +8900,16 @@ fn lists_create_body<T: 'static>(
                     BusinessAction::OpenListsPicker,
                     false,
                 )),
-        );
+        )
+        .into_any_element()
+    });
     for (index, chat_id) in draft.picked.iter().enumerate() {
         let Some(row) = props.lists_roster.iter().find(|row| row.chat_id == *chat_id) else {
             continue;
         };
         let remove_label = format!("{}, {}", text("common.remove", locale, "Remove"), row.name);
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div().px(px(theme.spacing.s4)).child(
             div()
                 .h(px(40.0))
                 .flex()
@@ -8896,19 +8936,35 @@ fn lists_create_body<T: 'static>(
                     )
                     .aria_label(remove_label),
                 ),
-        );
+            )
+            .into_any_element()
+        });
     }
-    body.child(error_line(theme, props.state.save_failed.clone())).child(div().flex_1()).child(
-        div().flex().justify_center().pb(px(theme.spacing.s3)).child(pill_button(
-            theme,
-            "business-lists-create",
-            text("lists.create_action", locale, "Create list").to_owned(),
-            !name_empty && !props.state.saving,
-            BusinessAction::CreateList,
-            weak,
-            on_action,
-        )),
-    )
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .child(error_line(theme, props.state.save_failed.clone()))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || div().flex_1().into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .flex()
+            .justify_center()
+            .pb(px(theme.spacing.s3))
+            .child(pill_button(
+                theme,
+                "business-lists-create",
+                text("lists.create_action", locale, "Create list").to_owned(),
+                !name_empty && !props.state.saving,
+                BusinessAction::CreateList,
+                weak,
+                on_action,
+            ))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
