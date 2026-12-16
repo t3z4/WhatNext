@@ -3628,11 +3628,13 @@ pub struct Shell {
     gallery_viewer_overflow_focus_stops: Vec<media::FocusStop>,
     /// Drawer controls the last drawer render
     /// painted, in order: the registry's drawer stops
-    /// behind the whole drawer stop, the header and
-    /// entry rows, the member search toggle and
-    /// field, virtual member rows with their tag
-    /// chip and trailing controls, and the See all
-    /// tail included.
+    /// behind the whole drawer stop, the header, the
+    /// identity and business circles, entry and
+    /// common-group rows, the member search toggle
+    /// and field, virtual member rows with their tag
+    /// chip and trailing controls, the See all tail,
+    /// the member label editor and the sub-page
+    /// controls included.
     drawer_focus_stops: Vec<info_dock::FocusStop>,
     /// Business panel controls the last business render
     /// painted, in order.
@@ -33745,10 +33747,13 @@ impl Shell {
         }
         // The drawer controls tab behind the whole
         // drawer stop in painted order while the
-        // drawer paints, header, entry rows, member
-        // search, virtual member rows and the See
-        // all tail included. Only while it paints,
-        // so a stale collection from a closed
+        // drawer paints, header, identity and
+        // business circles, entry and common-group
+        // rows, member search, virtual member rows,
+        // the See all tail, the member label editor
+        // and the sub-page controls included, only
+        // while it paints, so a stale collection
+        // from a closed
         // drawer registers nothing.
         if self.drawer_painted() {
             for (index, stop) in self.drawer_focus_stops.iter().enumerate() {
