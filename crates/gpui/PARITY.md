@@ -30199,3 +30199,62 @@ paint, no standing stop naming it yet, still
 allocates its interned id once on that
 landing. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 60 trap read share lane
+
+The dead ring home candidates no longer rescan
+the borrowed entries for the trap behind every
+find, and the Select messages bar stops no
+longer intern their literal pair per frame,
+closing the bounds the batch 59 dead ring walk
+lane left. The trap settles once for the beside
+stop, the panel, the first settings row, the
+conversation, the composer, the rail stop and
+the frame's first stop in turn, so a candidate
+the walk refuses pays the find scan alone, and
+a live ring or return still answers on the
+liveness scan before any trap read stands. A
+bar stop standing in the previous registry
+keeps its interned id and label pair whole,
+its id alone while the words moved, a locale
+change or the delete arming, on the one
+forward scan the bubble picks already paid:
+the scan stops at the first standing pick, so
+the bulk stops interning fresh on the frame
+the first pick lands spend none of the picks'
+sharing behind them. Tests lock the shared
+trap answering each candidate as its own trap
+read would, the bar pair shared across a
+replay, an armed delete keeping the shared id
+under its new words, and the picks still
+sharing on the frame the bulk stops first
+stand. No copy, layout or stop changes, and
+the i18n pins stand at 3215 and 8174 with no
+i18n file touched and the dotted key literals
+in the diff standing at net zero. Bounds: a
+live ring and a live return still scan the
+borrowed entries for liveness on each such
+rebuild, a dead ring pays that scan, the one
+trap read and a find scan per home candidate
+until one answers, and a frame where the ring
+and the return both stand dead reads the trap
+once per ring; a pick click still pays its own
+trap read and find scan, reading the pick
+prefix off each reachable stop in the walk,
+and a trapped or unreachable pick still
+formats its id whole; the ordered buffer and
+sort still build for the callers that walk
+the whole registry, the selection resolve and
+the viewer door handoff on a frame whose ring
+names their stops among them; a bar stop on
+its first frame, a bulk stop on the frame the
+first pick lands, and a bar stop standing
+behind the first pick in the registry still
+intern their pair fresh that frame, a changed
+bar label still interns its new words, and a
+selection frame with no picks still scans the
+standing entries to the bar close; the
+chat-list selection bar and the other literal
+stops the base entries name still intern
+their pair per frame. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
