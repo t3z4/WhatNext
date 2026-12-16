@@ -19993,6 +19993,8 @@ impl Shell {
             | MediaAction::ViewerTogglePlay
             | MediaAction::ViewerTransport(_)
             | MediaAction::ViewerAudioNote
+            | MediaAction::ViewerCaption
+            | MediaAction::ViewerGifBadge
             | MediaAction::ViewerZoomIn
             | MediaAction::ViewerZoomOut
             | MediaAction::ViewerZoomReset
@@ -20391,9 +20393,12 @@ impl Shell {
                 }
                 cx.notify();
             }
-            MediaAction::ViewerAudioNote => {
-                // The note line claims its ring and
-                // changes nothing: no chrome flip, no
+            MediaAction::ViewerAudioNote
+            | MediaAction::ViewerCaption
+            | MediaAction::ViewerGifBadge => {
+                // The note line, the caption line and
+                // the GIF badge claim their ring and
+                // change nothing: no chrome flip, no
                 // strip step, no player gesture, the
                 // click claim above already rang it.
                 cx.notify();
@@ -36771,9 +36776,10 @@ fn popover_focus_entries<'a>(
 /// where opening lands and where Enter and Space
 /// keep toggling play; the header, stage, arrows,
 /// transport or play disc, the note line beside the
-/// transport, zoom and strip stops
-/// follow it, the stage doors standing with the
-/// chrome hidden too, so the trap never walks the
+/// transport, the GIF badge, the caption line, zoom
+/// and strip stops follow it, the stage doors
+/// standing with the chrome hidden too, so the trap
+/// never walks the
 /// gallery behind the viewer.
 fn gallery_viewer_trap_entries(
     viewer_stops: &[media::FocusStop],
@@ -36801,14 +36807,15 @@ fn gallery_viewer_trap_entries(
 
 /// Whether one viewer stage door stands either way
 /// the chrome stands: the gallery stage, its arrows,
-/// the transport or play disc and the note line
-/// beside the transport paint with the chrome
-/// hidden, while the header, zoom, strip and
-/// overflow stops unpaint with it, so hiding it
-/// parks a ring on those alone. The status poster
+/// the transport or play disc, the note line beside
+/// the transport and the looping GIF's badge paint
+/// with the chrome hidden, while the header, the
+/// caption line, zoom, strip and overflow stops
+/// unpaint with it, so hiding it parks a ring on
+/// those alone. The status caption band, poster
 /// disc and failure note are stage doors of the
-/// same kind, so a ring either unpaints under hands
-/// to its successor instead of parking.
+/// same kind, so a ring any of them unpaints under
+/// hands to its successor instead of parking.
 fn viewer_stage_stop_stands(id: &str) -> bool {
     matches!(
         id,
@@ -36816,6 +36823,8 @@ fn viewer_stage_stop_stands(id: &str) -> bool {
             | "media-viewer-previous"
             | "media-viewer-next"
             | "media-viewer-play-disc"
+            | "media-viewer-gif-badge"
+            | "status-viewer-caption"
             | "status-viewer-play-disc"
             | "status-viewer-failure-note"
             | "video-audio-note"
@@ -49311,11 +49320,14 @@ mod tests {
             "video-transport-mute",
             "video-transport-fullscreen",
             "video-audio-note",
+            "media-viewer-gif-badge",
+            "status-viewer-caption",
         ] {
             assert!(viewer_stage_stop_stands(id), "{id} stands");
         }
         for id in [
             "media-viewer-close",
+            "media-viewer-caption",
             "media-viewer-zoom-in",
             "media-viewer-strip-0",
             "media-viewer-overflow-row-0",

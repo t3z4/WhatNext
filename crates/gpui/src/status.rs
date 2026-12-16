@@ -1600,6 +1600,13 @@ pub enum StatusAction {
     /// exists so Tab can land on and read the note
     /// without stepping the run behind it.
     ViewerAudioNote,
+    /// The caption band over the stage foot: the
+    /// band paints words and no destination, so
+    /// activation claims its stop and changes
+    /// nothing; the stop exists so Tab can land on
+    /// and read the caption without stepping the
+    /// run behind it.
+    ViewerCaption,
     /// Viewer header kebab.
     ToggleViewerMenu,
     /// Viewer menu: delete my shown status. Lands the
@@ -2367,12 +2374,13 @@ impl StatusState {
             | StatusAction::VideoSeek(_)
             | StatusAction::VideoToggleMute
             | StatusAction::VideoToggleFullscreen => false,
-            // The note line has no destination to open:
-            // the landing settles here and changes
-            // nothing, the viewers row rule, so Enter
-            // and a click claim the line without
-            // stepping the run behind it.
-            StatusAction::ViewerAudioNote => true,
+            // The note line and the caption band have
+            // no destination to open: the landing
+            // settles here and changes nothing, the
+            // viewers row rule, so Enter and a click
+            // claim the words without stepping the run
+            // behind them.
+            StatusAction::ViewerAudioNote | StatusAction::ViewerCaption => true,
             StatusAction::ToggleViewerMenu => {
                 if let Some(viewer) = &mut self.viewer {
                     viewer.menu_open = !viewer.menu_open;
@@ -2775,6 +2783,19 @@ fn register_viewer_transport_stop(
 /// under its own id, the one claim either way.
 fn register_viewer_audio_note_stop(id: &str, note: &str) -> bool {
     register_focus_stop(id, note, StatusAction::ViewerAudioNote)
+}
+
+/// Register the caption band over the stage foot as
+/// a viewer focus stop and answer whether the ring
+/// stands on it: the band's painted id, the caption
+/// itself trimmed as its accessible name, and the
+/// claim its click fires, so Enter and Space land
+/// on the words without stepping the run behind
+/// them, the note line's rule. Painted order is the
+/// caller's: over the tap zones it stands above,
+/// ahead of the disc and transport painted over it.
+fn register_viewer_caption_stop(caption: &str) -> bool {
+    register_focus_stop("status-viewer-caption", caption.trim(), StatusAction::ViewerCaption)
 }
 
 /// Register the poster play disc as a viewer focus
@@ -5815,10 +5836,11 @@ pub fn render_overlay<T: 'static>(
 /// for someone else's status, viewers row for my own.
 /// Tap zones step the run; the shell binds press-and-hold
 /// to [`StatusAction::ViewerHold`] and arrow keys to
-/// [`StatusAction::ViewerStep`]. The poster play disc,
-/// the transport and the note line beside it register
-/// focus stops after the zones in painted order, so Tab
-/// walks every door the stage paints.
+/// [`StatusAction::ViewerStep`]. The caption band, the
+/// poster play disc, the transport and the note line
+/// beside it register focus stops after the zones in
+/// painted order, so Tab walks every door the stage
+/// paints.
 pub fn render_viewer<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -6105,16 +6127,6 @@ fn viewer_stage<T: 'static>(
         .overflow_hidden()
         .child(stage_content(props, item));
     let playback = item.kind.playback();
-    if !item.kind.caption().trim().is_empty() {
-        // The caption rides above the transport bar while
-        // a player stands, never under it.
-        let bottom = if playback.is_some_and(|playback| playback.failed.is_none()) {
-            crate::video_stage::TRANSPORT_H
-        } else {
-            0.0
-        };
-        stage = stage.child(caption_band(props, item.kind.caption(), bottom));
-    }
     if failed {
         let retry_focused = register_focus_stop(
             "status-viewer-retry",
@@ -6181,6 +6193,23 @@ fn viewer_stage<T: 'static>(
                         on_action(this, StatusAction::ViewerStageTap { back: false, run_len }, cx);
                     })),
             );
+    }
+    if !item.kind.caption().trim().is_empty() {
+        // The caption band stands over the tap zones
+        // at the stage foot: its click stops at the
+        // band and claims its ring instead of stepping
+        // the run the zones behind it step, and its
+        // stop registers after the zones in painted
+        // order, ahead of the disc and transport
+        // painted over it. The caption rides above
+        // the transport bar while a player stands,
+        // never under it.
+        let bottom = if playback.is_some_and(|playback| playback.failed.is_none()) {
+            crate::video_stage::TRANSPORT_H
+        } else {
+            0.0
+        };
+        stage = stage.child(caption_band(props, item.kind.caption(), bottom, cx, on_action));
     }
     // The poster play disc stands over the tap zones
     // at the stage centre while no player stands: its
@@ -6427,12 +6456,24 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
 
 /// The media caption: wrapped and centred on a dark band
 /// across the stage foot, readable over a bright photo.
-fn caption_band(props: &StatusProps<'_>, caption: &str, bottom: f32) -> Div {
+/// The band is a focus stop named by the caption itself,
+/// its click claiming the ring instead of stepping the
+/// run behind it, the note line's rule.
+fn caption_band<T: 'static>(
+    props: &StatusProps<'_>,
+    caption: &str,
+    bottom: f32,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Stateful<Div> {
     // A stray band offset rests finite instead of
     // placing the caption without bound.
     let bottom = if bottom.is_finite() { bottom.clamp(0.0, 16_384.0) } else { 0.0 };
     let theme = props.theme;
-    div()
+    let caption_focused = register_viewer_caption_stop(caption);
+    let node = a11y::status(caption.trim().to_owned());
+    let band = div()
+        .id("status-viewer-caption")
         .absolute()
         .left(px(0.0))
         .right(px(0.0))
@@ -6442,6 +6483,10 @@ fn caption_band(props: &StatusProps<'_>, caption: &str, bottom: f32) -> Div {
         .py(px(theme.spacing.s3))
         .flex()
         .justify_center()
+        .when(caption_focused, |band| {
+            band.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
+        .cursor_pointer()
         .child(
             div()
                 .flex()
@@ -6451,6 +6496,11 @@ fn caption_band(props: &StatusProps<'_>, caption: &str, bottom: f32) -> Div {
                 .text_color(STAGE_INK.gpui())
                 .child(caption.trim().to_owned()),
         )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
+            on_action(this, StatusAction::ViewerCaption, cx);
+        }));
+    node.apply(band)
 }
 
 /// The footer: one row in both runs. Mine reads the
@@ -8374,6 +8424,7 @@ mod tests {
         // settling in place without stepping the run.
         let (rings, stops) = collect_focus_stops(Some("video-audio-note"), || {
             (
+                register_viewer_caption_stop("  harbour lights  "),
                 register_viewer_play_disc_stop(Locale::Id),
                 register_viewer_audio_note_stop("video-audio-note", "No audio output"),
                 register_viewer_audio_note_stop(
@@ -8382,19 +8433,32 @@ mod tests {
                 ),
             )
         });
-        assert_eq!(rings.0, (false, "Putar".to_owned()));
-        assert!(rings.1, "the ring answers its note line");
-        assert!(!rings.2);
+        assert!(!rings.0, "the ring answers its note line");
+        assert_eq!(rings.1, (false, "Putar".to_owned()));
+        assert!(rings.2, "the ring answers its note line");
+        assert!(!rings.3);
         let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["status-viewer-play-disc", "video-audio-note", "status-viewer-failure-note"]
+            [
+                "status-viewer-caption",
+                "status-viewer-play-disc",
+                "video-audio-note",
+                "status-viewer-failure-note",
+            ]
         );
-        assert_eq!(stops[0].action, StatusAction::VideoTogglePlay);
-        assert_eq!(stops[1].label, "No audio output");
-        assert_eq!(stops[1].action, StatusAction::ViewerAudioNote);
+        // The caption band stands ahead of the disc
+        // painted over it, named by the caption
+        // trimmed whole, its claim settling in place
+        // without stepping the run.
+        assert_eq!(stops[0].label, "harbour lights");
+        assert_eq!(stops[0].action, StatusAction::ViewerCaption);
+        assert_eq!(stops[1].action, StatusAction::VideoTogglePlay);
+        assert_eq!(stops[2].label, "No audio output");
         assert_eq!(stops[2].action, StatusAction::ViewerAudioNote);
+        assert_eq!(stops[3].action, StatusAction::ViewerAudioNote);
         assert!(state.apply(&StatusAction::ViewerAudioNote, Locale::En));
+        assert!(state.apply(&StatusAction::ViewerCaption, Locale::En));
     }
 
     #[test]
