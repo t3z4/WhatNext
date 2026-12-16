@@ -33878,3 +33878,197 @@ callers read, and the ordered find still
 walks the settlement walk to its match.
 Still UNVERIFIED: no build, test, clippy,
 check or capture ran.
+
+## Batch 72 tray shape key direct lane
+
+The tray shape answers off its direct
+key before any key reads, the caption
+seat answers off its head and tail
+samples, the narrow tray caches answer
+off their slots direct, the one-id
+index answers a short seat off its end
+sample and a long id off its sampled
+chunks, and a tray rebuild fetches the
+locale words once, closing bounds the
+batch 71 tray residue mask lane left.
+Each standing shape carries the
+locale, tile count and sending leg
+beside its stops in four fixed seats
+with no list allocation beside them,
+so a shape a moved locale, count or
+sending leg settles stands in no
+shapes walk, a count or sending move
+with no candidate standing pays the
+resolve walk alone instead of both
+walks over the keys, and the candidate
+shapes the direct key leaves standing
+answer in the one shapes walk as
+before, the recent shape first and a
+shape standing again behind another
+replaying its buffer whole. The
+caption row stands its head and tail
+sample words beside each of its eight
+seats, so a same-length seat whose
+head or tail moves answers apart with
+no standing allocation reading, a
+caption of sixteen bytes at most
+answers off its length and samples
+alone, and a longer caption reads its
+standing bytes only where the samples
+stand the same. The album word and
+drift Send caches, eight entries at
+most, carry no map and hash no count,
+a read answering off their standing
+slots direct and a hit relinking its
+slot alone, while the wider drift stop
+and tile id caches hash by the integer
+fold behind a final mix, so staging
+ids sharing their low bits a bucket
+cycle apart scatter over the buckets
+instead of naming the one bucket those
+bits named. The one-id index stands an
+end sample beside each short seat, its
+first and last four bytes in one word,
+so a same-length seat whose ends move
+answers apart with no standing id
+reading and an id of eight bytes at
+most answers off its length and sample
+alone, the seats not yet drained
+answering the same way behind the
+crossing, and an id past three chunks
+hashes its length and its head, middle
+and tail chunks alone, equality still
+reading the standing id whole behind a
+hash hit. A resolve or build fetches
+the locale words once where the first
+moved tile or rebuilt tail names them
+and stands them beside every tile and
+tail word behind it, the Send word
+reading its base off those words
+direct, and a drift tile stop shares
+its label whole from the standing
+locale words instead of building a
+second copy where it first stands.
+
+Tests lock a count move and a sending
+move each walking the resolve leg
+alone behind two standing shapes, the
+shapes behind those moves replaying
+whole, four newer shapes evicting the
+oldest standing shape alone while the
+four standing replay in turn and the
+evicted shape rebuilds, same-length
+captions sharing their samples
+standing apart on their middles and a
+caption inside its samples sharing
+beside its neighbour, a narrow cache
+evicting its head with a hit standing
+most recent whole, staging ids a
+bucket cycle apart scattering over the
+buckets under the mixed fold, a drift
+HD label sharing the locale word with
+its fallback reading nowhere, the end
+sample telling same-length ids apart
+at their tails in a short collection
+carrying no table, and two long ids
+sharing their sampled chunks sharing
+the hash and probe sequence behind the
+seats while each admits once and
+answers duplicate behind the other. No
+copy, layout or painted stop changes,
+and the i18n pins stand at 3214 and
+8173 with no i18n file touched and the
+dotted key literals in the diff
+standing at net zero.
+
+Bounds: a caption still builds once
+where it first stands and again behind
+its eviction past the bound of eight,
+the row retaining up to eight caption
+allocations per thread beside their
+lengths, head and tail sample words,
+the 64 mask bytes and the seat links,
+a paint whose length residue standing
+seats share still reading those seats'
+lengths and samples, up to eight where
+every standing length shares the
+residue, a same-length seat sharing
+its samples still reading its bytes
+against a longer caption to the first
+byte that differs, a hit behind the
+most recent seat still relinking its
+seat behind the tail, and a miss past
+the bound still paying the one caption
+allocation and its copy beside the
+sample words and mask bits it writes;
+a drift stop, tile id, album word and
+drift Send stop still build once where
+they first stand and again behind
+their eviction past each bound, the
+wider caches still hashing each key
+they answer, by the fold and final mix
+now, a crafted set of keys sharing one
+mixed bucket still probing that
+bucket's sequence in the map, the
+narrow caches still reading up to
+their eight standing slots and the
+empty seat beside them on a read, and
+their slots standing at the bound
+beside the one a miss evicts from; the
+collector still walks the standing
+lengths and end samples under sixteen,
+a same-length seat sharing its sample
+still reading a longer standing id
+whole against the registering id
+there, the first fresh id past the
+seats still pays the one 32 slot
+allocation whole beside hashing four
+standing ids and its own, each
+admission behind it hashing four
+standing ids more until the seats
+drain whole, a duplicate behind that
+drain still paying its drain step and
+walking the lengths and samples of the
+seats not yet drained beside its table
+probe, every registration past the
+seats still hashes an id of three
+chunks at most whole in chunks and a
+longer id at its sampled chunks, a
+fresh id at a growth line still pays
+the grown allocation whole, its slots
+standing zeroed beside the old table
+until the drain leaves it, each
+admission behind the line still
+scanning eight old slots and
+reinserting the standing hashes among
+them and a duplicate behind the growth
+still probing either table to its
+answer, a set of hashes crafted onto
+one folded home and stride alike, a
+full hash shared included, still
+probes that one sequence to the first
+empty slot and a duplicate behind it
+to its own, bounded by the three
+quarters full table the growth line
+keeps, and a hash two ids share,
+sampled chunks included, still reads
+each standing id behind that hash to
+tell a duplicate from a collision, the
+index leaving whole when the render
+returns; a tray shape still rebuilds
+once where no standing shape names it,
+a candidate miss under a standing
+direct key still paying the shapes
+walk beside the resolve walk over the
+keys, the direct key naming no tile,
+first kind or view-once leg past the
+locale, count and sending legs it
+carries, and a shape standing again
+behind four newer shapes rebuilds
+once; and the locale words still build
+once where a locale first stands, a
+drift control no locale word names
+still building its fallback label
+where its stop first stands. Still
+UNVERIFIED: no build, test, clippy,
+check or capture ran.
