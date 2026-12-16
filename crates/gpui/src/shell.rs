@@ -3568,6 +3568,21 @@ pub struct Shell {
     /// painted, in order: the registry's dialog stops
     /// while the stage stands, trapping Tab inside it.
     editor_focus_stops: Vec<photo_editor::EditorFocusStop>,
+    /// Status panel controls the last status render
+    /// painted, in order: the registry's status stops
+    /// while the panel paints, the share placeholder's
+    /// circles appended behind them in two-pane mode.
+    status_focus_stops: Vec<status::FocusStop>,
+    /// Channels panel controls the last channels render
+    /// painted, in order, the portrait Updates section
+    /// included.
+    channels_focus_stops: Vec<channels::FocusStop>,
+    /// Communities panel controls the last communities
+    /// render painted, in order.
+    communities_focus_stops: Vec<communities::FocusStop>,
+    /// Business panel controls the last business render
+    /// painted, in order.
+    business_focus_stops: Vec<business::FocusStop>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
     /// Persistent scroll for the virtualized drawer root
@@ -4188,6 +4203,10 @@ impl Shell {
             settings_focus_stops: Vec::new(),
             about_focus_stops: Vec::new(),
             editor_focus_stops: Vec::new(),
+            status_focus_stops: Vec::new(),
+            channels_focus_stops: Vec::new(),
+            communities_focus_stops: Vec::new(),
+            business_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             drawer_root_scroll: crate::r#virtual::VariableScroll::new(),
@@ -14913,6 +14932,11 @@ impl Shell {
             cx.notify();
             return;
         }
+        if let Some(stop) =
+            self.business_focus_stops.iter().find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
+        }
         match &action {
             BusinessAction::Back
                 if self.business_browse_chat.is_some()
@@ -15781,7 +15805,10 @@ impl Shell {
             // Portrait Updates: the status cards over the
             // channels panel, the phone anatomy. The privacy
             // page and picker keep the panel form.
-            let section = status::render_portrait(&props, "", cx, Self::on_status_action);
+            let (section, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+                status::render_portrait(&props, "", cx, Self::on_status_action)
+            });
+            self.status_focus_stops = stops;
             let channels = self.channels_element(theme, None, cx);
             return div()
                 .w_full()
@@ -15793,7 +15820,11 @@ impl Shell {
                 .child(div().flex_1().overflow_hidden().child(channels))
                 .into_any_element();
         }
-        status::render(&props, cx, Self::on_status_action).into_any_element()
+        let (element, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+            status::render(&props, cx, Self::on_status_action).into_any_element()
+        });
+        self.status_focus_stops = stops;
+        element
     }
 
     /// The Share status placeholder for the right pane
@@ -15806,7 +15837,19 @@ impl Shell {
         let data = self.status_data();
         let load = status::FeedLoad::Ready;
         let props = self.status_props(theme, &data, &load);
-        status::render_placeholder(&props, cx, Self::on_status_action).into_any_element()
+        let (element, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+            status::render_placeholder(&props, cx, Self::on_status_action).into_any_element()
+        });
+        // The placeholder paints right of the panel the
+        // same frame collected, so its circles tab
+        // behind the panel controls; a circle already
+        // collected this frame never stands twice.
+        for stop in stops {
+            if !self.status_focus_stops.iter().any(|standing| standing.id == stop.id) {
+                self.status_focus_stops.push(stop);
+            }
+        }
+        element
     }
 
     fn status_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -16214,6 +16257,9 @@ impl Shell {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
+        }
+        if let Some(stop) = self.status_focus_stops.iter().find(|stop| stop.action == action) {
+            self.focus_stop = Some(stop.id.clone());
         }
         if let StatusAction::FocusField(field) = action {
             self.text_target = TextTarget::Status(field);
@@ -16778,7 +16824,11 @@ impl Shell {
             info.as_ref(),
             &followers,
         );
-        channels::render(&props, cx, Self::on_channels_action).into_any_element()
+        let (element, stops) = channels::collect_focus_stops(self.focus_stop.as_deref(), || {
+            channels::render(&props, cx, Self::on_channels_action).into_any_element()
+        });
+        self.channels_focus_stops = stops;
+        element
     }
 
     fn channels_sheet_overlay(
@@ -16874,6 +16924,11 @@ impl Shell {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
+        }
+        if let Some(stop) =
+            self.channels_focus_stops.iter().find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
         }
         if let ChannelsAction::FocusField(field) = action {
             // The create draft rests while its create is
@@ -17466,7 +17521,12 @@ impl Shell {
             live_mode: self.mode == ShellMode::Live,
             create_photo: self.community_create_picture.as_ref().map(|(_, source)| source),
         };
-        communities::render(&props, cx, Self::on_communities_action).into_any_element()
+        let (element, stops) =
+            communities::collect_focus_stops(self.focus_stop.as_deref(), || {
+                communities::render(&props, cx, Self::on_communities_action).into_any_element()
+            });
+        self.communities_focus_stops = stops;
+        element
     }
 
     /// The open community's port id, when the home page
@@ -17512,6 +17572,11 @@ impl Shell {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
+        }
+        if let Some(stop) =
+            self.communities_focus_stops.iter().find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
         }
         if let CommunitiesAction::FocusField(field) = action {
             // A field whose submit is in flight rests
@@ -26947,6 +27012,28 @@ impl Shell {
             }
         }
 
+        // A surface panel button stop dispatches Enter
+        // and Space ahead of any standing field edit,
+        // the settings rule: the stop under the ring
+        // always answers, never the field behind it.
+        // Field stops keep their text routing below
+        // while that field edits, and a deferred layer
+        // over the panel holds the press instead.
+        if top_layer.is_none()
+            && matches!(key, "enter" | "space")
+            && matches!(
+                self.destination,
+                Destination::Business
+                    | Destination::Surface(
+                        Surface::Status | Surface::Channels | Surface::Communities
+                    )
+            )
+            && self.activate_surface_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // A painted field answers typing only while the
         // layer that owns it stands on top of the deferred
         // stack: a body field (the chat search, a panel
@@ -28677,7 +28764,12 @@ impl Shell {
                     width: business::WIDTH.min(paint_width),
                     locale: self.locale,
                 };
-                business::render(&props, cx, Self::on_business_action).into_any_element()
+                let (element, stops) =
+                    business::collect_focus_stops(self.focus_stop.as_deref(), || {
+                        business::render(&props, cx, Self::on_business_action).into_any_element()
+                    });
+                self.business_focus_stops = stops;
+                element
             }
             Destination::Surface(Surface::Settings) => self.settings_element(theme, None, cx),
             Destination::Surface(Surface::Media) => {
@@ -31498,6 +31590,94 @@ impl Shell {
         Some(fingerprint)
     }
 
+    /// Fires the standing surface panel stop's action,
+    /// the same action its click fires: a Status,
+    /// Channels, Communities or Business panel control
+    /// the last render collected. Returns whether a
+    /// stop claimed the key. Only while that panel
+    /// paints (the portrait Updates page carries the
+    /// channels section under the status cards, so
+    /// both stand there), and a field stop claims
+    /// nothing while a field edit stands, so Enter
+    /// still submits and Space still types there; a
+    /// button stop the ring walked to answers ahead
+    /// of the edit, the settings rule.
+    fn activate_surface_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let editing = self.text_target != TextTarget::None;
+        match self.destination {
+            Destination::Surface(Surface::Status) if self.panel_is(self.destination) => {
+                if let Some(found) =
+                    self.status_focus_stops.iter().find(|candidate| candidate.id == stop)
+                {
+                    if editing && matches!(found.action, StatusAction::FocusField(_)) {
+                        return false;
+                    }
+                    let action = found.action.clone();
+                    self.on_status_action(action, cx);
+                    return true;
+                }
+                // The portrait Updates page paints the
+                // channels panel under the status cards.
+                if self.platform.mode == LayoutMode::Portrait
+                    && self.status_state.page == status::Page::Feed
+                {
+                    if let Some(found) =
+                        self.channels_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    {
+                        if editing && matches!(found.action, ChannelsAction::FocusField(_)) {
+                            return false;
+                        }
+                        let action = found.action.clone();
+                        self.on_channels_action(action, cx);
+                        return true;
+                    }
+                }
+                false
+            }
+            Destination::Surface(Surface::Channels) if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.channels_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, ChannelsAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_channels_action(action, cx);
+                true
+            }
+            Destination::Surface(Surface::Communities) if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.communities_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, CommunitiesAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_communities_action(action, cx);
+                true
+            }
+            Destination::Business if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.business_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, BusinessAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_business_action(action, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Fires the standing staged tray stop's action,
     /// the same action its click fires. Returns whether
     /// a tray stop claimed the key.
@@ -31918,6 +32098,78 @@ impl Shell {
         }
         for entry in entries {
             let _ = registry.register(entry);
+        }
+        // The standing surface panel's own controls tab
+        // behind its whole-panel stop in painted order,
+        // the stops this frame's render collected: a
+        // Status, Channels or Communities control in
+        // the chat-list group, a Business control in
+        // the settings group its panel stop already
+        // stands in. Only while that panel paints, so
+        // a stale collection from a surface left behind
+        // registers nothing; the portrait Updates page
+        // paints the channels panel under the status
+        // cards, so its stops follow the status stops
+        // there. A modal overlay over the panel traps
+        // traversal in its own group above these, the
+        // registry's standing rule.
+        if self.panel_painted() {
+            match self.destination {
+                Destination::Surface(Surface::Status) => {
+                    for (index, stop) in self.status_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                    if self.platform.mode == LayoutMode::Portrait
+                        && self.status_state.page == status::Page::Feed
+                    {
+                        let base = self.status_focus_stops.len() as i32 + 1;
+                        for (index, stop) in self.channels_focus_stops.iter().enumerate() {
+                            let _ = registry.register(FocusEntry::new(
+                                stop.id.clone(),
+                                stop.label.clone(),
+                                FocusGroup::ChatList,
+                                base + index as i32,
+                            ));
+                        }
+                    }
+                }
+                Destination::Surface(Surface::Channels) => {
+                    for (index, stop) in self.channels_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                Destination::Surface(Surface::Communities) => {
+                    for (index, stop) in self.communities_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                Destination::Business => {
+                    for (index, stop) in self.business_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::Settings,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                _ => {}
+            }
         }
         // The connect screen's stops are its painted
         // controls, not one whole-screen stop; the

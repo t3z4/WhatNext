@@ -391,11 +391,13 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.media_read_error", "That file could not be read."),
     ("updates.menu_photos_videos", "Photos & videos"),
     ("updates.menu_text", "Text"),
+    ("updates.next", "Next status"),
     ("updates.no_recipients", "Nobody to post to yet. Your status goes to your saved contacts."),
     ("updates.photo", "Photo"),
     ("updates.photo_failed", "This photo could not be loaded. Tap to try again."),
     ("updates.picker_search", "Search contacts"),
     ("updates.posting", "Posting…"),
+    ("updates.previous", "Previous status"),
     ("updates.privacy_none_caption", "Contacts you can choose from will show up here."),
     ("updates.privacy_unavailable", "Status privacy is not available yet. Try again in a moment."),
     ("updates.react", "React"),
@@ -463,6 +465,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.media_read_error", "File tersebut tidak dapat dibaca."),
     ("updates.menu_photos_videos", "Foto & Video"),
     ("updates.menu_text", "Teks"),
+    ("updates.next", "Status berikutnya"),
     (
         "updates.no_recipients",
         "Belum ada penerima untuk posting. Status Anda akan dikirim ke kontak yang tersimpan.",
@@ -471,6 +474,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.photo_failed", "Foto ini tidak dapat dimuat. Ketuk untuk mencoba lagi."),
     ("updates.picker_search", "Cari kontak"),
     ("updates.posting", "Memposting…"),
+    ("updates.previous", "Status sebelumnya"),
     ("updates.privacy_none_caption", "Kontak yang bisa dipilih akan muncul di sini."),
     ("updates.privacy_unavailable", "Privasi status belum tersedia. Coba lagi sebentar lagi."),
     ("updates.react", "Beri reaksi"),
@@ -2564,6 +2568,75 @@ impl<'a> StatusProps<'a> {
     }
 }
 
+
+/// One keyboard focus stop on this surface: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The shell collects these while the panel
+/// paints and registers them in its focus registry in
+/// painted order, the toast and nav pattern, so no
+/// painted control stays pointer-only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with.
+    pub id: String,
+    /// Accessible name, the control's own label.
+    pub label: String,
+    /// The click action, dispatched whole on activation.
+    pub action: StatusAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so an overlay or a screenshot paint that
+/// stands outside the shell registry stays exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: StatusAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops)) = slot.as_mut() else {
+            return false;
+        };
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            stops.push(FocusStop {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                action,
+            });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -2573,7 +2646,7 @@ impl<'a> StatusProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -2582,6 +2655,8 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -2593,6 +2668,9 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(icons::element(icon, icons::SIZE_MENU, color, selected))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -2604,7 +2682,7 @@ fn icon_button<T: 'static>(
 /// soft white hover wash, 44pt hit disc.
 #[allow(clippy::too_many_arguments)]
 fn stage_button<T: 'static>(
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -2613,6 +2691,8 @@ fn stage_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -2624,6 +2704,9 @@ fn stage_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
+        .when(focused, |button| {
+            button.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(icons::element(icon, icons::SIZE_CONTROL, color, selected))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -2844,7 +2927,7 @@ fn menu_surface<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn menu_row<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Option<Icon>,
     label: String,
     danger: bool,
@@ -2854,6 +2937,8 @@ fn menu_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let ink = if danger { colors.danger } else { colors.text_primary };
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::menu_item(label.clone(), false);
     // The stock menu row (ui-kit `menu_item_icon`, the
     // primitives menu anatomy): 32 pt, medium caption
@@ -2871,7 +2956,8 @@ fn menu_row<T: 'static>(
         .hover(|style| style.bg(colors.menu_hover().gpui()))
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(ink.gpui());
+        .text_color(ink.gpui())
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()));
     if let Some(icon) = icon {
         let glyph_ink = if danger { colors.danger } else { colors.text_secondary };
         row =
@@ -2951,6 +3037,7 @@ fn search_pill<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let placeholder = s(placeholder_key, locale).to_owned();
+    let focused = register_focus_stop(id, &placeholder, StatusAction::FocusField(field));
     let node = a11y::search_input(placeholder.clone(), query.to_owned(), placeholder.clone());
     let empty = query.is_empty();
     // The one search pill (ui-kit `search_pill`): glyph
@@ -2967,6 +3054,7 @@ fn search_pill<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_faint, false))
         .child(
             div()
@@ -2986,7 +3074,10 @@ fn search_pill<T: 'static>(
             on_action(this, StatusAction::FocusField(field), cx);
         }));
     if !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_focused =
+            register_focus_stop("status-search-clear", &clear_label, StatusAction::ClearSearch(field));
+        let clear_node = a11y::button(clear_label);
         pill = pill.child(
             clear_node
                 .apply(
@@ -3000,6 +3091,9 @@ fn search_pill<T: 'static>(
                         .justify_center()
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
+                        .when(clear_focused, |disc| {
+                            disc.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .child(icons::element(
                             Icon::X,
                             icons::SIZE_ROW,
@@ -3151,6 +3245,11 @@ fn panel_header<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let plus_focused = register_focus_stop(
+        "status-header-plus",
+        s("updates.add_status", props.locale),
+        StatusAction::ToggleCreateMenu,
+    );
     div()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s4))
@@ -3190,6 +3289,9 @@ fn panel_header<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
+                .when(plus_focused, |disc| {
+                    disc.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::ToggleCreateMenu, cx);
@@ -3215,13 +3317,24 @@ fn my_status_row<T: 'static>(
     let subtitle =
         my_status_subtitle(props.mine, props.now_unix, props.tz_offset_minutes, props.locale);
     let label = format!("{}, {}", s("updates.my_status", props.locale), subtitle);
+    let badge_focused = register_focus_stop(
+        "status-my-badge",
+        s("updates.add_status", props.locale),
+        StatusAction::MyStatusBadge,
+    );
+    let row_focused =
+        register_focus_stop("status-my-row", &label, StatusAction::MyStatusRow { has_mine });
     let node = a11y::button(label);
     let segments: Vec<bool> = vec![false; run.len()];
     let badge = div()
         .id("status-my-badge")
         .relative()
         .flex_none()
+        .rounded_full()
         .cursor_pointer()
+        .when(badge_focused, |badge| {
+            badge.border_2().border_color(colors.focus_ring.gpui())
+        })
         .child(if has_mine {
             ringed_avatar_kind(
                 theme,
@@ -3255,6 +3368,7 @@ fn my_status_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(row_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(badge)
         .child(
             div()
@@ -3459,6 +3573,11 @@ fn failed_state<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let retry_focused = register_focus_stop(
+        "status-feed-retry",
+        s("notice.retry", props.locale),
+        StatusAction::RetryFeed,
+    );
     div()
         .w_full()
         .flex()
@@ -3489,6 +3608,9 @@ fn failed_state<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .when(retry_focused, |button| {
+                    button.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.accent.gpui())
@@ -3551,12 +3673,17 @@ fn feed_row_parts<T: 'static>(
     } else {
         format!("{}, {}", row.name, subtitle)
     };
+    let focused = register_focus_stop(
+        &format!("status-feed-row-{position}"),
+        &label,
+        StatusAction::OpenAuthor { author_id: row.author_id.clone(), open_index: row.open_index },
+    );
     let node = a11y::list_item(label, row.unviewed > 0, position, total);
     let author_id = row.author_id.clone();
     let context_id = row.author_id.clone();
     let open_index = row.open_index;
     let element = div()
-        .id(("status-feed-row", position))
+        .id(format!("status-feed-row-{position}"))
         .h(px(ROW_H))
         .px(px(theme.spacing.s4))
         .flex()
@@ -3564,6 +3691,7 @@ fn feed_row_parts<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(ringed_avatar(theme, &row.name, photo, AVATAR, &row.segments, row.muted))
         .child(
             div()
@@ -3628,6 +3756,11 @@ fn hidden_row_parts<T: 'static>(
     let colors = theme.colors;
     let action_label =
         s(if expanded { "updates.hide" } else { "updates.show" }, locale).to_uppercase();
+    let focused = register_focus_stop(
+        "status-hidden-toggle",
+        s("updates.hidden", locale),
+        StatusAction::ToggleMutedSection,
+    );
     let node = a11y::disclosure_button(s("updates.hidden", locale).to_owned(), expanded);
     let toggle = div()
         .id("status-hidden-toggle")
@@ -3636,6 +3769,7 @@ fn hidden_row_parts<T: 'static>(
         .flex()
         .items_center()
         .cursor_pointer()
+        .when(focused, |toggle| toggle.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(13.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.accent.gpui())
@@ -3880,15 +4014,21 @@ fn audience_row<T: 'static>(
     );
     if let Some(subline) = subline {
         let edit_label = format!("{}: {}", s("common.edit", props.locale), label);
+        let edit_focused = register_focus_stop(
+            &format!("status-audience-edit-{position}"),
+            &edit_label,
+            StatusAction::EditAudience { mode, list: record.list.clone() },
+        );
         let edit_node = a11y::button(edit_label);
         let list = record.list.clone();
         let edit = div()
-            .id(("status-audience-edit", position))
+            .id(format!("status-audience-edit-{position}"))
             .min_h(px(24.0))
             .flex()
             .items_center()
             .gap(px(theme.spacing.half))
             .cursor_pointer()
+            .when(edit_focused, |edit| edit.border_2().border_color(colors.focus_ring.gpui()))
             .text_size(px(13.0))
             .text_color(colors.accent.gpui())
             .child(format!("{subline} · {}", s("common.edit", props.locale)))
@@ -3912,8 +4052,13 @@ fn audience_row<T: 'static>(
                 div().size(px(theme.layout.radio_dot)).rounded_full().bg(colors.accent.gpui()),
             )
         });
+    let row_focused = register_focus_stop(
+        &format!("status-audience-row-{position}"),
+        &label,
+        StatusAction::SelectAudience { mode },
+    );
     let row = div()
-        .id(("status-audience-row", position))
+        .id(format!("status-audience-row-{position}"))
         .group(group)
         .h(px(AUDIENCE_ROW_H))
         .px(px(theme.spacing.s4))
@@ -3922,6 +4067,7 @@ fn audience_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(row_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(disc)
         .child(text)
         .child(radio)
@@ -3950,6 +4096,11 @@ fn cross_post_row<T: 'static>(
         props.locale,
     )
     .to_owned();
+    let focused = register_focus_stop(
+        if facebook { "status-cross-facebook" } else { "status-cross-instagram" },
+        &label,
+        StatusAction::ToggleCrossPost { facebook, on: !on },
+    );
     let node = a11y::switch(label.clone(), on);
     let row = div()
         .id(if facebook { "status-cross-facebook" } else { "status-cross-instagram" })
@@ -3960,6 +4111,7 @@ fn cross_post_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -4144,6 +4296,11 @@ fn picker_chips<T: 'static>(
                 .find(|contact| contact.id == id)
                 .and_then(|contact| contact.photo.as_ref());
             let label = i18n::tf("common.remove_named", props.locale, &[("name", name.as_str())]);
+            let focused = register_focus_stop(
+                &format!("status-picker-chip-{id}"),
+                &label,
+                StatusAction::PickerToggle { id: id.clone() },
+            );
             let node = a11y::button(label);
             let chip = div()
                 .id(format!("status-picker-chip-{id}"))
@@ -4156,6 +4313,7 @@ fn picker_chips<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
+                .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
                 .child(avatar(theme, &name, photo, 24.0))
                 .child(div().text_size(px(theme.type_scale.body2)).child(name))
                 .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
@@ -4236,6 +4394,11 @@ fn picker_rows<T: 'static>(
             );
             let _ = (index, total);
             let id = contact.id.clone();
+            let focused = register_focus_stop(
+                &format!("status-picker-row-{id}"),
+                &contact.name,
+                StatusAction::PickerToggle { id: id.clone() },
+            );
             let row = div()
                 .id(format!("status-picker-row-{id}"))
                 .h(px(PICKER_ROW_H))
@@ -4245,6 +4408,7 @@ fn picker_rows<T: 'static>(
                 .gap(px(theme.spacing.s3))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
+                .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
                 .child(avatar(theme, &contact.name, contact.photo.as_ref(), 40.0))
                 .child(
                     div()
@@ -4295,6 +4459,11 @@ fn picker_footer<T: 'static>(
     };
     let count =
         sf("updates.selected_count", props.locale, "count", &picker.draft.len().to_string());
+    let focused = register_focus_stop(
+        "status-picker-confirm",
+        s("common.done", props.locale),
+        StatusAction::PickerConfirm { mode: picker.mode, list: picker.draft.clone() },
+    );
     let node = a11y::button(s("common.done", props.locale).to_owned());
     let confirm = div()
         .id("status-picker-confirm")
@@ -4306,6 +4475,7 @@ fn picker_footer<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(Icon::Check, icons::SIZE_CONTROL, colors.on_accent, false))
         .on_click(cx.listener({
             let mode = picker.mode;
@@ -4414,6 +4584,7 @@ fn share_circle<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::button(label.clone());
     let circle = div()
         .id(id)
@@ -4422,7 +4593,9 @@ fn share_circle<T: 'static>(
         .flex_col()
         .items_center()
         .gap(px(theme.spacing.s2))
+        .rounded(px(theme.radius.panel))
         .cursor_pointer()
+        .when(focused, |circle| circle.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .size(px(SHARE_CIRCLE))
@@ -4597,12 +4770,17 @@ fn author_card<T: 'static>(
         .max_by_key(|item| item.posted_at);
     let (cover, dark_cover) = card_cover(theme, newest);
     let photo = newest.and_then(|item| item.author_photo.as_ref());
+    let focused = register_focus_stop(
+        &format!("status-author-card-{index}"),
+        &row.name,
+        StatusAction::OpenAuthor { author_id: row.author_id.clone(), open_index: row.open_index },
+    );
     let node = a11y::button(row.name.clone());
     let author_id = row.author_id.clone();
     let context_id = row.author_id.clone();
     let open_index = row.open_index;
     let card = div()
-        .id(("status-author-card", index))
+        .id(format!("status-author-card-{index}"))
         .relative()
         .w(px(CARD_W))
         .h(px(CARD_H))
@@ -4610,6 +4788,7 @@ fn author_card<T: 'static>(
         .rounded(px(theme.radius.panel))
         .overflow_hidden()
         .cursor_pointer()
+        .when(focused, |card| card.border_2().border_color(colors.focus_ring.gpui()))
         .child(cover)
         .child(
             div()
@@ -4679,6 +4858,11 @@ fn my_status_card<T: 'static>(
     let run = props.my_run();
     let (cover, dark_cover) = card_cover(theme, run.last().copied());
     let segments: Vec<bool> = vec![false; run.len()];
+    let focused = register_focus_stop(
+        "status-my-card",
+        s("updates.my_status", props.locale),
+        StatusAction::MyStatusRow { has_mine: true },
+    );
     let node = a11y::button(s("updates.my_status", props.locale).to_owned());
     let card = div()
         .id("status-my-card")
@@ -4689,6 +4873,7 @@ fn my_status_card<T: 'static>(
         .rounded(px(theme.radius.panel))
         .overflow_hidden()
         .cursor_pointer()
+        .when(focused, |card| card.border_2().border_color(colors.focus_ring.gpui()))
         .child(cover)
         .child(
             div()
@@ -4747,6 +4932,11 @@ fn add_status_card<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(
+        "status-add-card",
+        s("updates.add_status", props.locale),
+        StatusAction::ToggleCreateMenu,
+    );
     let node = a11y::button(s("updates.add_status", props.locale).to_owned());
     let card = div()
         .id("status-add-card")
@@ -4758,6 +4948,7 @@ fn add_status_card<T: 'static>(
         .overflow_hidden()
         .bg(colors.bg_panel_alt.gpui())
         .cursor_pointer()
+        .when(focused, |card| card.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .absolute()
@@ -5124,6 +5315,11 @@ fn viewer_stage<T: 'static>(
         stage = stage.child(caption_band(props, item.kind.caption(), bottom));
     }
     if failed {
+        let retry_focused = register_focus_stop(
+            "status-viewer-retry",
+            s("notice.retry", props.locale),
+            StatusAction::RetryMedia { id: item.id.clone() },
+        );
         let id = item.id.clone();
         stage = stage.child(
             div()
@@ -5133,11 +5329,24 @@ fn viewer_stage<T: 'static>(
                 .left(px(0.0))
                 .size_full()
                 .cursor_pointer()
+                .when(retry_focused, |zone| {
+                    zone.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                })
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::RetryMedia { id: id.clone() }, cx);
                 })),
         );
     } else {
+        let back_focused = register_focus_stop(
+            "status-viewer-tap-back",
+            s("updates.previous", props.locale),
+            StatusAction::ViewerStageTap { back: true, run_len },
+        );
+        let forward_focused = register_focus_stop(
+            "status-viewer-tap-forward",
+            s("updates.next", props.locale),
+            StatusAction::ViewerStageTap { back: false, run_len },
+        );
         stage = stage
             .child(
                 div()
@@ -5148,6 +5357,9 @@ fn viewer_stage<T: 'static>(
                     .w(px(stage_w / 3.0))
                     .h_full()
                     .cursor_pointer()
+                    .when(back_focused, |zone| {
+                        zone.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                    })
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, StatusAction::ViewerStageTap { back: true, run_len }, cx);
                     })),
@@ -5161,6 +5373,9 @@ fn viewer_stage<T: 'static>(
                     .w(px(stage_w * 2.0 / 3.0))
                     .h_full()
                     .cursor_pointer()
+                    .when(forward_focused, |zone| {
+                        zone.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                    })
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, StatusAction::ViewerStageTap { back: false, run_len }, cx);
                     })),
@@ -5440,6 +5655,8 @@ fn viewer_footer<T: 'static>(
         } else {
             let header =
                 format!("{}  {}", s("updates.viewed_by", props.locale), item.viewers.len());
+            let focused =
+                register_focus_stop("status-viewer-viewers", &header, StatusAction::ToggleViewers);
             let node = a11y::disclosure_button(header.clone(), viewer.show_viewers);
             let row = div()
                 .id("status-viewer-viewers")
@@ -5448,6 +5665,9 @@ fn viewer_footer<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
+                .when(focused, |row| {
+                    row.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                })
                 .child(icons::element(Icon::Eye, icons::SIZE_ROW, STAGE_INK, false))
                 .child(div().text_size(px(13.0)).child(header))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -5461,6 +5681,8 @@ fn viewer_footer<T: 'static>(
         item.my_reaction.as_deref().is_some_and(|reaction| reaction.starts_with('\u{2764}'));
     let has_draft = !viewer.reply.trim().is_empty();
     let hint = s("updates.reply_hint", props.locale).to_owned();
+    let reply_focused =
+        register_focus_stop("status-viewer-reply", &hint, StatusAction::FocusField(Field::Reply));
     let node = a11y::text_input(hint.clone(), viewer.reply.clone(), hint.clone());
     let pill = div()
         .id("status-viewer-reply")
@@ -5472,6 +5694,9 @@ fn viewer_footer<T: 'static>(
         .flex()
         .items_center()
         .cursor_pointer()
+        .when(reply_focused, |pill| {
+            pill.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(
             div()
                 .flex_1()
@@ -5488,6 +5713,15 @@ fn viewer_footer<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, StatusAction::FocusField(Field::Reply), cx);
         }));
+    let heart_focused = register_focus_stop(
+        "status-viewer-heart",
+        s("updates.react", props.locale),
+        StatusAction::ReactHeart {
+            id: item.id.clone(),
+            author_id: item.author_id.clone(),
+            active: heart_active,
+        },
+    );
     let heart_node = a11y::toggle_button(s("updates.react", props.locale).to_owned(), heart_active);
     let heart = div()
         .id("status-viewer-heart")
@@ -5499,6 +5733,9 @@ fn viewer_footer<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
+        .when(heart_focused, |heart| {
+            heart.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(icons::element(
             Icon::Heart,
             icons::SIZE_CONTROL,
@@ -5718,6 +5955,7 @@ fn dialog_button<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::button(label.clone());
     let button = div()
         .id(id)
@@ -5729,6 +5967,7 @@ fn dialog_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if danger { colors.danger.gpui() } else { colors.accent.gpui() })
@@ -5836,6 +6075,11 @@ fn composer_top_bar<T: 'static>(
             on_action,
         ));
     if !media {
+        let font_focused = register_focus_stop(
+            "status-composer-font",
+            s("updates.font_style", props.locale),
+            StatusAction::CycleFont,
+        );
         let font_node = a11y::button(s("updates.font_style", props.locale).to_owned());
         let preview = composer_font_preview(composer.font);
         let font_button = div()
@@ -5848,6 +6092,9 @@ fn composer_top_bar<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
+            .when(font_focused, |button| {
+                button.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+            })
             .text_size(px(19.0))
             .font_weight(preview.weight)
             .when(preview.italic, |button| button.italic())
@@ -5857,6 +6104,11 @@ fn composer_top_bar<T: 'static>(
                 on_action(this, StatusAction::CycleFont, cx);
             }));
         let next = argb_color(composer_bg_argb(composer.background + 1));
+        let palette_focused = register_focus_stop(
+            "status-composer-palette",
+            s("updates.background_color", props.locale),
+            StatusAction::CycleBackground,
+        );
         let palette_node = a11y::button(s("updates.background_color", props.locale).to_owned());
         let palette = div()
             .id("status-composer-palette")
@@ -5868,6 +6120,9 @@ fn composer_top_bar<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
+            .when(palette_focused, |button| {
+                button.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+            })
             .child(
                 div()
                     .size(px(26.0))
@@ -5898,6 +6153,11 @@ fn composer_text_field<T: 'static>(
         return div().id("status-composer-text-empty");
     };
     let hint = s("updates.composer_hint", props.locale).to_owned();
+    let focused = register_focus_stop(
+        "status-composer-text",
+        &hint,
+        StatusAction::FocusField(Field::ComposerText),
+    );
     let node = a11y::multiline_input(hint.clone(), composer.draft.clone(), hint.clone());
     let empty = composer.draft.is_empty();
     let preview = composer_font_preview(composer.font);
@@ -5909,6 +6169,9 @@ fn composer_text_field<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(focused, |field| {
+            field.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(
             div()
                 .flex()
@@ -6035,6 +6298,11 @@ fn composer_caption<T: 'static>(
         return div();
     };
     let hint = s("updates.caption_hint", props.locale).to_owned();
+    let focused = register_focus_stop(
+        "status-composer-caption",
+        &hint,
+        StatusAction::FocusField(Field::ComposerCaption),
+    );
     let node = a11y::text_input(hint.clone(), composer.draft.clone(), hint.clone());
     let empty = composer.draft.is_empty();
     let pill = div()
@@ -6048,6 +6316,9 @@ fn composer_caption<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(focused, |pill| {
+            pill.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(
             div()
                 .overflow_hidden()
@@ -6112,7 +6383,13 @@ fn composer_bottom_bar<T: 'static>(
         || s("updates.privacy_unavailable", props.locale).to_owned(),
         |record| record.pill_label(props.locale),
     );
-    let node = a11y::button(format!("{}: {}", s("updates.audience", props.locale), label));
+    let audience_label = format!("{}: {}", s("updates.audience", props.locale), label);
+    let audience_focused = register_focus_stop(
+        "status-composer-audience",
+        &audience_label,
+        StatusAction::OpenAudienceSheet,
+    );
+    let node = a11y::button(audience_label);
     let pill = div()
         .id("status-composer-audience")
         .h(px(40.0))
@@ -6123,6 +6400,9 @@ fn composer_bottom_bar<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s2))
         .cursor_pointer()
+        .when(audience_focused, |pill| {
+            pill.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(icons::element(Icon::Person, icons::SIZE_ROW, STAGE_INK, false))
         .child(div().text_size(px(theme.type_scale.body2)).child(label))
         .child(icons::element(Icon::ChevronDown, icons::SIZE_ROW, STAGE_INK, false))
@@ -6142,6 +6422,12 @@ fn composer_bottom_bar<T: 'static>(
             font: composer_font_value(composer.font),
         },
     };
+    let send_focused = ready
+        && register_focus_stop(
+            "status-composer-send",
+            s("updates.send_status", props.locale),
+            StatusAction::PostStatus(payload.clone()),
+        );
     let send_node =
         a11y::button(s("updates.send_status", props.locale).to_owned()).with_disabled(!ready);
     let mut fab = div()
@@ -6157,6 +6443,9 @@ fn composer_bottom_bar<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
+        .when(send_focused, |fab| {
+            fab.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(icons::element(Icon::Send, icons::SIZE_CONTROL, STAGE_INK, false));
     if ready {
         fab = fab.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
@@ -6208,15 +6497,21 @@ fn emoji_sheet<T: 'static>(
         .enumerate()
         .map(|(index, label)| {
             let selected = composer.emoji_tab == index;
+            let focused = register_focus_stop(
+                &format!("status-emoji-tab-{index}"),
+                label,
+                StatusAction::EmojiTab(index),
+            );
             let node = a11y::tab(label.clone(), selected, index + 1, props.emoji_tabs.len());
             let tab = div()
-                .id(("status-emoji-tab", index))
+                .id(format!("status-emoji-tab-{index}"))
                 .min_h(px(36.0))
                 .px(px(theme.spacing.s3))
                 .rounded_full()
                 .flex()
                 .items_center()
                 .cursor_pointer()
+                .when(focused, |tab| tab.border_2().border_color(colors.focus_ring.gpui()))
                 .when(selected, |tab| tab.bg(colors.bg_search.gpui()))
                 .text_size(px(theme.type_scale.body2))
                 .text_color(if selected {
@@ -6236,9 +6531,14 @@ fn emoji_sheet<T: 'static>(
         .enumerate()
         .map(|(index, entry)| {
             let glyph = entry.glyph.clone();
+            let focused = register_focus_stop(
+                &format!("status-emoji-cell-{index}"),
+                &glyph,
+                StatusAction::PickEmoji(glyph.clone()),
+            );
             let node = a11y::button(glyph.clone());
             let cell = div()
-                .id(("status-emoji-cell", index))
+                .id(format!("status-emoji-cell-{index}"))
                 .size(px(40.0))
                 .flex_none()
                 .rounded(px(theme.radius.micro))
@@ -6247,6 +6547,7 @@ fn emoji_sheet<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
+                .when(focused, |cell| cell.border_2().border_color(colors.focus_ring.gpui()))
                 .text_size(px(22.0))
                 .child(glyph.clone())
                 .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -6419,6 +6720,11 @@ fn instagram_row<T: 'static>(
     };
     let on = record.share_instagram;
     let label = s("updates.instagram_story", props.locale).to_owned();
+    let focused = register_focus_stop(
+        "status-instagram-story",
+        &label,
+        StatusAction::ToggleCrossPost { facebook: false, on: !on },
+    );
     let node = a11y::switch(label.clone(), on);
     let row = div()
         .id("status-instagram-story")
@@ -6429,6 +6735,7 @@ fn instagram_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -7532,5 +7839,29 @@ mod batch12_status_stage_tests {
         assert_eq!(item_progress(1.0, f64::NAN), 1.0);
         assert_eq!(item_progress(1.0, f64::INFINITY), 0.0);
         assert_eq!(item_progress(f64::NAN, 10.0), 0.0);
+    }
+
+    #[test]
+    fn focus_stops_collect_in_painted_order_once() {
+        // Outside a collection registration paints no
+        // ring and records nothing.
+        assert!(!register_focus_stop("status-outside", "Outside", StatusAction::RetryFeed));
+        let (rings, stops) = collect_focus_stops(Some("status-second"), || {
+            [
+                register_focus_stop("status-first", "First", StatusAction::RetryFeed),
+                register_focus_stop("status-second", "Second", StatusAction::ToggleCreateMenu),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("status-first", "Again", StatusAction::ToggleCreateMenu),
+                register_focus_stop("status-blank", "  ", StatusAction::RetryFeed),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["status-first", "status-second", "status-blank"]);
+        assert_eq!(stops[0].label, "First");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed.
+        assert_eq!(stops[2].label, "status-blank");
     }
 }
