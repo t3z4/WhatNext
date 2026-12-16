@@ -8861,7 +8861,17 @@ mod tests {
         assert_eq!(snapshot.channels().len(), 2);
         assert_eq!(snapshot.communities().len(), 2);
         assert_eq!(snapshot.calls().len(), 3);
-        assert_eq!(snapshot.settings, Settings::default());
+        // The demo snapshot carries the labelled demo
+        // identity over the otherwise default settings;
+        // the default itself stands unnamed.
+        assert_eq!(
+            snapshot.settings,
+            Settings {
+                profile_name: "You".to_owned(),
+                about: "Hey there! I am using WhatNext.".to_owned(),
+                ..Settings::default()
+            }
+        );
         // The assembled clock is the newest row, never invented.
         let newest = snapshot.chats().iter().map(|chat| chat.last_activity).max().unwrap();
         assert_eq!(snapshot.now_minutes(), newest);

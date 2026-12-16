@@ -24764,7 +24764,10 @@ mod tests {
         assert_eq!(cmd_rx.try_iter().count(), 0, "no account dispatch without a session");
         assert!(live.pending_own_profile.is_none(), "no profile save parks");
         assert_eq!(live.settings().enter_to_send, device_value, "the device preference applies");
-        assert_eq!(live.settings().profile_name, "You", "the profile name reverts");
+        // No profile has landed yet, so the standing
+        // name the save reverts to is empty, never a
+        // sample identity.
+        assert_eq!(live.settings().profile_name, "", "the profile name reverts");
         live.drain_events();
         // The first link runs each action once.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
