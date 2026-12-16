@@ -27948,3 +27948,28 @@ the byte and file-path seats. Still UNVERIFIED: no
 build, test, clippy, check or capture ran for this docs
 sync, and the verdict table does not cover these
 commits as gate-proven.
+
+## Batch 42 surface focus lane
+
+The Status, Channels, Communities and Business panels
+register their painted controls as keyboard focus stops
+in painted order behind the whole-panel stop, the shell
+toast and nav pattern: Tab walks them, the focused
+control paints the focus ring, and Enter and Space
+dispatch the same action the click fires. Disabled and
+pending controls register nothing, a field stop keeps
+its text routing while that field edits, and a click
+moves the ring to the clicked control. The portrait
+Updates page registers the channels section behind the
+status cards, and the two-pane share placeholder circles
+behind the status panel. Bounds: overlay, sheet, viewer
+and composer layers over these panels keep their
+existing modal keyboard paths and are not collected
+here; rows built inside virtualized list closures past
+the virtualization line are not collected, so their
+controls stay pointer-only until that collection exists;
+tabbing does not scroll an off-screen row into view;
+the status author context menu still opens by
+right-click only, its rows registering once open.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran.

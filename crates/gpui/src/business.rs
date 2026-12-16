@@ -2777,6 +2777,75 @@ impl<'a> BusinessProps<'a> {
     }
 }
 
+
+/// One keyboard focus stop on this surface: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The shell collects these while the panel
+/// paints and registers them in its focus registry in
+/// painted order, the toast and nav pattern, so no
+/// painted control stays pointer-only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with.
+    pub id: String,
+    /// Accessible name, the control's own label.
+    pub label: String,
+    /// The click action, dispatched whole on activation.
+    pub action: BusinessAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so an overlay or a screenshot paint that
+/// stands outside the shell registry stays exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: BusinessAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops)) = slot.as_mut() else {
+            return false;
+        };
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            stops.push(FocusStop {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                action,
+            });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -2784,7 +2853,7 @@ impl<'a> BusinessProps<'a> {
 /// A round icon control: hit target, hover wash, one action.
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: &'static str,
     action: BusinessAction,
@@ -2802,7 +2871,7 @@ fn icon_button<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn icon_button_enabled<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: &'static str,
     enabled: bool,
@@ -2812,6 +2881,8 @@ fn icon_button_enabled<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let ink = if enabled { theme.colors.text_primary } else { theme.colors.text_faint };
+    let id = id.into();
+    let focused = enabled && register_focus_stop(&id, label, action.clone());
     let button = div()
         .id(id)
         .role(Role::Button)
@@ -2822,6 +2893,9 @@ fn icon_button_enabled<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(icons::element_resting(icon, icons::SIZE_MENU, ink));
     if enabled {
         button
@@ -2845,10 +2919,12 @@ fn pill_button<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = enabled && register_focus_stop(id, &label, action.clone());
     let button = div()
         .id(id)
         .min_w(px(0.0))
         .overflow_hidden()
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .px(px(theme.spacing.s5))
         .py(px(theme.spacing.s2_5))
         .rounded(px(theme.radius.button_medium))
@@ -2878,7 +2954,7 @@ fn pill_button<T: 'static>(
 /// A quiet text button for secondary actions.
 fn text_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: &'static str,
     danger: bool,
     action: BusinessAction,
@@ -2897,7 +2973,7 @@ fn text_button<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn text_button_enabled<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: &'static str,
     danger: bool,
     enabled: bool,
@@ -2913,10 +2989,13 @@ fn text_button_enabled<T: 'static>(
     } else {
         colors.accent
     };
+    let id = id.into();
+    let focused = enabled && register_focus_stop(&id, label, action.clone());
     let button = div()
         .id(id)
         .min_w(px(0.0))
         .overflow_hidden()
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s2))
         .rounded(px(theme.radius.button_medium))
@@ -2945,6 +3024,7 @@ fn text_button_enabled<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn search_field<T: 'static>(
     theme: Theme,
+    locale: Locale,
     id: &'static str,
     query: &str,
     placeholder: &'static str,
@@ -2955,6 +3035,7 @@ fn search_field<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
+    let ring_focused = register_focus_stop(id, placeholder, BusinessAction::FocusField(field));
     let mut row = div()
         .id(id)
         .h(px(theme.layout.search_pill))
@@ -2964,6 +3045,7 @@ fn search_field<T: 'static>(
         .gap(px(theme.spacing.s3))
         .rounded(px(theme.radius.small))
         .bg(colors.bg_search.gpui())
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .cursor_pointer()
         .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_secondary))
         .child(
@@ -2983,9 +3065,12 @@ fn search_field<T: 'static>(
             false,
         ));
     if !empty {
+        let clear_id = format!("{id}-clear");
+        let clear_focused =
+            register_focus_stop(&clear_id, text("search.clear", locale, "Clear search"), BusinessAction::ClearSearch(target));
         row = row.child(
             div()
-                .id((id, 1usize))
+                .id(clear_id)
                 .size(px(24.0))
                 .flex_none()
                 .rounded_full()
@@ -2993,6 +3078,9 @@ fn search_field<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .when(clear_focused, |disc| {
+                    disc.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .child(icons::element_resting(Icon::X, icons::SIZE_ROW, colors.text_secondary))
                 .on_click(crate::r#virtual::dispatch(
                     weak,
@@ -3011,7 +3099,7 @@ fn search_field<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn form_field<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: &'static str,
     value: &str,
     placeholder: &'static str,
@@ -3030,7 +3118,7 @@ fn form_field<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn form_field_enabled<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: &'static str,
     value: &str,
     placeholder: &'static str,
@@ -3043,6 +3131,9 @@ fn form_field_enabled<T: 'static>(
     let colors = theme.colors;
     let empty = value.is_empty();
     let focused = enabled && focused == Some(field);
+    let id = id.into();
+    let ring_focused =
+        enabled && register_focus_stop(&id, label, BusinessAction::FocusField(field));
     div()
         .flex()
         .flex_col()
@@ -3070,6 +3161,9 @@ fn form_field_enabled<T: 'static>(
                 .bg(colors.bg_search.gpui())
                 .border_1()
                 .border_color(if focused { colors.accent } else { colors.border }.gpui())
+                .when(ring_focused, |field_box| {
+                    field_box.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .when(enabled, |field_box| field_box.cursor_pointer())
                 .child(
                     div()
@@ -3156,6 +3250,7 @@ fn toggle_row_enabled<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = enabled && register_focus_stop(id, label, action.clone());
     div()
         .id(id)
         .min_h(px(ROW_MIN_H))
@@ -3196,6 +3291,7 @@ fn toggle_row_enabled<T: 'static>(
                     )
                 }),
         )
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(switch(theme, on))
         .when(enabled, |row| {
             row.on_click(crate::r#virtual::dispatch(weak, on_action, action.clone(), false))
@@ -3209,7 +3305,7 @@ fn toggle_row_enabled<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn radio_row<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: String,
     caption: Option<String>,
     selected: bool,
@@ -3219,8 +3315,15 @@ fn radio_row<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let id = id.into();
+    let stop_label = match &caption {
+        Some(caption) => format!("{label}: {caption}"),
+        None => label.clone(),
+    };
+    let focused = enabled && register_focus_stop(&id, &stop_label, action.clone());
     div()
         .id(id)
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -3295,7 +3398,7 @@ fn radio_row<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn nav_row<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     title: String,
     subtitle: Option<String>,
@@ -3305,8 +3408,15 @@ fn nav_row<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let id = id.into();
+    let stop_label = match &subtitle {
+        Some(subtitle) => format!("{title}: {subtitle}"),
+        None => title.clone(),
+    };
+    let focused = enabled && register_focus_stop(&id, &stop_label, action.clone());
     let row = div()
         .id(id)
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -3795,9 +3905,17 @@ fn header<T: 'static>(
         )
         .when(page == BusinessPage::Catalog && !props.own, |bar| {
             let count = props.state.cart.unit_count();
+            let cart_focused = register_focus_stop(
+                "business-cart-open",
+                text("business.cart_title", props.locale, "Cart"),
+                BusinessAction::OpenPage(BusinessPage::Cart),
+            );
             bar.child(
                 div()
                     .id("business-cart-open")
+                    .when(cart_focused, |button| {
+                        button.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(text("business.cart_title", props.locale, "Cart"))
                     .size(px(theme.layout.hit_target_min))
@@ -4080,7 +4198,7 @@ fn tools_body<T: 'static>(
             };
             nav_row(
                 theme,
-                ("business-tool", index),
+                format!("business-tool-{index}"),
                 entry.icon,
                 entry.page.title_in(props.locale).to_owned(),
                 Some(subtitle),
@@ -4152,8 +4270,10 @@ fn product_row<T: 'static>(
     let colors = theme.colors;
     let name = product.name.as_deref().unwrap_or_default().trim().to_owned();
     let tap = product_row_tap(&product.id, false);
+    let focused =
+        register_focus_stop(&format!("business-product-{index}"), &name, tap.action.clone());
     let mut row = div()
-        .id(("business-product", index))
+        .id(format!("business-product-{index}"))
         .h(px(PRODUCT_ROW_H))
         .px(px(theme.spacing.s4))
         .flex()
@@ -4161,6 +4281,7 @@ fn product_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(product_image(theme, product, PRODUCT_THUMB))
         .child(
             div()
@@ -4189,17 +4310,23 @@ fn product_row<T: 'static>(
         // the shared icon button bubbles, and a bubbled
         // add tap would also open the detail page.
         let add_tap = product_row_tap(&product.id, true);
+        let add_label = if name.is_empty() {
+            text("shell.action_add_to_cart", locale, "Add to cart").to_owned()
+        } else {
+            format!("{}: {name}", text("shell.action_add_to_cart", locale, "Add to cart"))
+        };
+        let add_focused = register_focus_stop(
+            &format!("business-product-add-{index}"),
+            &add_label,
+            add_tap.action.clone(),
+        );
         row = row.child(
             div()
-                .id(("business-product-add", index))
+                .id(format!("business-product-add-{index}"))
                 .role(Role::Button)
-                .aria_label(if name.is_empty() {
-                    text("shell.action_add_to_cart", locale, "Add to cart").to_owned()
-                } else {
-                    format!(
-                        "{}: {name}",
-                        text("shell.action_add_to_cart", locale, "Add to cart")
-                    )
+                .aria_label(add_label)
+                .when(add_focused, |button| {
+                    button.border_2().border_color(colors.focus_ring.gpui())
                 })
                 .size(px(theme.layout.hit_target_min))
                 .flex_none()
@@ -4337,6 +4464,7 @@ fn catalog_body<T: 'static>(
             .pb(px(theme.spacing.s3))
             .child(search_field(
                 theme,
+                locale,
                 "business-catalog-search",
                 &search_query,
                 text("business.catalog_search", locale, "Search catalog"),
@@ -4911,7 +5039,7 @@ fn quantity_stepper<T: 'static>(
         .py(px(theme.spacing.half))
         .child(icon_button(
             theme,
-            ("business-cart-minus", index),
+            format!("business-cart-minus-{index}"),
             Icon::Minus,
             text("business.quantity_remove_one", locale, "Remove one"),
             BusinessAction::SetCartQuantity {
@@ -4932,7 +5060,7 @@ fn quantity_stepper<T: 'static>(
         )
         .child(icon_button_enabled(
             theme,
-            ("business-cart-plus", index),
+            format!("business-cart-plus-{index}"),
             Icon::Plus,
             text("business.quantity_add_one", locale, "Add one"),
             quantity < MAX_CART_QUANTITY,
@@ -5000,7 +5128,7 @@ fn cart_row<T: 'static>(
         .child(quantity_stepper(theme, locale, index, &product.id, line.quantity, weak, on_action))
         .child(icon_button(
             theme,
-            ("business-cart-remove", index),
+            format!("business-cart-remove-{index}"),
             Icon::X,
             text("business.remove_item", locale, "Remove item"),
             BusinessAction::RemoveCartItem(product.id.clone()),
@@ -5214,8 +5342,19 @@ fn order_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let id = order.id.clone();
+    let focused = register_focus_stop(
+        &format!("business-order-{index}"),
+        &format!(
+            "{}: {}, {}",
+            order.peer_name,
+            order_items_text_in(order.item_count, locale),
+            format_money(order.total_amount_1000, &order.currency)
+        ),
+        BusinessAction::OpenOrder(id.clone()),
+    );
     div()
-        .id(("business-order", index))
+        .id(format!("business-order-{index}"))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -5307,6 +5446,7 @@ fn orders_body<T: 'static>(
             .pb(px(theme.spacing.s3))
             .child(search_field(
                 theme,
+                locale,
                 "business-orders-search",
                 &search_query,
                 text("business.orders_search", locale, "Search orders"),
@@ -5582,8 +5722,15 @@ fn link_line<T: 'static>(
 ) -> AnyElement {
     let colors = theme.colors;
     match target {
-        Some(target) => div()
-            .id(("business-link", index))
+        Some(target) => {
+            let focused = register_focus_stop(
+                &format!("business-link-{index}"),
+                text,
+                BusinessAction::OpenLink(target.clone()),
+            );
+            div()
+            .id(format!("business-link-{index}"))
+            .when(focused, |line| line.border_2().border_color(colors.focus_ring.gpui()))
             .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
@@ -5600,7 +5747,8 @@ fn link_line<T: 'static>(
                 BusinessAction::OpenLink(target.clone()),
                 false,
             ))
-            .into_any_element(),
+            .into_any_element()
+        }
         None => div()
             .min_w(px(0.0))
             .overflow_hidden()
@@ -5640,8 +5788,10 @@ fn identity_circle<T: 'static>(
     on_action: BusinessHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, label, action.clone());
     div()
         .id(id)
+        .when(focused, |circle| circle.border_2().border_color(colors.focus_ring.gpui()))
         .w(px(64.0))
         .flex()
         .flex_col()
@@ -5794,9 +5944,22 @@ fn other_profile_body<T: 'static>(
     );
     if let Some((open, summary)) = &status {
         let expanded = props.state.hours_expanded;
+        let hours_focused = register_focus_stop(
+            "business-hours-status",
+            &format!(
+                "{}: {summary}",
+                if *open {
+                    text("business.open_now", props.locale, "Open now")
+                } else {
+                    text("business.closed_now", props.locale, "Closed")
+                }
+            ),
+            BusinessAction::ToggleHoursExpanded,
+        );
         body = body.child(
             div()
                 .id("business-hours-status")
+                .when(hours_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
                 .min_h(px(ROW_MIN_H))
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2_5))
@@ -5964,6 +6127,20 @@ fn profile_field_block<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let empty = value.trim().is_empty();
+    let field_focused = register_focus_stop(
+        &format!("business-profile-field-{index}"),
+        field.label_in(props.locale),
+        BusinessAction::EditProfileField(field),
+    );
+    let edit_focused = register_focus_stop(
+        &format!("business-profile-edit-{index}"),
+        &format!(
+            "{}: {}",
+            text("common.edit", props.locale, "Edit"),
+            field.label_in(props.locale)
+        ),
+        BusinessAction::EditProfileField(field),
+    );
     div()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -5986,7 +6163,10 @@ fn profile_field_block<T: 'static>(
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
-                        .id(("business-profile-field", index))
+                        .id(format!("business-profile-field-{index}"))
+                        .when(field_focused, |box_| {
+                            box_.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .flex_1()
                         .min_w(px(0.0))
                         .overflow_hidden()
@@ -6025,7 +6205,10 @@ fn profile_field_block<T: 'static>(
                 )
                 .child(
                     div()
-                        .id(("business-profile-edit", index))
+                        .id(format!("business-profile-edit-{index}"))
+                        .when(edit_focused, |pill| {
+                            pill.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .w(px(64.0))
                         .h(px(32.0))
                         .flex_none()
@@ -6086,7 +6269,7 @@ fn own_profile_body<T: 'static>(
         body =
             body.child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s2)).child(form_field(
                 theme,
-                ("business-website", index),
+                format!("business-website-{index}"),
                 text("business.websites", props.locale, "Website"),
                 site,
                 text("business.websites", props.locale, "Website"),
@@ -6130,8 +6313,16 @@ fn own_profile_body<T: 'static>(
             .enumerate()
             .map(|(index, name)| {
                 let remove = name.clone();
+                let chip_focused = register_focus_stop(
+                    &format!("business-category-{index}"),
+                    name,
+                    BusinessAction::RemoveCategory(remove.clone()),
+                );
                 div()
-                    .id(("business-category", index))
+                    .id(format!("business-category-{index}"))
+                    .when(chip_focused, |chip| {
+                        chip.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(name.clone())
                     .max_w_full()
@@ -6220,8 +6411,16 @@ fn own_profile_body<T: 'static>(
                     .into_iter()
                     .enumerate()
                     .map(|(index, name)| {
+                        let chip_focused = register_focus_stop(
+                            &format!("business-category-offered-{index}"),
+                            name,
+                            BusinessAction::AddCategory(name.to_owned()),
+                        );
                         div()
-                            .id(("business-category-offered", index))
+                            .id(format!("business-category-offered-{index}"))
+                            .when(chip_focused, |chip| {
+                                chip.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .role(Role::Button)
                             .aria_label(name.to_owned())
                             .max_w_full()
@@ -6463,7 +6662,7 @@ fn hours_body<T: 'static>(
             };
             body = body.child(radio_row(
                 theme,
-                ("business-day-mode", index * 8 + choice_index),
+                format!("business-day-mode-{}", index * 8 + choice_index),
                 label,
                 None,
                 selected,
@@ -6482,7 +6681,7 @@ fn hours_body<T: 'static>(
                     .gap(px(theme.spacing.s3))
                     .child(div().flex_1().child(form_field(
                         theme,
-                        ("business-hours-open", index),
+                        format!("business-hours-open-{index}"),
                         text("business.hours_opens", props.locale, "Opens"),
                         &day.open,
                         "09:00",
@@ -6493,7 +6692,7 @@ fn hours_body<T: 'static>(
                     )))
                     .child(div().flex_1().child(form_field(
                         theme,
-                        ("business-hours-close", index),
+                        format!("business-hours-close-{index}"),
                         text("business.hours_closes", props.locale, "Closes"),
                         &day.close,
                         "17:00",
@@ -6642,7 +6841,7 @@ fn auto_message_body<T: 'static>(
             };
             body = body.child(radio_row(
                 theme,
-                ("business-away-schedule", index),
+                format!("business-away-schedule-{index}"),
                 schedule.label_in(props.locale).to_owned(),
                 caption,
                 settings.schedule == *schedule,
@@ -6673,7 +6872,7 @@ fn auto_message_body<T: 'static>(
         };
         body = body.child(radio_row(
             theme,
-            ("business-auto-recipients", index),
+            format!("business-auto-recipients-{index}"),
             recipients.label_in(props.locale).to_owned(),
             caption,
             settings.recipients == *recipients,
@@ -6733,8 +6932,14 @@ fn quick_reply_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let id = reply.id.clone();
+    let focused = register_focus_stop(
+        &format!("business-quick-reply-{index}"),
+        &format!("/{}: {}", reply.shortcut, reply.message),
+        BusinessAction::EditQuickReply(Some(id.clone())),
+    );
     div()
-        .id(("business-quick-reply", index))
+        .id(format!("business-quick-reply-{index}"))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -7020,6 +7225,11 @@ fn label_row<T: 'static>(
     };
     let row_label = format!("{}, {}", label.name, count_text);
     let edit_label = format!("{}: {}", text("labels.edit", locale, "Edit label"), label.name);
+    let filter_focused = register_focus_stop(
+        &format!("business-label-filter-{index}"),
+        &row_label,
+        BusinessAction::FilterByLabel(filter_id.clone()),
+    );
     let a11y = label_row_a11y(row_label, edit_label);
     // The row itself carries no role: the filter control
     // and the edit control stand inside it as sibling
@@ -7031,7 +7241,7 @@ fn label_row<T: 'static>(
     // opening the editor cannot also filter the chat list
     // and leave the page.
     let row = div()
-        .id(("business-label", index))
+        .id(format!("business-label-{index}"))
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -7044,7 +7254,10 @@ fn label_row<T: 'static>(
             a11y.filter
                 .apply(
                     div()
-                        .id(("business-label-filter", index))
+                        .id(format!("business-label-filter-{index}"))
+                        .when(filter_focused, |control| {
+                            control.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .flex_1()
                         .min_w(px(0.0))
                         .flex()
@@ -7094,7 +7307,7 @@ fn label_row<T: 'static>(
         )
         .child(a11y.edit.apply(icon_button_enabled(
             theme,
-            ("business-label-edit", index),
+            format!("business-label-edit-{index}"),
             Icon::Edit,
             text("labels.edit", locale, "Edit label"),
             true,
@@ -7220,8 +7433,23 @@ fn label_editor_body<T: 'static>(
             .map(|(column, hex)| {
                 let index = (row_index * 5 + column) as i32;
                 let selected = draft.color.rem_euclid(20) == index;
+                let swatch_focused = register_focus_stop(
+                    &format!("business-label-color-{}", index as usize),
+                    &format!(
+                        "{} {}",
+                        text("labels.color", props.locale, "Color"),
+                        index + 1
+                    ),
+                    BusinessAction::SetLabelColor(index),
+                );
                 label_color_a11y(index, selected, props.locale)
-                    .apply(div().id(("business-label-color", index as usize)))
+                    .apply(
+                        div()
+                            .id(format!("business-label-color-{}", index as usize))
+                            .when(swatch_focused, |swatch| {
+                                swatch.border_2().border_color(colors.focus_ring.gpui())
+                            }),
+                    )
                     .size(px(44.0))
                     .flex_none()
                     .rounded_full()
@@ -7333,6 +7561,7 @@ fn lists_create_body<T: 'static>(
         let mut body = div().flex().flex_col().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3));
         body = body.child(search_field(
             theme,
+            locale,
             "business-lists-picker-search",
             &draft.picker_search,
             text("chats.search_hint", locale, "Search or start new chat"),
@@ -7374,11 +7603,19 @@ fn lists_create_body<T: 'static>(
                     .border_1()
                     .border_color(colors.text_secondary.gpui())
             };
+            let pick_focused = register_focus_stop(
+                &format!("business-lists-pick-{index}"),
+                &row.name,
+                BusinessAction::ToggleListsPick(row.chat_id),
+            );
             body = body.child(
                 crate::a11y::checkbox(row.name.clone(), crate::a11y::TriState::from_bool(picked))
                     .apply(
                         div()
-                            .id(("business-lists-pick", index))
+                            .id(format!("business-lists-pick-{index}"))
+                            .when(pick_focused, |row_| {
+                                row_.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .h(px(56.0))
                             .flex()
                             .items_center()
@@ -7408,6 +7645,11 @@ fn lists_create_body<T: 'static>(
     }
     let name_empty = draft.name.trim().is_empty();
     let name_label = text("lists.name_label", locale, "List name");
+    let name_focused = register_focus_stop(
+        "business-lists-name",
+        name_label,
+        BusinessAction::FocusField(FieldId::ListsName),
+    );
     let mut body = div()
         .flex()
         .flex_col()
@@ -7429,6 +7671,9 @@ fn lists_create_body<T: 'static>(
                     crate::a11y::text_input(name_label, draft.name.clone(), name_label).apply(
                         div()
                             .id("business-lists-name")
+                            .when(name_focused, |field| {
+                                field.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .flex_1()
                             .min_h(px(theme.layout.search_pill))
                             .flex()
@@ -7489,9 +7734,16 @@ fn lists_create_body<T: 'static>(
                 .text_color(colors.text_secondary.gpui())
                 .child(text("lists.includes", locale, "Included")),
         )
-        .child(
+        ;
+    let add_focused = register_focus_stop(
+        "business-lists-add-people",
+        text("lists.add_people", locale, "Add people or groups"),
+        BusinessAction::OpenListsPicker,
+    );
+    body = body.child(
             div()
                 .id("business-lists-add-people")
+                .when(add_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
                 .role(Role::Button)
                 .aria_label(text("lists.add_people", locale, "Add people or groups"))
                 .h(px(48.0))
@@ -7546,7 +7798,7 @@ fn lists_create_body<T: 'static>(
                 .child(
                     icon_button(
                         theme,
-                        ("business-lists-remove", index),
+                        format!("business-lists-remove-{index}"),
                         Icon::X,
                         text("common.remove", locale, "Remove"),
                         BusinessAction::RemoveListsPick(*chat_id),
@@ -7589,8 +7841,14 @@ fn payment_record_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let id = record.id.clone();
+    let focused = register_focus_stop(
+        &format!("business-payment-record-{index}"),
+        &format!("{}: {}", record.title, record.amount_label),
+        BusinessAction::OpenPaymentRecord(id.clone()),
+    );
     div()
-        .id(("business-payment-record", index))
+        .id(format!("business-payment-record-{index}"))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(ROW_MIN_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -7713,7 +7971,7 @@ fn payments_body<T: 'static>(
         items.push(item(move |weak| {
             nav_row(
                 theme,
-                ("business-payment-method", index),
+                format!("business-payment-method-{index}"),
                 Icon::Bolt,
                 method.name.clone(),
                 method.detail.clone(),
@@ -8925,5 +9183,29 @@ mod batch11_product_image_tests {
         assert_eq!(product_image_size(f32::NAN, 16.0), 0.0);
         assert_eq!(product_image_size(400.0, f32::INFINITY), 0.0);
         assert_eq!(product_image_size(400.0, 16.0), PRODUCT_IMAGE_MAX);
+    }
+
+    #[test]
+    fn focus_stops_collect_in_painted_order_once() {
+        // Outside a collection registration paints no
+        // ring and records nothing.
+        assert!(!register_focus_stop("business-outside", "Outside", BusinessAction::Back));
+        let (rings, stops) = collect_focus_stops(Some("business-second"), || {
+            [
+                register_focus_stop("business-first", "First", BusinessAction::Back),
+                register_focus_stop("business-second", "Second", BusinessAction::CreateList),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("business-first", "Again", BusinessAction::CreateList),
+                register_focus_stop("business-blank", "  ", BusinessAction::Back),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["business-first", "business-second", "business-blank"]);
+        assert_eq!(stops[0].label, "First");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed.
+        assert_eq!(stops[2].label, "business-blank");
     }
 }

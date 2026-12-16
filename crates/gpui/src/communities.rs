@@ -1626,6 +1626,75 @@ impl<'a> CommunitiesProps<'a> {
     }
 }
 
+
+/// One keyboard focus stop on this surface: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The shell collects these while the panel
+/// paints and registers them in its focus registry in
+/// painted order, the toast and nav pattern, so no
+/// painted control stays pointer-only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with.
+    pub id: String,
+    /// Accessible name, the control's own label.
+    pub label: String,
+    /// The click action, dispatched whole on activation.
+    pub action: CommunitiesAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so an overlay or a screenshot paint that
+/// stands outside the shell registry stays exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: CommunitiesAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops)) = slot.as_mut() else {
+            return false;
+        };
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            stops.push(FocusStop {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                action,
+            });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -1635,7 +1704,7 @@ impl<'a> CommunitiesProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: (&'static str, usize),
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -1643,6 +1712,8 @@ fn icon_button<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -1654,6 +1725,9 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(crate::r#virtual::dispatch(weak, on_action, action, true));
     node.apply(button)
@@ -1675,6 +1749,7 @@ fn pill_button<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = enabled && register_focus_stop(id, &label, action.clone());
     let node = a11y::button(label.clone()).with_disabled(!enabled);
     let button = div()
         .id(id)
@@ -1686,6 +1761,7 @@ fn pill_button<T: 'static>(
         .items_center()
         .justify_center()
         .gap(px(theme.spacing.s2))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .child(
@@ -1848,6 +1924,8 @@ fn text_field<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let empty = value.is_empty();
+    let ring_focused =
+        enabled && register_focus_stop(id, &label, CommunitiesAction::FocusField(field));
     let node = if multiline {
         a11y::multiline_input(label.clone(), value.to_owned(), placeholder.to_owned())
     } else {
@@ -1869,6 +1947,7 @@ fn text_field<T: 'static>(
             if enabled && focused == Some(field) { colors.accent } else { colors.bg_search }
                 .gpui(),
         )
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child({
             let mut painted = div()
                 .flex_1()
@@ -1895,9 +1974,13 @@ fn text_field<T: 'static>(
         ));
     }
     if field == Field::JoinLink && !empty && enabled {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_id = format!("{id}-clear");
+        let clear_focused =
+            register_focus_stop(&clear_id, &clear_label, CommunitiesAction::ClearJoinLink);
+        let clear_node = a11y::button(clear_label);
         let clear = div()
-            .id((id, 1usize))
+            .id(clear_id)
             .size(px(40.0))
             .flex_none()
             .rounded_full()
@@ -1906,6 +1989,7 @@ fn text_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(crate::r#virtual::dispatch(
                 weak,
@@ -1995,6 +2079,9 @@ fn group_row<T: 'static>(
         group.pinned,
         locale,
     );
+    let row_id = format!("{}-{}", id.0, id.1);
+    let focused = trailing != GroupTrailing::LinkPill
+        && register_focus_stop(&row_id, &label, action.clone());
     let node = a11y::list_item(label, false, position, total);
     let leading: AnyElement = if announcement {
         // The announcement group wears the community's
@@ -2161,7 +2248,7 @@ fn group_row<T: 'static>(
         }
     }
     let mut row = div()
-        .id(id)
+        .id(row_id)
         .min_h(px(ROW_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -2169,6 +2256,7 @@ fn group_row<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(leading)
         .child(text);
     match trailing {
@@ -2182,9 +2270,14 @@ fn group_row<T: 'static>(
             // row itself takes no tap, so a stray click
             // on the candidate never links it.
             let pill_label = format!("{}: {}", s("community.link", locale), group.title);
+            let pill_focused = register_focus_stop(
+                &format!("communities-link-pill-{}", id.1),
+                &pill_label,
+                action.clone(),
+            );
             let node = a11y::button(pill_label);
             let pill = div()
-                .id(("communities-link-pill", id.1))
+                .id(format!("communities-link-pill-{}", id.1))
                 .flex_none()
                 .min_h(px(40.0))
                 .px(px(theme.spacing.s3))
@@ -2196,6 +2289,9 @@ fn group_row<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.chip_active.gpui()))
+                .when(pill_focused, |pill| {
+                    pill.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.accent.gpui())
@@ -2206,7 +2302,7 @@ fn group_row<T: 'static>(
         GroupTrailing::Kebab => {
             row = row.child(icon_button(
                 theme,
-                group_kebab_id(id),
+                format!("{}-{}", group_kebab_id(id).0, group_kebab_id(id).1),
                 Icon::MoreVert,
                 format!("{}: {}", s("conversation.more_options", locale), group.title),
                 colors.text_secondary,
@@ -2360,7 +2456,7 @@ fn member_row<T: 'static>(
     if own_admin && !is_self {
         row = row.child(icon_button(
             theme,
-            ("communities-member-kebab", position),
+            format!("communities-member-kebab-{position}"),
             Icon::MoreVert,
             format!("{}: {}", s("conversation.more_options", locale), member.label),
             colors.text_secondary,
@@ -2389,6 +2485,8 @@ fn new_community_row<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let label = s("community.new", locale).to_owned();
+    let focused =
+        register_focus_stop("communities-new-row", &label, CommunitiesAction::OpenCreate);
     let node = a11y::button(label.clone());
     let row = div()
         .id("communities-new-row")
@@ -2400,6 +2498,7 @@ fn new_community_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .size(px(TILE))
@@ -2472,9 +2571,14 @@ fn overview_community<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let header_focused = register_focus_stop(
+        &format!("communities-header-{index}"),
+        &community.name,
+        CommunitiesAction::OpenHome(community.id.clone()),
+    );
     let node = a11y::list_item(community.name.clone(), false, index + 1, total);
     let header = div()
-        .id(("communities-header", index))
+        .id(format!("communities-header-{index}"))
         .min_h(px(HEADER_ROW_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -2483,6 +2587,9 @@ fn overview_community<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(header_focused, |header| {
+            header.border_2().border_color(colors.focus_ring.gpui())
+        })
         .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
         .child(
             div()
@@ -2543,9 +2650,14 @@ fn overview_community<T: 'static>(
     }
     if community.has_more_groups() {
         let label = s("community.see_all", locale).to_owned();
+        let see_all_focused = register_focus_stop(
+            &format!("communities-see-all-{index}"),
+            &label,
+            CommunitiesAction::OpenHome(community.id.clone()),
+        );
         let see_all_node = a11y::button(label.clone());
         let see_all = div()
-            .id(("communities-see-all", index))
+            .id(format!("communities-see-all-{index}"))
             .min_h(px(SEE_ALL_ROW_H))
             .pl(px(see_all_text_inset(theme)))
             .pr(px(theme.spacing.s4))
@@ -2553,6 +2665,7 @@ fn overview_community<T: 'static>(
             .items_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_search.gpui()))
+            .when(see_all_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
             .text_size(px(theme.type_scale.body2))
             .text_color(colors.accent.gpui())
             .child(label)
@@ -2612,6 +2725,11 @@ fn overview_empty<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let link_label = s("communities.see_examples", locale).to_owned();
+    let link_focused = register_focus_stop(
+        "communities-see-examples",
+        &link_label,
+        CommunitiesAction::OpenExamples,
+    );
     let link_node = a11y::link(link_label.clone());
     let link = div()
         .id("communities-see-examples")
@@ -2621,6 +2739,7 @@ fn overview_empty<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(link_focused, |link| link.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.accent.gpui())
@@ -3126,11 +3245,16 @@ fn permission_radios<T: 'static>(
     {
         let label = s(label_key, locale).to_owned();
         let selected = current == Some(admins_only);
+        let focused = register_focus_stop(
+            &format!("{id}-{index}"),
+            &format!("{title}: {label}"),
+            CommunitiesAction::SetPermission(permission, admins_only),
+        );
         let node = a11y::radio(format!("{title}: {label}"), selected, index + 1, 2);
         block = block.child(
             node.apply(
                 div()
-                    .id((id, index))
+                    .id(format!("{id}-{index}"))
                     .min_h(px(40.0))
                     .px(px(theme.spacing.s4))
                     .flex()
@@ -3138,6 +3262,7 @@ fn permission_radios<T: 'static>(
                     .gap(px(theme.spacing.s3))
                     .cursor_pointer()
                     .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
                     .child(radio(theme, selected))
                     .child(
                         div()
@@ -3213,11 +3338,17 @@ fn settings_section<T: 'static>(
         );
     body = body.child(match permissions.approval {
         Some(on) => {
+            let focused = register_focus_stop(
+                "communities-settings-approval",
+                &approval_label,
+                CommunitiesAction::SetPermission(Permission::Approval, !on),
+            );
             let node = a11y::switch(approval_label, on);
             node.apply(
                 approval_row
                     .cursor_pointer()
                     .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
                     .child(switch(theme, on))
                     .on_click(crate::r#virtual::dispatch(
                         weak,
@@ -3313,8 +3444,19 @@ fn home_item<T: 'static>(
                 .child(styled);
             match label {
                 Some(label) => {
+                    let focused = register_focus_stop(
+                        "communities-desc-toggle",
+                        &label,
+                        CommunitiesAction::ToggleDescription,
+                    );
                     let node = a11y::disclosure_button(label, *expanded);
-                    let block = block.id("communities-desc-toggle").cursor_pointer().on_click(
+                    let block = block
+                        .id("communities-desc-toggle")
+                        .cursor_pointer()
+                        .when(focused, |block| {
+                            block.border_2().border_color(colors.focus_ring.gpui())
+                        })
+                        .on_click(
                         crate::r#virtual::dispatch(
                             weak,
                             on_action,
@@ -3363,6 +3505,11 @@ fn home_item<T: 'static>(
         .into_any_element(),
         HomeItem::ArchiveToggle { open } => {
             let label = s("community.see_archive", locale).to_owned();
+            let focused = register_focus_stop(
+                "communities-see-archive",
+                &label,
+                CommunitiesAction::ToggleArchive,
+            );
             let node = a11y::disclosure_button(label.clone(), *open);
             let expander = div()
                 .id("communities-see-archive")
@@ -3373,6 +3520,7 @@ fn home_item<T: 'static>(
                 .gap(px(theme.spacing.s3))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
+                .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
                 .child(icons::element(
                     if *open { Icon::ChevronUp } else { Icon::ChevronDown },
                     icons::SIZE_MENU,
@@ -3752,6 +3900,12 @@ fn create_body<T: 'static>(
         .gap(px(theme.spacing.s3));
     if props.live_mode {
         let label = s("community.add_photo", locale).to_owned();
+        let photo_focused = !state.create_pending
+            && register_focus_stop(
+                "communities-create-photo",
+                &label,
+                CommunitiesAction::PickCreatePhoto,
+            );
         let node = a11y::button(label.clone()).with_disabled(state.create_pending);
         let disc: AnyElement = match props.create_photo {
             Some(source) => avatar(theme, "", Some(source), CREATE_PHOTO),
@@ -3777,6 +3931,7 @@ fn create_body<T: 'static>(
             .flex_col()
             .items_center()
             .gap(px(theme.spacing.s1))
+            .when(photo_focused, |step| step.border_2().border_color(colors.focus_ring.gpui()))
             .child(disc)
             .child(
                 div()
@@ -3937,7 +4092,7 @@ fn sheet<T: 'static>(
                 )
                 .child(icon_button(
                     theme,
-                    ("communities-sheet-close", 0),
+                    "communities-sheet-close-0",
                     Icon::X,
                     s("common.close", props.locale).to_owned(),
                     colors.text_secondary,
@@ -3972,7 +4127,7 @@ fn sheet<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn menu_row<T: 'static>(
     props: &CommunitiesProps<'_>,
-    id: (&'static str, usize),
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     danger: bool,
@@ -3982,6 +4137,8 @@ fn menu_row<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::menu_item(label.clone(), false);
     let ink = if danger { colors.danger } else { colors.text_primary };
     let row = div()
@@ -3994,6 +4151,7 @@ fn menu_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, ink, false))
         .child(
             div().flex_1().text_size(px(theme.type_scale.body)).text_color(ink.gpui()).child(label),
@@ -4335,7 +4493,7 @@ fn render_sheet<T: 'static>(
             let group = community.groups.iter().find(|g| &g.id == group_id)?;
             let body = div().flex().flex_col().child(menu_row(
                 props,
-                ("communities-group-menu", 0),
+                "communities-group-menu-0",
                 Icon::Delete,
                 s("community.unlink_group", locale).to_owned(),
                 true,
@@ -4361,7 +4519,7 @@ fn render_sheet<T: 'static>(
                 .flex_col()
                 .child(menu_row(
                     props,
-                    ("communities-member-menu", 0),
+                    "communities-member-menu-0",
                     Icon::Shield,
                     s(label_key, locale).to_owned(),
                     false,
@@ -4371,7 +4529,7 @@ fn render_sheet<T: 'static>(
                 ))
                 .child(menu_row(
                     props,
-                    ("communities-member-menu", 1),
+                    "communities-member-menu-1",
                     Icon::Delete,
                     s("community.remove_from_community", locale).to_owned(),
                     true,
@@ -4439,7 +4597,7 @@ fn panel_header<T: 'static>(
                     .gap(px(theme.spacing.s2))
                     .child(icon_button(
                         theme,
-                        ("communities-back", 0),
+                        "communities-back-0",
                         Icon::ChevronLeft,
                         s("common.back", locale).to_owned(),
                         colors.text_primary,
@@ -4464,7 +4622,7 @@ fn panel_header<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(icon_button(
                     theme,
-                    ("communities-back", 0),
+                    "communities-back-0",
                     Icon::ChevronLeft,
                     s("common.back", locale).to_owned(),
                     colors.text_primary,
@@ -4506,7 +4664,7 @@ fn panel_header<T: 'static>(
                 )
                 .child(icon_button(
                     theme,
-                    ("communities-join-link", 0),
+                    "communities-join-link-0",
                     Icon::Link,
                     s("groups.join_title", locale).to_owned(),
                     colors.text_secondary,
@@ -4527,7 +4685,7 @@ fn panel_header<T: 'static>(
             if matches!(props.state.page, Page::Create) {
                 row = row.child(icon_button(
                     theme,
-                    ("communities-back", 0),
+                    "communities-back-0",
                     Icon::ChevronLeft,
                     s("common.back", locale).to_owned(),
                     colors.text_primary,
@@ -4550,6 +4708,11 @@ fn panel_header<T: 'static>(
                 // The outline plus circle, the native
                 // create door beside the title.
                 let label = s("community.new", locale).to_owned();
+                let plus_focused = register_focus_stop(
+                    "communities-header-plus",
+                    &label,
+                    CommunitiesAction::OpenCreate,
+                );
                 let node = a11y::button(label);
                 let plus = div()
                     .id("communities-header-plus")
@@ -4563,6 +4726,9 @@ fn panel_header<T: 'static>(
                     .justify_center()
                     .cursor_pointer()
                     .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(plus_focused, |plus| {
+                        plus.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, CommunitiesAction::OpenCreate, cx);
@@ -4570,7 +4736,7 @@ fn panel_header<T: 'static>(
                 row = row
                     .child(icon_button(
                         theme,
-                        ("communities-join-link", 0),
+                        "communities-join-link-0",
                         Icon::Link,
                         s("groups.join_title", locale).to_owned(),
                         colors.text_secondary,
@@ -5702,5 +5868,29 @@ mod batch12_child_width_tests {
         assert_eq!(overview_child_width(f32::INFINITY, 16.0), 0.0);
         assert_eq!(overview_child_width(440.0, f32::NAN), 0.0);
         assert!(overview_child_width(440.0, 16.0) > 0.0);
+    }
+
+    #[test]
+    fn focus_stops_collect_in_painted_order_once() {
+        // Outside a collection registration paints no
+        // ring and records nothing.
+        assert!(!register_focus_stop("communities-outside", "Outside", CommunitiesAction::Back));
+        let (rings, stops) = collect_focus_stops(Some("communities-second"), || {
+            [
+                register_focus_stop("communities-first", "First", CommunitiesAction::Back),
+                register_focus_stop("communities-second", "Second", CommunitiesAction::OpenCreate),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("communities-first", "Again", CommunitiesAction::OpenCreate),
+                register_focus_stop("communities-blank", "  ", CommunitiesAction::Back),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["communities-first", "communities-second", "communities-blank"]);
+        assert_eq!(stops[0].label, "First");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed.
+        assert_eq!(stops[2].label, "communities-blank");
     }
 }

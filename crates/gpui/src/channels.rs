@@ -2299,6 +2299,75 @@ impl<'a> ChannelsProps<'a> {
     }
 }
 
+
+/// One keyboard focus stop on this surface: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The shell collects these while the panel
+/// paints and registers them in its focus registry in
+/// painted order, the toast and nav pattern, so no
+/// painted control stays pointer-only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with.
+    pub id: String,
+    /// Accessible name, the control's own label.
+    pub label: String,
+    /// The click action, dispatched whole on activation.
+    pub action: ChannelsAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so an overlay or a screenshot paint that
+/// stands outside the shell registry stays exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: ChannelsAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops)) = slot.as_mut() else {
+            return false;
+        };
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            stops.push(FocusStop {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                action,
+            });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -2308,7 +2377,7 @@ impl<'a> ChannelsProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -2316,6 +2385,8 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -2327,6 +2398,9 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -2345,6 +2419,11 @@ fn plus_circle<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = s("channels.create", locale).to_owned();
+    let focused = register_focus_stop(
+        "channels-header-plus",
+        &label,
+        ChannelsAction::OpenPage(ChannelsPage::Create),
+    );
     let node = a11y::button(label);
     let button = div()
         .id("channels-header-plus")
@@ -2358,6 +2437,7 @@ fn plus_circle<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::OpenPage(ChannelsPage::Create), cx);
@@ -2372,7 +2452,7 @@ fn plus_circle<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn pill_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: String,
     enabled: bool,
     primary: bool,
@@ -2381,6 +2461,8 @@ fn pill_button<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let id = id.into();
+    let focused = enabled && register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label.clone()).with_disabled(!enabled);
     let button = div()
         .id(id)
@@ -2392,6 +2474,7 @@ fn pill_button<T: 'static>(
         .items_center()
         .justify_center()
         .gap(px(theme.spacing.s2))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .child(label);
@@ -2429,6 +2512,11 @@ fn create_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = s("channels.create_action", locale).to_owned();
+    let focused = register_focus_stop(
+        "channels-create-row",
+        &label,
+        ChannelsAction::OpenPage(ChannelsPage::Create),
+    );
     let node = a11y::button(label.clone());
     let row = div()
         .id("channels-create-row")
@@ -2440,6 +2528,7 @@ fn create_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .w(px(theme.layout.avatar_list))
@@ -2546,6 +2635,7 @@ fn search_field<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
+    let ring_focused = register_focus_stop(id, placeholder, ChannelsAction::FocusField(field));
     let node = a11y::search_input(placeholder.to_owned(), query.to_owned(), placeholder.to_owned());
     let mut row = div()
         .id(id)
@@ -2560,6 +2650,7 @@ fn search_field<T: 'static>(
         .border_1()
         .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
         .cursor_pointer()
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_secondary, false))
         .child(
             div()
@@ -2574,9 +2665,13 @@ fn search_field<T: 'static>(
             on_action(this, ChannelsAction::FocusField(field), cx);
         }));
     if !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_id = format!("{id}-clear");
+        let clear_focused =
+            register_focus_stop(&clear_id, &clear_label, ChannelsAction::ClearSearch(target));
+        let clear_node = a11y::button(clear_label);
         let clear = div()
-            .id((id, 1usize))
+            .id(clear_id)
             .size(px(40.0))
             .flex_none()
             .rounded_full()
@@ -2585,6 +2680,7 @@ fn search_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, ChannelsAction::ClearSearch(target), cx);
@@ -2600,7 +2696,7 @@ fn search_field<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn form_field<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: String,
     value: &str,
     placeholder: String,
@@ -2611,6 +2707,8 @@ fn form_field<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let empty = value.is_empty();
+    let id = id.into();
+    let ring_focused = register_focus_stop(&id, &label, ChannelsAction::FocusField(field));
     let node = a11y::text_input(label.clone(), value.to_owned(), placeholder.clone());
     let box_ = div()
         .id(id)
@@ -2624,6 +2722,7 @@ fn form_field<T: 'static>(
         .border_1()
         .border_color(if focused == Some(field) { colors.accent } else { colors.border }.gpui())
         .cursor_pointer()
+        .when(ring_focused, |box_| box_.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -2689,6 +2788,7 @@ fn toggle_row<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::switch(label.clone(), on);
     let row = div()
         .id(id)
@@ -2700,6 +2800,7 @@ fn toggle_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .when_some(icon, |row, icon| {
             row.child(icons::element(
                 icon,
@@ -2741,7 +2842,7 @@ fn toggle_row<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn radio_row<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: String,
     selected: bool,
     position: usize,
@@ -2751,6 +2852,8 @@ fn radio_row<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::radio(label.clone(), selected, position, size);
     let ring = div()
         .size(px(20.0))
@@ -2774,6 +2877,7 @@ fn radio_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -2794,7 +2898,7 @@ fn radio_row<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn nav_row<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     title: String,
     subtitle: Option<String>,
@@ -2816,7 +2920,7 @@ fn nav_row<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn nav_row_seated<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     title: String,
     subtitle: Option<String>,
@@ -2832,10 +2936,13 @@ fn nav_row_seated<T: 'static>(
     // so it rides the button label too: the Find channels
     // door announces its unavailable caption instead of
     // reading as a plain browse door to assistive tech.
-    let node = a11y::button(match &subtitle {
+    let id = id.into();
+    let stop_label = match &subtitle {
         Some(subtitle) => format!("{title}, {subtitle}"),
         None => title.clone(),
-    });
+    };
+    let focused = register_focus_stop(&id, &stop_label, action.clone());
+    let node = a11y::button(stop_label);
     let row = div()
         .id(id)
         .min_h(px(ROW_MIN_H))
@@ -2846,6 +2953,7 @@ fn nav_row_seated<T: 'static>(
         .gap(px(if avatar_seat { theme.spacing.s3 } else { theme.spacing.s4 }))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(if avatar_seat {
             div()
                 .w(px(theme.layout.avatar_list))
@@ -3279,11 +3387,17 @@ fn followed_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let selected = open_id == Some(entry.id.as_str());
-    let node = a11y::list_item(channel_row_label(entry, locale), selected, position, total);
+    let row_label = channel_row_label(entry, locale);
+    let focused = register_focus_stop(
+        &format!("channels-followed-row-{position}"),
+        &row_label,
+        ChannelsAction::OpenChannel(entry.id.clone()),
+    );
+    let node = a11y::list_item(row_label, selected, position, total);
     let open_id = entry.id.clone();
     let menu_id = entry.id.clone();
     let row = div()
-        .id(("channels-followed-row", position))
+        .id(format!("channels-followed-row-{position}"))
         .h(px(ROW_H))
         .px(px(theme.spacing.s4))
         .flex()
@@ -3292,6 +3406,7 @@ fn followed_row<T: 'static>(
         .when(selected, |row| row.bg(colors.bg_search.gpui()))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar(
             theme,
             &entry.name,
@@ -3374,7 +3489,7 @@ fn followed_row<T: 'static>(
         )
         .child(icon_button(
             theme,
-            ("channels-row-menu", position),
+            format!("channels-row-menu-{position}"),
             Icon::MoreVert,
             s("conversation.more_options", locale).to_owned(),
             colors.text_secondary,
@@ -3579,7 +3694,13 @@ fn directory_row<T: 'static>(
     let locale = props.locale;
     let following = entry.role != Role::Guest;
     let pending = props.state.follow_pending(&entry.id);
-    let node = a11y::list_item(channel_row_label(entry, locale), following, position, total);
+    let row_label = channel_row_label(entry, locale);
+    let focused = register_focus_stop(
+        &format!("channels-directory-row-{position}"),
+        &row_label,
+        ChannelsAction::OpenChannel(entry.id.clone()),
+    );
+    let node = a11y::list_item(row_label, following, position, total);
     let open_id = entry.id.clone();
     let follow_id = entry.id.clone();
     let subtitle = if entry.description.trim().is_empty() {
@@ -3590,7 +3711,7 @@ fn directory_row<T: 'static>(
     let pill = if following {
         pill_button(
             theme,
-            ("channels-directory-following", position),
+            format!("channels-directory-following-{position}"),
             s("channels.following", locale).to_owned(),
             true,
             false,
@@ -3601,7 +3722,7 @@ fn directory_row<T: 'static>(
     } else {
         pill_button(
             theme,
-            ("channels-directory-follow", position),
+            format!("channels-directory-follow-{position}"),
             s("channels.follow", locale).to_owned(),
             !pending,
             true,
@@ -3611,7 +3732,7 @@ fn directory_row<T: 'static>(
         )
     };
     let row = div()
-        .id(("channels-directory-row", position))
+        .id(format!("channels-directory-row-{position}"))
         .min_h(px(ENTRY_ROW_H))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -3620,6 +3741,7 @@ fn directory_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar(
             theme,
             &entry.name,
@@ -3666,9 +3788,14 @@ fn category_chip<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(
+        &format!("channels-category-{position}"),
+        &label,
+        ChannelsAction::SelectCategory(category.clone()),
+    );
     let node = a11y::tab(label.clone(), selected, position, total);
     let chip = div()
-        .id(("channels-category", position))
+        .id(format!("channels-category-{position}"))
         .min_h(px(32.0))
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s1_5))
@@ -3681,6 +3808,7 @@ fn category_chip<T: 'static>(
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
+        .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
         .child(label)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::SelectCategory(category.clone()), cx);
@@ -3882,6 +4010,12 @@ fn create_photo_disc<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let draft = &props.state.create;
+    let focused = !draft.pending
+        && register_focus_stop(
+            "channels-create-photo",
+            s("channels.add_photo", props.locale),
+            ChannelsAction::PickCreatePhoto,
+        );
     let node =
         a11y::button(s("channels.add_photo", props.locale).to_owned()).with_disabled(draft.pending);
     let disc = div()
@@ -3897,6 +4031,7 @@ fn create_photo_disc<T: 'static>(
         .when(!draft.pending, |disc| {
             disc.cursor_pointer().hover(|style| style.bg(colors.bg_tile_alt.gpui()))
         })
+        .when(focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
         .child(match &draft.photo {
             Some(source) => avatar(
                 theme,
@@ -3961,6 +4096,12 @@ fn create_body<T: 'static>(
         s("channels.name_placeholder", locale),
     )
     .with_disabled(draft.pending);
+    let name_focused = !draft.pending
+        && register_focus_stop(
+            "channels-create-name",
+            s("channels.name_placeholder", locale),
+            ChannelsAction::FocusField(Field::CreateName),
+        );
     let name_field = div()
         .id("channels-create-name")
         .flex_1()
@@ -3968,6 +4109,7 @@ fn create_body<T: 'static>(
         .flex()
         .items_center()
         .when(!draft.pending, |field| field.cursor_pointer())
+        .when(name_focused, |field| field.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -3997,11 +4139,18 @@ fn create_body<T: 'static>(
         s("channels.desc_hint", locale),
     )
     .with_disabled(draft.pending);
+    let desc_focused = !draft.pending
+        && register_focus_stop(
+            "channels-create-description",
+            s("channels.desc_label", locale),
+            ChannelsAction::FocusField(Field::CreateDescription),
+        );
     let desc_field = div()
         .id("channels-create-description")
         .min_h(px(96.0))
         .flex()
         .when(!draft.pending, |field| field.cursor_pointer())
+        .when(desc_focused, |field| field.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -4151,8 +4300,13 @@ fn channel_header<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let info_id = entry.id.clone();
-    let identity_node =
-        a11y::button(format!("{}, {}", entry.name, followers_text(entry.followers, locale)));
+    let identity_label = format!("{}, {}", entry.name, followers_text(entry.followers, locale));
+    let identity_focused = register_focus_stop(
+        "channels-view-identity",
+        &identity_label,
+        ChannelsAction::OpenInfo(entry.id.clone()),
+    );
+    let identity_node = a11y::button(identity_label);
     let identity = div()
         .id("channels-view-identity")
         .flex_1()
@@ -4161,6 +4315,9 @@ fn channel_header<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
+        .when(identity_focused, |identity| {
+            identity.border_2().border_color(colors.focus_ring.gpui())
+        })
         .child(avatar(
             theme,
             &entry.name,
@@ -4254,6 +4411,11 @@ fn reaction_pill<T: 'static>(
     let colors = theme.colors;
     let mine = post.my_reaction.as_deref() == Some(emoji);
     let label = reaction_pill_label(emoji, count);
+    let focused = register_focus_stop(
+        &format!("channels-reaction-{}-{index}", post.id),
+        &label,
+        ChannelsAction::ReactionPicker(post.id.clone()),
+    );
     let node = a11y::toggle_button(label.clone(), mine);
     let post_id = post.id.clone();
     let mut pill = div()
@@ -4270,9 +4432,10 @@ fn reaction_pill<T: 'static>(
         .text_color(colors.text_primary.gpui())
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .child(StyledText::new(label));
     pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
-    let pill = pill.id(("channels-reaction", index)).on_click(cx.listener(
+    let pill = pill.id(format!("channels-reaction-{}-{index}", post.id)).on_click(cx.listener(
         move |this, _event, _window, cx| {
             on_action(this, ChannelsAction::ReactionPicker(post_id.clone()), cx);
         },
@@ -4328,6 +4491,11 @@ fn poll_block<T: 'static>(
     for (index, option) in poll.options.iter().enumerate() {
         let percent = poll.percent(index);
         let label = format!("{}, {}%", option.label, percent);
+        let focused = register_focus_stop(
+            &format!("channels-poll-{}-{index}", post.id),
+            &label,
+            ChannelsAction::VotePoll { post_id: post.id.clone(), option: index },
+        );
         let node = if poll.multiple {
             a11y::checkbox(label, a11y::TriState::from_bool(option.selected))
         } else {
@@ -4335,7 +4503,7 @@ fn poll_block<T: 'static>(
         };
         let post_id = post.id.clone();
         let row = div()
-            .id(("channels-poll-option", index))
+            .id(format!("channels-poll-{}-{index}", post.id))
             .min_h(px(40.0))
             .px(px(theme.spacing.s3))
             .py(px(theme.spacing.s2))
@@ -4347,6 +4515,7 @@ fn poll_block<T: 'static>(
             .gap(px(theme.spacing.s1_5))
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_search.gpui()))
+            .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
             .child(
                 div()
                     .flex()
@@ -4422,7 +4591,13 @@ fn post_media<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let node = a11y::image(post.media_label.clone().unwrap_or_else(|| post.body.clone()));
+    let media_label = post.media_label.clone().unwrap_or_else(|| post.body.clone());
+    let focused = register_focus_stop(
+        &format!("channels-post-media-{}", post.id),
+        &media_label,
+        ChannelsAction::OpenPostMedia(post.id.clone()),
+    );
+    let node = a11y::image(media_label);
     let post_id = post.id.clone();
     let tile = div()
         .id(format!("channels-post-media-{post_id}"))
@@ -4435,6 +4610,7 @@ fn post_media<T: 'static>(
         .justify_center()
         .relative()
         .cursor_pointer()
+        .when(focused, |tile| tile.border_2().border_color(colors.focus_ring.gpui()))
         .child(match &post.media {
             Some(source) => img(source.clone())
                 .w_full()
@@ -4610,7 +4786,7 @@ fn post_row<T: 'static>(
         .child(bubble)
         .child(icon_button(
             theme,
-            ("channels-post-menu", position),
+            format!("channels-post-menu-{position}"),
             Icon::MoreVert,
             s("conversation.more_options", props.locale).to_owned(),
             colors.text_faint,
@@ -4660,6 +4836,11 @@ fn channel_foot<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     if entry.role.can_post() {
+        let focused = register_focus_stop(
+            "channels-composer-door",
+            s("channels.post_hint", locale),
+            ChannelsAction::FocusField(Field::Composer),
+        );
         let node = a11y::multiline_input(
             s("channels.post_hint", locale),
             "",
@@ -4677,6 +4858,7 @@ fn channel_foot<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s3))
             .cursor_pointer()
+            .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::Smile, icons::SIZE_MENU, colors.text_secondary, false))
             .child(
                 div()
@@ -4696,16 +4878,20 @@ fn channel_foot<T: 'static>(
         if guest { s("channels.bar_guest", locale) } else { s("channels.bar_follower", locale) }
             .to_owned();
     let pending = props.state.follow_pending(&entry.id);
-    let follow = pill_button(
-        theme,
-        "channels-guest-follow",
-        s("channels.bar_follow_action", locale).to_owned(),
-        !pending,
-        true,
-        ChannelsAction::Follow(entry.id.clone()),
-        cx,
-        on_action,
-    );
+    // Built only for a guest: a follower paints no
+    // follow pill, so none may register a focus stop.
+    let follow = guest.then(|| {
+        pill_button(
+            theme,
+            "channels-guest-follow",
+            s("channels.bar_follow_action", locale).to_owned(),
+            !pending,
+            true,
+            ChannelsAction::Follow(entry.id.clone()),
+            cx,
+            on_action,
+        )
+    });
     let label = div()
         .text_size(px(theme.type_scale.caption))
         .text_color(colors.text_secondary.gpui())
@@ -4720,7 +4906,7 @@ fn channel_foot<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.s2))
             .child(label)
-            .child(follow)
+            .children(follow)
     } else if guest {
         div()
             .bg(colors.bg_chat.gpui())
@@ -4731,7 +4917,7 @@ fn channel_foot<T: 'static>(
             .justify_center()
             .gap(px(theme.spacing.s3))
             .child(label)
-            .child(follow)
+            .children(follow)
     } else {
         div()
             .bg(colors.bg_chat.gpui())
@@ -5580,7 +5766,7 @@ fn report_body<T: 'static>(
         .map(|(index, reason)| {
             radio_row(
                 theme,
-                ("channels-report-reason", index),
+                format!("channels-report-reason-{index}"),
                 s(reason.label_key(), locale).to_owned(),
                 state.report.reason == Some(*reason),
                 index + 1,
@@ -5661,7 +5847,7 @@ fn menu_row_action(row: MenuRow, entry: &ChannelEntry) -> ChannelsAction {
 #[allow(clippy::too_many_arguments)]
 fn menu_sheet_row<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     action: ChannelsAction,
@@ -5669,6 +5855,8 @@ fn menu_sheet_row<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::menu_item(label.clone(), false);
     let row = div()
         .id(id)
@@ -5681,6 +5869,7 @@ fn menu_sheet_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.menu_hover().gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, colors.text_secondary, false))
         .child(
             div()
@@ -5793,7 +5982,7 @@ pub fn render_sheet<T: 'static>(
                 .map(|(index, row)| {
                     menu_sheet_row(
                         theme,
-                        ("channels-row-menu-item", index),
+                        format!("channels-row-menu-item-{index}"),
                         row.icon(),
                         s(row.label_key(entry), locale).to_owned(),
                         menu_row_action(*row, entry),
@@ -5820,7 +6009,7 @@ pub fn render_sheet<T: 'static>(
                 .map(|(index, row)| {
                     menu_sheet_row(
                         theme,
-                        ("channels-channel-menu-item", index),
+                        format!("channels-channel-menu-item-{index}"),
                         row.icon(),
                         s(row.label_key(entry), locale).to_owned(),
                         menu_row_action(*row, entry),
@@ -5853,7 +6042,7 @@ pub fn render_sheet<T: 'static>(
                     };
                     menu_sheet_row(
                         theme,
-                        ("channels-post-menu-item", index),
+                        format!("channels-post-menu-item-{index}"),
                         row.icon(),
                         s(row.label_key(), locale).to_owned(),
                         action,
@@ -5879,11 +6068,19 @@ pub fn render_sheet<T: 'static>(
                 .enumerate()
                 .map(|(index, emoji)| {
                     let mine = post.my_reaction.as_deref() == Some(*emoji);
+                    let focused = register_focus_stop(
+                        &format!("channels-quick-reaction-{index}"),
+                        emoji,
+                        ChannelsAction::React {
+                            post_id: post.id.clone(),
+                            emoji: (*emoji).to_owned(),
+                        },
+                    );
                     let node = a11y::toggle_button((*emoji).to_owned(), mine);
                     let post_id = post.id.clone();
                     let picked = (*emoji).to_owned();
                     let pill = div()
-                        .id(("channels-quick-reaction", index))
+                        .id(format!("channels-quick-reaction-{index}"))
                         .size(px(48.0))
                         .rounded_full()
                         .bg(if mine { theme.colors.chip_active } else { theme.colors.bg_search }
@@ -5894,6 +6091,9 @@ pub fn render_sheet<T: 'static>(
                         .text_size(px(theme.type_scale.heading))
                         .cursor_pointer()
                         .hover(|style| style.bg(theme.colors.bg_tile.gpui()))
+                        .when(focused, |pill| {
+                            pill.border_2().border_color(theme.colors.focus_ring.gpui())
+                        })
                         .child((*emoji).to_owned())
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(
@@ -7005,5 +7205,29 @@ mod batch12_guest_notice_tests {
         assert!(guest_notice_stacks(f32::NAN));
         assert!(guest_notice_stacks(100.0));
         assert!(!guest_notice_stacks(999.0));
+    }
+
+    #[test]
+    fn focus_stops_collect_in_painted_order_once() {
+        // Outside a collection registration paints no
+        // ring and records nothing.
+        assert!(!register_focus_stop("channels-outside", "Outside", ChannelsAction::Back));
+        let (rings, stops) = collect_focus_stops(Some("channels-second"), || {
+            [
+                register_focus_stop("channels-first", "First", ChannelsAction::Back),
+                register_focus_stop("channels-second", "Second", ChannelsAction::CloseSheet),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("channels-first", "Again", ChannelsAction::CloseSheet),
+                register_focus_stop("channels-blank", "  ", ChannelsAction::Back),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["channels-first", "channels-second", "channels-blank"]);
+        assert_eq!(stops[0].label, "First");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed.
+        assert_eq!(stops[2].label, "channels-blank");
     }
 }
