@@ -33723,23 +33723,33 @@ impl Shell {
         // The chat-list controls register only where
         // the Chats panel paints, so their counts,
         // labels and empty link build only there: the
-        // chip words take the counts the paint in
-        // this generation read whole, with the labels
-        // standing shared behind them, instead of the
-        // registry paying the counts pass and the
-        // archived scans behind the paint.
-        let chip_words = (self.destination == Destination::Chats
+        // chip words take the frame legs the paint in
+        // this generation resolved whole, counts,
+        // all-archived tally and label name together,
+        // with the labels standing shared behind
+        // them, instead of the registry paying the
+        // counts pass and the archived and label
+        // scans behind the paint. Behind no paint the
+        // first registry read resolves and stamps the
+        // legs for the rebuilds of its generation.
+        // The Archived destination with no selection
+        // registers no chip, label or entry stop, so
+        // it reads no counts at all there.
+        let chat_panel_painted = self.destination == Destination::Chats
             && chat_list_panel_painted(
                 self.platform.mode,
                 self.mobile_page,
                 self.platform.drawer_open,
                 self.open_chat.is_some(),
-            ))
+            );
+        let archived_destination = self.model().filter() == ChatFilter::Archived;
+        let chip_words = (chat_panel_painted
+            && (!archived_destination || self.chat_selection.is_some()))
         .then(|| {
             self.chat_list_state.registry_chip_words(
                 self.model(),
                 self.locale,
-                self.chat_selection.is_some(),
+                self.chat_selection.as_ref(),
             )
         });
         let base = focus_entries(
@@ -33759,29 +33769,46 @@ impl Shell {
             self.attach_state.open,
             self.account_open,
             self.platform.drawer_open,
-            chip_words.as_ref().map(|words| ChatListControls {
-                archived: self.model().filter() == ChatFilter::Archived,
+            chat_panel_painted.then(|| ChatListControls {
+                archived: archived_destination,
                 selection_count: self.chat_selection.as_ref().map(ChatSelection::count),
-                all_archived: self.chat_selection.as_ref().is_some_and(|selection| {
-                    rowmenu::selection_all_archived(selection, self.model().chats())
-                }),
+                all_archived: chip_words.as_ref().is_some_and(|words| words.all_archived),
                 delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
-                chip_labels: words.chip_words.map(|(name, count)| match count {
-                    Some(count) => ControlWords::Counted { name, separator: " ", count },
-                    None => ControlWords::Text(name),
-                }),
-                label_chip: words.label_chip.as_ref().map(|name| &**name),
-                archived_entry: words.archived_words.map(|(name, count)| ControlWords::Counted {
-                    name,
-                    separator: ", ",
-                    count,
+                chip_labels: chip_words.as_ref().map_or(
+                    [ControlWords::Text(""); 4],
+                    |words| {
+                        words.chip_words.map(|(name, count)| match count {
+                            Some(count) => {
+                                ControlWords::Counted { name, separator: " ", count }
+                            }
+                            None => ControlWords::Text(name),
+                        })
+                    },
+                ),
+                label_chip: chip_words
+                    .as_ref()
+                    .and_then(|words| words.label_chip.as_ref().map(|name| &**name)),
+                archived_entry: chip_words.as_ref().and_then(|words| {
+                    words.archived_words.map(|(name, count)| ControlWords::Counted {
+                        name,
+                        separator: ", ",
+                        count,
+                    })
                 }),
                 search_clear: !self.model().search_query().is_empty(),
-                empty_link: chat_list::empty_link_label(
-                    self.model(),
-                    self.locale,
-                    self.chat_list_loading().is_some(),
-                ),
+                // The painted empty link stands whole
+                // behind the paint; behind no paint the
+                // first registry read stamps it for the
+                // generation instead of reading the
+                // visible run in each rebuild.
+                empty_link: self
+                    .chat_list_state
+                    .registry_empty_link(
+                        self.model(),
+                        self.locale,
+                        self.chat_list_loading().is_some(),
+                    )
+                    .map(|(label, _action)| label),
             }),
             self.focus_registry.entries(),
         );
@@ -37467,12 +37494,20 @@ impl ControlWords<'_> {
     }
 
     /// The words interned whole, the one registry
-    /// allocation a new or moved label pays: the
-    /// parts join on the stack at or under 192 bytes
-    /// and copy once into that allocation, a wider
-    /// label, a long label chip name among them,
-    /// joining through a string whole.
+    /// allocation a new or moved label pays: one
+    /// part standing whole interns direct, and
+    /// counted parts join on the stack at or under
+    /// 192 bytes and copy once into that
+    /// allocation, a wider counted label joining
+    /// through a string whole.
     fn build(&self) -> Rc<str> {
+        // One part standing whole interns direct,
+        // a wide label chip name included: no stack
+        // join and no string stands ahead of the one
+        // allocation the registry keeps.
+        if let ControlWords::Text(text) = self {
+            return (*text).into();
+        }
         let mut spelling = [0u8; 24];
         let parts: [&str; 3] = match self {
             Self::Text(text) => [text, "", ""],

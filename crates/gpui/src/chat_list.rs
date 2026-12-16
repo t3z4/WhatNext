@@ -415,15 +415,19 @@ pub struct ChatListState {
     /// label in each phase, and a replay under the
     /// same counts formats nothing at all.
     chip_words: RefCell<Option<StandingChipWords>>,
-    /// The counts the paint just read, stamped with
-    /// its paint generation and the legs they were
-    /// read under: the registry phase behind that
-    /// paint takes them whole instead of paying the
-    /// counts pass and the archived scans again, and
-    /// the take spends the stamp, so no later frame
-    /// or direct rebuild reuses counts a roster move
-    /// left behind.
-    painted_counts: RefCell<Option<PaintedChipCounts>>,
+    /// The frame legs one phase resolved, stamped
+    /// with its paint generation and the legs they
+    /// were read under: the counts and the
+    /// all-archived tally, the standing label name
+    /// and the empty link, resolved once by the
+    /// paint or, behind no paint, by the registry,
+    /// and taken whole by every later phase of the
+    /// same generation while those legs stand, so
+    /// no phase pays the counts pass, the label
+    /// roster scan or the visible run again. A new
+    /// generation resolves fresh, so no later frame
+    /// reuses legs a roster move left behind.
+    frame_legs: RefCell<Option<FrameLegs>>,
 }
 
 /// The chip landing one reveal queued against: the chip
@@ -460,6 +464,11 @@ pub struct StandingChipWords {
     /// The Archived destination's count, read in the
     /// same pass as the chip counts.
     pub archived_count: usize,
+    /// Whether every eligible picked chat stands
+    /// archived, tallied in the same pass as the
+    /// counts instead of scanning the roster for
+    /// the selection bar in each phase.
+    pub all_archived: bool,
     /// The four painted chip labels in chip order.
     pub chips: [SharedString; 4],
     /// The standing label chip's painted name, while
@@ -479,19 +488,62 @@ pub struct StandingChipWords {
     locale: Locale,
 }
 
-/// The counts one paint read, with the generation
-/// and legs they stand under, for the registry
-/// phase behind that paint to take whole.
+/// The legs one phase of a generation resolved:
+/// the counts, the all-archived tally, the
+/// standing label name and the empty link, with
+/// the generation and legs they stand under, for
+/// every later phase of that generation to take
+/// whole. The counts stand only where a phase
+/// read them; an empty link resolved ahead of
+/// them leaves that leg standing open for the
+/// phase that asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct PaintedChipCounts {
+struct FrameLegs {
     generation: u64,
     locale: Locale,
     filter: ChatFilter,
     search_empty: bool,
-    selection_active: bool,
-    label_chip: Option<String>,
+    /// The label filter id standing, the leg the
+    /// resolved label name answers for.
+    label_filter: Option<String>,
+    /// The standing label's resolved name, while
+    /// the filter names a label that stands.
+    label_name: Option<String>,
+    /// The selection the tally answers for: its
+    /// instance, pick revision and count.
+    selection: Option<(u64, u64, usize)>,
+    /// Whether the counts and tally stand read.
+    counts_standing: bool,
     counts: [usize; 4],
     archived_count: usize,
+    all_archived: bool,
+    /// The empty link resolved, while a phase
+    /// asked: the outer leg says a phase resolved
+    /// it, the inner whether a link stands.
+    empty_link: Option<Option<(&'static str, ChatListAction)>>,
+    /// The loading leg the empty link resolved
+    /// under, and whether the paint resolved it:
+    /// a painted link registers in the registry
+    /// whatever loading leg the registry names,
+    /// while a registry resolution behind no paint
+    /// answers only under its own loading leg.
+    empty_loading: bool,
+    empty_painted: bool,
+}
+
+impl FrameLegs {
+    /// Whether the stamp stands for this
+    /// generation and the legs both phases name:
+    /// locale, filter, search emptiness and the
+    /// label filter id, the legs the label name
+    /// and the empty link answer under.
+    fn stands_for(&self, model: &DemoModel, locale: Locale) -> bool {
+        self.generation == crate::r#virtual::paint_generation()
+            && self.locale == locale
+            && self.filter == model.filter()
+            && self.search_empty == model.search_query().is_empty()
+            && self.label_filter.as_deref() == model.label_filter()
+    }
 }
 
 impl ChatListState {
@@ -502,93 +554,126 @@ impl ChatListState {
     }
 
     /// The standing chip words for the paint: the
-    /// counts read in the one pass over the chats,
-    /// chip and archived together, stamped for the
-    /// registry phase behind this paint, and the
-    /// labels cloned from the standing words while
-    /// the counts, locale and label chip name stand,
-    /// built once where they move.
+    /// counts and the all-archived tally read in
+    /// the one pass over the chats, chip, archived
+    /// and picked together, stamped with the label
+    /// name for the registry phase behind this
+    /// paint, and the labels cloned from the
+    /// standing words while the counts, locale and
+    /// label chip name stand, built once where
+    /// they move.
     #[must_use]
     pub fn paint_chip_words(
         &self,
         model: &DemoModel,
         locale: Locale,
-        selection_active: bool,
+        selection: Option<&ChatSelection>,
     ) -> StandingChipWords {
-        self.chip_words_standing(model, locale, selection_active, true)
+        self.chip_words_standing(model, locale, selection)
     }
 
     /// The standing chip words for the focus
-    /// registry: the counts the paint in this
-    /// generation just read, taken whole while the
-    /// legs they were read under still stand, so
-    /// the registry pays no counts pass and no
-    /// archived scan behind the paint. Behind no
-    /// such paint (a direct rebuild, a panel that
-    /// did not paint) the counts read in the one
-    /// pass here and the labels still clone from
-    /// the standing words while they stand.
+    /// registry: the legs the paint in this
+    /// generation resolved, taken whole while they
+    /// stand, so the registry pays no counts pass,
+    /// no all-archived scan and no label roster
+    /// scan behind the paint. Behind no such paint
+    /// (a direct rebuild, a panel that did not
+    /// paint) the first registry read resolves the
+    /// legs in the one pass here and stamps them,
+    /// so a later rebuild of the same generation
+    /// takes them whole instead of paying the pass
+    /// again, and the labels still clone from the
+    /// standing words while they stand.
     #[must_use]
     pub fn registry_chip_words(
         &self,
         model: &DemoModel,
         locale: Locale,
-        selection_active: bool,
+        selection: Option<&ChatSelection>,
     ) -> StandingChipWords {
-        self.chip_words_standing(model, locale, selection_active, false)
+        self.chip_words_standing(model, locale, selection)
     }
 
     fn chip_words_standing(
         &self,
         model: &DemoModel,
         locale: Locale,
-        selection_active: bool,
-        painted: bool,
+        selection: Option<&ChatSelection>,
     ) -> StandingChipWords {
-        let label_name = model.label_filter_label().map(|label| label.name.as_str());
-        let handed = if painted {
-            None
-        } else {
-            let mut slot = self.painted_counts.borrow_mut();
-            match slot.take() {
-                Some(standing)
-                    if standing.generation == crate::r#virtual::paint_generation()
-                        && standing.locale == locale
-                        && standing.filter == model.filter()
-                        && standing.search_empty == model.search_query().is_empty()
-                        && standing.selection_active == selection_active
-                        && standing.label_chip.as_deref() == label_name =>
+        let selection_key = selection.map(|selection| {
+            (selection.instance(), selection.revision(), selection.count())
+        });
+        // The frame legs stand once across the
+        // phases: a stamp standing for this
+        // generation and legs, counts read and the
+        // selection tally naming this selection,
+        // answers whole with no counts pass, no
+        // label roster scan and no all-archived
+        // scan; behind no stamp the one pass reads
+        // counts, archived and picked together, the
+        // label name resolves once beside it, and
+        // the stamp stands for the phases behind.
+        let (counts, archived_count, all_archived) = {
+            let mut slot = self.frame_legs.borrow_mut();
+            match slot.as_mut() {
+                Some(legs)
+                    if legs.stands_for(model, locale)
+                        && legs.counts_standing
+                        && legs.selection == selection_key =>
                 {
-                    Some((standing.counts, standing.archived_count))
+                    (legs.counts, legs.archived_count, legs.all_archived)
                 }
-                _ => None,
-            }
-        };
-        let (counts, archived_count) = match handed {
-            Some(counts) => counts,
-            None => {
-                let counts = chip_and_archived_counts(model);
-                if painted {
-                    *self.painted_counts.borrow_mut() = Some(PaintedChipCounts {
+                standing => {
+                    let (counts, archived_count, all_archived) =
+                        chip_and_archived_counts(model, selection);
+                    let label_name = match standing.as_mut() {
+                        Some(legs) if legs.stands_for(model, locale) => {
+                            legs.label_name.take()
+                        }
+                        _ => model.label_filter_label().map(|label| label.name.clone()),
+                    };
+                    let empty = match standing.as_ref() {
+                        Some(legs) if legs.stands_for(model, locale) => {
+                            (legs.empty_link, legs.empty_loading, legs.empty_painted)
+                        }
+                        _ => (None, false, false),
+                    };
+                    *slot = Some(FrameLegs {
                         generation: crate::r#virtual::paint_generation(),
                         locale,
                         filter: model.filter(),
                         search_empty: model.search_query().is_empty(),
-                        selection_active,
-                        label_chip: label_name.map(str::to_owned),
-                        counts: counts.0,
-                        archived_count: counts.1,
+                        label_filter: model.label_filter().map(str::to_owned),
+                        label_name,
+                        selection: selection_key,
+                        counts_standing: true,
+                        counts,
+                        archived_count,
+                        all_archived,
+                        empty_link: empty.0,
+                        empty_loading: empty.1,
+                        empty_painted: empty.2,
                     });
+                    (counts, archived_count, all_archived)
                 }
-                counts
             }
         };
+        // The label name borrows the standing stamp
+        // whole: no phase clones it to compare or
+        // build the standing words behind it.
+        let legs = self.frame_legs.borrow();
+        let label_name = legs
+            .as_ref()
+            .filter(|legs| legs.stands_for(model, locale))
+            .and_then(|legs| legs.label_name.as_deref());
         let mut slot = self.chip_words.borrow_mut();
         let standing = match slot.take() {
             Some(standing)
                 if standing.locale == locale
                     && standing.counts == counts
                     && standing.archived_count == archived_count
+                    && standing.all_archived == all_archived
                     && standing.label_chip.as_ref().map(|name| &**name) == label_name =>
             {
                 standing
@@ -610,6 +695,7 @@ impl ChatListState {
                 StandingChipWords {
                     counts,
                     archived_count,
+                    all_archived,
                     chips,
                     label_chip: label_name.map(SharedString::from),
                     archived_label: SharedString::from(archived_entry_label(
@@ -637,10 +723,179 @@ impl ChatListState {
         words.archived_words = (model.filter() == ChatFilter::All
             && model.label_filter().is_none()
             && model.search_query().is_empty()
-            && !selection_active
+            && selection.is_none()
             && archived_count > 0)
             .then(|| (archived_entry_name(locale), archived_count));
         words
+    }
+
+    /// The empty kind and link the paint stands:
+    /// resolved once for the generation from the
+    /// rows the paint already holds and the label
+    /// name the frame legs already resolved, so
+    /// the paint pays no visible run and no label
+    /// roster scan for a link it paints, and the
+    /// registry behind it takes the painted answer
+    /// whole.
+    fn paint_empty(
+        &self,
+        model: &DemoModel,
+        locale: Locale,
+        loading_stands: bool,
+        rows_empty: bool,
+    ) -> (EmptyKind, Option<(&'static str, ChatListAction)>) {
+        let label_name = self.frame_label_name(model, locale);
+        let kind = empty_kind_with_label(model, label_name.as_deref());
+        let link = self.empty_link_standing(model, locale, loading_stands, Some(rows_empty));
+        (kind, link)
+    }
+
+    /// The painted empty link stamped for the
+    /// registry behind the paint, rows standing or
+    /// not: the paint names its rows whole, so a
+    /// standing list stamps no link and the
+    /// registry pays no visible run to learn it.
+    fn stamp_painted_empty_link(
+        &self,
+        model: &DemoModel,
+        locale: Locale,
+        loading_stands: bool,
+        rows_empty: bool,
+    ) {
+        self.empty_link_standing(model, locale, loading_stands, Some(rows_empty));
+    }
+
+    /// The empty link for the focus registry: the
+    /// painted answer taken whole while the frame
+    /// legs stand, so the registry pays no visible
+    /// run and no label roster scan behind the
+    /// paint. Behind no paint the first registry
+    /// read resolves it in the one visible pass
+    /// and stamps it, so a later rebuild of the
+    /// same generation takes it whole.
+    #[must_use]
+    pub fn registry_empty_link(
+        &self,
+        model: &DemoModel,
+        locale: Locale,
+        loading: bool,
+    ) -> Option<(&'static str, ChatListAction)> {
+        self.empty_link_standing(model, locale, loading, None)
+    }
+
+    /// The standing label name for the generation:
+    /// the frame legs' resolved name while they
+    /// stand, resolved once against the label
+    /// roster and stamped behind no standing legs,
+    /// so the chip words, the empty kind and the
+    /// empty link share the one resolution across
+    /// the phases instead of scanning the roster
+    /// in each.
+    fn frame_label_name(&self, model: &DemoModel, locale: Locale) -> Option<String> {
+        let mut slot = self.frame_legs.borrow_mut();
+        if let Some(legs) = slot.as_ref() {
+            if legs.stands_for(model, locale) {
+                return legs.label_name.clone();
+            }
+        }
+        let label_name = model.label_filter_label().map(|label| label.name.clone());
+        *slot = Some(FrameLegs {
+            generation: crate::r#virtual::paint_generation(),
+            locale,
+            filter: model.filter(),
+            search_empty: model.search_query().is_empty(),
+            label_filter: model.label_filter().map(str::to_owned),
+            label_name: label_name.clone(),
+            selection: None,
+            counts_standing: false,
+            counts: [0; 4],
+            archived_count: 0,
+            all_archived: false,
+            empty_link: None,
+            empty_loading: false,
+            empty_painted: false,
+        });
+        label_name
+    }
+
+    /// The empty link standing for the generation:
+    /// a painted resolution answers the registry
+    /// whole, a resolution under the same loading
+    /// leg answers either phase, and behind no
+    /// standing resolution the asking phase
+    /// resolves it once and stamps it. The paint
+    /// names its rows whole, so it pays no visible
+    /// run; the registry behind no paint pays the
+    /// one visible pass here.
+    fn empty_link_standing(
+        &self,
+        model: &DemoModel,
+        locale: Locale,
+        loading: bool,
+        painted_rows_empty: Option<bool>,
+    ) -> Option<(&'static str, ChatListAction)> {
+        let mut slot = self.frame_legs.borrow_mut();
+        if let Some(legs) = slot.as_ref() {
+            if legs.stands_for(model, locale) {
+                if let Some(link) = legs.empty_link {
+                    if (legs.empty_painted && painted_rows_empty.is_none())
+                        || legs.empty_loading == loading
+                    {
+                        return link;
+                    }
+                }
+            }
+        }
+        // The cause reads whether a label stands,
+        // never its name: the standing stamp answers
+        // it whole, and behind no stamp the roster
+        // resolves it once for the stamp below.
+        let label_stands = match slot.as_ref() {
+            Some(legs) if legs.stands_for(model, locale) => legs.label_name.is_some(),
+            _ => model.label_filter_label().is_some(),
+        };
+        let link = match painted_rows_empty {
+            Some(rows_empty) => {
+                (!loading && rows_empty)
+                    .then(|| empty_link_for_cause(model, locale, label_stands))
+                    .flatten()
+            }
+            None => {
+                if loading || !model.visible_chats().is_empty() {
+                    None
+                } else {
+                    empty_link_for_cause(model, locale, label_stands)
+                }
+            }
+        };
+        match slot.as_mut() {
+            Some(legs) if legs.stands_for(model, locale) => {
+                legs.empty_link = Some(link);
+                legs.empty_loading = loading;
+                legs.empty_painted = painted_rows_empty.is_some();
+            }
+            _ => {
+                *slot = Some(FrameLegs {
+                    generation: crate::r#virtual::paint_generation(),
+                    locale,
+                    filter: model.filter(),
+                    search_empty: model.search_query().is_empty(),
+                    label_filter: model.label_filter().map(str::to_owned),
+                    label_name: model
+                        .label_filter_label()
+                        .map(|label| label.name.clone()),
+                    selection: None,
+                    counts_standing: false,
+                    counts: [0; 4],
+                    archived_count: 0,
+                    all_archived: false,
+                    empty_link: Some(link),
+                    empty_loading: loading,
+                    empty_painted: painted_rows_empty.is_some(),
+                });
+            }
+        }
+        link
     }
 
     /// Scroll the row at `index` into view with the
@@ -900,14 +1155,28 @@ pub fn render_localized<T: 'static>(
         .border_color(theme.colors.border.gpui())
         .text_color(theme.colors.text_primary.gpui())
         .child(header(theme, archived, locale, focused_stop, cx, on_action));
+    // The frame legs stand once for the paint and
+    // the registry behind it: the counts, the
+    // all-archived tally and the label name read
+    // in the one pass here wherever a chip row or
+    // a selection bar paints them, the labels
+    // clone from the standing words, and the
+    // archived gate answers off the standing count
+    // instead of scanning for it again. The
+    // Archived destination with no selection
+    // paints neither, so it pays no counts pass
+    // for words nothing names.
+    let words = (!archived || selection.is_some())
+        .then(|| state.paint_chip_words(model, locale, selection));
     // The selection bar stands under the header while
     // Select chats stands, the egui placement: close, the
-    // live count, and the bulk actions.
+    // live count, and the bulk actions, its archive
+    // label off the standing tally whole.
     if let Some(selection) = selection {
         panel = panel.child(selection_bar(
             theme,
-            model,
             selection,
+            words.as_ref().is_some_and(|words| words.all_archived),
             locale,
             focused_stop,
             cx,
@@ -921,13 +1190,7 @@ pub fn render_localized<T: 'static>(
             model.settings.keep_chats_archived,
         ));
     } else {
-        // The chip and archived words stand once for
-        // the paint and the registry behind it: the
-        // counts read in the one pass here, the
-        // labels clone from the standing words, and
-        // the archived gate answers off the standing
-        // count instead of scanning for it again.
-        let words = state.paint_chip_words(model, locale, selection.is_some());
+        let words = words.expect("the chip row paints its words");
         let archived_stands = words.archived_words.is_some();
         panel = panel
             .child(search_pill(theme, model.search_query(), locale, focused_stop, cx, on_action))
@@ -936,6 +1199,16 @@ pub fn render_localized<T: 'static>(
                 panel.child(archived_entry(theme, &words, locale, focused_stop, cx, on_action))
             });
     }
+    // The painted empty link stamps for the
+    // registry behind the paint, rows standing or
+    // not, so the registry resolves neither the
+    // visible run nor the label name again.
+    state.stamp_painted_empty_link(
+        model,
+        locale,
+        loading_stands(loading, model),
+        rows.is_empty(),
+    );
     if rows.is_empty() {
         // No row paints to reveal, and the standing
         // landing leaves with the rows: when they return
@@ -950,7 +1223,8 @@ pub fn render_localized<T: 'static>(
         // registered or answers behind it.
         panel.child(loading_state(theme, locale, loading.expect("gate checked")))
     } else if rows.is_empty() {
-        panel.child(empty_state(theme, model, locale, focused_stop, cx, on_action))
+        let (kind, link) = state.paint_empty(model, locale, false, true);
+        panel.child(empty_state(theme, &kind, link, locale, focused_stop, cx, on_action))
     } else {
         panel.child(row_list(
             theme,
@@ -1273,21 +1547,40 @@ fn chip_count(model: &DemoModel, filter: ChatFilter) -> usize {
 /// instead of scanning the chats once per chip in
 /// the controls and again in the paint.
 fn chip_counts(model: &DemoModel) -> [usize; 4] {
-    chip_and_archived_counts(model).0
+    chip_and_archived_counts(model, None).0
 }
 
-/// The four chips' counts and the Archived
-/// destination's count in the one pass: the
+/// The four chips' counts, the Archived
+/// destination's count and the selection's
+/// all-archived tally in the one pass: the
 /// archived count names every unlocked archived
 /// chat, a channel among them, the
-/// [`ChatFilter::Archived`] gate whole, beside the
-/// chips' unarchived gate, so neither the paint
-/// nor the registry scans the chats again for the
-/// entry row the same pass already answered.
-fn chip_and_archived_counts(model: &DemoModel) -> ([usize; 4], usize) {
+/// [`ChatFilter::Archived`] gate whole, beside
+/// the chips' unarchived gate, and the tally
+/// names every eligible picked chat and the
+/// archived among them, the
+/// `selection_all_archived` gate whole, so
+/// neither the paint nor the registry scans the
+/// chats again for the entry row or the
+/// selection bar the same pass already answered.
+fn chip_and_archived_counts(
+    model: &DemoModel,
+    selection: Option<&ChatSelection>,
+) -> ([usize; 4], usize, bool) {
     let mut counts = [0usize; 4];
     let mut archived = 0usize;
+    let mut picked = 0usize;
+    let mut picked_archived = 0usize;
     for chat in model.chats() {
+        if selection.is_some_and(|selection| selection.contains(chat.id))
+            && !chat.locked
+            && !chat.is_channel()
+        {
+            picked += 1;
+            if chat.archived {
+                picked_archived += 1;
+            }
+        }
         if chat.locked {
             continue;
         }
@@ -1309,7 +1602,7 @@ fn chip_and_archived_counts(model: &DemoModel) -> ([usize; 4], usize) {
             counts[3] += 1;
         }
     }
-    (counts, archived)
+    (counts, archived, picked > 0 && picked == picked_archived)
 }
 
 /// One chip's name beside a count already read, the
@@ -3487,8 +3780,8 @@ fn unread_badge(theme: Theme, row: &RowData) -> Div {
 /// through the shell's layer peel.
 fn selection_bar<T: 'static>(
     theme: Theme,
-    model: &DemoModel,
     selection: &ChatSelection,
+    all_archived: bool,
     locale: Locale,
     focused_stop: Option<&str>,
     cx: &mut Context<T>,
@@ -3496,7 +3789,6 @@ fn selection_bar<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let count = selection.count();
-    let all_archived = rowmenu::selection_all_archived(selection, model.chats());
     let mut bar = div()
         .mt(px(theme.spacing.s1))
         .px(px(theme.spacing.s2))
@@ -3627,6 +3919,17 @@ enum EmptyKind {
 }
 
 fn empty_kind(model: &DemoModel) -> EmptyKind {
+    empty_kind_with_label(
+        model,
+        model.label_filter_label().map(|label| label.name.as_str()),
+    )
+}
+
+/// The empty kind with the standing label name
+/// already resolved, so a phase holding the frame
+/// legs names the cause without scanning the
+/// label roster again.
+fn empty_kind_with_label(model: &DemoModel, label_name: Option<&str>) -> EmptyKind {
     // A narrowing names itself ahead of the destination
     // it narrows, the egui empty discipline: a query or a
     // label standing over Archived hides rows the
@@ -3637,8 +3940,8 @@ fn empty_kind(model: &DemoModel) -> EmptyKind {
     // the narrowing from.
     if !model.search_query().is_empty() {
         EmptyKind::Search(model.search_query().to_owned())
-    } else if let Some(label) = model.label_filter_label() {
-        EmptyKind::Label(label.name.clone())
+    } else if let Some(name) = label_name {
+        EmptyKind::Label(name.to_owned())
     } else if model.filter() == ChatFilter::Archived {
         EmptyKind::Archived
     } else if model.chats().is_empty() {
@@ -3786,43 +4089,78 @@ fn empty_link_parts<'a>(
     locale: Locale,
     loading: bool,
 ) -> Option<(&'a str, ChatListAction)> {
+    empty_link_parts_with_label(
+        model,
+        locale,
+        loading,
+        model.label_filter_label().map(|label| label.name.as_str()),
+    )
+}
+
+/// The empty link with the standing label name
+/// already resolved: the visible run answers
+/// whether rows stand, and the cause names the
+/// link off the resolved name instead of scanning
+/// the label roster again.
+fn empty_link_parts_with_label<'a>(
+    model: &DemoModel,
+    locale: Locale,
+    loading: bool,
+    label_name: Option<&str>,
+) -> Option<(&'a str, ChatListAction)> {
     if loading || !model.visible_chats().is_empty() {
         return None;
     }
-    match empty_kind(model) {
-        EmptyKind::Roster => Some((i18n::t("chats.new_chat", locale), ChatListAction::NewChat)),
-        EmptyKind::Search(_) => {
-            Some((i18n::t("search.clear", locale), ChatListAction::ClearSearch))
-        }
-        EmptyKind::Filter(ChatFilter::All) | EmptyKind::Archived => None,
-        EmptyKind::Filter(_) => Some((
-            i18n::t("chats.view_all_chats", locale),
-            ChatListAction::SelectFilter(ChatFilter::All),
-        )),
-        EmptyKind::Label(_) => Some((
+    empty_link_for_cause(model, locale, label_name.is_some())
+}
+
+/// The link the empty cause names, rows already
+/// standing empty and no loading gate over them:
+/// the paint names its rows whole and pays no
+/// visible run for the answer, and the cause
+/// reads whether a label stands, never its name.
+fn empty_link_for_cause<'a>(
+    model: &DemoModel,
+    locale: Locale,
+    label_stands: bool,
+) -> Option<(&'a str, ChatListAction)> {
+    if !model.search_query().is_empty() {
+        Some((i18n::t("search.clear", locale), ChatListAction::ClearSearch))
+    } else if label_stands {
+        Some((
             i18n::t("chats.view_all_chats", locale),
             ChatListAction::ClearLabelFilter,
-        )),
+        ))
+    } else if model.filter() == ChatFilter::Archived {
+        None
+    } else if model.chats().is_empty() {
+        Some((i18n::t("chats.new_chat", locale), ChatListAction::NewChat))
+    } else if model.filter() == ChatFilter::All {
+        None
+    } else {
+        Some((
+            i18n::t("chats.view_all_chats", locale),
+            ChatListAction::SelectFilter(ChatFilter::All),
+        ))
     }
 }
 
 fn empty_state<T: 'static>(
     theme: Theme,
-    model: &DemoModel,
+    kind: &EmptyKind,
+    link: Option<(&'static str, ChatListAction)>,
     locale: Locale,
     focused_stop: Option<&str>,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let kind = empty_kind(model);
-    let (bytes, _, _) = empty_illustration(&kind);
-    let (art_width, art_height) = empty_illustration_size(&kind, theme.layout.chat_list);
+    let (bytes, _, _) = empty_illustration(kind);
+    let (art_width, art_height) = empty_illustration_size(kind, theme.layout.chat_list);
     // The link label stands borrowed whole: the
     // accessibility name and the painted child read
     // the one slice, building no owned copy.
-    let link = empty_link_parts(model, locale, false);
-    let (title, caption) = empty_copy(&kind, locale);
+    let (title, caption) = empty_copy(kind, locale);
     // The illustration bare and centred, the egui
     // anatomy: no disc, no wash behind the artwork. A
     // decode failure paints the bare seat at the same
@@ -4776,11 +5114,11 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_label_filter(Some("demo-label-work".to_owned()));
         let state = ChatListState::new();
-        let painted = state.paint_chip_words(&model, Locale::En, false);
+        let painted = state.paint_chip_words(&model, Locale::En, None);
         assert_eq!(painted.counts, chip_counts(&model));
         assert_eq!(painted.archived_count, model.archived_count());
         assert_eq!(painted.label_chip.as_ref().map(|name| &**name), Some("Work"));
-        let registered = state.registry_chip_words(&model, Locale::En, false);
+        let registered = state.registry_chip_words(&model, Locale::En, None);
         assert_eq!(registered.counts, painted.counts);
         assert!(std::ptr::eq(painted.chips[1].as_ptr(), registered.chips[1].as_ptr()));
         assert!(std::ptr::eq(
@@ -4791,17 +5129,77 @@ mod tests {
             painted.archived_label.as_ptr(),
             registered.archived_label.as_ptr()
         ));
-        // The handoff spends on the take: a roster
-        // move behind it reads fresh counts in the
-        // registry and rebuilds the moved labels,
-        // never the counts the paint left standing.
+        // A leg move behind the stamp reads fresh
+        // counts in the registry and rebuilds the
+        // moved labels, never the counts the paint
+        // left standing under the old legs.
         model.set_label_filter(None);
         assert!(model.set_archived(ChatId(2), true));
-        let moved = state.registry_chip_words(&model, Locale::En, false);
+        let moved = state.registry_chip_words(&model, Locale::En, None);
         assert_eq!(moved.counts, chip_counts(&model));
         assert_eq!(moved.archived_count, model.archived_count());
         assert_eq!(moved.archived_words, Some(("Archived", moved.archived_count)));
         assert!(!std::ptr::eq(painted.archived_label.as_ptr(), moved.archived_label.as_ptr()));
+    }
+
+    #[test]
+    fn frame_legs_resolve_once_across_the_phases() {
+        // Behind no paint the first registry read
+        // resolves the counts, the all-archived
+        // tally and the label name in the one pass
+        // and stamps them for the generation: a
+        // later rebuild of the same generation takes
+        // them whole, a roster move behind the stamp
+        // answers standing until the next generation
+        // resolves fresh, and a pick move settles
+        // the tally off its revision whole.
+        let mut model = DemoModel::demo();
+        model.set_label_filter(Some("demo-label-work".to_owned()));
+        assert!(model.set_archived(ChatId(2), true));
+        let mut selection = ChatSelection::new();
+        selection.toggle(ChatId(2));
+        let state = ChatListState::new();
+        crate::r#virtual::next_paint_generation();
+        let registered = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        assert!(registered.all_archived, "the one picked chat stands archived");
+        assert_eq!(registered.label_chip.as_ref().map(|name| &**name), Some("Work"));
+        assert!(model.set_archived(ChatId(3), true));
+        let cached = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        assert_eq!(cached.counts, registered.counts, "the stamp stands the generation");
+        assert_eq!(cached.archived_count, registered.archived_count);
+        selection.toggle(ChatId(1));
+        let picked = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        assert!(!picked.all_archived, "an unarchived pick settles the tally");
+        crate::r#virtual::next_paint_generation();
+        let fresh = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        assert_eq!(fresh.counts, chip_counts(&model));
+        assert_eq!(fresh.archived_count, model.archived_count());
+        // The empty link resolves once across the
+        // phases: the painted answer registers
+        // whole behind it whatever loading leg the
+        // registry names, and behind no paint the
+        // first registry read stamps it for the
+        // rebuilds of its generation.
+        assert!(model.set_chat_label("demo-label-work", ChatId(1), false));
+        assert!(model.set_chat_label("demo-label-work", ChatId(2), false));
+        crate::r#virtual::next_paint_generation();
+        let (kind, link) = state.paint_empty(&model, Locale::En, false, true);
+        assert_eq!(kind, EmptyKind::Label("Work".to_owned()));
+        assert_eq!(link.map(|(_, action)| action), Some(ChatListAction::ClearLabelFilter));
+        assert_eq!(
+            state.registry_empty_link(&model, Locale::En, true),
+            link,
+            "the painted link registers whole"
+        );
+        let direct = ChatListState::new();
+        crate::r#virtual::next_paint_generation();
+        assert_eq!(direct.registry_empty_link(&model, Locale::En, false), link);
+        model.set_label_filter(None);
+        assert_eq!(
+            direct.registry_empty_link(&model, Locale::En, false),
+            None,
+            "a leg move resolves fresh"
+        );
     }
 
     #[test]
