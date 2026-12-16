@@ -9216,9 +9216,11 @@ fn segmented<T: 'static>(
                 if row_key_activates(key) {
                     cx.stop_propagation();
                     on_action(this, action, cx);
-                } else if let Some(target) = segment_arrow_target(key, index, count) {
+                } else if let Some(target_action) = segment_arrow_target(key, index, count)
+                    .and_then(|target| actions.get(target).copied())
+                {
                     cx.stop_propagation();
-                    on_action(this, actions[target], cx);
+                    on_action(this, target_action, cx);
                 }
             }))
             .into_any_element()
