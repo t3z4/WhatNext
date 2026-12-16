@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1900 keys) and the module tables in
+//! this central catalog (1928 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 654 keys only
+//! keys resolves in both locales, plus 682 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -89,7 +89,14 @@
 //! whose English is the standing paint and whose
 //! Indonesian is authored here in the catalogs' style,
 //! their stable focus stop ids standing apart from the
-//! wording in diagnostics.
+//! wording in diagnostics. The search kind chips, section
+//! titles, recent rows, date picker labels and weekday
+//! shorts, the session-only caption and the in-chat search
+//! failure line joined the same way in the search-copy
+//! audit, 28 GPUI-only keys whose English and Indonesian
+//! are both the standing paint, beside the audio kind,
+//! label, retry and starred session lines resolving
+//! through the catalog keys they already carried.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -1883,11 +1890,39 @@ pub const EN: &[(&str, &str)] = &[
     ("profile.verify_self_pending", "Messages to yourself are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session has been established, and then you can compare it with the code on your other device."),
     ("profile.verify_title", "Verify security code"),
     ("profile.you", "You"),
+    ("search.by_date", "Search by date"),
     ("search.clear", "Clear search"),
+    ("search.clear_recent_searches", "Clear recent searches"),
+    ("search.failed", "Search failed"),
     ("search.in_chat_hint", "Search in chat"),
+    ("search.kind_all", "All"),
+    ("search.kind_contact", "Contact"),
+    ("search.kind_documents", "Documents"),
+    ("search.kind_link", "Link"),
+    ("search.kind_links", "Links"),
+    ("search.kind_location", "Location"),
+    ("search.kind_media", "Photos & videos"),
+    ("search.loading", "Loading…"),
     ("search.next_match", "Next match"),
+    ("search.next_month", "Next month"),
     ("search.no_results", "No results"),
     ("search.previous_match", "Previous match"),
+    ("search.previous_month", "Previous month"),
+    ("search.recent_chats", "Recent chats"),
+    ("search.recent_searches", "Recent searches"),
+    ("search.remove_recent_search", "Remove recent search"),
+    ("search.section_chats", "Chats"),
+    ("search.section_messages", "Messages"),
+    ("search.select", "Select"),
+    ("search.session_only", "Searching this session only. Older messages are not included."),
+    ("search.unarchive", "Unarchive"),
+    ("search.weekday_fri", "Fri"),
+    ("search.weekday_mon", "Mon"),
+    ("search.weekday_sat", "Sat"),
+    ("search.weekday_sun", "Sun"),
+    ("search.weekday_thu", "Thu"),
+    ("search.weekday_tue", "Tue"),
+    ("search.weekday_wed", "Wed"),
     ("settings.about", "About"),
     ("settings.account_security", "Security"),
     ("settings.back_chats", "Back to chats"),
@@ -3801,11 +3836,39 @@ pub const ID: &[(&str, &str)] = &[
     ("profile.verify_self_pending", "Pesan ke diri Anda sendiri terenkripsi secara end-to-end. Kode keamanan untuk chat ini belum tersedia di perangkat ini: kode akan muncul di sini setelah sesi end-to-end dibuat, lalu Anda dapat membandingkannya dengan kode di perangkat lain Anda."),
     ("profile.verify_title", "Verifikasi kode keamanan"),
     ("profile.you", "Anda"),
+    ("search.by_date", "Cari berdasarkan tanggal"),
     ("search.clear", "Hapus pencarian"),
+    ("search.clear_recent_searches", "Hapus pencarian terakhir"),
+    ("search.failed", "Pencarian gagal"),
     ("search.in_chat_hint", "Cari di chat"),
+    ("search.kind_all", "Semua"),
+    ("search.kind_contact", "Kontak"),
+    ("search.kind_documents", "Dokumen"),
+    ("search.kind_link", "Tautan"),
+    ("search.kind_links", "Tautan"),
+    ("search.kind_location", "Lokasi"),
+    ("search.kind_media", "Foto & video"),
+    ("search.loading", "Memuat…"),
     ("search.next_match", "Hasil berikutnya"),
+    ("search.next_month", "Bulan berikutnya"),
     ("search.no_results", "Tidak ada hasil"),
     ("search.previous_match", "Hasil sebelumnya"),
+    ("search.previous_month", "Bulan sebelumnya"),
+    ("search.recent_chats", "Chat terbaru"),
+    ("search.recent_searches", "Pencarian terakhir"),
+    ("search.remove_recent_search", "Hapus pencarian terakhir"),
+    ("search.section_chats", "Chat"),
+    ("search.section_messages", "Pesan"),
+    ("search.select", "Pilih"),
+    ("search.session_only", "Hanya mencari di sesi ini. Pesan lama tidak termasuk."),
+    ("search.unarchive", "Buka arsip"),
+    ("search.weekday_fri", "Jum"),
+    ("search.weekday_mon", "Sen"),
+    ("search.weekday_sat", "Sab"),
+    ("search.weekday_sun", "Min"),
+    ("search.weekday_thu", "Kam"),
+    ("search.weekday_tue", "Sel"),
+    ("search.weekday_wed", "Rab"),
     ("settings.about", "Tentang"),
     ("settings.account_security", "Keamanan"),
     ("settings.back_chats", "Kembali ke chat"),
@@ -4225,7 +4288,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1900, "central catalog key count");
+            assert_eq!(table.len(), 1928, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4258,7 +4321,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (654), with no key in two tables: a duplicate would
+        // (682), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4278,7 +4341,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2136, "1482 egui keys plus 654 GPUI-only");
+        assert_eq!(seen.len(), 2164, "1482 egui keys plus 682 GPUI-only");
     }
 
     #[test]
@@ -5496,8 +5559,16 @@ mod tests {
         // the sheet focus lane: the calls link field
         // focus stop names the paste hint key the calls
         // table already carried at its registry label
-        // site (+1), no catalog row added.
-        assert_eq!(checked, 3183, "statically named lookup keys scanned");
+        // site (+1), no catalog row added. 3216 at the
+        // search-copy lane: the search strings table
+        // names its 25 keys at their field sites, the
+        // in-chat counter names its failure key, and
+        // the date picker names its seven weekday
+        // short keys (+33), 28 catalog rows added and
+        // the audio kind, label, retry and starred
+        // session lines over keys the catalog already
+        // carried.
+        assert_eq!(checked, 3216, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18030,7 +18101,13 @@ mod tests {
         // calls link field focus stop names its paste
         // hint key literal (+1) over the key the calls
         // table already carried, no catalog row added.
-        assert_eq!(checked, 7723, "key-shaped literal sites scanned");
+        // 7837 at the search-copy lane: the 28 new
+        // catalog rows stand in both tables (+56), the
+        // search strings table, counter and date
+        // picker name their 33 keys (+33), and the
+        // catalog-fields test names the strings
+        // table's 25 keys again (+25).
+        assert_eq!(checked, 7837, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18644,7 +18721,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 654 GPUI-only keys have no file to lock
+        // keys; the 682 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18668,6 +18745,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x7526_6988_2f21_2401, "a table value changed; see the test note");
+        assert_eq!(hash, 0x6b82_b3be_975e_9cae, "a table value changed; see the test note");
     }
 }
