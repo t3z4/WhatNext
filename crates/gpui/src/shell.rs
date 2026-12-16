@@ -37350,15 +37350,16 @@ fn message_selection_focus_entries(
     // the same way, so no formatted copy is built for
     // the registry to discard on re-register, while
     // its label and order still replace the standing
-    // slot exactly as a second registration did.
-    let mut seen: HashMap<MessageId, usize> = HashMap::new();
-    if controls.picks.len() > 1 {
-        seen.reserve(controls.picks.len());
-    }
+    // slot exactly as a second registration did. The
+    // duplicate guard's map builds only while more
+    // than one pick stands: a single pick duplicates
+    // nothing, so it allocates no map at all.
+    let mut seen: Option<HashMap<MessageId, usize>> = (controls.picks.len() > 1)
+        .then(|| HashMap::with_capacity(controls.picks.len()));
     let mut scan = 0;
     for (index, (id, label)) in controls.picks.iter().enumerate() {
-        if let Some(first) = seen.get(id) {
-            let shared = entries[*first].id.clone();
+        if let Some(first) = seen.as_ref().and_then(|seen| seen.get(id).copied()) {
+            let shared = entries[first].id.clone();
             entries.push(FocusEntry::new(
                 shared,
                 label.as_str(),
@@ -37367,7 +37368,9 @@ fn message_selection_focus_entries(
             ));
             continue;
         }
-        seen.insert(*id, entries.len());
+        if let Some(seen) = seen.as_mut() {
+            seen.insert(*id, entries.len());
+        }
         let mut shared = None;
         while scan < standing.len() {
             let entry = &standing[scan];
@@ -49790,7 +49793,7 @@ mod tests {
                 .collect()
         };
         let handoff = |ring: Option<&str>, previous: &[FocusEntry], fresh: &[FocusEntry]| {
-            handoff(
+            viewer_door_handoff(
                 ring,
                 &previous.iter().collect::<Vec<_>>(),
                 &fresh.iter().collect::<Vec<_>>(),
