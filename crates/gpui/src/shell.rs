@@ -33733,6 +33733,7 @@ impl Shell {
                 )
                 .map(|(label, _action)| label),
             }),
+            self.focus_registry.entries(),
         );
         // Settings rows are the stops, not one panel
         // stop, while the panel paints and this render
@@ -34272,14 +34273,14 @@ impl Shell {
         // does not paint at all (the panel page, Status,
         // a full screen drawer) registers neither the
         // bar close nor the conversation to land on.
-        // The ordered walk builds only while the ring
-        // names a selection stop, and it borrows the
-        // registry entries whole: a frame whose ring
-        // stands elsewhere clones no refcount for a
-        // resolve that would only answer Keep, and a
-        // landing clones the one allocation it names.
+        // The resolve reads the borrowed registry
+        // entries only while the ring names a selection
+        // stop, building no ordered buffer: a frame
+        // whose ring stands elsewhere clones no refcount
+        // for a resolve that would only answer Keep, and
+        // a landing clones the one allocation it names.
         if self.focus_stop.as_deref().is_some_and(is_selection_stop) {
-            match resolve_selection_focus(self.focus_stop.as_deref(), &registry.ordered()) {
+            match resolve_selection_focus(self.focus_stop.as_deref(), &registry) {
                 SelectionFocus::Keep => {}
                 SelectionFocus::Move(stop) => {
                     self.focus_stop = Some(stop);
@@ -34368,13 +34369,10 @@ impl Shell {
         {
             // Both walks borrow their registry entries
             // whole, so the handoff clones only the
-            // successor refcount it lands on, never the
-            // 2N ordered allocations a frame whose ring
-            // names no viewer door would have churned.
-            let previous = self.focus_registry.ordered();
-            let fresh = registry.ordered();
+            // successor refcount it lands on, building
+            // no ordered buffer on either side.
             if let Some(successor) =
-                viewer_door_handoff(self.focus_stop.as_deref(), &previous, &fresh)
+                viewer_door_handoff(self.focus_stop.as_deref(), &self.focus_registry, &registry)
             {
                 self.focus_stop = Some(successor);
                 handoff_moved = true;
@@ -37007,32 +37005,100 @@ fn status_play_intent_stands(intent: &mut Option<String>, shown: Option<&str>) -
 /// of landing on a body stop at a borrowed slot.
 fn viewer_door_handoff(
     ring: Option<&str>,
-    previous: &[&FocusEntry],
-    fresh: &[&FocusEntry],
+    previous: &FocusRegistry,
+    fresh: &FocusRegistry,
 ) -> Option<Rc<str>> {
     let dead = ring?;
-    if !viewer_stage_stop_stands(dead) || fresh.iter().any(|entry| &*entry.id == dead) {
+    if !viewer_stage_stop_stands(dead) {
         return None;
     }
-    let position = previous.iter().position(|entry| &*entry.id == dead)?;
-    if !previous
+    // Each registry's trap settles once, and the walk
+    // each ordered buffer would have sorted reads off
+    // the borrowed entries by their Tab key, group,
+    // order and registration, so the handoff builds
+    // no ordered buffer and sorts nothing on either
+    // side. A predecessor candidate reads the fresh
+    // entries for its survival, the scans the ordered
+    // positions paid, borrowed whole.
+    let previous_trap = previous.trap_group();
+    let fresh_trap = fresh.trap_group();
+    let in_walk = |entry: &FocusEntry, trap: Option<FocusGroup>| {
+        entry.is_reachable() && trap.is_none_or(|group| entry.group == group)
+    };
+    if fresh
+        .entries()
         .iter()
-        .any(|entry| fresh.iter().any(|standing| standing.id == entry.id))
+        .any(|entry| in_walk(entry, fresh_trap) && &*entry.id == dead)
     {
         return None;
     }
-    let successor = previous[..position]
+    let (dead_index, dead_entry) = previous
+        .entries()
         .iter()
-        .rev()
-        .find_map(|entry| fresh.iter().position(|standing| standing.id == entry.id))
-        .and_then(|survivor| fresh.get(survivor + 1))
-        .or_else(|| fresh.first());
+        .enumerate()
+        .find(|(_, entry)| in_walk(entry, previous_trap) && &*entry.id == dead)?;
+    let dead_key = (dead_entry.group, dead_entry.order, dead_index);
+    let survives = |id: &str| {
+        fresh
+            .entries()
+            .iter()
+            .any(|entry| in_walk(entry, fresh_trap) && &*entry.id == id)
+    };
+    let fresh_first = || {
+        fresh
+            .entries()
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| in_walk(entry, fresh_trap))
+            .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
+            .map(|(_, entry)| entry)
+    };
+    let predecessor = previous
+        .entries()
+        .iter()
+        .enumerate()
+        .filter(|(index, entry)| {
+            in_walk(entry, previous_trap)
+                && (entry.group, entry.order, *index) < dead_key
+                && survives(&entry.id)
+        })
+        .max_by_key(|(index, entry)| (entry.group, entry.order, *index))
+        .map(|(_, entry)| entry);
+    let successor = match predecessor {
+        Some(survivor) => fresh
+            .entries()
+            .iter()
+            .enumerate()
+            .find(|(_, entry)| in_walk(entry, fresh_trap) && entry.id == survivor.id)
+            .and_then(|(survivor_index, survivor_entry)| {
+                let survivor_key = (survivor_entry.group, survivor_entry.order, survivor_index);
+                fresh
+                    .entries()
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, entry)| {
+                        in_walk(entry, fresh_trap)
+                            && (entry.group, entry.order, *index) > survivor_key
+                    })
+                    .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
+                    .map(|(_, entry)| entry)
+            })
+            .or_else(fresh_first),
+        None => {
+            if !previous
+                .entries()
+                .iter()
+                .any(|entry| in_walk(entry, previous_trap) && survives(&entry.id))
+            {
+                return None;
+            }
+            fresh_first()
+        }
+    };
     // The successor stands in the fresh registry by
     // construction, so the ring shares that entry
     // allocation whole instead of copying its id, and
-    // it is the one refcount the handoff clones: both
-    // walks borrow their entries, never an ordered
-    // list of cloned allocations.
+    // it is the one refcount the handoff clones.
     successor.map(|entry| entry.id.clone())
 }
 
@@ -37659,8 +37725,8 @@ enum SelectionFocus {
 /// The resolve for a stranded Select messages ring: a
 /// bulk stop whose pick emptied, a pick whose message
 /// left, or any selection stop after the mode ended
-/// or its pane stopped painting. `ordered` is the
-/// whole registry in Tab order, traps included, so
+/// or its pane stopped painting. The registry answers
+/// in Tab order, traps included, so
 /// every landing is a stop the frame paints: while
 /// the bar still paints the ring lands on its close;
 /// once the mode is gone it lands back on the
@@ -37674,25 +37740,40 @@ fn is_selection_stop(id: &str) -> bool {
         || conversation::selection_pick_id(id).is_some()
 }
 
-fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&FocusEntry]) -> SelectionFocus {
+fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -> SelectionFocus {
     let Some(id) = focus_stop else {
         return SelectionFocus::Keep;
     };
-    if !is_selection_stop(id) || ordered.iter().any(|standing| &*standing.id == id) {
+    if !is_selection_stop(id) {
         return SelectionFocus::Keep;
     }
-    // Every landing stands in the ordered registry by
-    // construction, so the ring shares that entry
+    // The trap settles once for the liveness read and
+    // every landing candidate in turn, and each find
+    // reads the borrowed entries in place for the
+    // first stop the ordered walk would name, so a
+    // stranded ring builds no ordered buffer and sorts
+    // nothing. Every landing stands in the registry
+    // by construction, so the ring shares that entry
     // allocation whole instead of copying its id, and
-    // it is the one refcount the resolve clones: the
-    // walk borrows its entries, never an ordered list
-    // of cloned allocations built per rebuild.
+    // it is the one refcount the resolve clones.
+    let trap = registry.trap_group();
+    let live = |landing: &str| {
+        registry
+            .ordered_find_with_trap(trap, |entry| entry.id == landing)
+            .map(|entry| entry.id.clone())
+    };
+    if registry
+        .ordered_find_with_trap(trap, |entry| entry.id == id)
+        .is_some()
+    {
+        return SelectionFocus::Keep;
+    }
     for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
-        if let Some(standing) = ordered.iter().find(|standing| &*standing.id == landing) {
-            return SelectionFocus::Move(standing.id.clone());
+        if let Some(standing) = live(landing) {
+            return SelectionFocus::Move(standing);
         }
     }
-    match ordered.first() {
+    match registry.ordered_find_with_trap(trap, |_| true) {
         Some(first) => SelectionFocus::Move(first.id.clone()),
         None => SelectionFocus::Clear,
     }
@@ -37702,20 +37783,51 @@ fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&FocusEntry]) ->
 /// standing registry allocation for that bubble pick
 /// while the pick stands in the ordered walk, so the
 /// click shares the stop it names instead of
-/// formatting a fresh copy of its id. The walk reads
-/// the borrowed registry entries in place, so a pick
-/// click builds no ordered buffer and sorts nothing.
-/// A pick standing in no ordered walk yet (the
-/// registry has not rebuilt, or a trap scopes the
-/// walk past it) falls back to formatting the id
-/// whole, the one copy its owned clone paid before.
+/// formatting a fresh copy of its id. One pass over
+/// the borrowed registry entries settles the trap
+/// and the pick candidate together, the registry
+/// holding one stop under the pick id at most, so a
+/// pick click pays no separate trap read ahead of
+/// its find scan, builds no ordered buffer and sorts
+/// nothing; the pick prefix reads off each reachable
+/// stop until the candidate stands. A pick standing
+/// in no ordered walk yet (the registry has not
+/// rebuilt, the pick stands unreachable, or a trap
+/// scopes the walk past it) falls back to formatting
+/// the id whole, the one copy its owned clone paid
+/// before.
 fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
-    registry
-        .ordered_find(|entry| conversation::selection_pick_id(&entry.id) == Some(id))
-        .map_or_else(
-            || conversation::selection_pick_focus_stop(id).into(),
-            |entry| entry.id.clone(),
-        )
+    let mut candidate = None;
+    let mut account = false;
+    let mut menu = false;
+    let mut dialog = false;
+    for entry in registry.entries() {
+        if !entry.is_reachable() {
+            continue;
+        }
+        match entry.group {
+            FocusGroup::Dialog => dialog = true,
+            FocusGroup::AccountSwitcher => account = true,
+            FocusGroup::Menu => menu = true,
+            _ => {}
+        }
+        if candidate.is_none() && conversation::selection_pick_id(&entry.id) == Some(id) {
+            candidate = Some(entry);
+        }
+    }
+    let trap = if dialog {
+        Some(FocusGroup::Dialog)
+    } else if account {
+        Some(FocusGroup::AccountSwitcher)
+    } else if menu {
+        Some(FocusGroup::Menu)
+    } else {
+        None
+    };
+    match candidate {
+        Some(entry) if trap.is_none_or(|group| entry.group == group) => entry.id.clone(),
+        _ => conversation::selection_pick_focus_stop(id).into(),
+    }
 }
 
 /// What one key does while the Message info panel
@@ -38147,6 +38259,11 @@ fn conversation_column_painted(
 /// traps traversal inside the registry itself. Stops for
 /// surfaces the frame does not paint would let Tab walk
 /// invisible controls, so they are not registered at all.
+/// `standing` is the previous registry's entries in
+/// registration order: a chat-list selection bar stop
+/// standing there keeps its interned id and label pair
+/// whole instead of interning the literal pair fresh
+/// every frame, the Select messages bar rule.
 #[allow(clippy::too_many_arguments)]
 fn focus_entries(
     destination: Destination,
@@ -38161,6 +38278,7 @@ fn focus_entries(
     account_open: bool,
     drawer_open: bool,
     chat_controls: Option<ChatListControls>,
+    standing: &[FocusEntry],
 ) -> Vec<FocusEntry> {
     let mut entries: Vec<FocusEntry> = Vec::new();
     let connect = destination == Destination::Connect;
@@ -38293,32 +38411,68 @@ fn focus_entries(
                     ));
                 }
                 if let Some(count) = controls.selection_count {
-                    entries.push(FocusEntry::new(
-                        chat_list::FOCUS_SELECTION_CLOSE,
-                        i18n::t("common.close", locale),
-                        FocusGroup::ChatList,
-                        -21,
-                    ));
+                    // A bar stop standing in the previous
+                    // registry keeps its interned id and
+                    // label pair whole, its id alone while
+                    // the words moved, a locale change, the
+                    // archive wording or the delete arming.
+                    // The bar stops stand in the standing
+                    // registry in the order they register
+                    // here, so one forward scan answers
+                    // each in turn; a stop standing nowhere
+                    // yet, the close on the frame the mode
+                    // opens or a bulk stop on the frame the
+                    // first pick lands, spends that scan to
+                    // the standing end once and interns
+                    // fresh, the stops behind it paying no
+                    // scan of their own that frame. The
+                    // next frame the stop stands in the
+                    // registry and shares again.
+                    let mut scan = 0;
+                    let mut bar = |id: &str, label: &str, order: i32| {
+                        let mut shared = None;
+                        while scan < standing.len() {
+                            let entry = &standing[scan];
+                            scan += 1;
+                            if entry.id == id {
+                                shared = Some(entry);
+                                break;
+                            }
+                        }
+                        entries.push(match shared {
+                            Some(entry) if &*entry.label == label => FocusEntry::new(
+                                entry.id.clone(),
+                                entry.label.clone(),
+                                FocusGroup::ChatList,
+                                order,
+                            ),
+                            Some(entry) => FocusEntry::new(
+                                entry.id.clone(),
+                                label,
+                                FocusGroup::ChatList,
+                                order,
+                            ),
+                            None => FocusEntry::new(id, label, FocusGroup::ChatList, order),
+                        });
+                    };
+                    bar(chat_list::FOCUS_SELECTION_CLOSE, i18n::t("common.close", locale), -21);
                     if count > 0 {
-                        entries.push(FocusEntry::new(
+                        bar(
                             chat_list::FOCUS_SELECTION_ARCHIVE,
                             i18n::t(rowmenu::archive_label_key(controls.all_archived), locale),
-                            FocusGroup::ChatList,
                             -20,
-                        ));
-                        entries.push(FocusEntry::new(
+                        );
+                        bar(
                             chat_list::FOCUS_SELECTION_MUTE,
                             i18n::t("chats.mute_selected", locale),
-                            FocusGroup::ChatList,
                             -19,
-                        ));
-                        entries.push(FocusEntry::new(
+                        );
+                        bar(
                             chat_list::FOCUS_SELECTION_READ,
                             i18n::t("chats.mark_read_selected", locale),
-                            FocusGroup::ChatList,
                             -18,
-                        ));
-                        entries.push(FocusEntry::new(
+                        );
+                        bar(
                             chat_list::FOCUS_SELECTION_DELETE,
                             i18n::t(
                                 if controls.delete_armed {
@@ -38328,9 +38482,8 @@ fn focus_entries(
                                 },
                                 locale,
                             ),
-                            FocusGroup::ChatList,
                             -17,
-                        ));
+                        );
                     }
                 }
                 if !controls.archived {
@@ -41871,6 +42024,7 @@ mod tests {
                 false,
                 drawer_open,
                 None,
+                &[],
             ))
         };
         faces.push((
@@ -42073,6 +42227,7 @@ mod tests {
                 false,
                 drawer_open,
                 None,
+                &[],
             ))
         };
         faces.push((
@@ -45386,6 +45541,7 @@ mod tests {
                     false,
                     drawer_open,
                     None,
+                    &[],
                 )
                 .iter()
                 .map(|entry| entry.id.to_string())
@@ -47401,6 +47557,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
         };
         let (_, resolved) = frame_focus_entries(
@@ -47458,6 +47615,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
         };
         // Cold door landing: nothing collected yet, the
@@ -47626,6 +47784,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
         };
         let profile_stops = vec![
@@ -47783,6 +47942,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let (entries, resolved) =
             frame_focus_entries(base, &stops, &[], true, false, None, Locale::En);
@@ -47930,6 +48090,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         assert!(base.iter().any(|entry| entry.id == "composer"));
         let entries = compose_focus_entries(base, &stops, true, true, Locale::En);
@@ -48039,6 +48200,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let entries = compose_focus_entries(base, &stops, true, false, Locale::En);
         assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
@@ -48611,6 +48773,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ) {
             registry.register(entry).expect("valid focus entry");
         }
@@ -48637,6 +48800,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ) {
             trapped.register(entry).expect("valid focus entry");
         }
@@ -48739,6 +48903,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             );
             assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
         }
@@ -48874,6 +49039,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
         assert_eq!(
             portrait,
@@ -48893,6 +49059,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
         assert!(!idle.iter().any(|id| id == "conversation" || id == "composer"));
         // Connect stands whole-window: only its own stop.
@@ -48909,6 +49076,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
         assert_eq!(connect, ["connect-screen"]);
         // A full-screen drawer replaces both single-pane pages.
@@ -48925,6 +49093,7 @@ mod tests {
             false,
             true,
             None,
+            &[],
         ));
         assert!(drawer.iter().any(|id| id == "info-drawer"));
         assert!(!drawer.iter().any(|id| id == "composer" || id == "chat-list"));
@@ -49073,17 +49242,23 @@ mod tests {
         // allocation it stands on, never a copy of
         // its id; a pick standing in no ordered walk
         // falls back to formatting its id whole.
-        // Both resolves borrow the ordered entries
+        // Both resolves borrow the registry entries
         // whole, so only the successor and landing
-        // refcounts clone, never an ordered list of
-        // cloned allocations per rebuild.
+        // refcounts clone, never an ordered buffer
+        // built per rebuild.
         let entries = |ids: &[&str]| -> Vec<FocusEntry> {
             ids.iter()
                 .enumerate()
                 .map(|(order, id)| FocusEntry::new(*id, *id, FocusGroup::Dialog, order as i32))
                 .collect()
         };
-        let refs = |entries: &[FocusEntry]| entries.iter().collect::<Vec<_>>();
+        let registry_of = |entries: &[FocusEntry]| {
+            let mut registry = FocusRegistry::new();
+            for entry in entries {
+                registry.register(entry.clone()).expect("valid focus entry");
+            }
+            registry
+        };
         let previous = entries(&[
             "media-viewer",
             "media-viewer-stage",
@@ -49097,7 +49272,11 @@ mod tests {
             "video-transport-play",
         ]);
         let successor =
-            viewer_door_handoff(Some("media-viewer-next"), &refs(&previous), &refs(&fresh))
+            viewer_door_handoff(
+                Some("media-viewer-next"),
+                &registry_of(&previous),
+                &registry_of(&fresh),
+            )
                 .expect("the transport play succeeds the next arrow");
         assert!(
             Rc::ptr_eq(&successor, &fresh[3].id),
@@ -49106,13 +49285,13 @@ mod tests {
         let ordered = entries(&[conversation::FOCUS_SELECTION_CLOSE, "composer"]);
         let SelectionFocus::Move(landing) = resolve_selection_focus(
             Some(conversation::FOCUS_SELECTION_DELETE),
-            &refs(&ordered),
+            &registry_of(&ordered),
         ) else {
             panic!("a stranded bulk ring lands on the bar close");
         };
         assert!(
             Rc::ptr_eq(&landing, &ordered[0].id),
-            "the selection landing shares the ordered registry allocation"
+            "the selection landing shares the registry allocation"
         );
         let mut registry = FocusRegistry::new();
         let pick: Rc<str> = conversation::selection_pick_focus_stop(MessageId(7)).into();
@@ -49157,6 +49336,41 @@ mod tests {
         let unreachable = selection_pick_ring(&registry, MessageId(7));
         assert_eq!(&*unreachable, "message-selection-pick-7");
         assert!(!Rc::ptr_eq(&unreachable, &pick), "the unreachable pick formats a fresh id");
+        // A pick standing inside the trapping group
+        // shares whole, the dialog winning the trap
+        // over the menu standing beside it, and a
+        // stranded ring behind that trap resolves onto
+        // the trap's first stop, never the bar close
+        // behind it.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                conversation::FOCUS_SELECTION_CLOSE,
+                "Close",
+                FocusGroup::Conversation,
+                0,
+            ))
+            .expect("bar close stop");
+        registry
+            .register(FocusEntry::new("menu-row", "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Dialog,
+                4,
+            ))
+            .expect("pick stop");
+        assert!(
+            Rc::ptr_eq(&selection_pick_ring(&registry, MessageId(7)), &pick),
+            "a pick inside the dialog trap shares its registry allocation"
+        );
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Move(pick.clone()),
+            "the resolve lands inside the trap, on its first stop"
+        );
     }
 
     #[test]
@@ -49925,12 +50139,15 @@ mod tests {
                 .map(|(order, id)| FocusEntry::new(*id, *id, FocusGroup::Dialog, order as i32))
                 .collect()
         };
+        let registry_of = |entries: &[FocusEntry]| {
+            let mut registry = FocusRegistry::new();
+            for entry in entries {
+                registry.register(entry.clone()).expect("valid focus entry");
+            }
+            registry
+        };
         let handoff = |ring: Option<&str>, previous: &[FocusEntry], fresh: &[FocusEntry]| {
-            viewer_door_handoff(
-                ring,
-                &previous.iter().collect::<Vec<_>>(),
-                &fresh.iter().collect::<Vec<_>>(),
-            )
+            viewer_door_handoff(ring, &registry_of(previous), &registry_of(fresh))
         };
         let gallery = rc(&[
             "media-viewer",
@@ -50089,6 +50306,34 @@ mod tests {
             "a sheet over the stage keeps the ring resting"
         );
         assert_eq!(handoff(None, &gallery, &gallery), None);
+        // Tab order, not registration order, names the
+        // predecessor and the successor: the next arrow
+        // registers first here and still hands to the
+        // stop after the previous arrow in Tab order.
+        let shuffled = |stops: &[(&str, i32)]| -> Vec<FocusEntry> {
+            stops
+                .iter()
+                .map(|(id, order)| FocusEntry::new(*id, *id, FocusGroup::Dialog, *order))
+                .collect()
+        };
+        assert_eq!(
+            handoff(
+                Some("media-viewer-next"),
+                &shuffled(&[
+                    ("media-viewer-next", 2),
+                    ("media-viewer", 0),
+                    ("media-viewer-previous", 1),
+                ]),
+                &shuffled(&[
+                    ("video-transport-play", 2),
+                    ("media-viewer-previous", 1),
+                    ("media-viewer", 0),
+                ]),
+            )
+            .as_deref(),
+            Some("video-transport-play"),
+            "the handoff reads Tab order off the borrowed entries"
+        );
         // Stops the fresh paint inserted ahead of
         // the last surviving predecessor never borrow
         // the ring backwards: the successor is the
@@ -50714,6 +50959,7 @@ mod tests {
                 false,
                 false,
                 chat_controls,
+                &[],
             ))
         };
         // The header, search pill and clear disc, chips,
@@ -50780,6 +51026,101 @@ mod tests {
     }
 
     #[test]
+    fn chat_list_selection_bar_shares_the_standing_pair() {
+        // A replay over the standing registry shares
+        // each bar stop's interned id and label pair
+        // whole instead of interning the literal pair
+        // fresh every frame, the Select messages bar
+        // rule; moved words keep the shared id alone.
+        let controls = |selection_count, all_archived, delete_armed| {
+            Some(ChatListControls {
+                archived: false,
+                selection_count,
+                all_archived,
+                delete_armed,
+                chip_labels: [
+                    "All".to_owned(),
+                    "Unread".to_owned(),
+                    "Favorites".to_owned(),
+                    "Groups".to_owned(),
+                ],
+                label_chip: None,
+                archived_entry: None,
+                search_clear: false,
+                empty_link: None,
+            })
+        };
+        let entries = |chat_controls, standing: &[FocusEntry]| {
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                chat_controls,
+                standing,
+            )
+        };
+        let bar_entry = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| entry.id == id).expect("the bar stop stands").clone()
+        };
+        let first = entries(controls(Some(2), false, false), &[]);
+        let replay = entries(controls(Some(2), false, false), &first);
+        for id in [
+            chat_list::FOCUS_SELECTION_CLOSE,
+            chat_list::FOCUS_SELECTION_ARCHIVE,
+            chat_list::FOCUS_SELECTION_MUTE,
+            chat_list::FOCUS_SELECTION_READ,
+            chat_list::FOCUS_SELECTION_DELETE,
+        ] {
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).id, &bar_entry(&first, id).id),
+                "a standing bar stop shares its id allocation across frames"
+            );
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).label, &bar_entry(&first, id).label),
+                "an unchanged bar label shares its allocation across frames"
+            );
+        }
+        // The archive wording and the delete arming move
+        // their words alone: both stops keep the shared
+        // id and pay only the new label.
+        let moved = entries(controls(Some(2), true, true), &first);
+        for id in [chat_list::FOCUS_SELECTION_ARCHIVE, chat_list::FOCUS_SELECTION_DELETE] {
+            assert!(
+                Rc::ptr_eq(&bar_entry(&moved, id).id, &bar_entry(&first, id).id),
+                "a moved bar label still shares the standing bar id"
+            );
+            assert!(
+                !Rc::ptr_eq(&bar_entry(&moved, id).label, &bar_entry(&first, id).label),
+                "a moved bar label pays its new words"
+            );
+        }
+        // The frame the first pick lands, the bulk stops
+        // stand nowhere yet and intern fresh, while the
+        // standing close shares across the landing.
+        let empty = entries(controls(Some(0), false, false), &[]);
+        let landed = entries(controls(Some(2), false, false), &empty);
+        assert!(
+            Rc::ptr_eq(
+                &bar_entry(&landed, chat_list::FOCUS_SELECTION_CLOSE).id,
+                &bar_entry(&empty, chat_list::FOCUS_SELECTION_CLOSE).id
+            ),
+            "the standing close shares across the first pick landing"
+        );
+        assert!(
+            landed.iter().any(|entry| entry.id == chat_list::FOCUS_SELECTION_DELETE),
+            "the bulk stops stand on the landing frame"
+        );
+    }
+
+    #[test]
     fn message_selection_stops_tab_in_painted_order() {
         let base = focus_entries(
             Destination::Chats,
@@ -50794,6 +51135,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let controls = MessageSelectionControls {
             count: 1,
@@ -51031,7 +51373,7 @@ mod tests {
         assert_eq!(
             resolve_selection_focus(
                 Some(conversation::FOCUS_SELECTION_DELETE),
-                &standing.ordered()
+                &standing,
             ),
             SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.into())
         );
@@ -51039,7 +51381,7 @@ mod tests {
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
-                &standing.ordered()
+                &standing,
             ),
             SelectionFocus::Keep
         );
@@ -51056,19 +51398,20 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
-                &gone.ordered()
+                &gone,
             ),
             SelectionFocus::Move("conversation".into())
         );
         assert_eq!(
-            resolve_selection_focus(Some("composer"), &gone.ordered()),
+            resolve_selection_focus(Some("composer"), &gone),
             SelectionFocus::Keep
         );
-        assert_eq!(resolve_selection_focus(None, &gone.ordered()), SelectionFocus::Keep);
+        assert_eq!(resolve_selection_focus(None, &gone), SelectionFocus::Keep);
         // The pane does not paint at all (the panel
         // page, Status, a full screen drawer): neither
         // the bar close nor the conversation stands,
@@ -51083,12 +51426,15 @@ mod tests {
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
-                &unpainted.iter().collect::<Vec<_>>()
+                &registry_of(unpainted),
             ),
             SelectionFocus::Move("nav-chats".into())
         );
         assert_eq!(
-            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &[]),
+            resolve_selection_focus(
+                Some(conversation::FOCUS_SELECTION_CLOSE),
+                &FocusRegistry::new(),
+            ),
             SelectionFocus::Clear
         );
     }
@@ -51108,6 +51454,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let pills = ConversationPillControls { blocked: true, safety: true };
         let entries = fold_message_focus_entries(base.clone(), None, &[], pills, false, Locale::En);
@@ -51165,6 +51512,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let controls = ConversationAccessoryControls {
             pinned_label: Some("Pinned: hello".to_owned()),
@@ -51237,6 +51585,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let entries = fold_message_focus_entries(
             base,
@@ -51473,6 +51822,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
             .iter()
             .map(|entry| entry.id.to_string())
