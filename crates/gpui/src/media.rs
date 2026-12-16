@@ -2179,8 +2179,7 @@ fn register_viewer_overflow_stop(
 /// it. The index is the item's place in the whole
 /// strip, not in the painted window, so the ring
 /// stays on the item it jumped to when the window
-/// recentres; the label is the gallery cell label
-/// whole.
+/// moves; the label is the gallery cell label whole.
 fn register_viewer_strip_stop(index: usize, entry: &MediaItem, locale: Locale) -> bool {
     register_focus_stop(
         &format!("media-viewer-strip-{index}"),
@@ -2189,26 +2188,53 @@ fn register_viewer_strip_stop(index: usize, entry: &MediaItem, locale: Locale) -
     )
 }
 
+/// Register every viewer thumbnail strip cell as a
+/// focus stop in strip order, the cells outside the
+/// painted window included, so Tab walks the whole
+/// strip the arrows step and a landing outside the
+/// window reveals it through
+/// [`viewer_strip_reveal_window`]. Registration is
+/// data only, no off-window cell element builds, and
+/// the harvest cache replays the standing strip's
+/// stops so a repaint derives no label again. Outside
+/// a collection nothing registers, so a screenshot
+/// paint derives no off-window label either.
+fn register_viewer_strip_stops(strip: &[&MediaItem], locale: Locale) {
+    if !focus_collection_active() {
+        return;
+    }
+    harvest_gallery_stops(
+        &VIEWER_STRIP_HARVEST,
+        |key| gallery_strip_harvest_matches(key, locale, strip),
+        || gallery_strip_harvest_key(locale, strip),
+        strip.len(),
+        |index| {
+            let _ = register_viewer_strip_stop(index, strip[index], locale);
+        },
+    );
+}
+
 /// The gallery harvest cache key: every input a
-/// virtualized gallery item's stop reads, one variant
-/// per list shape, in painted order. A cell stop reads
-/// its position (the order here), the item id and the
+/// harvested gallery stop reads, one variant per list
+/// shape, in painted order. A cell stop reads its
+/// position (the order here), the item id and the
 /// selecting flag (its action), and the cell label
 /// (the kind and the sender under the locale). A row
 /// stop reads the same action legs and the row heading
 /// title: the Links tab gate, whether a link payload
 /// stands and its url and title, the document name,
-/// and the kind under the locale. Paint-only legs
+/// and the kind under the locale. A viewer strip stop
+/// reads its strip position, the item id its jump
+/// carries, and the cell label whole. Paint-only legs
 /// (thumbnails, captions, dates, load state, sizes,
 /// durations) never invalidate. The key stands whole
 /// and compares whole, never hashed, so a hit replays
 /// exactly the stops the standing items would
 /// register. Each shape answers the standing key
 /// through a borrowed match, cheap legs first, and
-/// builds its owned key only on a miss, only past the
-/// virtualization line inside a collection, so a
-/// repaint clones no string and a short list or an
-/// overlay paint clones nothing.
+/// builds its owned key only on a miss, inside a
+/// collection, so a repaint clones no string and a
+/// short list or an overlay paint clones nothing.
 #[derive(Debug, Clone, PartialEq)]
 enum GalleryHarvestKey {
     Cells {
@@ -2222,13 +2248,17 @@ enum GalleryHarvestKey {
         links_tab: bool,
         items: Vec<GalleryHarvestItem>,
     },
+    Strip {
+        locale: Locale,
+        items: Vec<GalleryHarvestItem>,
+    },
 }
 
 /// One gallery item as the harvest cache keys read it.
-/// A cell key fills the sender leg and leaves the row
-/// legs empty; a row key fills the name and link legs
-/// and leaves the sender empty, so each shape clones
-/// only the strings its stops read.
+/// A cell or strip key fills the sender leg and leaves
+/// the row legs empty; a row key fills the name and
+/// link legs and leaves the sender empty, so each
+/// shape clones only the strings its stops read.
 #[derive(Debug, Clone, PartialEq)]
 struct GalleryHarvestItem {
     id: u64,
@@ -2240,9 +2270,15 @@ struct GalleryHarvestItem {
     has_payload: bool,
 }
 
+/// One harvest cache slot: a shape's key and its
+/// stops, one entry bounding it.
+type GalleryHarvestSlot = std::thread::LocalKey<
+    std::cell::RefCell<Option<(GalleryHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>>,
+>;
+
 thread_local! {
-    /// The last gallery harvest: one list shape's key
-    /// and its stops, so a frame that repaints the
+    /// The last gallery list harvest: one list shape's
+    /// key and its stops, so a frame that repaints the
     /// standing list (scroll, hover, ring move) replays
     /// the stops instead of deriving every item label
     /// again beside the window paint. One entry bounds
@@ -2251,11 +2287,18 @@ thread_local! {
     static GALLERY_HARVEST: std::cell::RefCell<
         Option<(GalleryHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
     > = const { std::cell::RefCell::new(None) };
+    /// The last viewer strip harvest, apart from the
+    /// list harvest the viewer paints over, so the two
+    /// standing harvests never evict each other frame
+    /// after frame. One entry bounds it the same way.
+    static VIEWER_STRIP_HARVEST: std::cell::RefCell<
+        Option<(GalleryHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
+    > = const { std::cell::RefCell::new(None) };
 }
 
 /// The kind leg a harvest key compares: which kind
 /// stands, never its payload, the label reading the
-/// discriminant alone on both list shapes.
+/// discriminant alone on every shape.
 fn gallery_kind_tag(kind: &MediaKind) -> u8 {
     match kind {
         MediaKind::Photo => 0,
@@ -2309,6 +2352,24 @@ fn gallery_row_name(item: &MediaItem, links_tab: bool) -> &str {
     }
 }
 
+/// The sender-leg items a cell or strip key stands
+/// on: the id and kind scalars and the sender the
+/// cell label reads, the row legs empty.
+fn gallery_sender_harvest_items(visible: &[&MediaItem]) -> Vec<GalleryHarvestItem> {
+    visible
+        .iter()
+        .map(|item| GalleryHarvestItem {
+            id: item.id.0,
+            kind: gallery_kind_tag(&item.kind),
+            sender: item.sender.clone(),
+            name: String::new(),
+            url: String::new(),
+            title: String::new(),
+            has_payload: false,
+        })
+        .collect()
+}
+
 fn gallery_cells_harvest_key(
     locale: Locale,
     selecting: bool,
@@ -2317,18 +2378,14 @@ fn gallery_cells_harvest_key(
     GalleryHarvestKey::Cells {
         locale,
         selecting,
-        items: visible
-            .iter()
-            .map(|item| GalleryHarvestItem {
-                id: item.id.0,
-                kind: gallery_kind_tag(&item.kind),
-                sender: item.sender.clone(),
-                name: String::new(),
-                url: String::new(),
-                title: String::new(),
-                has_payload: false,
-            })
-            .collect(),
+        items: gallery_sender_harvest_items(visible),
+    }
+}
+
+fn gallery_strip_harvest_key(locale: Locale, strip: &[&MediaItem]) -> GalleryHarvestKey {
+    GalleryHarvestKey::Strip {
+        locale,
+        items: gallery_sender_harvest_items(strip),
     }
 }
 
@@ -2360,6 +2417,26 @@ fn gallery_rows_harvest_key(
     }
 }
 
+/// Whether the sender-leg items a cell or strip key
+/// stands on still answer the standing items, cheap
+/// legs first, whole list: length, the scalar legs
+/// and the sender lengths answer before any sender
+/// content compares, so a moved id or kind misses
+/// without walking a name. The sender pass then
+/// compares whole, never hashed.
+fn gallery_sender_harvest_matches(items: &[GalleryHarvestItem], visible: &[&MediaItem]) -> bool {
+    items.len() == visible.len()
+        && items.iter().zip(visible.iter()).all(|(cached, item)| {
+            cached.id == item.id.0
+                && cached.kind == gallery_kind_tag(&item.kind)
+                && cached.sender.len() == item.sender.len()
+        })
+        && items
+            .iter()
+            .zip(visible.iter())
+            .all(|(cached, item)| cached.sender == item.sender)
+}
+
 fn gallery_cells_harvest_matches(
     key: &GalleryHarvestKey,
     locale: Locale,
@@ -2370,24 +2447,20 @@ fn gallery_cells_harvest_matches(
     else {
         return false;
     };
-    // Cheap legs first, whole list: locale, selecting,
-    // length, the scalar legs and the sender lengths
-    // answer before any sender content compares, so a
-    // moved id or kind misses without walking a name.
-    // The sender pass then compares whole, never
-    // hashed.
     *key_locale == locale
         && *key_selecting == selecting
-        && items.len() == visible.len()
-        && items.iter().zip(visible.iter()).all(|(cached, item)| {
-            cached.id == item.id.0
-                && cached.kind == gallery_kind_tag(&item.kind)
-                && cached.sender.len() == item.sender.len()
-        })
-        && items
-            .iter()
-            .zip(visible.iter())
-            .all(|(cached, item)| cached.sender == item.sender)
+        && gallery_sender_harvest_matches(items, visible)
+}
+
+fn gallery_strip_harvest_matches(
+    key: &GalleryHarvestKey,
+    locale: Locale,
+    strip: &[&MediaItem],
+) -> bool {
+    let GalleryHarvestKey::Strip { locale: key_locale, items } = key else {
+        return false;
+    };
+    *key_locale == locale && gallery_sender_harvest_matches(items, strip)
 }
 
 fn gallery_rows_harvest_matches(
@@ -2431,13 +2504,14 @@ fn gallery_rows_harvest_matches(
         })
 }
 
-/// Harvest one virtualized gallery list's stops into
-/// the standing collection, building each of the
-/// `items` items through `build` only when the cache
-/// key moved. `matches` answers the standing key
-/// against the borrowed item legs, cheap legs first,
-/// so a repaint builds no owned key and clones no
-/// string; `key` builds the owned key only on a miss.
+/// Harvest one gallery shape's stops into the
+/// standing collection through its cache `slot`,
+/// building each of the `items` items through `build`
+/// only when the cache key moved. `matches` answers
+/// the standing key against the borrowed item legs,
+/// cheap legs first, so a repaint builds no owned key
+/// and clones no string; `key` builds the owned key
+/// only on a miss.
 /// A miss harvests inside a nested collection and
 /// replays, so the standing collection sees the same
 /// sequence either way: the replay registers through
@@ -2448,12 +2522,13 @@ fn gallery_rows_harvest_matches(
 /// item a Tab landing rings however far off-screen it
 /// stands.
 fn harvest_gallery_stops(
+    cache: &'static GalleryHarvestSlot,
     matches: impl Fn(&GalleryHarvestKey) -> bool,
     key: impl FnOnce() -> GalleryHarvestKey,
     items: usize,
     build: impl FnMut(usize),
 ) -> std::rc::Rc<[(FocusStop, usize)]> {
-    let cached = GALLERY_HARVEST.with(|slot| {
+    let cached = cache.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
             Some((standing, stops)) if matches(standing) => Some(stops.clone()),
@@ -2470,7 +2545,7 @@ fn harvest_gallery_stops(
                 harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
             }
             let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
-            GALLERY_HARVEST.with(|slot| {
+            cache.with(|slot| {
                 *slot.borrow_mut() = Some((key(), stops.clone()));
             });
             stops
@@ -5338,6 +5413,7 @@ fn gallery_grid<T: 'static>(
             let locale = props.locale;
             let selecting = props.state.selecting;
             let stops = harvest_gallery_stops(
+                &GALLERY_HARVEST,
                 |key| gallery_cells_harvest_matches(key, locale, selecting, visible),
                 || gallery_cells_harvest_key(locale, selecting, visible),
                 visible.len(),
@@ -5970,6 +6046,7 @@ fn gallery_rows<T: 'static>(
             let links_tab = props.state.tab == GalleryTab::Links;
             let state = props.state;
             let stops = harvest_gallery_stops(
+                &GALLERY_HARVEST,
                 |key| gallery_rows_harvest_matches(key, locale, selecting, links_tab, visible),
                 || gallery_rows_harvest_key(locale, selecting, links_tab, visible),
                 visible.len(),
@@ -6130,7 +6207,9 @@ fn item_menu<T: 'static>(
 /// the gallery cache when embedded, so closing the viewer
 /// drops the full-size decode. The header, zoom and strip
 /// controls register focus stops in painted order while the
-/// shell collects, so Tab traps inside the viewer; the
+/// shell collects, every strip cell included however far
+/// outside the painted window it stands, so Tab traps
+/// inside the viewer and walks the whole strip; the
 /// overflow sheet collects apart and parks, so the shell
 /// traps Tab on the sheet while it stands.
 pub fn render_viewer<T: 'static>(
@@ -6753,6 +6832,44 @@ fn viewer_strip_window(total: usize, current: usize, capacity: usize) -> std::op
     start..start + capacity
 }
 
+/// The strip window a Tab landing reveals: the
+/// current item's window while the ring stands
+/// elsewhere or on a cell that window already paints,
+/// else the window shifted the least that paints the
+/// ringed cell, the ringed cell standing at the edge
+/// it entered from, the scroll reveal's nearest rule
+/// over the window. A ring naming no standing cell
+/// reveals nothing, the current window standing
+/// whole, and a strip that fits paints whole under
+/// every ring.
+fn viewer_strip_reveal_window(
+    total: usize,
+    current: usize,
+    focused: Option<usize>,
+    capacity: usize,
+) -> std::ops::Range<usize> {
+    let window = viewer_strip_window(total, current, capacity);
+    let Some(focused) = focused.filter(|focused| *focused < total) else {
+        return window;
+    };
+    if window.contains(&focused) {
+        window
+    } else if focused < window.start {
+        // The ringed cell stands left of the window,
+        // itself the new left edge; the window keeps
+        // its capacity inside the strip because the
+        // ringed cell stands before a window start
+        // the strip end already clamped.
+        focused..focused + capacity
+    } else {
+        // The ringed cell stands right of the window,
+        // itself the new right edge; its index past
+        // the window end keeps the start inside the
+        // strip the same way.
+        focused + 1 - capacity..focused + 1
+    }
+}
+
 fn viewer_strip<T: 'static>(
     props: &ViewerProps<'_>,
     cx: &mut Context<T>,
@@ -6773,7 +6890,25 @@ fn viewer_strip<T: 'static>(
         .iter()
         .position(|entry| entry.id == props.state.current)
         .unwrap_or(0);
-    let window = viewer_strip_window(props.strip.len(), current_index, capacity.max(1));
+    // Every strip cell registers its stop in strip
+    // order, the cells outside the painted window
+    // included, so Tab walks the whole strip; a
+    // landing outside the current item's window
+    // reveals its cell through the shifted window
+    // below, the ring painting on the cell it names.
+    register_viewer_strip_stops(props.strip, props.locale);
+    let focused_stop = collecting_focused_stop();
+    let focused_index = crate::r#virtual::stop_suffix(
+        focused_stop.as_deref(),
+        &["media-viewer-strip-"],
+    )
+    .filter(|index| *index < props.strip.len());
+    let window = viewer_strip_reveal_window(
+        props.strip.len(),
+        current_index,
+        focused_index,
+        capacity.max(1),
+    );
     let window_start = window.start;
     let cells: Vec<AnyElement> = props.strip[window]
         .iter()
@@ -6781,7 +6916,8 @@ fn viewer_strip<T: 'static>(
         .map(|(index, entry)| {
             let index = window_start + index;
             let current = entry.id == props.state.current;
-            let focused = register_viewer_strip_stop(index, entry, props.locale);
+            let stop_id = format!("media-viewer-strip-{index}");
+            let focused = focused_stop.as_deref() == Some(stop_id.as_str());
             let content: AnyElement = match entry.tile_source() {
                 Some(source) => sized_image(
                     theme,
@@ -6795,7 +6931,7 @@ fn viewer_strip<T: 'static>(
             };
             let id = entry.id;
             div()
-                .id(format!("media-viewer-strip-{index}"))
+                .id(stop_id)
                 .role(Role::Button)
                 .aria_label(gallery_cell_label(entry, props.locale))
                 .size(px(thumb))
@@ -9800,6 +9936,41 @@ mod tests {
     }
 
     #[test]
+    fn viewer_strip_reveal_window_paints_the_ringed_cell() {
+        // No ring on the strip, a ring inside the
+        // current window and a stale ring past the
+        // strip end all keep the current window whole.
+        assert_eq!(viewer_strip_reveal_window(40, 20, None, 8), 16..24);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(16), 8), 16..24);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(23), 8), 16..24);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(40), 8), 16..24);
+        // A landing outside shifts the window the
+        // least that paints it, the ringed cell at the
+        // edge it entered from, and walking on slides
+        // the window one cell per landing instead of
+        // snapping back to the current item.
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(15), 8), 15..23);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(14), 8), 14..22);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(24), 8), 17..25);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(25), 8), 18..26);
+        // The far ends reveal whole at capacity, a
+        // strip that fits paints whole under every
+        // ring, and every ringed cell stands painted.
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(0), 8), 0..8);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(39), 8), 32..40);
+        assert_eq!(viewer_strip_reveal_window(5, 4, Some(0), 8), 0..5);
+        assert_eq!(viewer_strip_reveal_window(3, 1, Some(2), 0), 0..3);
+        assert_eq!(viewer_strip_reveal_window(0, 0, Some(0), 8), 0..0);
+        for current in 0..40 {
+            for focused in 0..40 {
+                let window = viewer_strip_reveal_window(40, current, Some(focused), 8);
+                assert!(window.contains(&focused), "{current} {focused} {window:?}");
+                assert_eq!(window.len(), 8);
+            }
+        }
+    }
+
+    #[test]
     fn viewer_walks_viewable_items_and_clamps() {
         let items = sample();
         let mut gallery = GalleryState::global();
@@ -10794,6 +10965,55 @@ mod modal_focus_tests {
     }
 
     #[test]
+    fn viewer_strip_stops_register_every_cell_and_replay() {
+        // Every strip cell registers in strip order,
+        // the cells a painted window would leave out
+        // included, each jumping to its own item; the
+        // standing strip replays its harvest, and a
+        // moved sender or locale rebuilds the labels.
+        let mut items = sample();
+        items[0].sender = "Strip Sender".to_owned();
+        let stops = |items: &[MediaItem], locale: Locale| {
+            let strip: Vec<&MediaItem> = items.iter().collect();
+            collect_focus_stops(Some("media-viewer-strip-3"), || {
+                register_viewer_strip_stops(&strip, locale);
+            })
+            .1
+        };
+        let first = stops(&items, Locale::En);
+        let ids: Vec<&str> = first.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "media-viewer-strip-0",
+                "media-viewer-strip-1",
+                "media-viewer-strip-2",
+                "media-viewer-strip-3",
+            ]
+        );
+        assert_eq!(first[0].action, MediaAction::ViewerJump(MediaId(1)));
+        assert_eq!(first[3].action, MediaAction::ViewerJump(MediaId(4)));
+        assert!(first[0].label.contains("Strip Sender"), "{}", first[0].label);
+        assert_eq!(stops(&items, Locale::En), first, "the standing strip replays");
+        items[0].sender = "Other Sender".to_owned();
+        let moved = stops(&items, Locale::En);
+        assert!(moved[0].label.contains("Other Sender"), "{}", moved[0].label);
+        assert_ne!(stops(&items, Locale::Id)[0].label, moved[0].label);
+        // The strip key answers its own legs whole: a
+        // kind move and another locale miss, the
+        // standing strip alone hits, and registering
+        // outside a collection stands down.
+        let strip: Vec<&MediaItem> = items.iter().collect();
+        let key = gallery_strip_harvest_key(Locale::En, &strip);
+        assert!(gallery_strip_harvest_matches(&key, Locale::En, &strip));
+        assert!(!gallery_strip_harvest_matches(&key, Locale::Id, &strip));
+        items[1].kind = MediaKind::Photo;
+        let strip: Vec<&MediaItem> = items.iter().collect();
+        assert!(!gallery_strip_harvest_matches(&key, Locale::En, &strip));
+        register_viewer_strip_stops(&strip, Locale::En);
+    }
+
+    #[test]
     fn gallery_escape_peels_the_viewer_overflow_first() {
         let mut state = GalleryState::global();
         state.viewer = Some(ViewerState::open(MediaId(1)));
@@ -10822,6 +11042,7 @@ mod modal_focus_tests {
             let visible: Vec<&MediaItem> = items.iter().take(2).collect();
             collect_focus_stops(None, || {
                 harvest_gallery_stops(
+                    &GALLERY_HARVEST,
                     |key| gallery_cells_harvest_matches(key, locale, selecting, &visible),
                     || gallery_cells_harvest_key(locale, selecting, &visible),
                     visible.len(),
@@ -10850,6 +11071,7 @@ mod modal_focus_tests {
         let (_, deduped) = collect_focus_stops(None, || {
             let _ = register_focus_stop("media-cell-0", "Chrome first", MediaAction::ClosePoll);
             harvest_gallery_stops(
+                &GALLERY_HARVEST,
                 |key| gallery_cells_harvest_matches(key, Locale::En, false, &visible),
                 || gallery_cells_harvest_key(Locale::En, false, &visible),
                 visible.len(),

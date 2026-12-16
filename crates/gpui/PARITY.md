@@ -28677,12 +28677,14 @@ whole-viewer Enter and Space and the stage click as
 their keyboard and pointer doors; strip cells
 outside the painted window register no stop, so Tab
 reaches only the window the strip paints while the
-arrows step the whole strip; the gallery tabs still
-register no stop, so Tab reaches the cells without
-that door (superseded by the batch 49 chrome stops
-lane above); the calls and drawer virtual harvests
-still derive every label each collected frame, only
-the gallery harvest caching here (superseded by the
+arrows step the whole strip (superseded by the
+batch 52 strip off-window stops lane below); the
+gallery tabs still register no stop, so Tab reaches
+the cells without that door (superseded by the
+batch 49 chrome stops lane above); the calls and
+drawer virtual harvests still derive every label
+each collected frame, only the gallery harvest
+caching here (superseded by the
 batch 50 virtual harvest cache lane below), and its
 replay still registers and clones each stop through
 the one registry rule, the key walk standing on a hit
@@ -29096,5 +29098,56 @@ returning after it stopped painting does too; a
 click on a control whose action another stop
 shares moves the ring to the first stop with that
 action in sheet, stage and panel order.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran.
+
+## Batch 52 strip off-window stops lane
+
+The viewer thumbnail strip now registers a focus
+stop for every cell in strip order, the cells
+outside the painted window included, closing the
+batch 49 bound that left Tab reaching only the
+window the strip paints while the arrows stepped
+the whole strip. Each stop keeps its whole-strip
+index, the gallery cell label and the jump action
+its tap dispatches, so Enter and Space jump to the
+ringed cell however far outside the window it
+stands, and the viewer trap walks header, zoom and
+the whole strip in painted order. A Tab landing
+outside the current item's window reveals its cell:
+the window shifts the least that paints the ringed
+cell, the cell standing at the edge it entered
+from, the scroll reveal's nearest rule over the
+window, so walking on slides the window one cell
+per landing and walking back re-enters the current
+window without a snap, while a ring inside the
+window, elsewhere in the viewer, or naming no
+standing cell keeps the current item's window
+whole and the bordered current thumb on stage. The
+strip stops harvest through their own cache entry
+apart from the gallery list harvest the viewer
+paints over, so the two standing harvests never
+evict each other: the key stands whole over every
+leg a strip stop reads (strip position, item id,
+kind, sender and locale), cheap legs and sender
+lengths answer before any sender content, the
+owned key builds only on a miss inside a
+collection, and a hit replays the stops with no
+label derived again beside the window paint. No
+copy or layout changes beyond the ring painting on
+a revealed cell, and the i18n pins stand at 3211
+and 8166 with no i18n file touched. Bounds: the
+reveal window is derived from the standing ring
+each paint with no latch, so a ring held on a strip
+cell while the arrows or a jump move the current
+item keeps revealing the ringed cell until the ring
+moves, the current thumb leaving the strip while
+its stage stands; the replay still registers and
+clones each stop through the one registry rule,
+the key walk standing on a hit because the caller
+rebuilds the strip each frame with no snapshot
+identity to answer for it; a screenshot paint
+outside a collection registers no strip stop and
+reveals no landing, the standing paint exact.
 Still UNVERIFIED: no build, test, clippy, check or
 capture ran.
