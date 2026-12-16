@@ -1484,8 +1484,9 @@ pub enum StatusAction {
         /// First unviewed index in the run.
         open_index: usize,
     },
-    /// A feed row's context menu (long press / right
-    /// click): the mute toggle row.
+    /// A feed row's or portrait card's context menu
+    /// (right click, or the Menu key / Shift+F10 on its
+    /// focus stop): the mute toggle row.
     AuthorContext {
         /// Author identity.
         author_id: String,
@@ -2586,6 +2587,22 @@ pub struct FocusStop {
     pub action: StatusAction,
 }
 
+/// The context-menu action for a focus stop's click
+/// action: an author row or card (whose click opens the
+/// run) menus its author, every other stop menus
+/// nothing. The shell's Menu key / Shift+F10 door reads
+/// this off the standing stop, the chat list row menu's
+/// keyboard pattern, so the mute menu is never
+/// right-click only.
+pub fn author_context_action(action: &StatusAction) -> Option<StatusAction> {
+    match action {
+        StatusAction::OpenAuthor { author_id, .. } => {
+            Some(StatusAction::AuthorContext { author_id: author_id.clone() })
+        }
+        _ => None,
+    }
+}
+
 thread_local! {
     static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
         const { std::cell::RefCell::new(None) };
@@ -3231,8 +3248,9 @@ pub fn render<T: 'static>(
 }
 
 /// The author context menu both feed doors open (the
-/// panel row and the portrait card, right-click like
-/// the settled shell): the one mute toggle row, naming
+/// panel row and the portrait card, right-click or the
+/// Menu key / Shift+F10 on the focus stop, like the
+/// settled shell): the one mute toggle row, naming
 /// the value it writes. `top` anchors it under the
 /// surface chrome that carries it.
 fn author_context_menu<T: 'static>(
@@ -3701,9 +3719,10 @@ fn failed_state<T: 'static>(
 }
 
 /// One author's feed row: ringed avatar, name, newest
-/// time. Right-click opens [`StatusAction::AuthorContext`]
+/// time. Right-click, or the Menu key / Shift+F10 on
+/// its focus stop, opens [`StatusAction::AuthorContext`]
 /// for the mute menu, the settled shell's context menu
-/// door; a plain click opens the run.
+/// doors; a plain click or Enter opens the run.
 fn feed_row<T: 'static>(
     props: &StatusProps<'_>,
     row: &FeedRow,
@@ -3757,7 +3776,8 @@ fn feed_row_parts<T: 'static>(
         &label,
         StatusAction::OpenAuthor { author_id: row.author_id.clone(), open_index: row.open_index },
     );
-    let node = a11y::list_item(label, row.unviewed > 0, position, total);
+    let node = a11y::list_item(label, row.unviewed > 0, position, total)
+        .with_keyshortcuts("Shift+F10");
     let author_id = row.author_id.clone();
     let context_id = row.author_id.clone();
     let open_index = row.open_index;
@@ -4854,7 +4874,7 @@ fn author_card<T: 'static>(
         &row.name,
         StatusAction::OpenAuthor { author_id: row.author_id.clone(), open_index: row.open_index },
     );
-    let node = a11y::button(row.name.clone());
+    let node = a11y::button(row.name.clone()).with_keyshortcuts("Shift+F10");
     let author_id = row.author_id.clone();
     let context_id = row.author_id.clone();
     let open_index = row.open_index;
@@ -7399,13 +7419,32 @@ mod tests {
             Locale::En
         ));
         assert!(state.context_author.is_none());
-        // Both doors bind the right button, and the
-        // portrait section paints the menu it opens.
+        // The keyboard door maps only an author stop to
+        // its context menu; other stops menu nothing.
+        assert_eq!(
+            author_context_action(&StatusAction::OpenAuthor {
+                author_id: "Emma".to_owned(),
+                open_index: 2,
+            }),
+            Some(StatusAction::AuthorContext { author_id: "Emma".to_owned() })
+        );
+        assert_eq!(author_context_action(&StatusAction::ToggleKebab), None);
+        assert_eq!(
+            author_context_action(&StatusAction::MyStatusRow { has_mine: true }),
+            None
+        );
+        // Both doors bind the right button and advertise
+        // the menu shortcut, and the portrait section
+        // paints the menu it opens.
         let source = include_str!(concat!("status", ".rs"));
         // The patterns ride concat! so the literals in
         // this test never count themselves.
         assert_eq!(source.matches(concat!("gpui::MouseButton::", "Right")).count(), 2);
         assert_eq!(source.matches(concat!("author_context_menu", "(props,")).count(), 2);
+        assert_eq!(
+            source.matches(concat!("with_keyshortcuts(\"Shift", "+F10\")")).count(),
+            2
+        );
     }
 
     #[test]
