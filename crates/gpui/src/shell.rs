@@ -34164,6 +34164,30 @@ impl Shell {
                     || entry.id.starts_with("debug-export-")
             });
         }
+        // A ring whose viewer stage door unpainted
+        // this frame hands to its successor at the
+        // door's slot in the fresh registration, the
+        // previous registry still standing here to
+        // name the slot, instead of parking on the
+        // whole viewer or resting dead under the
+        // status overlay. The gate and the setup
+        // prompt own their stops outside this
+        // registry, so no ring hands over behind
+        // them; a covering sheet registers no
+        // survivor of the previous walk, so the
+        // handoff itself stands down there and the
+        // ring rests until the sheet peels.
+        let mut handoff_moved = false;
+        if self.gate.is_none() && !setup_active {
+            let previous = self.focus_registry.ordered_ids();
+            let fresh = registry.ordered_ids();
+            if let Some(successor) =
+                viewer_door_handoff(self.focus_stop.as_deref(), &previous, &fresh)
+            {
+                self.focus_stop = Some(successor);
+                handoff_moved = true;
+            }
+        }
         // The dead-ring invariant, against the whole
         // registry this frame built (tray, connect,
         // account and crash stops included, so a ring
@@ -34207,7 +34231,7 @@ impl Shell {
             }
         }
         self.focus_registry = registry;
-        ring_moved || caption_paint_cleared || invariant_moved
+        ring_moved || caption_paint_cleared || invariant_moved || handoff_moved
     }
 
     /// Whether the debug banner stands: `--debug` on a
@@ -36710,6 +36734,43 @@ fn viewer_stage_stop_stands(id: &str) -> bool {
             | "media-viewer-next"
             | "media-viewer-play-disc"
     ) || id.starts_with("video-transport-")
+}
+
+/// The successor a ring hands to when its viewer
+/// stage door unpaints under it: an arrow stepping
+/// out of painting at the strip's end, a mute toggle
+/// whose sound track ends, a play disc whose player
+/// lands, or a transport whose player drops. The
+/// successor stands at the dead door's slot in the
+/// fresh registration, the stops before it that
+/// still stand counting the slot, so a door the
+/// fresh paint inserted there (the transport play
+/// toggle where the disc stood, the disc where the
+/// transport stood) takes the ring ahead of the
+/// next survivor, and a slot past the fresh end
+/// wraps to the trap's first stop, the Tab walk's
+/// own successor. Only the id hands over: a seek
+/// successor dispatches the position its fresh
+/// registration carries, never a carried-over one,
+/// and the repaint the move owes re-registers it
+/// again before Enter answers. `None` keeps the
+/// standing resolve: the ring is live, names no
+/// stage door, stood in no previous walk, or no
+/// previous stop survives in the fresh one, the
+/// viewer closed or a sheet standing over it, so
+/// the ring parks or rests as before instead of
+/// landing on a body stop at a borrowed slot.
+fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) -> Option<String> {
+    let dead = ring?;
+    if !viewer_stage_stop_stands(dead) || fresh.contains(&dead) {
+        return None;
+    }
+    let position = previous.iter().position(|id| *id == dead)?;
+    if !previous.iter().any(|id| fresh.contains(id)) {
+        return None;
+    }
+    let slot = previous[..position].iter().filter(|id| fresh.contains(id)).count();
+    fresh.get(slot).or_else(|| fresh.first()).map(|id| (*id).to_owned())
 }
 
 /// Whether a media click claims one focus stop: the
@@ -49167,6 +49228,236 @@ mod tests {
             &StatusAction::VideoTogglePlay,
             &StatusAction::VideoSeek(40.0),
         ));
+    }
+
+    #[test]
+    fn unpainted_viewer_doors_hand_the_ring_to_their_successor() {
+        // The successor stands at the dead door's
+        // slot in the fresh registration: the next
+        // arrow where the previous stood, the
+        // transport play where the next arrow stood,
+        // fullscreen where the mute stood, and the
+        // door the fresh paint inserted at the slot
+        // where a disc and a transport swap.
+        let gallery = [
+            "media-viewer",
+            "media-viewer-close",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+            "video-transport-play",
+            "video-transport-seek",
+            "video-transport-mute",
+            "video-transport-fullscreen",
+            "media-viewer-zoom-in",
+        ];
+        let without = |dead: &str| {
+            gallery
+                .iter()
+                .copied()
+                .filter(|id| *id != dead)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            viewer_door_handoff(
+                Some("media-viewer-previous"),
+                &gallery,
+                &without("media-viewer-previous"),
+            )
+            .as_deref(),
+            Some("media-viewer-next")
+        );
+        assert_eq!(
+            viewer_door_handoff(
+                Some("media-viewer-next"),
+                &gallery,
+                &without("media-viewer-next"),
+            )
+            .as_deref(),
+            Some("video-transport-play")
+        );
+        assert_eq!(
+            viewer_door_handoff(
+                Some("video-transport-mute"),
+                &gallery,
+                &without("video-transport-mute"),
+            )
+            .as_deref(),
+            Some("video-transport-fullscreen")
+        );
+        // A seek successor takes the ring by id
+        // alone, so Enter dispatches the position
+        // its fresh registration carries.
+        assert_eq!(
+            viewer_door_handoff(
+                Some("video-transport-play"),
+                &gallery,
+                &without("video-transport-play"),
+            )
+            .as_deref(),
+            Some("video-transport-seek")
+        );
+        let disc = [
+            "media-viewer",
+            "media-viewer-close",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+            "media-viewer-play-disc",
+            "media-viewer-zoom-in",
+        ];
+        assert_eq!(
+            viewer_door_handoff(Some("media-viewer-play-disc"), &disc, &gallery).as_deref(),
+            Some("video-transport-play"),
+            "the landed transport's play toggle succeeds the disc"
+        );
+        assert_eq!(
+            viewer_door_handoff(Some("video-transport-seek"), &gallery, &disc).as_deref(),
+            Some("media-viewer-play-disc"),
+            "the landed disc succeeds a dropped transport"
+        );
+        // The status transport hands over in its own
+        // painted order, tap zones ahead of it.
+        let status = [
+            "status-viewer-close",
+            "status-viewer-tap-back",
+            "status-viewer-tap-forward",
+            "video-transport-play",
+            "video-transport-seek",
+            "video-transport-mute",
+            "video-transport-fullscreen",
+        ];
+        let status_fresh = status
+            .iter()
+            .copied()
+            .filter(|id| *id != "video-transport-mute")
+            .collect::<Vec<_>>();
+        assert_eq!(
+            viewer_door_handoff(Some("video-transport-mute"), &status, &status_fresh).as_deref(),
+            Some("video-transport-fullscreen")
+        );
+        // A slot past the fresh end wraps to the
+        // trap's first stop, the Tab successor.
+        assert_eq!(
+            viewer_door_handoff(
+                Some("media-viewer-next"),
+                &[
+                    "media-viewer",
+                    "media-viewer-stage",
+                    "media-viewer-previous",
+                    "media-viewer-next",
+                ],
+                &["media-viewer", "media-viewer-stage", "media-viewer-previous"],
+            )
+            .as_deref(),
+            Some("media-viewer")
+        );
+        // No handoff while the ring is live, names
+        // no stage door, stood in no previous walk,
+        // or no previous stop survives: the viewer
+        // closed whole, or a sheet stands over it.
+        assert_eq!(
+            viewer_door_handoff(Some("media-viewer-next"), &gallery, &gallery),
+            None
+        );
+        assert_eq!(
+            viewer_door_handoff(
+                Some("media-viewer-close"),
+                &gallery,
+                &without("media-viewer-close"),
+            ),
+            None,
+            "chrome doors keep their park rule"
+        );
+        assert_eq!(
+            viewer_door_handoff(
+                Some("media-viewer-next"),
+                &["media-gallery"],
+                &without("media-viewer-next"),
+            ),
+            None
+        );
+        assert_eq!(
+            viewer_door_handoff(
+                Some("media-viewer-next"),
+                &gallery,
+                &["nav-chats", "media-gallery"],
+            ),
+            None,
+            "a closed viewer parks as before"
+        );
+        assert_eq!(
+            viewer_door_handoff(
+                Some("video-transport-mute"),
+                &status,
+                &["status-viewers-close", "status-viewers-row-0"],
+            ),
+            None,
+            "a sheet over the stage keeps the ring resting"
+        );
+        assert_eq!(viewer_door_handoff(None, &gallery, &gallery), None);
+    }
+
+    /// The rebuild hands a ring on an unpainted
+    /// gallery arrow to the transport successor at
+    /// its fresh slot and owes the repaint, instead
+    /// of parking it on the whole viewer.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn rebuild_hands_an_unpainted_arrow_ring_to_its_successor() {
+        with_headless_shell(|shell, _cx| {
+            let stop = |id: &str, action: MediaAction| media::FocusStop {
+                id: id.to_owned(),
+                label: id.to_owned(),
+                action,
+            };
+            shell.destination = Destination::Surface(Surface::Media);
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.platform.drawer_open = false;
+            shell.gate = None;
+            shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
+            shell.gallery_viewer_focus_stops = vec![
+                stop("media-viewer-stage", MediaAction::ViewerToggleChrome),
+                stop("media-viewer-previous", MediaAction::ViewerPrevious),
+                stop("media-viewer-next", MediaAction::ViewerNext),
+                stop(
+                    "video-transport-play",
+                    MediaAction::ViewerTransport(video_stage::TransportAction::TogglePlay),
+                ),
+                stop(
+                    "video-transport-seek",
+                    MediaAction::ViewerTransport(video_stage::TransportAction::Seek(12.5)),
+                ),
+            ];
+            shell.focus_stop = Some("media-viewer-next".to_owned());
+            shell.focus_return = Some("media-gallery".to_owned());
+            shell.rebuild_focus_registry();
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("media-viewer-next"),
+                "the standing arrow keeps its ring"
+            );
+            // The step to the last item unpaints the
+            // next arrow; the fresh registration
+            // carries the seek at its standing
+            // position, and the ring lands on the
+            // transport play at the arrow's slot.
+            shell
+                .gallery_viewer_focus_stops
+                .retain(|stop| stop.id != "media-viewer-next");
+            assert!(shell.rebuild_focus_registry(), "the handoff owes one repaint");
+            assert_eq!(shell.focus_stop.as_deref(), Some("video-transport-play"));
+            assert_eq!(
+                shell.focus_return.as_deref(),
+                Some("media-gallery"),
+                "the captured return stands"
+            );
+            assert!(
+                !shell.rebuild_focus_registry(),
+                "the successor stands live, so no repaint loops"
+            );
+            assert_eq!(shell.focus_stop.as_deref(), Some("video-transport-play"));
+        });
     }
 
     /// A conversation picker pick hands typing and

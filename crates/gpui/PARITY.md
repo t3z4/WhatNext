@@ -29253,3 +29253,44 @@ takes playback back from the viewer freeze the
 transport gesture rule already kept. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 53 viewer door handoff lane
+
+A ring on a viewer stage door that unpaints now
+hands to its successor instead of parking on the
+whole viewer or resting dead under the status
+overlay, closing the batch 52 transport bound. An
+arrow stepping out of painting at the strip's end,
+a mute toggle whose sound track ends, a play disc
+whose player lands and a transport whose player
+drops all resolve the same way in the registry
+rebuild: the successor stands at the dead door's
+slot in the fresh registration, the stops before
+it that still stand counting the slot, so the next
+arrow succeeds the previous, the transport play
+succeeds the next arrow and the landed disc, the
+landed disc succeeds a dropped transport, and
+fullscreen succeeds the mute on either viewer,
+while a slot past the fresh end wraps to the
+trap's first stop, the Tab walk's own successor.
+Only the stop id hands over, so a seek successor
+dispatches the position its fresh registration
+carries, never a carried-over one, and the
+repaint the move owes re-registers the seek at
+the standing position and paints the ring before
+Enter answers it. No copy, layout or stop changes
+beyond the ring landing, and the i18n pins stand
+at 3215 and 8174 with no i18n file touched.
+Bounds: a door with no previous registration to
+name its slot, the viewer closing whole, or a
+sheet, overflow or covering layer standing over
+the stage registers no survivor of the previous
+walk, so the ring parks or rests as before and a
+door that unpainted under a sheet resolves by
+that older rule when the sheet peels; the header,
+zoom and strip doors keep their chrome-hide park
+on the whole viewer; a captured focus return
+naming the dead door is unchanged; the status
+poster play disc still registers no stop of its
+own. Still UNVERIFIED: no build, test, clippy,
+check or capture ran.
