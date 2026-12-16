@@ -455,9 +455,8 @@ fn lists_roster_rows(chats: &[crate::model::Chat]) -> Vec<business::ListsRosterR
 /// picker uses, the egui `submit_lists_create` core.
 /// `Ok(None)` is the blank-name no-op, `Ok(Some(id))`
 /// the created list, and a refusal answers its words
-/// in `locale` (the name-in-use line through the
-/// catalog, any other refusal as the backend stated
-/// it) so the page can keep them in place.
+/// in `locale` through the catalog, so the page can
+/// keep them in place.
 fn submit_lists_create_to(
     backend: &mut dyn BackendPort,
     draft: &business::ListsCreateDraft,
@@ -474,14 +473,7 @@ fn submit_lists_create_to(
             }
             Ok(Some(id))
         }
-        Err(error) => {
-            let message = error.to_string();
-            Err(if message.contains("in use") {
-                business::label_error_text("labels.name_in_use", locale).to_owned()
-            } else {
-                message
-            })
-        }
+        Err(error) => Err(error.localized(locale)),
     }
 }
 
@@ -4218,7 +4210,7 @@ impl Shell {
             forward_state: media::ForwardState::default(),
             connection: match (mode, &connect_error) {
                 (ShellMode::Demo, _) => ConnectionState::Online,
-                (ShellMode::Live, Some(error)) => ConnectionState::Lost(error.to_string()),
+                (ShellMode::Live, Some(error)) => ConnectionState::Lost(error.localized(locale)),
                 (ShellMode::Live, None) => ConnectionState::Offline,
             },
             sync_paused: false,
@@ -4230,7 +4222,7 @@ impl Shell {
             demo_return_slot: None,
             return_account: None,
             start_error: match mode {
-                ShellMode::Live => connect_error.as_ref().map(ToString::to_string),
+                ShellMode::Live => connect_error.as_ref().map(|error| error.localized(locale)),
                 ShellMode::Demo => None,
             },
             account_open: false,
@@ -4815,7 +4807,7 @@ impl Shell {
                 self.drain_backend_events();
                 self.refresh_rows(RowsRefresh::Remeasure);
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -4874,9 +4866,10 @@ impl Shell {
             }
             Err(error) => {
                 eprintln!("whatnext-gpui: respawn connect failed: {error}");
-                self.connection = ConnectionState::Lost(error.to_string());
-                self.start_error = Some(error.to_string());
-                self.platform.connect.phase = platform::ConnectPhase::Failed(error.to_string());
+                self.connection = ConnectionState::Lost(error.localized(self.locale));
+                self.start_error = Some(error.localized(self.locale));
+                self.platform.connect.phase =
+                    platform::ConnectPhase::Failed(error.localized(self.locale));
             }
         }
         self.refresh_view();
@@ -5374,7 +5367,7 @@ impl Shell {
                         // would strand the ceremony on a
                         // confirmation that can never land.
                         if let Err(error) = self.backend.confirm_passkey_link() {
-                            self.settle_passkey_confirm_failure(&error.to_string());
+                            self.settle_passkey_confirm_failure(&error.localized(self.locale));
                         }
                     } else {
                         self.ceremony_slot.retire();
@@ -6397,7 +6390,7 @@ impl Shell {
                             Some(chat_id) => {
                                 if let Err(error) = self.backend.set_group_picture(chat_id, picture)
                                 {
-                                    self.queue_error_notice(error.to_string());
+                                    self.queue_error_notice(error.localized(self.locale));
                                 }
                             }
                             None => self.queue_error_notice(
@@ -6501,7 +6494,7 @@ impl Shell {
                     if let Some(id) = chat_id {
                         if let Some(picture) = picture {
                             if let Err(error) = self.backend.set_group_picture(id, picture) {
-                                self.queue_error_notice(error.to_string());
+                                self.queue_error_notice(error.localized(self.locale));
                             }
                         }
                         self.pending_open_chat = Some(id);
@@ -6558,7 +6551,7 @@ impl Shell {
                         self.channels_state.note_created(id.0.to_string());
                         if let Some(picture) = picture {
                             if let Err(error) = self.backend.set_channel_picture(id, picture) {
-                                self.queue_error_notice(error.to_string());
+                                self.queue_error_notice(error.localized(self.locale));
                             }
                         }
                     }
@@ -8601,7 +8594,7 @@ impl Shell {
                     let text = i18n::tf(
                         "notifications.autostart_save_failed",
                         self.locale,
-                        &[("error", &error.to_string())],
+                        &[("error", &error.localized(self.locale))],
                     );
                     self.toast(ToastKind::Info, text, None, cx);
                 }
@@ -8613,7 +8606,7 @@ impl Shell {
                         "notifications.autostart_save_failed_unrestored",
                         self.locale,
                         &[
-                            ("error", &error.to_string()),
+                            ("error", &error.localized(self.locale)),
                             ("rollback_error", &rollback_error.to_string()),
                         ],
                     );
@@ -9091,18 +9084,12 @@ impl Shell {
         self.toast(ToastKind::Info, text, Some(Undo::Archived(flipped)), cx);
     }
 
-    /// A row-menu refusal in the shell's words: the pin
-    /// limit reads through the catalog, the shortcut's
-    /// wording, never the backend's English.
+    /// A row-menu refusal in the shell's words: the
+    /// localized refusal, the pin limit's counted
+    /// catalog line included, never the backend's
+    /// English.
     fn row_refusal(&self, error: &BackendError) -> String {
-        match error {
-            BackendError::PinLimitReached => i18n::tf(
-                "shell.pin_limit",
-                self.locale,
-                &[("count", &crate::model::MAX_PINNED_CHATS.to_string())],
-            ),
-            other => other.to_string(),
-        }
+        error.localized(self.locale)
     }
 
     fn on_toast_action(&mut self, cx: &mut Context<Self>) {
@@ -9594,7 +9581,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -9693,7 +9680,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -9768,7 +9755,7 @@ impl Shell {
             ConversationAction::SelectStar => {
                 for id in msginfo::selected_star_ids(&messages, &selection) {
                     if let Err(error) = self.backend.set_message_starred(id, true) {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
                 self.drain_backend_events();
@@ -9788,7 +9775,7 @@ impl Shell {
                 } else {
                     for id in msginfo::selected_delete_ids(&messages, &selection) {
                         if let Err(error) = self.backend.delete_message(id) {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                     self.drain_backend_events();
@@ -9848,7 +9835,12 @@ impl Shell {
                         self.refresh_rows(RowsRefresh::Remeasure);
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             MessageMenuRow::MessageInfo => {
@@ -9970,7 +9962,7 @@ impl Shell {
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -10420,7 +10412,7 @@ impl Shell {
                     self.menu_state.highlighted = highlighted;
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             }
             return;
         }
@@ -10679,7 +10671,7 @@ impl Shell {
                     let text = self.row_refusal(&error);
                     self.toast(ToastKind::Info, text, None, cx);
                 } else {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             }
         }
@@ -10702,7 +10694,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -10760,7 +10752,7 @@ impl Shell {
                 cx.notify();
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -11002,7 +10994,12 @@ impl Shell {
                         if pick != self.settings_state.theme_choice {
                             self.settings_state.apply(SettingsAction::SetThemeChoice(pick));
                             if let Err(error) = self.sync_settings(cx) {
-                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                                self.toast(
+                                    ToastKind::Error,
+                                    error.localized(self.locale),
+                                    None,
+                                    cx,
+                                );
                             }
                         }
                     }
@@ -11023,7 +11020,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::BlockChat(id) => {
                 // The flip is the feedback, the egui rule:
@@ -11036,7 +11033,12 @@ impl Shell {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             ConfirmAction::ClearChat(id) => {
@@ -11063,7 +11065,7 @@ impl Shell {
                         }
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -11075,7 +11077,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::ReportToAdmins(message_id) => {
                 if let Some(chat_id) = self.open_chat {
@@ -11084,7 +11086,12 @@ impl Shell {
                             self.drain_backend_events();
                             cx.notify();
                         }
-                        Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                        Err(error) => self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        ),
                     }
                 }
             }
@@ -11101,7 +11108,7 @@ impl Shell {
                     self.refresh_rows(RowsRefresh::Reset);
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
             ConfirmAction::RemoveContact(id) => match self.backend.remove_contact(id) {
@@ -11113,7 +11120,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::UnfollowChannel(id) => {
                 match self.backend.set_channel_following(id, false) {
@@ -11121,7 +11128,12 @@ impl Shell {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             ConfirmAction::ClearVideoCache => self.run_clear_storage(StorageClear::VideoCache, cx),
@@ -11142,7 +11154,12 @@ impl Shell {
                                 cx,
                             );
                         }
-                        Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                        Err(error) => self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        ),
                     }
                 }
             }
@@ -11162,7 +11179,12 @@ impl Shell {
                                 self.refresh_rows(RowsRefresh::Remeasure);
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -11178,7 +11200,12 @@ impl Shell {
                             self.drain_backend_events();
                             cx.notify();
                         }
-                        Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                        Err(error) => self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        ),
                     }
                 }
             }
@@ -11187,7 +11214,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::LogOut => match self.backend.log_out() {
                 Ok(()) => {
@@ -11213,7 +11240,7 @@ impl Shell {
                     cx.notify();
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
             ConfirmAction::StartFresh => {
@@ -11238,7 +11265,7 @@ impl Shell {
                     );
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
         }
@@ -11356,7 +11383,7 @@ impl Shell {
                 };
                 self.toast(ToastKind::Info, text, None, cx);
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -11424,7 +11451,7 @@ impl Shell {
                 }
                 Err(error) => {
                     if first_error.is_none() {
-                        first_error = Some(error.to_string());
+                        first_error = Some(error.localized(self.locale));
                     }
                 }
             }
@@ -11683,7 +11710,7 @@ impl Shell {
                 Ok(()) => accepted_ids.push(id),
                 Err(error) => {
                     if first_error.is_none() {
-                        first_error = Some(error.to_string());
+                        first_error = Some(error.localized(self.locale));
                     }
                 }
             }
@@ -11872,7 +11899,7 @@ impl Shell {
             let query = new_chat::LookupQuery::Phone(digits.clone());
             self.new_chat_state.begin_lookup(&query);
             if let Err(error) = self.backend.lookup_contact(&ContactLookup::Phone(digits)) {
-                self.new_chat_state.settle_lookup_failed(error.to_string());
+                self.new_chat_state.settle_lookup_failed(error.localized(self.locale));
             }
         } else {
             self.new_chat_state.lookup = new_chat::Lookup::PhoneNotFound(digits);
@@ -12020,7 +12047,7 @@ impl Shell {
                     cx.notify();
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
             ConversationAction::ContactMessage(id) => self.contact_card_message(id, cx),
@@ -12044,7 +12071,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -12060,7 +12087,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -12149,7 +12176,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -12180,7 +12207,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -12281,7 +12308,7 @@ impl Shell {
                             self.drawer_subpage = InfoSubpage::Root;
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                     cx.notify();
@@ -12464,7 +12491,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12500,7 +12532,12 @@ impl Shell {
                                 self.drawer_subpage = InfoSubpage::Root;
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12521,7 +12558,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12639,7 +12681,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12667,7 +12714,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12723,7 +12775,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             }
         }
     }
@@ -12770,7 +12822,7 @@ impl Shell {
         self.text_target = TextTarget::None;
         self.focus_stop = Some(gradient_row_stop(from).to_owned());
         if let Err(error) = self.sync_settings(cx) {
-            self.toast(ToastKind::Error, error.to_string(), None, cx);
+            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
         cx.notify();
     }
@@ -12815,7 +12867,7 @@ impl Shell {
         }
         if toast_error {
             if let Err(error) = result {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -13163,7 +13215,7 @@ impl Shell {
                 self.fold_privacy_records();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -13219,7 +13271,7 @@ impl Shell {
                 self.fold_privacy_records();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -13266,7 +13318,7 @@ impl Shell {
             }
         }
         if let Err(error) = self.backend.request_own_profile() {
-            self.toast(ToastKind::Error, error.to_string(), None, cx);
+            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
         self.drain_backend_events();
         self.settings_state.page = SettingsPage::Profile;
@@ -13338,7 +13390,7 @@ impl Shell {
                 self.drain_backend_events();
             }
             Err(error) => {
-                self.profile_editor.failed = Some(error.to_string());
+                self.profile_editor.failed = Some(error.localized(self.locale));
             }
         }
         cx.notify();
@@ -13840,7 +13892,7 @@ impl Shell {
                 self.refresh_view();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -14001,7 +14053,7 @@ impl Shell {
                             self.drain_backend_events();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -14296,7 +14348,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
                 return;
@@ -14420,7 +14472,7 @@ impl Shell {
                 // settings; the failure says so instead
                 // of a switch that looks settled over a
                 // dead channel.
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
             cx.notify();
             return;
@@ -14803,7 +14855,7 @@ impl Shell {
                 self.business_state.saving = true;
                 self.drain_backend_events();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -14942,7 +14994,7 @@ impl Shell {
                 self.drain_backend_events();
             }
             Err(error) => {
-                self.business_state.save_failed = Some(error.to_string());
+                self.business_state.save_failed = Some(error.localized(self.locale));
             }
         }
         cx.notify();
@@ -15308,7 +15360,12 @@ impl Shell {
                         }
                         self.activate_chat(chat_id, cx);
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             BusinessAction::OpenLink(target) => {
@@ -15349,7 +15406,7 @@ impl Shell {
                     let mut settings = self.backend.settings();
                     settings.profile_name = name;
                     if let Err(error) = self.backend.update_settings(settings) {
-                        self.business_state.save_failed = Some(error.to_string());
+                        self.business_state.save_failed = Some(error.localized(self.locale));
                         cx.notify();
                         return;
                     }
@@ -15412,7 +15469,7 @@ impl Shell {
                         self.drain_backend_events();
                     }
                     Err(error) => {
-                        self.business_state.save_failed = Some(error.to_string());
+                        self.business_state.save_failed = Some(error.localized(self.locale));
                     }
                 }
                 cx.notify();
@@ -15468,7 +15525,7 @@ impl Shell {
                         self.drain_backend_events();
                     }
                     Err(error) => {
-                        self.business_state.save_failed = Some(error.to_string());
+                        self.business_state.save_failed = Some(error.localized(self.locale));
                     }
                 }
                 cx.notify();
@@ -15640,7 +15697,7 @@ impl Shell {
                     self.drain_backend_events();
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             }
         }
@@ -16314,7 +16371,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -16431,7 +16488,12 @@ impl Shell {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             StatusAction::SelectAudience { mode } => {
@@ -16460,7 +16522,9 @@ impl Shell {
                     .parse::<u32>()
                     .map_err(|_| i18n::t("shell.status_unavailable", self.locale).to_owned())
                     .and_then(|raw| {
-                        self.backend.delete_status(StatusId(raw)).map_err(|e| e.to_string())
+                        self.backend
+                            .delete_status(StatusId(raw))
+                            .map_err(|e| e.localized(self.locale))
                     });
                 match result {
                     // Demo settles in the drain; live
@@ -16493,7 +16557,7 @@ impl Shell {
                     .and_then(|raw| {
                         self.backend
                             .reply_to_status(StatusId(raw), &text)
-                            .map_err(|error| error.to_string())
+                            .map_err(|error| error.localized(self.locale))
                     });
                 match result {
                     Ok(_) => {
@@ -16522,10 +16586,9 @@ impl Shell {
                                 };
                                 self.backend.post_media_status(&media)
                             }
-                            _ => Err(crate::backend::BackendError::Invalid(i18n::t(
+                            _ => Err(crate::backend::BackendError::Invalid(
                                 "shell.file_unreadable",
-                                self.locale,
-                            ))),
+                            )),
                         }
                     }
                 };
@@ -16537,7 +16600,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.status_state.note_post_failed(error.to_string());
+                        self.status_state.note_post_failed(error.localized(self.locale));
                         cx.notify();
                     }
                 }
@@ -16563,7 +16626,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -16621,7 +16684,12 @@ impl Shell {
                                 // only the unavailable status
                                 // below speaks as info.
                                 Err(error) => {
-                                    self.toast(ToastKind::Error, error.to_string(), None, cx)
+                                    self.toast(
+                                        ToastKind::Error,
+                                        error.localized(self.locale),
+                                        None,
+                                        cx,
+                                    )
                                 }
                             }
                         }
@@ -16970,33 +17038,9 @@ impl Shell {
                 cx.notify();
             }
             Err(error) => {
-                let message = self.channel_error_words(&error.to_string());
+                let message = error.localized(self.locale);
                 self.toast(ToastKind::Info, message, None, cx);
             }
-        }
-    }
-
-    /// The channel writes' refusal strings in the
-    /// standing locale: the port speaks English, the
-    /// shell owns the wording the user reads.
-    fn channel_error_words(&self, message: &str) -> String {
-        match message {
-            "Loading this channel's updates. Try the reaction again in a moment." => self
-                .label(
-                    "channels.reaction_loading",
-                    "Loading this channel's updates. Try the reaction again in a moment.",
-                )
-                .to_owned(),
-            "That channel is still loading. Try again in a moment." => self
-                .label(
-                    "channels.still_loading",
-                    "That channel is still loading. Try again in a moment.",
-                )
-                .to_owned(),
-            "That post is no longer available." => self
-                .label("channels.post_unavailable", "That post is no longer available.")
-                .to_owned(),
-            _ => message.to_owned(),
         }
     }
 
@@ -17222,7 +17266,7 @@ impl Shell {
                         // mark nor the pending picture may
                         // wait for one.
                         self.pending_channel_create_picture = None;
-                        self.channels_state.note_create_failed(error.to_string());
+                        self.channels_state.note_create_failed(error.localized(self.locale));
                         cx.notify();
                     }
                 }
@@ -17242,7 +17286,7 @@ impl Shell {
                         Err(error) => {
                             self.channels_state
                                 .edit
-                                .note_save_not_dispatched(Some(error.to_string()));
+                                .note_save_not_dispatched(Some(error.localized(self.locale)));
                             cx.notify();
                         }
                     },
@@ -17346,7 +17390,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     },
                     None => self.refresh_lists(cx),
@@ -17360,7 +17404,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     },
                     None => self.refresh_lists(cx),
@@ -17659,7 +17703,7 @@ impl Shell {
                 true
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 false
             }
         }
@@ -18040,7 +18084,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -18050,7 +18094,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -18071,7 +18115,7 @@ impl Shell {
             BackendError::Unsupported(_) => {
                 i18n::t("shell.broadcast_unavailable", locale).to_owned()
             }
-            other => other.to_string(),
+            other => other.localized(locale),
         }
     }
 
@@ -18196,7 +18240,12 @@ impl Shell {
                                 self.drain_backend_events();
                             }
                             Err(error) => {
-                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                                self.toast(
+                                    ToastKind::Error,
+                                    error.localized(self.locale),
+                                    None,
+                                    cx,
+                                );
                             }
                         }
                     }
@@ -18257,7 +18306,8 @@ impl Shell {
                             }
                             Err(error) => {
                                 self.pending_group_create_picture = None;
-                                self.new_chat_state.settle_group_failed(error.to_string());
+                                self.new_chat_state
+                                    .settle_group_failed(error.localized(self.locale));
                             }
                         }
                     }
@@ -18313,7 +18363,7 @@ impl Shell {
                     }
                 };
                 if let Err(error) = self.backend.lookup_contact(&lookup) {
-                    self.new_chat_state.settle_lookup_failed(error.to_string());
+                    self.new_chat_state.settle_lookup_failed(error.localized(self.locale));
                 }
                 cx.notify();
             }
@@ -18348,10 +18398,10 @@ impl Shell {
                     }
                     Err(error) => {
                         if self.new_chat_state.lookup.is_checking() {
-                            self.new_chat_state.settle_lookup_failed(error.to_string());
+                            self.new_chat_state.settle_lookup_failed(error.localized(self.locale));
                             cx.notify();
                         } else {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -18362,7 +18412,7 @@ impl Shell {
                     self.activate_chat(id, cx);
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
             NewChatAction::NewCommunity => {
@@ -18423,7 +18473,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -19017,7 +19067,7 @@ impl Shell {
                 });
                 self.drain_backend_events();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -19076,7 +19126,7 @@ impl Shell {
                 self.calls_state.sheet = calls::Sheet::None;
                 self.drain_backend_events();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -19356,7 +19406,7 @@ impl Shell {
             return;
         }
         if let Err(error) = self.backend.preview_call_link(&link) {
-            self.calls_state.note_link_failed(error.to_string());
+            self.calls_state.note_link_failed(error.localized(self.locale));
         }
     }
 
@@ -19441,7 +19491,7 @@ impl Shell {
                 }
                 let phone = self.calls_state.dial.number.trim().to_owned();
                 if let Err(error) = self.backend.lookup_contact(&ContactLookup::Phone(phone)) {
-                    self.calls_state.note_dial_failed(error.to_string());
+                    self.calls_state.note_dial_failed(error.localized(self.locale));
                 }
                 cx.notify();
             }
@@ -19454,7 +19504,7 @@ impl Shell {
                 }
                 let video = self.calls_state.link_create_kind.is_video();
                 if let Err(error) = self.backend.create_call_link(video) {
-                    self.calls_state.note_link_failed(error.to_string());
+                    self.calls_state.note_link_failed(error.localized(self.locale));
                 }
                 cx.notify();
             }
@@ -19487,7 +19537,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 self.activate_chat(chat_id, cx);
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                     _ => self.toast(
@@ -19511,7 +19566,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             CallsAction::JoinLink => self.join_call_link(cx),
             CallsAction::AcceptCall => {
@@ -19548,7 +19603,7 @@ impl Shell {
                     if let Some(call) = self.calls_state.active.as_mut() {
                         call.fail_control(kind);
                     }
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
                 cx.notify();
             }
@@ -19559,7 +19614,7 @@ impl Shell {
                     if let Some(call) = self.calls_state.active.as_mut() {
                         call.fail_control(calls::ControlKind::Reaction);
                     }
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
                 cx.notify();
             }
@@ -19569,7 +19624,7 @@ impl Shell {
                     .and_then(|chat_id| {
                         self.backend
                             .invite_call_participant(chat_id)
-                            .map_err(|error| error.to_string())
+                            .map_err(|error| error.localized(self.locale))
                     });
                 match dispatched {
                     Ok(address) => {
@@ -19599,7 +19654,7 @@ impl Shell {
                             waiting.approval_required = !enabled;
                         }
                     }
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
                 cx.notify();
             }
@@ -19626,7 +19681,7 @@ impl Shell {
                     call.action_pending = false;
                     call.declined = false;
                 }
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
         cx.notify();
@@ -19645,7 +19700,7 @@ impl Shell {
             if let Some(call) = self.calls_state.active.as_mut() {
                 call.fail_control(calls::ControlKind::WaitingAdmit);
             }
-            self.toast(ToastKind::Error, error.to_string(), None, cx);
+            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
         cx.notify();
     }
@@ -19991,7 +20046,7 @@ impl Shell {
                     for id in selected {
                         match self.backend.delete_message(id) {
                             Ok(()) => deleted = deleted.saturating_add(1),
-                            Err(error) => failure = Some(error.to_string()),
+                            Err(error) => failure = Some(error.localized(self.locale)),
                         }
                     }
                     self.gallery_state.clear_selection();
@@ -20330,7 +20385,7 @@ impl Shell {
                         self.refresh_sticker_marks();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
                 cx.notify();
@@ -20435,7 +20490,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 } else {
@@ -20482,10 +20537,9 @@ impl Shell {
                         Some((bound_chat, id)) if bound_chat == chat_id => {
                             self.backend.edit_event(id, &fields, false)
                         }
-                        Some(_) => Err(crate::backend::BackendError::Invalid(i18n::t(
+                        Some(_) => Err(crate::backend::BackendError::Invalid(
                             "shell.event_unavailable",
-                            self.locale,
-                        ))),
+                        )),
                         None => self.backend.create_event(chat_id, &fields),
                     };
                     match outcome {
@@ -20504,7 +20558,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 } else {
@@ -20654,7 +20708,7 @@ impl Shell {
                 self.toast(ToastKind::Info, i18n::t("menu.downloading", self.locale), None, cx);
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -20738,7 +20792,7 @@ impl Shell {
                 self.refresh_rows(RowsRefresh::Reset);
                 self.toast(ToastKind::Info, i18n::t("menu.deleted_toast", self.locale), None, cx);
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -21016,7 +21070,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             PictureTarget::OwnProfile => {
                 let mut settings = self.backend.settings();
@@ -21029,7 +21083,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.profile_editor.failed = Some(error.to_string());
+                        self.profile_editor.failed = Some(error.localized(self.locale));
                         cx.notify();
                     }
                 }
@@ -21048,7 +21102,12 @@ impl Shell {
                         self.refresh_view();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             PictureTarget::CommunityCreate => {
@@ -21472,9 +21531,10 @@ impl Shell {
     ) {
         self.staged_sending = false;
         let data_dir = backend_data_dir();
+        let locale = self.locale;
         let backend = &mut self.backend;
         let outcome = settle_staged_send(entries, results, &caption, &data_dir, |media| {
-            backend.send_media(chat_id, media).map(|_| ()).map_err(|error| error.to_string())
+            backend.send_media(chat_id, media).map(|_| ()).map_err(|error| error.localized(locale))
         });
         let mut remaining = outcome.remaining;
         if !remaining.is_empty() && self.model().chat(chat_id).is_none() {
@@ -22051,7 +22111,7 @@ impl Shell {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -22105,7 +22165,7 @@ impl Shell {
                 self.ensure_conv_video_timer(cx);
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -22627,7 +22687,7 @@ impl Shell {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -22866,7 +22926,7 @@ impl Shell {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -22903,7 +22963,7 @@ impl Shell {
                     sent = sent.saturating_add(1);
                     self.contact_state.selected.remove(&id);
                 }
-                Err(error) => failure = Some(error.to_string()),
+                Err(error) => failure = Some(error.localized(self.locale)),
             }
         }
         if sent > 0 && self.contact_state.selected.is_empty() {
@@ -22958,14 +23018,14 @@ impl Shell {
         for message in &messages {
             for target in &targets {
                 if let Err(error) = self.backend.forward_message(MessageId(message.0), *target) {
-                    failure = Some(error.to_string());
+                    failure = Some(error.localized(self.locale));
                 }
             }
         }
         if let Some(status) = status {
             for target in &targets {
                 if let Err(error) = self.backend.forward_status(status, *target) {
-                    failure = Some(error.to_string());
+                    failure = Some(error.localized(self.locale));
                 }
             }
         }
@@ -23218,7 +23278,8 @@ impl Shell {
                     .submit_passkey_assertion(assertion.assertion_json, assertion.credential_id)
                 {
                     self.ceremony_slot.submitted = false;
-                    self.platform.connect.passkey_failed_stage(&error.to_string(), false);
+                    self.platform.connect
+                        .passkey_failed_stage(&error.localized(self.locale), false);
                 }
             }
         } else if let Some(failure) = failure {
@@ -23697,7 +23758,7 @@ impl Shell {
                 }
                 self.backend
                     .set_archived(id, archived)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| error.localized(self.locale))?;
                 if archived && self.open_chat == Some(id) {
                     // Archiving the open chat closes the
                     // pane, the row menu rule.
@@ -23738,7 +23799,7 @@ impl Shell {
                 }
                 self.backend
                     .send_message(id, text, None, &[])
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| error.localized(self.locale))?;
                 self.drain_backend_events();
                 self.refresh_view();
                 if self.open_chat == Some(id) {
@@ -24227,7 +24288,7 @@ impl Shell {
                         // settle only re-homes a search
                         // whose picker no longer stands.
                         self.settle_connect_text_target();
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -24280,7 +24341,7 @@ impl Shell {
             ConnectAction::ConfirmPasskey => {
                 if self.platform.connect.can_confirm_passkey() {
                     if let Err(error) = self.backend.confirm_passkey_link() {
-                        self.settle_passkey_confirm_failure(&error.to_string());
+                        self.settle_passkey_confirm_failure(&error.localized(self.locale));
                     }
                 }
                 cx.notify();
@@ -24345,7 +24406,7 @@ impl Shell {
                 match connect::banner_retry(&self.connection) {
                     connect::BannerRetry::Reconnect => {
                         if let Err(error) = self.backend.reconnect() {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         } else {
                             cx.notify();
                         }
@@ -24829,7 +24890,12 @@ impl Shell {
                 self.start_recording_timer(cx);
                 cx.notify();
             }
-            Err(message) => self.toast(ToastKind::Error, message, None, cx),
+            Err(message) => self.toast(
+                ToastKind::Error,
+                voice::failure_text(message, self.locale).to_owned(),
+                None,
+                cx,
+            ),
         }
     }
 
@@ -25012,10 +25078,20 @@ impl Shell {
                         self.refresh_rows(RowsRefresh::Append);
                         conversation::scroll_to_bottom(&self.list_state);
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
-            Err(message) => self.toast(ToastKind::Error, message, None, cx),
+            Err(message) => self.toast(
+                ToastKind::Error,
+                voice::failure_text(message, self.locale).to_owned(),
+                None,
+                cx,
+            ),
         }
         cx.notify();
     }
@@ -25133,7 +25209,7 @@ impl Shell {
             Err(error) => {
                 self.voice_wanted = None;
                 self.voice_pending_seek = None;
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -25155,7 +25231,12 @@ impl Shell {
             Ok(pcm) => std::sync::Arc::from(pcm),
             Err(message) => {
                 self.voice_wanted = None;
-                self.toast(ToastKind::Info, message, None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    voice::failure_text(message, self.locale).to_owned(),
+                    None,
+                    cx,
+                );
                 return;
             }
         };
@@ -25177,7 +25258,12 @@ impl Shell {
             }
             Err(message) => {
                 self.voice_wanted = None;
-                self.toast(ToastKind::Info, message, None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    voice::failure_text(message, self.locale).to_owned(),
+                    None,
+                    cx,
+                );
             }
         }
         cx.notify();
@@ -25430,7 +25516,12 @@ impl Shell {
                                     composer.set_text(&text, cx);
                                     composer.restore_mentions(&mentions);
                                 });
-                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                                self.toast(
+                                    ToastKind::Error,
+                                    error.localized(self.locale),
+                                    None,
+                                    cx,
+                                );
                             }
                         }
                     }
@@ -25466,7 +25557,7 @@ impl Shell {
                                 composer.set_text(&text, cx);
                                 composer.restore_mentions(&mentions);
                             });
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 } else if let Some(id) = self.open_chat {
@@ -25524,7 +25615,7 @@ impl Shell {
                                 composer.set_text(&text, cx);
                                 composer.restore_mentions(&mentions);
                             });
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -26290,7 +26381,7 @@ impl Shell {
         }
         match result {
             Ok(()) => self.toast_archived(vec![(id, was_archived)], !was_archived, cx),
-            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Info, error.localized(self.locale), None, cx),
         }
     }
 
@@ -30848,7 +30939,12 @@ impl Shell {
                         }
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             MsgChoice::PinDuration { chat_id, message_id } => {
@@ -30871,7 +30967,12 @@ impl Shell {
                         self.refresh_rows(RowsRefresh::Remeasure);
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             MsgChoice::MuteDuration { chat_id } => {
@@ -30894,7 +30995,12 @@ impl Shell {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Info,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
         }

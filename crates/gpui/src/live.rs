@@ -3702,7 +3702,7 @@ impl LiveBackend {
     pub fn request_pair_code(&mut self, phone: &str) -> BackendResult<()> {
         let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
         if digits.is_empty() {
-            return Err(BackendError::Invalid("Enter your phone number first."));
+            return Err(BackendError::Invalid("connect.enter_number_first"));
         }
         self.send(WireCommand::ConnectPairCode { phone: digits })
     }
@@ -12341,7 +12341,7 @@ impl LiveBackend {
     fn group_jid(&self, chat_id: ChatId) -> BackendResult<String> {
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
-            return Err(BackendError::Invalid("Only a group carries group settings."));
+            return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         Ok(jid)
     }
@@ -12397,7 +12397,7 @@ impl LiveBackend {
     ) -> BackendResult<()> {
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
-            return Err(BackendError::Invalid("Only a group carries participants."));
+            return Err(BackendError::Invalid("backend.group_participants_only_group"));
         }
         self.send(WireCommand::GroupParticipants { chat_jid: jid.clone(), participants, op })?;
         self.send(WireCommand::FetchGroupMembers { chat_jid: jid.clone() })?;
@@ -13166,7 +13166,7 @@ impl LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let chat_jid = self.chat_jid(chat_id)?;
         if self.live_call.is_some() {
-            return Err(BackendError::Invalid("A call is already in progress."));
+            return Err(BackendError::Invalid("call.already_in_progress"));
         }
         let command = if group {
             WireCommand::StartGroupCall { chat_jid: chat_jid.clone(), video }
@@ -13258,13 +13258,13 @@ impl LiveBackend {
         }
         let post = &self.messages[&key];
         if post.comment_parent.is_some() {
-            return Err(BackendError::Invalid("A comment cannot be commented on."));
+            return Err(BackendError::Invalid("backend.comment_not_commentable"));
         }
         if matches!(
             post.kind,
             MessageKind::Notice | MessageKind::Unsupported | MessageKind::Unavailable
         ) {
-            return Err(BackendError::Invalid("This message cannot be commented on."));
+            return Err(BackendError::Invalid("backend.message_not_commentable"));
         }
         Ok((key, sender_jid, from_me))
     }
@@ -13275,7 +13275,7 @@ impl LiveBackend {
     /// or any optimistic apply: only an admin or owner
     /// writes, the native rule the shell composer, drop
     /// gate and admin settings paint, with the refusal
-    /// naming the action refused. A newsletter
+    /// key naming the action refused. A newsletter
     /// address whose channel record has not landed
     /// reads as a guest, one-way until the role proves
     /// otherwise, so a non-shell caller cannot write
@@ -13291,7 +13291,7 @@ impl LiveBackend {
     }
 
     fn ensure_channel_post_allowed(&self, jid: &str) -> BackendResult<()> {
-        self.ensure_channel_role_allowed(jid, "Only channel admins can post to the channel.")
+        self.ensure_channel_role_allowed(jid, "backend.channel_admin_post")
     }
 
     fn channel_jid(&self, id: ChannelId) -> BackendResult<String> {
@@ -13311,16 +13311,16 @@ impl LiveBackend {
         let message_id = post_id
             .parse::<u64>()
             .map(MessageId)
-            .map_err(|_| BackendError::Invalid("That post is no longer available."))?;
+            .map_err(|_| BackendError::Invalid("channels.post_unavailable"))?;
         let key = self
             .ids()
             .message_wire
             .get(&message_id)
             .cloned()
             .filter(|(chat_jid, _)| chat_jid == jid)
-            .ok_or(BackendError::Invalid("That post is no longer available."))?;
+            .ok_or(BackendError::Invalid("channels.post_unavailable"))?;
         if !self.messages.contains_key(&key) {
-            return Err(BackendError::Invalid("That post is no longer available."));
+            return Err(BackendError::Invalid("channels.post_unavailable"));
         }
         Ok(key)
     }
@@ -13359,9 +13359,7 @@ impl LiveBackend {
                 // server does not have, the egui rule.
                 None => {
                     self.fetch_channel_page(jid);
-                    return Err(BackendError::Invalid(
-                        "Loading this channel's updates. Try the reaction again in a moment.",
-                    ));
+                    return Err(BackendError::Invalid("channels.reaction_loading"));
                 }
             }
         };
@@ -14148,7 +14146,7 @@ impl BackendPort for LiveBackend {
         // removal that could only fail, the egui rule.
         let phone = self
             .contact_phone_form(&jid)
-            .ok_or(BackendError::Invalid("That contact has no phone number to remove."))?;
+            .ok_or(BackendError::Invalid("profile.remove_contact_no_number"))?;
         self.contact_remove_seq = self.contact_remove_seq.saturating_add(1);
         let request_id = self.contact_remove_seq;
         // The pending record arms only once the command
@@ -14755,9 +14753,7 @@ impl BackendPort for LiveBackend {
         // of filing an ordinary message in its place,
         // the demo gate whole.
         if !self.is_announcement_jid(&jid) {
-            return Err(BackendError::Invalid(
-                "Comments belong to a community announcement group.",
-            ));
+            return Err(BackendError::Invalid("backend.comments_community_announcement"));
         }
         let (parent_key, parent_sender_jid, parent_from_me) =
             self.comment_parent_target(&jid, parent)?;
@@ -14827,7 +14823,7 @@ impl BackendPort for LiveBackend {
             || message.status != MessageStatus::Failed
             || message.deleted
         {
-            return Err(BackendError::Invalid("This message cannot be resent."));
+            return Err(BackendError::Invalid("backend.message_not_resendable"));
         }
         self.ensure_channel_post_allowed(&key.0)?;
         let ephemeral_secs = self.ephemeral_secs(&key.0);
@@ -14880,7 +14876,7 @@ impl BackendPort for LiveBackend {
                     let Some((latitude, longitude)) =
                         self.message_meta.get(&key).and_then(|meta| meta.location_coords)
                     else {
-                        return Err(BackendError::Invalid("This message cannot be resent."));
+                        return Err(BackendError::Invalid("backend.message_not_resendable"));
                     };
                     WireCommand::SendLocation {
                         chat_jid: key.0.clone(),
@@ -14893,7 +14889,7 @@ impl BackendPort for LiveBackend {
                 }
                 MessageKind::Contact => {
                     let Some(contact) = &message.contact else {
-                        return Err(BackendError::Invalid("This message cannot be resent."));
+                        return Err(BackendError::Invalid("backend.message_not_resendable"));
                     };
                     WireCommand::SendContact {
                         chat_jid: key.0.clone(),
@@ -14903,7 +14899,7 @@ impl BackendPort for LiveBackend {
                         ephemeral_secs,
                     }
                 }
-                _ => return Err(BackendError::Invalid("This message cannot be resent.")),
+                _ => return Err(BackendError::Invalid("backend.message_not_resendable")),
             }
         };
         // Dispatch first: flipping the echo to Sending
@@ -14973,12 +14969,12 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let (key, sender_jid, from_me) = self.message_target(id)?;
         if self.messages[&key].deleted {
-            return Err(BackendError::Invalid("This message was already deleted."));
+            return Err(BackendError::Invalid("backend.message_already_deleted"));
         }
         if key.0.ends_with("@newsletter") {
             self.ensure_channel_role_allowed(
                 &key.0,
-                "Only channel admins can delete channel updates.",
+                "backend.channel_admin_delete_updates",
             )?;
             // A channel post revokes through the channel
             // contract and stands until
@@ -15048,7 +15044,7 @@ impl BackendPort for LiveBackend {
             return Ok(());
         }
         if pinned && self.messages[&key].deleted {
-            return Err(BackendError::Invalid("A deleted message cannot be pinned."));
+            return Err(BackendError::Invalid("backend.deleted_message_not_pinnable"));
         }
         self.send(WireCommand::PinMessage {
             chat_jid: key.0.clone(),
@@ -15078,7 +15074,7 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let (key, sender_jid, from_me) = self.message_target(id)?;
         if from_me {
-            return Err(BackendError::Invalid("Your own message cannot be reported."));
+            return Err(BackendError::Invalid("backend.own_message_not_reportable"));
         }
         let message_timestamp = self.message_meta.get(&key).map_or(0, |meta| meta.timestamp);
         self.send(WireCommand::ReportSpam {
@@ -15105,7 +15101,7 @@ impl BackendPort for LiveBackend {
             .filter(|option| !option.is_empty())
             .collect();
         if question.trim().is_empty() || options.len() < 2 {
-            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+            return Err(BackendError::Invalid("poll.error_needs_question_and_options"));
         }
         // One builder, two send contracts: a channel
         // roster chat posts through `CreateChannelPoll`,
@@ -15140,10 +15136,10 @@ impl BackendPort for LiveBackend {
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         if fields.name.trim().is_empty() {
-            return Err(BackendError::Invalid("An event needs a name."));
+            return Err(BackendError::Invalid("event.error_name"));
         }
         if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
-            return Err(BackendError::Invalid("The end time must be after the start time."));
+            return Err(BackendError::Invalid("event.error_end"));
         }
         self.send(WireCommand::CreateEvent {
             chat_jid: jid,
@@ -15179,14 +15175,12 @@ impl BackendPort for LiveBackend {
                         // second tap once it lands, the
                         // egui channel loading rule.
                         self.fetch_channel_page(&chat_jid);
-                        return Err(BackendError::Invalid(
-                            "Loading this channel's updates. Try the vote again in a moment.",
-                        ));
+                        return Err(BackendError::Invalid("poll.channel_loading"));
                     }
                 }
             };
             if option >= poll.options.len() {
-                return Err(BackendError::Invalid("That poll option is no longer available."));
+                return Err(BackendError::Invalid("backend.poll_option_unavailable"));
             }
             let options: Vec<(String, u32)> =
                 poll.options.iter().map(|option| (option.label.clone(), option.votes)).collect();
@@ -15239,13 +15233,13 @@ impl BackendPort for LiveBackend {
             return Err(BackendError::UnknownMessage(id));
         };
         if message.deleted {
-            return Err(BackendError::Invalid("That poll cannot be voted on."));
+            return Err(BackendError::Invalid("backend.poll_not_votable"));
         }
         let Some(poll) = &message.poll else {
-            return Err(BackendError::Invalid("That poll cannot be voted on."));
+            return Err(BackendError::Invalid("backend.poll_not_votable"));
         };
         if option >= poll.options.len() {
-            return Err(BackendError::Invalid("That poll cannot be voted on."));
+            return Err(BackendError::Invalid("backend.poll_not_votable"));
         }
         // The post-vote selection, computed before
         // anything applies: dispatch goes first, and a
@@ -15277,10 +15271,10 @@ impl BackendPort for LiveBackend {
             return Err(BackendError::UnknownMessage(id));
         };
         let Some(event) = &message.event else {
-            return Err(BackendError::Invalid("That event cannot be answered."));
+            return Err(BackendError::Invalid("backend.event_not_answerable"));
         };
         if message.deleted || event.canceled {
-            return Err(BackendError::Invalid("That event cannot be answered."));
+            return Err(BackendError::Invalid("backend.event_not_answerable"));
         }
         let guests = guests.max(0);
         let previous = (event.my_rsvp, event.my_guests);
@@ -15311,10 +15305,10 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_explicit_action_while_logged_out()?;
         if fields.name.trim().is_empty() {
-            return Err(BackendError::Invalid("An event needs a name."));
+            return Err(BackendError::Invalid("event.error_name"));
         }
         if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
-            return Err(BackendError::Invalid("The end time must be after the start time."));
+            return Err(BackendError::Invalid("event.error_end"));
         }
         let ((chat_jid, message_id), _, from_me) = self.message_target(id)?;
         let key = (chat_jid.clone(), message_id.clone());
@@ -15322,10 +15316,10 @@ impl BackendPort for LiveBackend {
             return Err(BackendError::UnknownMessage(id));
         };
         let Some(previous) = message.event.clone() else {
-            return Err(BackendError::Invalid("That event cannot be edited."));
+            return Err(BackendError::Invalid("backend.event_not_editable"));
         };
         if message.deleted || !from_me {
-            return Err(BackendError::Invalid("That event cannot be edited."));
+            return Err(BackendError::Invalid("backend.event_not_editable"));
         }
         // An untouched wall reading keeps the event's
         // exact instant, so a fold-hour start never
@@ -15346,7 +15340,7 @@ impl BackendPort for LiveBackend {
             Some(end) => unix_from_wall_minutes(end),
         };
         if end_time > 0 && end_time <= start_time {
-            return Err(BackendError::Invalid("The end time must be after the start time."));
+            return Err(BackendError::Invalid("event.error_end"));
         }
         let next = event_standing(
             fields.name.trim().to_owned(),
@@ -15387,7 +15381,7 @@ impl BackendPort for LiveBackend {
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         if media.data.is_empty() {
-            return Err(BackendError::Invalid("That attachment is empty."));
+            return Err(BackendError::Invalid("backend.attachment_empty"));
         }
         let (wire_kind, gif_playback, kind, body) = match media.kind {
             OutgoingMediaKind::Photo => {
@@ -15551,9 +15545,7 @@ impl BackendPort for LiveBackend {
             || !(-90.0..=90.0).contains(&latitude)
             || !(-180.0..=180.0).contains(&longitude)
         {
-            return Err(BackendError::Invalid(
-                "Latitude and longitude must be decimal numbers within range.",
-            ));
+            return Err(BackendError::Invalid("attach.location_needs_numbers"));
         }
         let wire_id = mint_message_id();
         self.send(WireCommand::SendLocation {
@@ -15636,7 +15628,7 @@ impl BackendPort for LiveBackend {
         let jid = self.chat_jid(chat_id)?;
         self.ensure_channel_post_allowed(&jid)?;
         if name.trim().is_empty() || !phone.chars().any(|ch| ch.is_ascii_digit()) {
-            return Err(BackendError::Invalid("A contact needs a name and a phone number."));
+            return Err(BackendError::Invalid("backend.contact_name_phone_required"));
         }
         let wire_id = mint_message_id();
         self.send(WireCommand::SendContact {
@@ -15677,10 +15669,10 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let ((from_jid, message_id), _, _) = self.message_target(id)?;
         if self.messages.get(&(from_jid.clone(), message_id.clone())).is_some_and(|m| m.view_once) {
-            return Err(BackendError::Invalid("View-once media cannot be forwarded."));
+            return Err(BackendError::Invalid("backend.view_once_not_forwardable"));
         }
         if self.messages.get(&(from_jid.clone(), message_id.clone())).is_some_and(|m| m.deleted) {
-            return Err(BackendError::Invalid("This message was deleted."));
+            return Err(BackendError::Invalid("backend.message_deleted"));
         }
         let to_jid = self.chat_jid(to)?;
         self.ensure_channel_post_allowed(&to_jid)?;
@@ -15698,7 +15690,7 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let ((chat_jid, message_id), _, _) = self.message_target(id)?;
         if self.messages.get(&(chat_jid.clone(), message_id.clone())).is_some_and(|m| m.view_once) {
-            return Err(BackendError::Invalid("View-once media cannot be saved."));
+            return Err(BackendError::Invalid("backend.view_once_not_savable"));
         }
         // No archived document reference rides the port
         // model yet, so a document from before this
@@ -15726,7 +15718,7 @@ impl BackendPort for LiveBackend {
             // edit leaves the standing body whole.
             self.ensure_channel_role_allowed(
                 &chat_jid,
-                "Only channel admins can edit channel updates.",
+                "backend.channel_admin_edit_updates",
             )?;
             self.send(WireCommand::EditChannelUpdate {
                 jid: chat_jid.clone(),
@@ -15788,9 +15780,7 @@ impl BackendPort for LiveBackend {
         let ((chat_jid, message_id), _, _) = self.message_target(id)?;
         let key = (chat_jid.clone(), message_id.clone());
         if self.messages.get(&key).is_some_and(|m| m.view_once) {
-            return Err(BackendError::Invalid(
-                "View once voice message. For your privacy, it opens only on your phone.",
-            ));
+            return Err(BackendError::Invalid("view_once.voice"));
         }
         // The user's own tap: a fetch already running
         // is the answer, a failed or evicted one asks
@@ -15902,12 +15892,10 @@ impl BackendPort for LiveBackend {
             return Err(BackendError::UnknownMessage(id));
         };
         if message.kind != MessageKind::Video {
-            return Err(BackendError::Invalid("That message is not a video."));
+            return Err(BackendError::Invalid("backend.message_not_video"));
         }
         if message.view_once {
-            return Err(BackendError::Invalid(
-                "View once video. For your privacy, it opens only on your phone.",
-            ));
+            return Err(BackendError::Invalid("view_once.video"));
         }
         if message.video_source.is_some() {
             self.pending.push(PortEvent::VideoReady { message_id: id });
@@ -16054,7 +16042,7 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let (key, sender_jid, from_me) = self.message_target(id)?;
         if self.messages[&key].deleted {
-            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
+            return Err(BackendError::Invalid("backend.deleted_message_not_reactable"));
         }
         if self.messages[&key].my_reaction.as_deref() == reaction {
             return Ok(());
@@ -16547,7 +16535,7 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_explicit_action_while_logged_out()?;
         if !category.has_exceptions() {
-            return Err(BackendError::Invalid("that setting has no exception list"));
+            return Err(BackendError::Invalid("backend.privacy_no_exceptions"));
         }
         self.send(WireCommand::SetPrivacyExceptions {
             category: category.wire().to_owned(),
@@ -16838,13 +16826,11 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let text = text.trim();
         if text.is_empty() {
-            return Err(BackendError::Invalid("Type a status first."));
+            return Err(BackendError::Invalid("updates.empty_error"));
         }
         let recipients = self.status_recipients();
         if recipients.is_empty() {
-            return Err(BackendError::Invalid(
-                "Nobody to post to yet. Your status goes to your saved contacts.",
-            ));
+            return Err(BackendError::Invalid("updates.no_recipients"));
         }
         let privacy = self
             .status_audience
@@ -16868,13 +16854,11 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_explicit_action_while_logged_out()?;
         if media.data.is_empty() {
-            return Err(BackendError::Invalid("That file could not be read."));
+            return Err(BackendError::Invalid("shell.file_unreadable"));
         }
         let recipients = self.status_recipients();
         if recipients.is_empty() {
-            return Err(BackendError::Invalid(
-                "Nobody to post to yet. Your status goes to your saved contacts.",
-            ));
+            return Err(BackendError::Invalid("updates.no_recipients"));
         }
         let privacy = self
             .status_audience
@@ -16918,9 +16902,7 @@ impl BackendPort for LiveBackend {
             _ => self.status_recipients(),
         };
         if recipients.is_empty() {
-            return Err(BackendError::Invalid(
-                "Nobody to post to yet. Your status goes to your saved contacts.",
-            ));
+            return Err(BackendError::Invalid("updates.no_recipients"));
         }
         self.send(WireCommand::DeleteStatus { message_id: wire_id, recipients })
     }
@@ -17026,7 +17008,7 @@ impl BackendPort for LiveBackend {
             .map(|entry| &entry.status.kind)
             .expect("wire id filtered to a standing status");
         if !matches!(kind, StatusKind::Photo | StatusKind::Video { .. }) {
-            return Err(BackendError::Invalid("That status has no photo or video to save."));
+            return Err(BackendError::Invalid("backend.status_no_media_to_save"));
         }
         // No archived reference rides this command, so a
         // status from before this session answers through
@@ -17174,7 +17156,7 @@ impl BackendPort for LiveBackend {
             self.ids().channel_wire.get(&id).cloned().ok_or(BackendError::UnknownChannel(id))?;
         self.ensure_channel_role_allowed(
             &jid,
-            "Only channel admins can change the follower-activity mute.",
+            "backend.channel_admin_follower_mute",
         )?;
         let previous =
             self.channels.get(&jid).ok_or(BackendError::UnknownChannel(id))?.channel.follower_muted;
@@ -17203,9 +17185,7 @@ impl BackendPort for LiveBackend {
         let Some(chat_id) =
             self.ids().chats.get(&jid).copied().filter(|_| self.chats.contains_key(&jid))
         else {
-            return Err(BackendError::Invalid(
-                "That channel is still loading. Try again in a moment.",
-            ));
+            return Err(BackendError::Invalid("channels.still_loading"));
         };
         self.set_favorite(chat_id, favorite)?;
         if let Some(snapshot) = self.channel_snapshot(&jid) {
@@ -17302,10 +17282,10 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if self.channels[&jid].channel.role != ChannelRole::Owner {
-            return Err(BackendError::Invalid("Only the channel owner can demote an admin."));
+            return Err(BackendError::Invalid("backend.channel_owner_demote"));
         }
         if !valid_user_jid(user_jid) {
-            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+            return Err(BackendError::Invalid("backend.valid_phone_or_address"));
         }
         // Dispatch only: the admin roster is the
         // server's, and `ChannelAdminDemoted` confirms.
@@ -17317,10 +17297,10 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if self.channels[&jid].channel.role != ChannelRole::Owner {
-            return Err(BackendError::Invalid("Only the channel owner can transfer ownership."));
+            return Err(BackendError::Invalid("backend.channel_owner_transfer"));
         }
         if !valid_user_jid(user_jid) {
-            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+            return Err(BackendError::Invalid("backend.valid_phone_or_address"));
         }
         self.send(WireCommand::TransferChannelOwnership {
             jid,
@@ -17333,7 +17313,7 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can remove the channel photo."));
+            return Err(BackendError::Invalid("backend.channel_admin_photo_remove"));
         }
         self.send(WireCommand::SetChannelPicture { jid: jid.clone(), image: None })?;
         self.pending_channel_actions.push(PendingChannelAction {
@@ -17353,7 +17333,7 @@ impl BackendPort for LiveBackend {
         // refusal itself instead of reading as unknown.
         let jid =
             self.ids().channel_wire.get(&id).cloned().ok_or(BackendError::UnknownChannel(id))?;
-        self.ensure_channel_role_allowed(&jid, "Only channel admins can delete channel updates.")?;
+        self.ensure_channel_role_allowed(&jid, "backend.channel_admin_delete_updates")?;
         let (_, message_id) = self.channel_post_key(&jid, post_id)?;
         // Dispatch only: the post stands until
         // `ChannelUpdateRevoked` confirms the revoke,
@@ -17377,14 +17357,12 @@ impl BackendPort for LiveBackend {
                 Some(pair) => pair,
                 None => {
                     self.fetch_channel_page(&jid);
-                    return Err(BackendError::Invalid(
-                        "Loading this channel's updates. Try the vote again in a moment.",
-                    ));
+                    return Err(BackendError::Invalid("poll.channel_loading"));
                 }
             }
         };
         if option >= poll.options.len() {
-            return Err(BackendError::Invalid("That poll option is no longer available."));
+            return Err(BackendError::Invalid("backend.poll_option_unavailable"));
         }
         // The egui ballot: apply_vote toggles a standing
         // pick off and replaces on single-choice polls;
@@ -17435,7 +17413,7 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
-            return Err(BackendError::Invalid("Channel name is required."));
+            return Err(BackendError::Invalid("backend.channel_name_required"));
         }
         // Dispatch only: the channel stands when
         // `ChannelCreated` lands it, the egui rule; a
@@ -17462,10 +17440,10 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can edit the channel."));
+            return Err(BackendError::Invalid("backend.channel_admin_edit"));
         }
         if name.is_some_and(|name| name.trim().is_empty()) {
-            return Err(BackendError::Invalid("Channel name is required."));
+            return Err(BackendError::Invalid("backend.channel_name_required"));
         }
         if name.is_none() && description.is_none() {
             return Ok(());
@@ -17492,10 +17470,10 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can change the channel photo."));
+            return Err(BackendError::Invalid("backend.channel_admin_photo_change"));
         }
         if image.is_empty() {
-            return Err(BackendError::Invalid("That image cannot be used."));
+            return Err(BackendError::Invalid("shell.image_unusable"));
         }
         self.send(WireCommand::SetChannelPicture { jid: jid.clone(), image: Some(image) })?;
         self.pending_channel_actions.push(PendingChannelAction {
@@ -17517,7 +17495,7 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+            return Err(BackendError::Invalid("backend.channel_admin_post"));
         }
         let options: Vec<String> = options
             .iter()
@@ -17525,7 +17503,7 @@ impl BackendPort for LiveBackend {
             .filter(|option| !option.is_empty())
             .collect();
         if question.trim().is_empty() || options.len() < 2 {
-            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+            return Err(BackendError::Invalid("poll.error_needs_question_and_options"));
         }
         // Dispatch only: the poll lands through the
         // history page `ChannelPollCreated` pulls, no
@@ -17549,10 +17527,10 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let jid = self.channel_jid(id)?;
         if !self.channels[&jid].channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can edit channel updates."));
+            return Err(BackendError::Invalid("backend.channel_admin_edit_updates"));
         }
         if text.trim().is_empty() {
-            return Err(BackendError::Invalid("The update cannot be empty."));
+            return Err(BackendError::Invalid("backend.channel_update_empty"));
         }
         let key = self.channel_post_key(&jid, post_id)?;
         // Dispatch first: the failure event that rolls
@@ -17583,10 +17561,10 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
-            return Err(BackendError::Invalid("Group name is required."));
+            return Err(BackendError::Invalid("backend.group_name_required"));
         }
         if participants.is_empty() {
-            return Err(BackendError::Invalid("Add at least one participant."));
+            return Err(BackendError::Invalid("backend.participant_required"));
         }
         // The picks are roster direct chats; their wire
         // addresses are the participants, never display
@@ -17595,7 +17573,7 @@ impl BackendPort for LiveBackend {
         for id in participants {
             let jid = self.chat_jid(*id)?;
             if self.chats[&jid].chat.kind != ChatKind::Direct {
-                return Err(BackendError::Invalid("A participant is not a contact chat."));
+                return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             addresses.push(jid);
         }
@@ -17731,7 +17709,7 @@ impl BackendPort for LiveBackend {
         }
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
-            return Err(BackendError::Invalid("Only a group carries group settings."));
+            return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         if !self.group_members_requested.contains(&jid) {
             self.send(WireCommand::FetchGroupMembers { chat_jid: jid.clone() })?;
@@ -17750,10 +17728,10 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
-            return Err(BackendError::Invalid("Only a group carries group settings."));
+            return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         if subject.is_some_and(|subject| subject.trim().is_empty()) {
-            return Err(BackendError::Invalid("Group name is required."));
+            return Err(BackendError::Invalid("backend.group_name_required"));
         }
         // An empty description keeps the current one,
         // the egui data-loss guard.
@@ -17761,7 +17739,7 @@ impl BackendPort for LiveBackend {
         let description =
             description.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
         if subject.is_none() && description.is_none() {
-            return Err(BackendError::Invalid("Nothing to save."));
+            return Err(BackendError::Invalid("backend.nothing_to_save"));
         }
         self.send(WireCommand::SetGroupInfo {
             chat_jid: jid.clone(),
@@ -17784,13 +17762,13 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_group_action_while_logged_out()?;
         if participants.is_empty() {
-            return Err(BackendError::Invalid("Add at least one participant."));
+            return Err(BackendError::Invalid("backend.participant_required"));
         }
         let mut addresses = Vec::new();
         for id in participants {
             let jid = self.chat_jid(*id)?;
             if self.chats[&jid].chat.kind != ChatKind::Direct {
-                return Err(BackendError::Invalid("A participant is not a contact chat."));
+                return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             addresses.push(jid);
         }
@@ -17835,7 +17813,7 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
-            return Err(BackendError::Invalid("Only a group carries an invite link."));
+            return Err(BackendError::Invalid("backend.group_invite_link_only_group"));
         }
         self.send(WireCommand::FetchGroupInviteLink { chat_jid: jid.clone(), reset })?;
         if reset {
@@ -17934,14 +17912,14 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_group_action_while_logged_out()?;
         if participants.is_empty() {
-            return Err(BackendError::Invalid("Add at least one participant."));
+            return Err(BackendError::Invalid("backend.participant_required"));
         }
         let jid = self.group_jid(chat_id)?;
         let mut addresses = Vec::new();
         for id in participants {
             let participant = self.chat_jid(*id)?;
             if self.chats[&participant].chat.kind != ChatKind::Direct {
-                return Err(BackendError::Invalid("A participant is not a contact chat."));
+                return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             addresses.push(participant);
         }
@@ -18071,10 +18049,10 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
-            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+            return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         if image.is_empty() {
-            return Err(BackendError::Invalid("That image cannot be used."));
+            return Err(BackendError::Invalid("shell.image_unusable"));
         }
         // Dispatch only: `GroupPictureChanged` drops the
         // cached picture and the avatar funnel refetches
@@ -18087,7 +18065,7 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
         if !self.chats[&jid].chat.is_group() {
-            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+            return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         self.send(WireCommand::SetGroupPicture { chat_jid: jid, image: None })
     }
@@ -18109,9 +18087,7 @@ impl BackendPort for LiveBackend {
             .max_by_key(|(_, message)| (message.sent_at, message.id))
             .map(|(key, _)| key.clone());
         let Some(key) = candidate else {
-            return Err(BackendError::Invalid(
-                "That message is not in the archive, so it cannot be reported.",
-            ));
+            return Err(BackendError::Invalid("notice.report_unavailable"));
         };
         let meta = self.message_meta.get(&key);
         let sender_jid = if jid.ends_with("@g.us") {
@@ -18242,7 +18218,7 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
-            return Err(BackendError::Invalid("community name is required"));
+            return Err(BackendError::Invalid("backend.community_name_required"));
         }
         let description =
             description.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
@@ -18264,7 +18240,7 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let name = name.trim();
         if name.is_empty() {
-            return Err(BackendError::Invalid("group name is required"));
+            return Err(BackendError::Invalid("backend.subgroup_name_required"));
         }
         let jid = self.community_jid(id)?;
         self.send(WireCommand::CreateCommunitySubgroup {
@@ -18452,7 +18428,7 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
-            return Err(BackendError::Invalid("invite link is required"));
+            return Err(BackendError::Invalid("backend.invite_link_required"));
         }
         self.send(WireCommand::FetchGroupInviteInfo { link: link.to_owned() })?;
         self.pending_invite_preview = Some(link.to_owned());
@@ -18464,7 +18440,7 @@ impl BackendPort for LiveBackend {
         self.refuse_group_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
-            return Err(BackendError::Invalid("invite link is required"));
+            return Err(BackendError::Invalid("backend.invite_link_required"));
         }
         self.send(WireCommand::JoinGroupByLink { link: link.to_owned() })?;
         self.pending_community_actions.push(PendingCommunityAction {
@@ -18610,7 +18586,7 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
-            return Err(BackendError::Invalid("Paste a call link first."));
+            return Err(BackendError::Invalid("call.link_error_empty"));
         }
         self.send(WireCommand::PreviewCallLink { link: link.to_owned() })
     }
@@ -18620,10 +18596,10 @@ impl BackendPort for LiveBackend {
         self.refuse_explicit_action_while_logged_out()?;
         let link = link.trim();
         if link.is_empty() {
-            return Err(BackendError::Invalid("Paste a call link first."));
+            return Err(BackendError::Invalid("call.link_error_empty"));
         }
         if self.live_call.is_some() {
-            return Err(BackendError::Invalid("A call is already in progress."));
+            return Err(BackendError::Invalid("call.already_in_progress"));
         }
         self.send(WireCommand::JoinCallLink { link: link.to_owned(), video })?;
         // The facts park only when the join actually
@@ -19095,7 +19071,7 @@ impl BackendPort for LiveBackend {
                 Some(id) => {
                     let previous =
                         self.quick_replies.iter().find(|reply| reply.id == id).cloned().ok_or(
-                            BackendError::Invalid("That quick reply is no longer available."),
+                            BackendError::Invalid("backend.quick_reply_unavailable"),
                         )?;
                     let count = previous.count;
                     (id.to_owned(), Some(previous), count)
@@ -19132,7 +19108,7 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_explicit_action_while_logged_out()?;
         if !self.quick_replies.iter().any(|reply| reply.id == id) {
-            return Err(BackendError::Invalid("That quick reply is no longer available."));
+            return Err(BackendError::Invalid("backend.quick_reply_unavailable"));
         }
         // Dispatch only: `QuickReplyDeleted` applies it.
         self.send(WireCommand::DeleteQuickReply { id: id.to_owned() })
@@ -19179,7 +19155,7 @@ impl BackendPort for LiveBackend {
         let jid = self.chat_jid(chat_id)?;
         let key = (jid.clone(), order_id.to_owned());
         let Some(entry) = self.orders.get(&key) else {
-            return Err(BackendError::Invalid("That order is no longer available."));
+            return Err(BackendError::Invalid("backend.order_unavailable"));
         };
         if matches!(self.order_loads.get(&key), Some(BusinessOrderLoad::Loading)) {
             return Ok(());
@@ -19369,7 +19345,7 @@ impl BackendPort for LiveBackend {
             ));
         }
         if name_changed && settings.profile_name.trim().is_empty() {
-            return Err(BackendError::Invalid("Your name cannot be empty."));
+            return Err(BackendError::Invalid("profile.my_name_empty"));
         }
         // Wire order, most refusal-prone first: the
         // app-state patches (default timer, link
@@ -31573,7 +31549,7 @@ mod tests {
         let dm_post = dm_live.ids().message(DM, "m1");
         assert!(matches!(
             dm_live.send_comment(dm_chat, dm_post, "first"),
-            Err(BackendError::Invalid("Comments belong to a community announcement group."))
+            Err(BackendError::Invalid("backend.comments_community_announcement"))
         ));
         assert!(dm_rx.try_recv().is_err(), "no command for the refusal");
 
@@ -32645,7 +32621,7 @@ mod tests {
             link: String::new(),
             extra_guests: false,
         };
-        let refused = BackendError::Invalid("Only channel admins can post to the channel.");
+        let refused = BackendError::Invalid("backend.channel_admin_post");
         for role in
             [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
         {
@@ -32764,9 +32740,9 @@ mod tests {
             live.drain_events();
             (live, cmd_rx, channel_chat, channel_id, post)
         };
-        let edit_refused = BackendError::Invalid("Only channel admins can edit channel updates.");
+        let edit_refused = BackendError::Invalid("backend.channel_admin_edit_updates");
         let delete_refused =
-            BackendError::Invalid("Only channel admins can delete channel updates.");
+            BackendError::Invalid("backend.channel_admin_delete_updates");
         for role in
             [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
         {
@@ -32888,7 +32864,7 @@ mod tests {
             live.drain_events();
             (live, cmd_rx, channel_chat, failed, status)
         };
-        let refused = BackendError::Invalid("Only channel admins can post to the channel.");
+        let refused = BackendError::Invalid("backend.channel_admin_post");
         for role in
             [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
         {
@@ -32969,7 +32945,7 @@ mod tests {
             (live, cmd_rx, channel_id)
         };
         let refused =
-            BackendError::Invalid("Only channel admins can change the follower-activity mute.");
+            BackendError::Invalid("backend.channel_admin_follower_mute");
         for role in
             [None, Some(backend::LiveChannelRole::Guest), Some(backend::LiveChannelRole::Follower)]
         {
