@@ -32221,3 +32221,113 @@ ids the tests and debug dumps read, and the
 ordered find still walks the settlement walk to
 its match. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 68 staged tray caption length first lane
+
+A caption answers on length first again with no
+hash read on any paint and no shared hash and
+length evicting the earlier caption, and the
+one-id index settles its short collection, its
+inline table carried whole, the promotion a
+duplicate pays and the cluster probe, closing
+the bounds the batch 67 staged tray eviction
+direct lane left. The caption values stand in
+a bounded row of four seats least to most
+recent, each caption in a seat of its own
+whatever length another caption shares with
+it: a paint reads the standing lengths most
+recent first, so the caption the paint keeps
+naming answers off the last seat alone, a
+caption whose length no standing seat names
+reads no standing bytes at all, and only a
+seat of the same length reads its bytes
+against the caption, that compare answering
+at the first byte that differs. A hit stands
+most recent and a miss past the bound evicts
+the least recent seat alone, the bound the
+row always kept, so two captions of one
+length standing in turn share both
+allocations whole instead of rebuilding and
+replacing each other. The one-id index the
+probe collector and the other focus
+collections carry answers in three shapes by
+standing count: while the collection stands
+under sixteen it holds only the standing
+seats and answers on length first over them,
+hashing nothing, allocating nothing and
+carrying no table; past that the standing
+hashes and seats stand in the inline
+open-addressing table, built once behind the
+first fresh id past the seats and boxed, so
+the index never carries or moves its 128
+slots and a short collection never pays them
+whole; and past its line of 64 the same
+hashes and seats stand in the hash map, the
+further seats behind a shared hash standing
+by that hash, a collision between two
+different ids still admitting the second and
+a blank id never registering at all. Neither
+crossing is paid by a call that admits
+nothing: a duplicate at the short seats
+builds no table and a duplicate at the map
+line promotes nothing, each answering in the
+shape standing, and the first fresh id past
+a line pays the build or the promotion its
+own admission needs. Probing steps
+triangular, each step one slot wider than
+the last, so hashes landing in neighbouring
+slots no longer gather into one cluster
+every later probe walks whole. Tests lock
+two captions of one length sharing both
+allocations in turn beside the caption hit
+standing most recent whole past its bound,
+and the one-id index admitting each id once
+in every shape with a short collection
+carrying no table and a duplicate at either
+line paying no crossing. No copy, layout or
+painted stop changes, and the i18n pins
+stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero. Bounds: a caption
+still builds once where it first stands and
+again behind its eviction past the bound of
+four, a paint still reads up to four standing
+lengths, a same-length seat still reads its
+bytes against the caption to the first byte
+that differs, and a hit behind the most
+recent seat still rotates the seats between
+it and the back; a drift stop, tile id,
+album word and drift Send stop still build
+once where they first stand and again behind
+their eviction past each bound, their cache
+map still hashing each key it answers and
+their slots standing at the bound beside the
+one a miss evicts from; the collector still
+walks the standing seats length first under
+sixteen, a same-length standing id reading
+its bytes against the registering id there,
+the first fresh id past the seats still
+hashes each standing id once into the boxed
+table beside its one allocation, every
+registration past the seats still hashes its
+id whole short or long, the fresh id past
+the line still pays the promotion whole, the
+128 slot scan, the map allocation and each
+standing hash hashed again into it, a set of
+hashes crafted onto one triangular probe
+sequence still probes through that sequence
+to the first empty slot and a duplicate
+behind it to its own, bounded by the
+half-full table the line keeps, and a hash
+two ids share still reads each standing id
+behind that hash to tell a duplicate from a
+collision, the index leaving whole when the
+render returns; a tray shape still rebuilds
+once where no standing shape names it, the
+shapes walk and the resolve walk both
+reading the keys on that miss, and a shape
+standing again behind four newer shapes
+rebuilds once; and the locale words still
+build once where a locale first stands.
+Still UNVERIFIED: no build, test, clippy,
+check or capture ran.

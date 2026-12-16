@@ -1903,25 +1903,12 @@ impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
     }
 
     /// The value `key` names, standing most recent
-    /// behind the read, where it stands and `holds`
-    /// answers for it whole: the caption row reads
-    /// its value back against the caption that named
-    /// its key, so a key two captions share answers
-    /// nothing for the one standing nowhere.
-    fn get_where(&mut self, key: &K, holds: impl Fn(&V) -> bool) -> Option<V> {
-        let slot = *self.map.get(key)?;
-        let value = self.slots[slot].as_ref().expect("the slot stands").value.clone();
-        if !holds(&value) {
-            return None;
-        }
-        self.touch(slot);
-        Some(value)
-    }
-
-    /// The value `key` names, standing most recent
     /// behind the read.
     fn get(&mut self, key: &K) -> Option<V> {
-        self.get_where(key, |_| true)
+        let slot = *self.map.get(key)?;
+        let value = self.slots[slot].as_ref().expect("the slot stands").value.clone();
+        self.touch(slot);
+        Some(value)
     }
 
     /// Stand `value` under `key` most recent,
@@ -2161,23 +2148,24 @@ thread_local! {
         std::cell::RefCell::new(StagedLru::new(96));
 
     /// The caption values the paint last owned, in
-    /// the shared form, in their bounded cache by
-    /// the caption's hash and length: a repaint
+    /// the shared form, in their bounded row of
+    /// four seats least to most recent: a repaint
     /// while the caption stands clones it for the
     /// accessibility value and the painted child
     /// alike instead of copying the caller string
     /// into both per paint, and a caption standing
     /// again behind a tray shape move or another
     /// caption shares its allocation whole while it
-    /// stands in the cache. A hit answers off the
-    /// map, its value read back against the caption
-    /// whole so a hash two captions share answers
-    /// nothing for the one standing nowhere, and a
-    /// miss past the bound evicts the head alone,
-    /// neither scanning a row nor reading a stamp.
-    static STAGED_CAPTION_VALUES: std::cell::RefCell<
-        StagedLru<(u64, usize), SharedString>,
-    > = std::cell::RefCell::new(StagedLru::new(4));
+    /// stands in the row. A paint answers on length
+    /// first over the four seats, most recent
+    /// first, reading no caption bytes where every
+    /// standing length differs and hashing nothing
+    /// on any paint, and captions of one length
+    /// stand in seats of their own, so no shared
+    /// hash and length evicts the earlier caption
+    /// behind the later one's insert.
+    static STAGED_CAPTION_VALUES: std::cell::RefCell<StagedCaptionValues> =
+        const { std::cell::RefCell::new(StagedCaptionValues::new()) };
 }
 
 /// The standing locale words for `locale`,
@@ -2298,45 +2286,69 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
     })
 }
 
+/// The bounded caption row: four seats least to
+/// most recent, each caption standing in a seat
+/// of its own whatever length or hash another
+/// caption shares with it. A read answers on
+/// length first, most recent seat first, so the
+/// caption the paint keeps naming answers off
+/// the last seat alone and a caption whose
+/// length no standing seat names reads no
+/// standing bytes at all; only a seat of the
+/// same length reads its bytes against the
+/// caption, and that compare answers at the
+/// first byte that differs. Nothing hashes on
+/// any paint. A hit stands most recent and a
+/// miss past the bound evicts the least recent
+/// seat alone, the bound the row always kept.
+struct StagedCaptionValues {
+    entries: [Option<SharedString>; 4],
+    len: usize,
+}
+
+impl StagedCaptionValues {
+    const fn new() -> Self {
+        Self { entries: [None, None, None, None], len: 0 }
+    }
+
+    fn value(&mut self, caption: &str) -> SharedString {
+        for at in (0..self.len).rev() {
+            let standing = self.entries[at].as_ref().expect("the seat stands");
+            if (**standing).len() == caption.len() && &**standing == caption {
+                self.entries[at..self.len].rotate_left(1);
+                return self.entries[self.len - 1]
+                    .as_ref()
+                    .expect("the seat stands")
+                    .clone();
+            }
+        }
+        let value = SharedString::from(caption);
+        if self.len < self.entries.len() {
+            self.entries[self.len] = Some(value.clone());
+            self.len += 1;
+        } else {
+            self.entries.rotate_left(1);
+            self.entries[self.len - 1] = Some(value.clone());
+        }
+        value
+    }
+}
+
 /// The caption value in the shared form, shared
 /// whole while the caption stands in its bounded
-/// cache: the paint clones it for the
+/// row: the paint clones it for the
 /// accessibility value and the painted child
 /// instead of copying the caller string into
 /// either per paint, and a caption standing
 /// again behind another caption or a tray shape
-/// move shares its allocation whole. The cache
-/// answers off the caption's hash and length,
-/// its standing value read back against the
-/// caption whole before it shares, so no row
-/// scans and a hash two captions share stands
-/// the later caption in the earlier one's seat
-/// instead of answering its value. The bound
-/// is a regression as it stands: the hash
-/// reads the caption's bytes whole on every
-/// paint before any length can answer, where
-/// the bounded row it replaced answered on
-/// length first over its four entries and read
-/// no caption bytes at all where every
-/// standing length differed, and a hash and
-/// length two captions share evicts the
-/// earlier caption from its seat on the later
-/// one's insert, so the two standing in turn
-/// rebuild and replace each other whole.
+/// move shares its allocation whole. The row
+/// answers on length first over its four seats
+/// and hashes nothing, so no paint reads the
+/// caption's bytes whole for a hash and captions
+/// of one length stand beside each other instead
+/// of evicting each other in turn.
 fn staged_caption_value(caption: &str) -> SharedString {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    caption.hash(&mut hasher);
-    let key = (hasher.finish(), caption.len());
-    STAGED_CAPTION_VALUES.with(|standing| {
-        let mut cache = standing.borrow_mut();
-        if let Some(value) = cache.get_where(&key, |value| &**value == caption) {
-            return value;
-        }
-        let value = SharedString::from(caption);
-        cache.insert(key, value.clone());
-        value
-    })
+    STAGED_CAPTION_VALUES.with(|standing| standing.borrow_mut().value(caption))
 }
 
 thread_local! {
@@ -3189,13 +3201,15 @@ thread_local! {
     /// order, while a probe collects them, beside
     /// the one-id index the other focus collections
     /// carry: a registration answers its one-id rule
-    /// off its id's hash alone, the inline table
-    /// while the tray stands short, allocating no
-    /// hash set and cloning no id refcount into one,
-    /// and the map past its line however long the
-    /// tray stands, a hash hit reading the one
-    /// standing id its seat names and no
-    /// registration walking the standing ids whole.
+    /// on length first over the standing seats while
+    /// the tray stands short, hashing nothing and
+    /// carrying no table, off its id's hash in the
+    /// lazily built inline table past that, and off
+    /// the map past its line however long the tray
+    /// stands, allocating no hash set under the
+    /// line, cloning no id refcount into the index,
+    /// and a hash hit reading the one standing id
+    /// its seat names.
     /// Rendering is single-threaded per window; the
     /// collector stands only for the one render
     /// call. An admitted stop clones whole into the
@@ -3235,10 +3249,11 @@ pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<Stag
 /// stand (Send while a send stands) recording
 /// nothing. A second registration under one id
 /// keeps the first, answered off the one-id index
-/// by hash alone with no hash set allocating under
-/// a short tray, no id refcount cloning into one
-/// and no walk over the standing ids short or
-/// long, and a blank id never registers at all,
+/// on length first while the tray stands short and
+/// by hash past that, with no table or hash set
+/// allocating under a short tray and no id
+/// refcount cloning into the index, and a blank
+/// id never registers at all,
 /// the registry rule the index carries whole: no
 /// painted tray stop names one, its ids standing
 /// literal or staged, so the qualification moves
@@ -13619,9 +13634,10 @@ mod tests {
     /// direct: an album word, a drift Send stop and
     /// a caption hit stand most recent whole and
     /// survive the fill past the bound that evicts
-    /// the entry behind each, with no row scan on
-    /// the hit and no stamp scan on the eviction,
-    /// and the probe keeps the first stop under one
+    /// the entry behind each, the caption answering
+    /// on length first over its four seats and no
+    /// stamp scan on any eviction, and the probe
+    /// keeps the first stop under one
     /// id on a short tray and registers no blank id.
     #[test]
     fn staged_caches_evict_the_head_and_answer_hits_direct() {
@@ -13676,6 +13692,21 @@ mod tests {
         assert!(!std::ptr::eq(
             captions[1].as_ptr(),
             staged_caption_value("caption lima standing direct").as_ptr()
+        ));
+        // Two captions of one length stand in seats
+        // of their own: naming each in turn shares
+        // both allocations whole instead of either
+        // evicting the other behind a shared hash
+        // and length.
+        let amber = staged_caption_value("caption amber standing x");
+        let ivory = staged_caption_value("caption ivory standing x");
+        assert!(std::ptr::eq(
+            amber.as_ptr(),
+            staged_caption_value("caption amber standing x").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            ivory.as_ptr(),
+            staged_caption_value("caption ivory standing x").as_ptr()
         ));
         // The probe on a short tray keeps the first
         // stop under one id and registers no blank.
