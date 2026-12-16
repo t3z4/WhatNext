@@ -2846,6 +2846,37 @@ fn register_focus_stop(id: &str, label: &str, action: BusinessAction) -> bool {
     })
 }
 
+/// Whether a focus collection stands open, so a
+/// virtualized list harvests its rows' stops only for
+/// the shell registry, never for an overlay or
+/// screenshot paint that collects nothing.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for a
+/// virtualized list closure to carry into its window
+/// paint: the closure runs after the collection closes,
+/// so it captures the ring here and reopens a ring-only
+/// collection per row build (see
+/// [`collect_closure_ring`]). `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row paints its ring in the window paint.
+/// The stops it registers drop: the standing collection
+/// already harvested every row in painted order before
+/// the list closure was built, off-screen rows
+/// included, so Tab reaches the whole list and the
+/// window build only answers the ring.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -4074,6 +4105,29 @@ fn finish<T: 'static>(
     revision: impl std::hash::Hash,
 ) -> (AnyElement, bool) {
     let virtualized = crate::r#virtual::virtualizes(rows);
+    let items = if virtualized {
+        // The list closure runs after the shell
+        // collection closes, so harvest every item's
+        // focus stops here in painted order, off-screen
+        // items included, building each item once and
+        // dropping the element; the window paint then
+        // only answers the captured ring.
+        if focus_collection_active() {
+            for build in &items {
+                let _ = build(weak);
+            }
+        }
+        let focused_stop = collecting_focused_stop();
+        items
+            .into_iter()
+            .map(|build| {
+                let focused_stop = focused_stop.clone();
+                item(move |weak| collect_closure_ring(focused_stop.as_deref(), || build(weak)))
+            })
+            .collect()
+    } else {
+        items
+    };
     (
         crate::r#virtual::paint_items(scroll, items, weak.clone(), virtualized, identity, revision),
         virtualized,
@@ -9207,5 +9261,35 @@ mod batch11_product_image_tests {
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed.
         assert_eq!(stops[2].label, "business-blank");
+    }
+
+    #[test]
+    fn virtual_row_stops_harvest_and_ring_in_the_closure() {
+        // Past the virtualization line the row builds
+        // inside a list closure after the shell
+        // collection closes: the standing collection
+        // harvests its stop in painted order first, and
+        // the closure build answers only the captured
+        // ring, registering nothing that outlives it.
+        assert!(!focus_collection_active());
+        let (focused_stop, stops) = collect_focus_stops(Some("business-product-41"), || {
+            assert!(focus_collection_active());
+            assert!(register_focus_stop("business-product-41", "Row 41", BusinessAction::Back));
+            collecting_focused_stop()
+        });
+        assert_eq!(focused_stop.as_deref(), Some("business-product-41"));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["business-product-41"]);
+        assert!(!focus_collection_active());
+        let ring = collect_closure_ring(focused_stop.as_deref(), || {
+            register_focus_stop("business-product-41", "Row 41", BusinessAction::Back)
+        });
+        assert!(ring);
+        assert!(!focus_collection_active());
+        // A closure paint with no ring captured rests
+        // unringed, the overlay and screenshot rule.
+        assert!(!collect_closure_ring(None, || {
+            register_focus_stop("business-product-41", "Row 41", BusinessAction::Back)
+        }));
     }
 }

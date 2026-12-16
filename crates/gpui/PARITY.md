@@ -27996,3 +27996,28 @@ virtualized rows on the secondary panels still register
 no per-row focus stops, so no Tab landing stands there
 to reveal. Still UNVERIFIED: no build, test, clippy,
 check or capture ran.
+## Batch 43 virtual row focus lane
+
+Rows past the virtualization line (more than forty) on
+the Status feed, the Channels followed list, the
+Communities overview and home, and the Business list
+pages (catalog, cart, orders, quick replies, labels,
+payments) now register their keyboard focus stops in
+painted order, off-screen rows included, closing the
+batch 42 bound. The list closure runs after the shell
+collection closes, so the standing collection harvests
+each row through the same builder the window paints,
+building it once and dropping the element, and the
+closure captures the shell ring and reopens a ring-only
+collection per window build so the focused row paints
+its ring. Disabled and pending controls still register
+nothing, and a paint outside a collection (overlay,
+screenshot) harvests nothing and rings nothing. Bounds:
+tabbing still does not scroll an off-screen row into
+view, so the ring can stand on a row outside the
+window until the list scrolls; the harvest builds every
+row element once per collected frame, so a very long
+list pays that build beside the window paint; overlay,
+sheet, viewer and composer layers keep their existing
+modal keyboard paths. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

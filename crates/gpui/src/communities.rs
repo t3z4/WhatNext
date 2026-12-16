@@ -1695,6 +1695,37 @@ fn register_focus_stop(id: &str, label: &str, action: CommunitiesAction) -> bool
     })
 }
 
+/// Whether a focus collection stands open, so a
+/// virtualized list harvests its rows' stops only for
+/// the shell registry, never for an overlay or
+/// screenshot paint that collects nothing.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for a
+/// virtualized list closure to carry into its window
+/// paint: the closure runs after the collection closes,
+/// so it captures the ring here and reopens a ring-only
+/// collection per row build (see
+/// [`collect_closure_ring`]). `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row paints its ring in the window paint.
+/// The stops it registers drop: the standing collection
+/// already harvested every row in painted order before
+/// the list closure was built, off-screen rows
+/// included, so Tab reaches the whole list and the
+/// window build only answers the ring.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -2855,6 +2886,9 @@ fn overview_body<T: 'static>(
             })
             .collect();
         props.state.overview_scroll.sync_keyed(total, "communities-overview", revision);
+        let focused_stop = collecting_focused_stop();
+        let harvest = snapshot.clone();
+        let harvest_weak = weak.clone();
         let body = div()
             .flex_1()
             .min_h(px(0.0))
@@ -2864,20 +2898,43 @@ fn overview_body<T: 'static>(
             .child(
                 div().flex_1().min_h(px(0.0)).child(
                     gpui::list(props.state.overview_scroll.state(), move |index, _window, _app| {
-                        overview_community(
-                            theme,
-                            locale,
-                            &snapshot[index],
-                            index,
-                            total,
-                            &weak,
-                            on_action,
-                        )
-                        .into_any_element()
+                        collect_closure_ring(focused_stop.as_deref(), || {
+                            overview_community(
+                                theme,
+                                locale,
+                                &snapshot[index],
+                                index,
+                                total,
+                                &weak,
+                                on_action,
+                            )
+                            .into_any_element()
+                        })
                     })
                     .size_full(),
                 ),
             );
+        // The list closure runs after the shell
+        // collection closes, so harvest every block's
+        // focus stops here in painted order, off-screen
+        // blocks included, building each block once and
+        // dropping the element; the window paint then
+        // only answers the captured ring. The New
+        // community row above registered first, as it
+        // paints.
+        if focus_collection_active() {
+            for (index, community) in harvest.iter().enumerate() {
+                let _ = overview_community(
+                    theme,
+                    locale,
+                    community,
+                    index,
+                    total,
+                    &harvest_weak,
+                    on_action,
+                );
+            }
+        }
         return (body, true);
     }
     let mut body = div().flex().flex_col();
@@ -3825,12 +3882,28 @@ fn home_body<T: 'static>(
             props.state.joining_groups.clone(),
         );
         props.state.home_scroll.sync_keyed(items.len(), community.id.as_str(), revision);
+        let focused_stop = collecting_focused_stop();
+        let harvest = items.clone();
+        let harvest_weak = weak.clone();
         let body = div().flex_1().min_h(px(0.0)).child(
             gpui::list(props.state.home_scroll.state(), move |index, _window, _app| {
-                home_item(theme, locale, &items[index], &weak, on_action)
+                collect_closure_ring(focused_stop.as_deref(), || {
+                    home_item(theme, locale, &items[index], &weak, on_action)
+                })
             })
             .size_full(),
         );
+        // The list closure runs after the shell
+        // collection closes, so harvest every item's
+        // focus stops here in painted order, off-screen
+        // items included, building each item once and
+        // dropping the element; the window paint then
+        // only answers the captured ring.
+        if focus_collection_active() {
+            for item in harvest.iter() {
+                let _ = home_item(theme, locale, item, &harvest_weak, on_action);
+            }
+        }
         return (body, true);
     }
     let mut body = div().flex().flex_col();
@@ -5892,5 +5965,39 @@ mod batch12_child_width_tests {
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed.
         assert_eq!(stops[2].label, "communities-blank");
+    }
+
+    #[test]
+    fn virtual_row_stops_harvest_and_ring_in_the_closure() {
+        // Past the virtualization line the row builds
+        // inside a list closure after the shell
+        // collection closes: the standing collection
+        // harvests its stop in painted order first, and
+        // the closure build answers only the captured
+        // ring, registering nothing that outlives it.
+        assert!(!focus_collection_active());
+        let (focused_stop, stops) = collect_focus_stops(Some("communities-header-41"), || {
+            assert!(focus_collection_active());
+            assert!(register_focus_stop(
+                "communities-header-41",
+                "Row 41",
+                CommunitiesAction::Back
+            ));
+            collecting_focused_stop()
+        });
+        assert_eq!(focused_stop.as_deref(), Some("communities-header-41"));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["communities-header-41"]);
+        assert!(!focus_collection_active());
+        let ring = collect_closure_ring(focused_stop.as_deref(), || {
+            register_focus_stop("communities-header-41", "Row 41", CommunitiesAction::Back)
+        });
+        assert!(ring);
+        assert!(!focus_collection_active());
+        // A closure paint with no ring captured rests
+        // unringed, the overlay and screenshot rule.
+        assert!(!collect_closure_ring(None, || {
+            register_focus_stop("communities-header-41", "Row 41", CommunitiesAction::Back)
+        }));
     }
 }
