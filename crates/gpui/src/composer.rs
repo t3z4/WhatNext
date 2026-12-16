@@ -1562,14 +1562,14 @@ fn word_boundary_after(text: &str, offset: usize) -> usize {
         if is_word_char(ch) {
             break;
         }
-        index += ch.len_utf8();
+        index = index.saturating_add(ch.len_utf8());
     }
     while index < text.len() {
         let ch = text[index..].chars().next().expect("index < len");
         if !is_word_char(ch) {
             break;
         }
-        index += ch.len_utf8();
+        index = index.saturating_add(ch.len_utf8());
     }
     index
 }
@@ -1587,7 +1587,7 @@ fn utf16_to_byte(text: &str, utf16_offset: usize) -> usize {
         if units >= utf16_offset {
             return index;
         }
-        units += ch.len_utf16();
+        units = units.saturating_add(ch.len_utf16());
         if units > utf16_offset {
             return index;
         }
