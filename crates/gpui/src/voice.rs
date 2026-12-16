@@ -15,7 +15,9 @@
 //! through `FetchVoice`. None of that lives here; this
 //! module owns only what the shell must decide and drive
 //! locally, so every transition is testable without a
-//! microphone or a speaker.
+//! microphone or a speaker. A failure answers the
+//! catalog key of its line, never the wording itself,
+//! so the shell resolves it in the standing locale.
 //!
 //! The recording anatomy is the native one: press and
 //! hold the mic to record, slide up to lock hands-free,
@@ -33,7 +35,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::i18n::{self, Locale};
 use crate::model::{ChatId, Message, MessageKind, MessageStatus};
+
+/// The standing words for a voice failure key in the
+/// shell's locale, English where a locale row is ever
+/// missing and the key itself where no row carries it,
+/// so a failure never paints blank.
+#[must_use]
+pub fn failure_text(key: &'static str, locale: Locale) -> &'static str {
+    let table = match locale {
+        Locale::En => i18n::EN,
+        Locale::Id => i18n::ID,
+    };
+    for candidate in [table, i18n::EN] {
+        if let Ok(index) = candidate.binary_search_by(|(name, _)| (*name).cmp(key)) {
+            return candidate[index].1;
+        }
+    }
+    key
+}
 
 /// Recording cap in seconds: capture stops growing past
 /// five minutes and the composer auto-sends, the egui
@@ -397,18 +418,18 @@ pub struct Recorder {
 
 impl Recorder {
     /// Starts capturing the default input device. Fails
-    /// honestly, in the egui catalog's words, when
-    /// there is no microphone or the host refuses the
-    /// stream; a recording that captures nothing is
+    /// honestly, with the catalog key of the reason,
+    /// when there is no microphone or the host refuses
+    /// the stream; a recording that captures nothing is
     /// never left standing.
-    pub fn start() -> Result<Self, String> {
+    pub fn start() -> Result<Self, &'static str> {
         use cpal::traits::{DeviceTrait, HostTrait};
         let host = cpal::default_host();
         let device =
-            host.default_input_device().ok_or_else(|| "No microphone found.".to_owned())?;
+            host.default_input_device().ok_or_else(|| "voice.no_microphone")?;
         let supported = device.default_input_config().map_err(|e| {
             eprintln!("whatnext-gpui: microphone config unavailable: {e}");
-            "Microphone unavailable. Check the microphone permission and try again.".to_owned()
+            "voice.microphone_unavailable"
         })?;
         let capture = Arc::new(Mutex::new(Capture::default()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -416,7 +437,7 @@ impl Recorder {
         let rate = supported.sample_rate();
         let channels = supported.channels();
         let config: cpal::StreamConfig = supported.into();
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<(), &'static str>>(1);
         let thread = spawn_capture_thread(
             device,
             sample_format,
@@ -444,7 +465,7 @@ impl Recorder {
             }
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
-                Err("Could not start the recorder.".to_owned())
+                Err("voice.recorder_start_failed")
             }
         }
     }
@@ -519,7 +540,7 @@ impl Recorder {
     /// Stops the capture and encodes the note to
     /// Ogg/Opus. Returns the file bytes and its
     /// duration in whole seconds.
-    pub fn finish(mut self) -> Result<(Vec<u8>, u32), String> {
+    pub fn finish(mut self) -> Result<(Vec<u8>, u32), &'static str> {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -534,7 +555,7 @@ impl Recorder {
             }
         };
         if capture.samples.is_empty() {
-            return Err("Nothing was recorded.".to_owned());
+            return Err("voice.nothing_recorded");
         }
         let secs = recorded_secs(capture.samples.len());
         let bytes = encode_ogg_opus(&capture.samples)?;
@@ -566,8 +587,8 @@ fn spawn_capture_thread(
     config: cpal::StreamConfig,
     capture: Arc<Mutex<Capture>>,
     stop: Arc<AtomicBool>,
-    ready_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
-) -> Result<std::thread::JoinHandle<()>, String> {
+    ready_tx: std::sync::mpsc::SyncSender<Result<(), &'static str>>,
+) -> Result<std::thread::JoinHandle<()>, &'static str> {
     std::thread::Builder::new()
         .name("whatnext-recorder".into())
         .spawn(move || match sample_format {
@@ -627,12 +648,12 @@ fn spawn_capture_thread(
             ),
             _ => {
                 let _ = ready_tx
-                    .send(Err("That microphone's audio format is not supported.".to_owned()));
+                    .send(Err("voice.microphone_format_unsupported"));
             }
         })
         .map_err(|e| {
             eprintln!("whatnext-gpui: recorder thread did not start: {e}");
-            "Could not start the recorder.".to_owned()
+            "voice.recorder_start_failed"
         })
 }
 
@@ -647,7 +668,7 @@ fn capture_via_f32<T>(
     capture: Arc<Mutex<Capture>>,
     rate: u32,
     channels: u16,
-    ready: std::sync::mpsc::SyncSender<Result<(), String>>,
+    ready: std::sync::mpsc::SyncSender<Result<(), &'static str>>,
 ) where
     T: cpal::SizedSample,
     f32: cpal::FromSample<T>,
@@ -671,7 +692,7 @@ fn run_stream<T, F>(
     config: cpal::StreamConfig,
     stop: &AtomicBool,
     capture: Arc<Mutex<Capture>>,
-    ready: std::sync::mpsc::SyncSender<Result<(), String>>,
+    ready: std::sync::mpsc::SyncSender<Result<(), &'static str>>,
     mut push: F,
 ) where
     T: cpal::SizedSample,
@@ -697,17 +718,12 @@ fn run_stream<T, F>(
             }
             Err(e) => {
                 eprintln!("whatnext-gpui: microphone stream did not start: {e}");
-                let _ = ready.send(Err(
-                    "Microphone unavailable. Check the microphone permission and try again."
-                        .to_owned(),
-                ));
+                let _ = ready.send(Err("voice.microphone_unavailable"));
             }
         },
         Err(e) => {
             eprintln!("whatnext-gpui: microphone stream did not open: {e}");
-            let _ = ready.send(Err(
-                "Microphone unavailable. Check the microphone permission and try again.".to_owned(),
-            ));
+            let _ = ready.send(Err("voice.microphone_unavailable"));
         }
     }
 }
@@ -806,14 +822,14 @@ fn on_codec_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 /// Encodes 48 kHz mono PCM to an Ogg/Opus voice note,
 /// the egui encoder whole: 48 kbps, the announced
 /// length the true sample count.
-pub fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, String> {
+pub fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, &'static str> {
     let owned = pcm.to_vec();
     on_codec_stack(move || encode_ogg_opus_inner(&owned))
-        .unwrap_or_else(|| Err("That voice note could not be finished.".to_owned()))
+        .unwrap_or_else(|| Err("voice.encode_failed"))
 }
 
-fn encode_ogg_opus_inner(pcm: &[i16]) -> Result<Vec<u8>, String> {
-    let fail = || "That voice note could not be finished.".to_owned();
+fn encode_ogg_opus_inner(pcm: &[i16]) -> Result<Vec<u8>, &'static str> {
+    let fail = || "voice.encode_failed";
     let mut encoder =
         opus::Encoder::new(TARGET_RATE, opus::Channels::Mono, opus::Application::Audio)
             .map_err(|_| fail())?;
@@ -878,20 +894,20 @@ fn opus_tags() -> Vec<u8> {
 
 /// Decodes an Ogg/Opus voice note's bytes to mono PCM
 /// at 48 kHz. Anything that is not a well-formed Opus
-/// stream is an error in user words: the caller marks
-/// the note unavailable instead of presenting silent
-/// playback. The stream's pre-skip and final granule
-/// position are honored.
-pub fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, String> {
+/// stream is an error naming its catalog key: the
+/// caller marks the note unavailable instead of
+/// presenting silent playback. The stream's pre-skip
+/// and final granule position are honored.
+pub fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, &'static str> {
     let owned = bytes.to_vec();
     on_codec_stack(move || decode_voice_inner(&owned)).unwrap_or_else(|| Err(not_playable()))
 }
 
-fn not_playable() -> String {
-    "That voice note is not in a format WhatNext can play.".to_owned()
+fn not_playable() -> &'static str {
+    "voice.not_playable_format"
 }
 
-fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
+fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, &'static str> {
     let mut reader = ogg::PacketReader::new(Cursor::new(bytes));
     let head = reader.read_packet().map_err(|_| not_playable())?.ok_or_else(not_playable)?;
     if head.data.len() < 19 || !head.data.starts_with(b"OpusHead") {
@@ -916,7 +932,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         let packet = match reader.read_packet() {
             Ok(Some(packet)) => packet,
             Ok(None) => break,
-            Err(_) => return Err("That voice note could not be decoded.".to_owned()),
+            Err(_) => return Err("voice.decode_failed"),
         };
         let absgp = packet.absgp_page();
         if absgp != u64::MAX && absgp > final_granule {
@@ -927,7 +943,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         }
         let decoded = decoder
             .decode(&packet.data, &mut frame, false)
-            .map_err(|_| "That voice note could not be decoded.".to_owned())?;
+            .map_err(|_| "voice.decode_failed")?;
         if stereo {
             pcm.extend(
                 frame[..decoded * 2]
@@ -940,7 +956,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
             pcm.extend_from_slice(&frame[..decoded]);
         }
         if pcm.len() > MAX_PCM_SAMPLES {
-            return Err("That voice note is too long to play.".to_owned());
+            return Err("voice.too_long");
         }
     }
     if pre_skip > 0 {
@@ -953,7 +969,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         }
     }
     if pcm.is_empty() {
-        return Err("That voice note has no audio.".to_owned());
+        return Err("voice.no_audio");
     }
     Ok(pcm)
 }
@@ -1268,10 +1284,14 @@ impl VoicePlayer {
     /// actually open before this returns Ok, so a
     /// machine with no output device fails here with
     /// the reason instead of playing to nowhere.
-    pub fn start(pcm: Arc<[i16]>, speed: VoiceSpeed, sink: VoiceSink) -> Result<Self, String> {
+    pub fn start(
+        pcm: Arc<[i16]>,
+        speed: VoiceSpeed,
+        sink: VoiceSink,
+    ) -> Result<Self, &'static str> {
         let state = Arc::new(Mutex::new(PlayState::new(pcm, speed.rate())));
         let stop = Arc::new(AtomicBool::new(false));
-        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), &'static str>>();
         let thread_state = Arc::clone(&state);
         let thread_stop = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
@@ -1285,7 +1305,7 @@ impl VoicePlayer {
             })
             .map_err(|e| {
                 eprintln!("whatnext-gpui: voice player thread did not start: {e}");
-                "Could not start playback.".to_owned()
+                "voice.playback_start_failed"
             })?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self { state, stop, thread: Some(thread) }),
@@ -1297,7 +1317,7 @@ impl VoicePlayer {
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
                 let _ = thread.join();
-                Err("Playback stopped before it started.".to_owned())
+                Err("voice.playback_stopped")
             }
         }
     }
@@ -1386,22 +1406,19 @@ fn run_null(state: &Arc<Mutex<PlayState>>, stop: &Arc<AtomicBool>) {
 fn run_device(
     state: Arc<Mutex<PlayState>>,
     stop: Arc<AtomicBool>,
-    ready: std::sync::mpsc::Sender<Result<(), String>>,
+    ready: std::sync::mpsc::Sender<Result<(), &'static str>>,
 ) {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let Some(device) = host.default_output_device() else {
-        let _ = ready.send(Err("No audio output device found.".to_owned()));
+        let _ = ready.send(Err("voice.output_not_found"));
         return;
     };
     let supported = match device.default_output_config() {
         Ok(config) => config,
         Err(e) => {
             eprintln!("whatnext-gpui: audio output config unavailable: {e}");
-            let _ =
-                ready
-                    .send(Err("Audio output unavailable. Check the output device and try again."
-                        .to_owned()));
+            let _ = ready.send(Err("voice.output_unavailable"));
             return;
         }
     };
@@ -1417,7 +1434,7 @@ fn run_device(
         }),
         other => {
             eprintln!("whatnext-gpui: audio output format {other:?} is not supported");
-            Err("That audio output format is not supported.".to_owned())
+            Err("voice.output_unsupported")
         }
     };
     let stream = match stream {
@@ -1429,7 +1446,7 @@ fn run_device(
     };
     if let Err(e) = stream.play() {
         eprintln!("whatnext-gpui: audio output did not start: {e}");
-        let _ = ready.send(Err("Could not start playback.".to_owned()));
+        let _ = ready.send(Err("voice.playback_start_failed"));
         return;
     }
     let _ = ready.send(Ok(()));
@@ -1443,7 +1460,7 @@ fn build_output<T>(
     config: &cpal::StreamConfig,
     state: Arc<Mutex<PlayState>>,
     convert: impl Fn(f32) -> T + Send + 'static,
-) -> Result<cpal::Stream, String>
+) -> Result<cpal::Stream, &'static str>
 where
     T: cpal::SizedSample,
 {
@@ -1470,7 +1487,7 @@ where
         )
         .map_err(|e| {
             eprintln!("whatnext-gpui: audio output did not open: {e}");
-            "Audio output unavailable. Check the output device and try again.".to_owned()
+            "voice.output_unavailable"
         })
 }
 

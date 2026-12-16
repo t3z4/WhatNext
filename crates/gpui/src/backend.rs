@@ -103,6 +103,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::avatar::AvatarPhotoBytes;
+use crate::i18n::{self, Locale};
 use crate::model::{
     Call, Channel, ChannelId, ChannelInfo, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId,
     ChatKind, Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message,
@@ -128,7 +129,10 @@ pub enum BackendError {
     UnknownLabel(String),
     /// A send whose body is empty after trimming.
     EmptyMessage,
-    /// A draft the native form refuses, in its wording.
+    /// A draft the native form refuses. The payload is
+    /// the catalog key of the refusal line, never the
+    /// wording itself, so the shell resolves it in the
+    /// standing locale through [`BackendError::localized`].
     Invalid(&'static str),
     /// Pinning beyond [`MAX_PINNED_CHATS`], the native limit.
     PinLimitReached,
@@ -146,6 +150,56 @@ pub enum BackendError {
     StartFailed(String),
 }
 
+impl BackendError {
+    /// The refusal in `locale`, the words the shell
+    /// paints: an [`BackendError::Invalid`] key resolves
+    /// through the catalogs, the pin limit through its
+    /// counted catalog line, and every other refusal
+    /// keeps its [`fmt::Display`] words, which carry no
+    /// catalog line of their own.
+    #[must_use]
+    pub fn localized(&self, locale: Locale) -> String {
+        match self {
+            Self::Invalid(key) => refusal_text(key, locale).to_owned(),
+            Self::PinLimitReached => i18n::tf(
+                "shell.pin_limit",
+                locale,
+                &[("count", &MAX_PINNED_CHATS.to_string())],
+            ),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// One refusal key in `locale`: the central catalog
+/// first, then the four module tables, English behind
+/// either, and the key itself when no table carries it
+/// (visible in development, never a panic), the same
+/// contract as [`i18n::t`]. A refusal may name a key
+/// any table carries, so the search stands here
+/// rather than in one module's facade.
+fn refusal_text(key: &'static str, locale: Locale) -> &'static str {
+    let tables = [
+        (i18n::EN, i18n::ID),
+        (crate::calls::EN, crate::calls::ID),
+        (crate::channels::EN, crate::channels::ID),
+        (crate::communities::EN, crate::communities::ID),
+        (crate::status::EN, crate::status::ID),
+    ];
+    for (en, id) in tables {
+        let table = match locale {
+            Locale::En => en,
+            Locale::Id => id,
+        };
+        for candidate in [table, en] {
+            if let Ok(index) = candidate.binary_search_by(|(name, _)| (*name).cmp(key)) {
+                return candidate[index].1;
+            }
+        }
+    }
+    key
+}
+
 impl fmt::Display for BackendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -156,7 +210,7 @@ impl fmt::Display for BackendError {
             Self::UnknownCommunity(id) => write!(f, "unknown community {}", id.0),
             Self::UnknownLabel(id) => write!(f, "unknown label {id}"),
             Self::EmptyMessage => write!(f, "message body is empty"),
-            Self::Invalid(what) => write!(f, "{what}"),
+            Self::Invalid(key) => write!(f, "{}", refusal_text(key, Locale::En)),
             Self::PinLimitReached => {
                 write!(f, "at most {MAX_PINNED_CHATS} chats can be pinned")
             }
@@ -1523,14 +1577,14 @@ pub(crate) fn validate_quick_reply(
     message: &str,
 ) -> BackendResult<(String, String)> {
     if message.trim().is_empty() {
-        return Err(BackendError::Invalid("Enter a message."));
+        return Err(BackendError::Invalid("business.quick_reply_message_required"));
     }
     let shortcut = shortcut.trim();
     if shortcut.is_empty() {
-        return Err(BackendError::Invalid("Enter a shortcut."));
+        return Err(BackendError::Invalid("business.quick_reply_shortcut_required"));
     }
     if shortcut.chars().any(|c| c == '/' || c.is_whitespace()) {
-        return Err(BackendError::Invalid("Shortcuts can't contain spaces or slashes."));
+        return Err(BackendError::Invalid("business.quick_reply_shortcut_invalid"));
     }
     Ok((shortcut.to_owned(), message.trim().to_owned()))
 }
@@ -4314,14 +4368,14 @@ pub(crate) fn validate_label_name(
 ) -> BackendResult<String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(BackendError::Invalid("Choose a name for your label."));
+        return Err(BackendError::Invalid("labels.name_required"));
     }
     let folded = name.to_lowercase();
     let taken = labels.iter().any(|label| {
         Some(label.id.as_str()) != draft_id && label.name.trim().to_lowercase() == folded
     });
     if taken {
-        return Err(BackendError::Invalid("This name is in use. Choose a different name."));
+        return Err(BackendError::Invalid("labels.name_in_use"));
     }
     Ok(name.to_owned())
 }
@@ -4832,9 +4886,7 @@ impl DemoBackend {
         let contacts: Vec<String> =
             self.status_contacts().into_iter().map(|contact| contact.id).collect();
         if self.model.status_audience().recipients(&contacts).is_empty() {
-            return Err(BackendError::Invalid(
-                "Nobody to post to yet. Your status goes to your saved contacts.",
-            ));
+            return Err(BackendError::Invalid("updates.no_recipients"));
         }
         Ok(())
     }
@@ -5158,9 +5210,7 @@ impl BackendPort for DemoBackend {
         // direct chat refuses by name instead of
         // filing an ordinary message.
         if !self.model.is_announcement_chat(chat_id) {
-            return Err(BackendError::Invalid(
-                "Comments belong to a community announcement group.",
-            ));
+            return Err(BackendError::Invalid("backend.comments_community_announcement"));
         }
         match self.model.message(parent) {
             Some(post) if post.chat_id == chat_id => {}
@@ -5193,7 +5243,7 @@ impl BackendPort for DemoBackend {
                     | crate::model::MessageKind::Contact
             )
         {
-            return Err(BackendError::Invalid("This message cannot be resent."));
+            return Err(BackendError::Invalid("backend.message_not_resendable"));
         }
         let chat_id = message.chat_id;
         if let Some(message) = self.model.message_mut(id) {
@@ -5226,7 +5276,7 @@ impl BackendPort for DemoBackend {
     fn delete_message_for_everyone(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.deleted {
-            return Err(BackendError::Invalid("This message was already deleted."));
+            return Err(BackendError::Invalid("backend.message_already_deleted"));
         }
         let chat_id = message.chat_id;
         self.model.delete_for_everyone(id);
@@ -5243,7 +5293,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if pinned && message.deleted {
-            return Err(BackendError::Invalid("A deleted message cannot be pinned."));
+            return Err(BackendError::Invalid("backend.deleted_message_not_pinnable"));
         }
         if message.pinned == pinned {
             return Ok(());
@@ -5268,7 +5318,7 @@ impl BackendPort for DemoBackend {
             .filter(|option| !option.is_empty())
             .collect();
         if question.trim().is_empty() || filled.len() < 2 {
-            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+            return Err(BackendError::Invalid("poll.error_needs_question_and_options"));
         }
         let labels: Vec<String> = filled.iter().map(|label| (*label).to_owned()).collect();
         let id = self
@@ -5283,10 +5333,10 @@ impl BackendPort for DemoBackend {
     fn create_event(&mut self, chat_id: ChatId, fields: &EventDraftFields) -> BackendResult<()> {
         self.require_chat(chat_id)?;
         if fields.name.trim().is_empty() {
-            return Err(BackendError::Invalid("An event needs a name."));
+            return Err(BackendError::Invalid("event.error_name"));
         }
         if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
-            return Err(BackendError::Invalid("The end time must be after the start time."));
+            return Err(BackendError::Invalid("event.error_end"));
         }
         let id = self
             .model
@@ -5301,7 +5351,7 @@ impl BackendPort for DemoBackend {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         let chat_id = message.chat_id;
         if message.deleted || !self.model.vote_poll(id, option) {
-            return Err(BackendError::Invalid("That poll cannot be voted on."));
+            return Err(BackendError::Invalid("backend.poll_not_votable"));
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         Ok(())
@@ -5316,7 +5366,7 @@ impl BackendPort for DemoBackend {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         let chat_id = message.chat_id;
         if message.deleted || !self.model.respond_event(id, response, guests) {
-            return Err(BackendError::Invalid("That event cannot be answered."));
+            return Err(BackendError::Invalid("backend.event_not_answerable"));
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         Ok(())
@@ -5331,13 +5381,13 @@ impl BackendPort for DemoBackend {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         let chat_id = message.chat_id;
         if fields.name.trim().is_empty() {
-            return Err(BackendError::Invalid("An event needs a name."));
+            return Err(BackendError::Invalid("event.error_name"));
         }
         if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
-            return Err(BackendError::Invalid("The end time must be after the start time."));
+            return Err(BackendError::Invalid("event.error_end"));
         }
         if message.deleted || !self.model.edit_event(id, demo_event_standing(fields, canceled)) {
-            return Err(BackendError::Invalid("That event cannot be edited."));
+            return Err(BackendError::Invalid("backend.event_not_editable"));
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
@@ -5347,7 +5397,7 @@ impl BackendPort for DemoBackend {
     fn send_media(&mut self, chat_id: ChatId, media: &OutgoingMedia) -> BackendResult<MessageId> {
         self.require_chat(chat_id)?;
         if media.data.is_empty() {
-            return Err(BackendError::Invalid("That attachment is empty."));
+            return Err(BackendError::Invalid("backend.attachment_empty"));
         }
         if media.kind == OutgoingMediaKind::Voice {
             // The demo voice bubble with the recorded
@@ -5431,9 +5481,7 @@ impl BackendPort for DemoBackend {
             || !(-90.0..=90.0).contains(&latitude)
             || !(-180.0..=180.0).contains(&longitude)
         {
-            return Err(BackendError::Invalid(
-                "Latitude and longitude must be decimal numbers within range.",
-            ));
+            return Err(BackendError::Invalid("attach.location_needs_numbers"));
         }
         let id = self
             .model
@@ -5452,7 +5500,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<MessageId> {
         self.require_chat(chat_id)?;
         if name.trim().is_empty() || !phone.chars().any(|ch| ch.is_ascii_digit()) {
-            return Err(BackendError::Invalid("A contact needs a name and a phone number."));
+            return Err(BackendError::Invalid("backend.contact_name_phone_required"));
         }
         let id =
             self.model.send_contact_to(chat_id, name, phone).ok_or(BackendError::EmptyMessage)?;
@@ -5464,10 +5512,10 @@ impl BackendPort for DemoBackend {
     fn forward_message(&mut self, id: MessageId, to: ChatId) -> BackendResult<()> {
         let original = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if original.view_once {
-            return Err(BackendError::Invalid("View-once media cannot be forwarded."));
+            return Err(BackendError::Invalid("backend.view_once_not_forwardable"));
         }
         if original.deleted {
-            return Err(BackendError::Invalid("This message was deleted."));
+            return Err(BackendError::Invalid("backend.message_deleted"));
         }
         self.require_chat(to)?;
         let copy = self.model.forward_message_to(id, to).ok_or(BackendError::UnknownMessage(id))?;
@@ -5479,11 +5527,11 @@ impl BackendPort for DemoBackend {
     fn download_media(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.view_once {
-            return Err(BackendError::Invalid("View-once media cannot be saved."));
+            return Err(BackendError::Invalid("backend.view_once_not_savable"));
         }
         // The demo session holds no media file to save,
         // the egui demo download's own refusal.
-        Err(BackendError::Invalid("That media is not available in this session."))
+        Err(BackendError::Invalid("backend.media_unavailable_session"))
     }
 
     fn edit_message(&mut self, id: MessageId, new_body: &str) -> BackendResult<()> {
@@ -5517,9 +5565,7 @@ impl BackendPort for DemoBackend {
     fn fetch_voice(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.view_once {
-            return Err(BackendError::Invalid(
-                "View once voice message. For your privacy, it opens only on your phone.",
-            ));
+            return Err(BackendError::Invalid("view_once.voice"));
         }
         // Demo notes are scripted fixtures with no audio
         // behind them; that is said plainly instead of
@@ -5527,18 +5573,16 @@ impl BackendPort for DemoBackend {
         // demo rule. A note recorded in this session
         // plays from the shell's own byte cache and
         // never reaches this fetch.
-        Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
+        Err(BackendError::Invalid("voice.demo_unavailable"))
     }
 
     fn fetch_video(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.kind != crate::model::MessageKind::Video {
-            return Err(BackendError::Invalid("That message is not a video."));
+            return Err(BackendError::Invalid("backend.message_not_video"));
         }
         if message.view_once {
-            return Err(BackendError::Invalid(
-                "View once video. For your privacy, it opens only on your phone.",
-            ));
+            return Err(BackendError::Invalid("view_once.video"));
         }
         if message.video_source.is_some() {
             // Already here (sent in this session): the
@@ -5549,7 +5593,7 @@ impl BackendPort for DemoBackend {
         // Demo fixtures carry no video bytes behind the
         // poster; said plainly instead of animating a
         // transport over nothing, the voice rule.
-        Err(BackendError::Invalid("Videos cannot be played in test mode."))
+        Err(BackendError::Invalid("video.demo_unavailable"))
     }
 
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
@@ -5566,7 +5610,7 @@ impl BackendPort for DemoBackend {
     fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.deleted {
-            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
+            return Err(BackendError::Invalid("backend.deleted_message_not_reactable"));
         }
         if message.my_reaction.as_deref() == reaction {
             return Ok(());
@@ -5676,15 +5720,15 @@ impl BackendPort for DemoBackend {
         recipients: &[String],
     ) -> BackendResult<String> {
         if recipients.is_empty() {
-            return Err(BackendError::Invalid("Pick at least one recipient"));
+            return Err(BackendError::Invalid("backend.recipient_required"));
         }
         if recipients.len() > 256 {
-            return Err(BackendError::Invalid("A broadcast list can have up to 256 recipients"));
+            return Err(BackendError::Invalid("backend.broadcast_recipient_limit"));
         }
         let chat_id = self
             .model
             .add_broadcast_chat(name)
-            .ok_or(BackendError::Invalid("Pick at least one recipient"))?;
+            .ok_or(BackendError::Invalid("backend.recipient_required"))?;
         let id = format!("demo-broadcast-{}", chat_id.0);
         self.broadcasts.push(BroadcastListInfo {
             id: id.clone(),
@@ -5707,10 +5751,10 @@ impl BackendPort for DemoBackend {
         recipients: &[String],
     ) -> BackendResult<()> {
         if recipients.is_empty() {
-            return Err(BackendError::Invalid("Pick at least one recipient"));
+            return Err(BackendError::Invalid("backend.recipient_required"));
         }
         if recipients.len() > 256 {
-            return Err(BackendError::Invalid("A broadcast list can have up to 256 recipients"));
+            return Err(BackendError::Invalid("backend.broadcast_recipient_limit"));
         }
         let list = self.broadcasts.iter_mut().find(|list| list.id == id).ok_or_else(|| {
             BackendError::Unavailable("that broadcast list no longer exists".into())
@@ -5743,7 +5787,7 @@ impl BackendPort for DemoBackend {
     fn send_broadcast_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId> {
         let chat = self.require_chat(chat_id)?;
         if chat.kind != ChatKind::Broadcast {
-            return Err(BackendError::Invalid("that chat is not a broadcast list"));
+            return Err(BackendError::Invalid("backend.chat_not_broadcast_list"));
         }
         self.send_message(chat_id, body, None, &[])
     }
@@ -5762,7 +5806,7 @@ impl BackendPort for DemoBackend {
             _ => &["all", "contacts", "none"],
         };
         if !allowed.contains(&value) {
-            return Err(BackendError::Invalid("that audience is not available for this setting"));
+            return Err(BackendError::Invalid("backend.privacy_audience_unavailable"));
         }
         let record = self.privacy.entry(category.wire().to_owned()).or_insert_with(|| {
             PrivacyRecord { category, value: "all".to_owned(), exceptions: Vec::new() }
@@ -5778,7 +5822,7 @@ impl BackendPort for DemoBackend {
         exceptions: &[String],
     ) -> BackendResult<()> {
         if !category.has_exceptions() {
-            return Err(BackendError::Invalid("that setting has no exception list"));
+            return Err(BackendError::Invalid("backend.privacy_no_exceptions"));
         }
         let record = self.privacy.entry(category.wire().to_owned()).or_insert_with(|| {
             PrivacyRecord { category, value: "all".to_owned(), exceptions: Vec::new() }
@@ -5876,7 +5920,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let text = text.trim();
         if text.is_empty() {
-            return Err(BackendError::Invalid("Type a status first."));
+            return Err(BackendError::Invalid("updates.empty_error"));
         }
         self.require_status_audience()?;
         let status = self.model.post_own_status(
@@ -5891,7 +5935,7 @@ impl BackendPort for DemoBackend {
 
     fn post_media_status(&mut self, media: &OutgoingStatusMedia) -> BackendResult<()> {
         if media.data.is_empty() {
-            return Err(BackendError::Invalid("That file could not be read."));
+            return Err(BackendError::Invalid("shell.file_unreadable"));
         }
         self.require_status_audience()?;
         let kind = if media.video {
@@ -5922,7 +5966,7 @@ impl BackendPort for DemoBackend {
 
     fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> BackendResult<()> {
         if !self.model.set_status_author_muted(author_address, muted) {
-            return Err(BackendError::Invalid("That author has no status updates here."));
+            return Err(BackendError::Invalid("backend.status_author_no_updates"));
         }
         self.events.push(BackendEvent::StatusAuthorMuteChanged {
             author_address: author_address.to_owned(),
@@ -5945,7 +5989,7 @@ impl BackendPort for DemoBackend {
         let copy = self
             .model
             .forward_status_to(id, to)
-            .ok_or(BackendError::Invalid("That status cannot be forwarded."))?;
+            .ok_or(BackendError::Invalid("backend.status_not_forwardable"))?;
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
         self.push_chat_upsert(to);
         Ok(())
@@ -5960,11 +6004,11 @@ impl BackendPort for DemoBackend {
             .find(|status| status.id == id)
             .ok_or(BackendError::UnknownStatus(id))?;
         if !matches!(status.kind, StatusKind::Photo | StatusKind::Video { .. }) {
-            return Err(BackendError::Invalid("That status has no photo or video to save."));
+            return Err(BackendError::Invalid("backend.status_no_media_to_save"));
         }
         // The demo session holds no media file to save,
         // the egui demo download's own refusal.
-        Err(BackendError::Invalid("That media is not available in this session."))
+        Err(BackendError::Invalid("backend.media_unavailable_session"))
     }
 
     fn channels(&self) -> Vec<Channel> {
@@ -6021,7 +6065,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         self.require_channel(id)?;
         if !self.model.channel_posts(id).iter().any(|post| post.id == post_id) {
-            return Err(BackendError::Invalid("That post is no longer available."));
+            return Err(BackendError::Invalid("channels.post_unavailable"));
         }
         if emoji.is_empty() {
             self.channel_reactions.remove(post_id);
@@ -6088,10 +6132,10 @@ impl BackendPort for DemoBackend {
     fn demote_channel_admin(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if channel.role != ChannelRole::Owner {
-            return Err(BackendError::Invalid("Only the channel owner can demote an admin."));
+            return Err(BackendError::Invalid("backend.channel_owner_demote"));
         }
         if !valid_user_jid(user_jid) {
-            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+            return Err(BackendError::Invalid("backend.valid_phone_or_address"));
         }
         // The demo model keeps no admin roster, so the
         // confirmed demotion changes no local row; the
@@ -6103,10 +6147,10 @@ impl BackendPort for DemoBackend {
     fn transfer_channel_ownership(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if channel.role != ChannelRole::Owner {
-            return Err(BackendError::Invalid("Only the channel owner can transfer ownership."));
+            return Err(BackendError::Invalid("backend.channel_owner_transfer"));
         }
         if !valid_user_jid(user_jid) {
-            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+            return Err(BackendError::Invalid("backend.valid_phone_or_address"));
         }
         // The previous owner stays on as an admin, the
         // wire rule the confirming event states.
@@ -6121,7 +6165,7 @@ impl BackendPort for DemoBackend {
     fn remove_channel_picture(&mut self, id: ChannelId) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can remove the channel photo."));
+            return Err(BackendError::Invalid("backend.channel_admin_photo_remove"));
         }
         // The demo model carries no channel photo bytes;
         // the removal confirms against the standing
@@ -6133,7 +6177,7 @@ impl BackendPort for DemoBackend {
     fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
         self.require_channel(id)?;
         if !self.model.delete_channel_post(id, post_id) {
-            return Err(BackendError::Invalid("That post is no longer available."));
+            return Err(BackendError::Invalid("channels.post_unavailable"));
         }
         self.push_channel_update(id);
         Ok(())
@@ -6156,7 +6200,7 @@ impl BackendPort for DemoBackend {
         let id = self
             .model
             .create_channel(name, description)
-            .ok_or(BackendError::Invalid("Channel name is required."))?;
+            .ok_or(BackendError::Invalid("backend.channel_name_required"))?;
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::Create, true, None);
         Ok(())
@@ -6170,10 +6214,10 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can edit the channel."));
+            return Err(BackendError::Invalid("backend.channel_admin_edit"));
         }
         if name.is_some_and(|name| name.trim().is_empty()) {
-            return Err(BackendError::Invalid("Channel name is required."));
+            return Err(BackendError::Invalid("backend.channel_name_required"));
         }
         if let Some(channel) = self.model.channels_mut().iter_mut().find(|channel| channel.id == id)
         {
@@ -6192,10 +6236,10 @@ impl BackendPort for DemoBackend {
     fn set_channel_picture(&mut self, id: ChannelId, image: Vec<u8>) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can change the channel photo."));
+            return Err(BackendError::Invalid("backend.channel_admin_photo_change"));
         }
         if image.is_empty() {
-            return Err(BackendError::Invalid("That image cannot be used."));
+            return Err(BackendError::Invalid("shell.image_unusable"));
         }
         // The demo model carries no channel photo bytes;
         // the write confirms against the standing glyph
@@ -6214,7 +6258,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+            return Err(BackendError::Invalid("backend.channel_admin_post"));
         }
         let options: Vec<&str> = options
             .iter()
@@ -6222,7 +6266,7 @@ impl BackendPort for DemoBackend {
             .filter(|option| !option.is_empty())
             .collect();
         if question.trim().is_empty() || options.len() < 2 {
-            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+            return Err(BackendError::Invalid("poll.error_needs_question_and_options"));
         }
         // The demo stream is the one standing post; the
         // poll question takes that place, never an
@@ -6239,13 +6283,13 @@ impl BackendPort for DemoBackend {
     fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can edit channel updates."));
+            return Err(BackendError::Invalid("backend.channel_admin_edit_updates"));
         }
         if text.trim().is_empty() {
-            return Err(BackendError::Invalid("The update cannot be empty."));
+            return Err(BackendError::Invalid("backend.channel_update_empty"));
         }
         if !self.model.edit_channel_post(id, post_id, text.trim()) {
-            return Err(BackendError::Invalid("That post is no longer available."));
+            return Err(BackendError::Invalid("channels.post_unavailable"));
         }
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::EditPost, true, None);
@@ -6254,15 +6298,15 @@ impl BackendPort for DemoBackend {
 
     fn create_group(&mut self, name: &str, participants: &[ChatId]) -> BackendResult<()> {
         if name.trim().is_empty() {
-            return Err(BackendError::Invalid("Group name is required."));
+            return Err(BackendError::Invalid("backend.group_name_required"));
         }
         if participants.is_empty() {
-            return Err(BackendError::Invalid("Add at least one participant."));
+            return Err(BackendError::Invalid("backend.participant_required"));
         }
         let id = self
             .model
             .create_group(name, participants)
-            .ok_or(BackendError::Invalid("A participant is not a contact chat."))?;
+            .ok_or(BackendError::Invalid("backend.participant_not_contact_chat"))?;
         // The created group's record names the picks and
         // You the admin, like the seeded groups.
         let mut members: Vec<GroupMember> = participants
@@ -6359,7 +6403,7 @@ impl BackendPort for DemoBackend {
         description: Option<&str>,
     ) -> BackendResult<()> {
         if subject.is_some_and(|subject| subject.trim().is_empty()) {
-            return Err(BackendError::Invalid("Group name is required."));
+            return Err(BackendError::Invalid("backend.group_name_required"));
         }
         self.demo_group(chat_id)?;
         if let Some(subject) = subject {
@@ -6381,13 +6425,13 @@ impl BackendPort for DemoBackend {
         participants: &[ChatId],
     ) -> BackendResult<()> {
         if participants.is_empty() {
-            return Err(BackendError::Invalid("Add at least one participant."));
+            return Err(BackendError::Invalid("backend.participant_required"));
         }
         let mut added = Vec::new();
         for pick in participants {
             let chat = self.require_chat(*pick)?;
             if chat.kind != crate::model::ChatKind::Direct {
-                return Err(BackendError::Invalid("A participant is not a contact chat."));
+                return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             added.push(GroupMember {
                 address: format!("demo:{}", chat.name),
@@ -6413,7 +6457,7 @@ impl BackendPort for DemoBackend {
         let before = info.members.len();
         info.members.retain(|member| member.address != address || member.is_self);
         if info.members.len() == before {
-            return Err(BackendError::Invalid("That member is not in this group."));
+            return Err(BackendError::Invalid("backend.member_not_in_group"));
         }
         self.settle_group(Some(chat_id), GroupActionKind::RemoveMember, true, None);
         Ok(())
@@ -6429,7 +6473,7 @@ impl BackendPort for DemoBackend {
         let Some(member) =
             info.members.iter_mut().find(|member| member.address == address && !member.is_self)
         else {
-            return Err(BackendError::Invalid("That member is not in this group."));
+            return Err(BackendError::Invalid("backend.member_not_in_group"));
         };
         member.admin = admin;
         self.settle_group(Some(chat_id), GroupActionKind::MemberAdmin, true, None);
@@ -6534,9 +6578,7 @@ impl BackendPort for DemoBackend {
     fn retry_group_history_share(&mut self, chat_id: ChatId) -> BackendResult<()> {
         let info = self.demo_group(chat_id)?;
         if !info.history_retry {
-            return Err(BackendError::Invalid(
-                "No history share is waiting to be retried in this group.",
-            ));
+            return Err(BackendError::Invalid("backend.history_share_none"));
         }
         info.history_retry = false;
         self.settle_group(Some(chat_id), GroupActionKind::RetryHistory, true, None);
@@ -6573,7 +6615,7 @@ impl BackendPort for DemoBackend {
         let info = self.demo_group(chat_id)?;
         let requests = info.join_requests.get_or_insert_with(Vec::new);
         let Some(at) = requests.iter().position(|request| request.address == address) else {
-            return Err(BackendError::Invalid("That request is no longer pending."));
+            return Err(BackendError::Invalid("backend.request_not_pending"));
         };
         let request = requests.remove(at);
         if approve && !info.members.iter().any(|member| member.address == request.address) {
@@ -6605,7 +6647,7 @@ impl BackendPort for DemoBackend {
         message_id: crate::model::MessageId,
     ) -> BackendResult<()> {
         if !self.require_chat(chat_id)?.is_group() {
-            return Err(BackendError::Invalid("Only a group carries admins to report to."));
+            return Err(BackendError::Invalid("backend.group_admins_report_only_group"));
         }
         let snippet = self
             .model
@@ -6637,10 +6679,10 @@ impl BackendPort for DemoBackend {
     fn set_group_picture(&mut self, chat_id: ChatId, image: Vec<u8>) -> BackendResult<()> {
         let chat = self.require_chat(chat_id)?;
         if !chat.is_group() {
-            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+            return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         if image.is_empty() {
-            return Err(BackendError::Invalid("That image cannot be used."));
+            return Err(BackendError::Invalid("shell.image_unusable"));
         }
         self.model.set_chat_photo(chat_id, std::sync::Arc::from(image));
         self.push_chat_upsert(chat_id);
@@ -6649,7 +6691,7 @@ impl BackendPort for DemoBackend {
 
     fn remove_group_picture(&mut self, chat_id: ChatId) -> BackendResult<()> {
         if !self.require_chat(chat_id)?.is_group() {
-            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+            return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         self.model.clear_chat_photo(chat_id);
         self.push_chat_upsert(chat_id);
@@ -6664,9 +6706,7 @@ impl BackendPort for DemoBackend {
             .iter()
             .any(|message| message.sender != crate::model::Sender::Me);
         if !reportable {
-            return Err(BackendError::Invalid(
-                "That message is not in the archive, so it cannot be reported.",
-            ));
+            return Err(BackendError::Invalid("notice.report_unavailable"));
         }
         self.events.push(BackendEvent::ChatReported { chat_id });
         Ok(())
@@ -6696,7 +6736,7 @@ impl BackendPort for DemoBackend {
         let id = self
             .model
             .create_community(name, description)
-            .ok_or(BackendError::Invalid("community name is required"))?;
+            .ok_or(BackendError::Invalid("backend.community_name_required"))?;
         self.push_community_update(id);
         self.settle_community(Some(id), CommunityActionKind::Create, true, None);
         Ok(())
@@ -6704,7 +6744,7 @@ impl BackendPort for DemoBackend {
 
     fn create_community_subgroup(&mut self, id: CommunityId, name: &str) -> BackendResult<()> {
         if name.trim().is_empty() {
-            return Err(BackendError::Invalid("group name is required"));
+            return Err(BackendError::Invalid("backend.subgroup_name_required"));
         }
         let group = self
             .model
@@ -7084,7 +7124,7 @@ impl BackendPort for DemoBackend {
                 let Some(reply) =
                     self.business.quick_replies.iter_mut().find(|reply| reply.id == id)
                 else {
-                    return Err(BackendError::Invalid("That quick reply is no longer available."));
+                    return Err(BackendError::Invalid("backend.quick_reply_unavailable"));
                 };
                 reply.shortcut = shortcut;
                 reply.message = message;
@@ -7112,7 +7152,7 @@ impl BackendPort for DemoBackend {
         let before = self.business.quick_replies.len();
         self.business.quick_replies.retain(|reply| reply.id != id);
         if self.business.quick_replies.len() == before {
-            return Err(BackendError::Invalid("That quick reply is no longer available."));
+            return Err(BackendError::Invalid("backend.quick_reply_unavailable"));
         }
         self.events.push(BackendEvent::BusinessChanged);
         self.events.push(BackendEvent::BusinessSaveSettled { success: true, message: None });
@@ -7129,7 +7169,7 @@ impl BackendPort for DemoBackend {
 
     fn request_business_order(&mut self, _chat_id: ChatId, order_id: &str) -> BackendResult<()> {
         if !self.business.orders.iter().any(|order| order.order_id == order_id) {
-            return Err(BackendError::Invalid("That order is no longer available."));
+            return Err(BackendError::Invalid("backend.order_unavailable"));
         }
         let item = |name: &str, price: i64, quantity: i64| BusinessOrderItem {
             name: Some(name.to_owned()),
@@ -7260,7 +7300,7 @@ impl DemoBackend {
     /// group created after the backend stood up.
     fn demo_group(&mut self, chat_id: ChatId) -> BackendResult<&mut GroupInfo> {
         if !self.require_chat(chat_id)?.is_group() {
-            return Err(BackendError::Invalid("Only a group carries group settings."));
+            return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         Ok(self.groups.entry(chat_id).or_insert_with(|| GroupInfo {
             members_loaded: true,
@@ -7614,7 +7654,7 @@ mod tests {
         for (chat_id, parent) in [(ChatId(2), MessageId(6)), (ChatId(1), MessageId(1))] {
             assert_eq!(
                 backend.send_comment(chat_id, parent, "first"),
-                Err(BackendError::Invalid("Comments belong to a community announcement group."))
+                Err(BackendError::Invalid("backend.comments_community_announcement"))
             );
         }
         assert_eq!(
@@ -7890,7 +7930,7 @@ mod tests {
         assert_eq!(backend.messages(ChatId(1)).unwrap().last().unwrap().body, "Lunch?");
         assert_eq!(
             backend.send_poll(ChatId(1), "Q", &["only".to_owned()], false),
-            Err(BackendError::Invalid("A poll needs a question and at least two options."))
+            Err(BackendError::Invalid("poll.error_needs_question_and_options"))
         );
         let fields = EventDraftFields {
             name: "Demo day".to_owned(),
@@ -7903,7 +7943,7 @@ mod tests {
         };
         assert_eq!(
             backend.create_event(ChatId(1), &fields),
-            Err(BackendError::Invalid("The end time must be after the start time."))
+            Err(BackendError::Invalid("event.error_end"))
         );
         let fields = EventDraftFields { end_wall_minutes: Some(160), ..fields };
         backend.create_event(ChatId(1), &fields).unwrap();
@@ -7941,7 +7981,7 @@ mod tests {
         assert!(backend.set_recording(ChatId(999), true).is_err());
         assert_eq!(
             backend.fetch_voice(id),
-            Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
+            Err(BackendError::Invalid("voice.demo_unavailable"))
         );
         // Prefetch is a no-op in demo, never a dispatch
         // mark: the tap still reaches the test-mode
@@ -8048,7 +8088,7 @@ mod tests {
         // Demo download refuses in the session wording.
         assert_eq!(
             backend.download_media(id),
-            Err(BackendError::Invalid("That media is not available in this session."))
+            Err(BackendError::Invalid("backend.media_unavailable_session"))
         );
     }
 
@@ -8575,15 +8615,13 @@ mod tests {
         // Empty text and an empty audience refuse.
         assert!(matches!(
             backend.post_text_status("   ", 0, 0),
-            Err(BackendError::Invalid("Type a status first."))
+            Err(BackendError::Invalid("updates.empty_error"))
         ));
         backend.set_status_privacy(StatusAudienceMode::ShareWith, &[], None, Some(true)).unwrap();
         assert!(backend.drain_events().contains(&BackendEvent::StatusAudienceChanged));
         assert!(matches!(
             backend.post_text_status("Hello", 0, 0),
-            Err(BackendError::Invalid(
-                "Nobody to post to yet. Your status goes to your saved contacts."
-            ))
+            Err(BackendError::Invalid("updates.no_recipients"))
         ));
         // Naming one contact reopens the post; the
         // cross-post flag named earlier survives.
@@ -8688,7 +8726,7 @@ mod tests {
         // photo status reaches the demo session refusal.
         assert_eq!(
             backend.download_status_media(StatusId(1)),
-            Err(BackendError::Invalid("That status has no photo or video to save."))
+            Err(BackendError::Invalid("backend.status_no_media_to_save"))
         );
         backend
             .post_media_status(&OutgoingStatusMedia {
@@ -8703,7 +8741,7 @@ mod tests {
         let posted = backend.own_statuses()[0].id;
         assert_eq!(
             backend.download_status_media(posted),
-            Err(BackendError::Invalid("That media is not available in this session."))
+            Err(BackendError::Invalid("backend.media_unavailable_session"))
         );
         assert_eq!(
             backend.download_status_media(StatusId(99)),

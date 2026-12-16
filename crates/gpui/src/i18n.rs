@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1928 keys) and the module tables in
+//! this central catalog (1984 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 682 keys only
+//! keys resolves in both locales, plus 738 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -96,7 +96,14 @@
 //! audit, 28 GPUI-only keys whose English and Indonesian
 //! are both the standing paint, beside the audio kind,
 //! label, retry and starred session lines resolving
-//! through the catalog keys they already carried.
+//! through the catalog keys they already carried. The
+//! backend refusal lines joined the same way in the
+//! backend-voice-copy audit, 56 GPUI-only keys whose
+//! English is the standing refusal paint and whose
+//! Indonesian is authored here in the catalogs' style,
+//! beside the refusals and the voice failures
+//! resolving through keys the catalogs already
+//! carried.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -607,6 +614,62 @@ pub const EN: &[(&str, &str)] = &[
     ("attach.still_sending", "Still sending the previous files…"),
     ("attach.view_once", "View once: the photo opens one time, then it is gone"),
     ("attach.wrong_kind", "that file type does not belong here"),
+    ("backend.attachment_empty", "That attachment is empty."),
+    ("backend.broadcast_recipient_limit", "A broadcast list can have up to 256 recipients"),
+    ("backend.channel_admin_delete_updates", "Only channel admins can delete channel updates."),
+    ("backend.channel_admin_edit", "Only channel admins can edit the channel."),
+    ("backend.channel_admin_edit_updates", "Only channel admins can edit channel updates."),
+    ("backend.channel_admin_follower_mute", "Only channel admins can change the follower-activity mute."),
+    ("backend.channel_admin_photo_change", "Only channel admins can change the channel photo."),
+    ("backend.channel_admin_photo_remove", "Only channel admins can remove the channel photo."),
+    ("backend.channel_admin_post", "Only channel admins can post to the channel."),
+    ("backend.channel_name_required", "Channel name is required."),
+    ("backend.channel_owner_demote", "Only the channel owner can demote an admin."),
+    ("backend.channel_owner_transfer", "Only the channel owner can transfer ownership."),
+    ("backend.channel_update_empty", "The update cannot be empty."),
+    ("backend.chat_not_broadcast_list", "that chat is not a broadcast list"),
+    ("backend.comment_not_commentable", "A comment cannot be commented on."),
+    ("backend.comments_community_announcement", "Comments belong to a community announcement group."),
+    ("backend.community_name_required", "community name is required"),
+    ("backend.contact_name_phone_required", "A contact needs a name and a phone number."),
+    ("backend.deleted_message_not_pinnable", "A deleted message cannot be pinned."),
+    ("backend.deleted_message_not_reactable", "A deleted message cannot be reacted to."),
+    ("backend.event_not_answerable", "That event cannot be answered."),
+    ("backend.event_not_editable", "That event cannot be edited."),
+    ("backend.group_admins_report_only_group", "Only a group carries admins to report to."),
+    ("backend.group_invite_link_only_group", "Only a group carries an invite link."),
+    ("backend.group_name_required", "Group name is required."),
+    ("backend.group_participants_only_group", "Only a group carries participants."),
+    ("backend.group_photo_only_group", "Only a group can carry a group photo."),
+    ("backend.group_settings_only_group", "Only a group carries group settings."),
+    ("backend.history_share_none", "No history share is waiting to be retried in this group."),
+    ("backend.invite_link_required", "invite link is required"),
+    ("backend.media_unavailable_session", "That media is not available in this session."),
+    ("backend.member_not_in_group", "That member is not in this group."),
+    ("backend.message_already_deleted", "This message was already deleted."),
+    ("backend.message_deleted", "This message was deleted."),
+    ("backend.message_not_commentable", "This message cannot be commented on."),
+    ("backend.message_not_resendable", "This message cannot be resent."),
+    ("backend.message_not_video", "That message is not a video."),
+    ("backend.nothing_to_save", "Nothing to save."),
+    ("backend.order_unavailable", "That order is no longer available."),
+    ("backend.own_message_not_reportable", "Your own message cannot be reported."),
+    ("backend.participant_not_contact_chat", "A participant is not a contact chat."),
+    ("backend.participant_required", "Add at least one participant."),
+    ("backend.poll_not_votable", "That poll cannot be voted on."),
+    ("backend.poll_option_unavailable", "That poll option is no longer available."),
+    ("backend.privacy_audience_unavailable", "that audience is not available for this setting"),
+    ("backend.privacy_no_exceptions", "that setting has no exception list"),
+    ("backend.quick_reply_unavailable", "That quick reply is no longer available."),
+    ("backend.recipient_required", "Pick at least one recipient"),
+    ("backend.request_not_pending", "That request is no longer pending."),
+    ("backend.status_author_no_updates", "That author has no status updates here."),
+    ("backend.status_no_media_to_save", "That status has no photo or video to save."),
+    ("backend.status_not_forwardable", "That status cannot be forwarded."),
+    ("backend.subgroup_name_required", "group name is required"),
+    ("backend.valid_phone_or_address", "Enter a valid phone number or address."),
+    ("backend.view_once_not_forwardable", "View-once media cannot be forwarded."),
+    ("backend.view_once_not_savable", "View-once media cannot be saved."),
     ("bug_center.area_app", "App"),
     ("bug_center.area_calls", "Calls"),
     ("bug_center.area_export", "Export"),
@@ -2553,6 +2616,62 @@ pub const ID: &[(&str, &str)] = &[
     ("attach.still_sending", "Masih mengirim file sebelumnya…"),
     ("attach.view_once", "Lihat sekali: foto hanya terbuka satu kali, lalu hilang"),
     ("attach.wrong_kind", "jenis file itu tidak bisa dilampirkan di sini"),
+    ("backend.attachment_empty", "Lampiran itu kosong."),
+    ("backend.broadcast_recipient_limit", "Daftar siaran dapat memiliki hingga 256 penerima"),
+    ("backend.channel_admin_delete_updates", "Hanya admin saluran yang dapat menghapus pembaruan saluran."),
+    ("backend.channel_admin_edit", "Hanya admin saluran yang dapat mengedit saluran."),
+    ("backend.channel_admin_edit_updates", "Hanya admin saluran yang dapat mengedit pembaruan saluran."),
+    ("backend.channel_admin_follower_mute", "Hanya admin saluran yang dapat mengubah bisu aktivitas pengikut."),
+    ("backend.channel_admin_photo_change", "Hanya admin saluran yang dapat mengubah foto saluran."),
+    ("backend.channel_admin_photo_remove", "Hanya admin saluran yang dapat menghapus foto saluran."),
+    ("backend.channel_admin_post", "Hanya admin saluran yang dapat mengirim pesan ke saluran."),
+    ("backend.channel_name_required", "Nama saluran wajib diisi."),
+    ("backend.channel_owner_demote", "Hanya pemilik saluran yang dapat menurunkan admin."),
+    ("backend.channel_owner_transfer", "Hanya pemilik saluran yang dapat mentransfer kepemilikan."),
+    ("backend.channel_update_empty", "Pembaruan tidak boleh kosong."),
+    ("backend.chat_not_broadcast_list", "chat itu bukan daftar siaran"),
+    ("backend.comment_not_commentable", "Komentar tidak dapat dikomentari."),
+    ("backend.comments_community_announcement", "Komentar termasuk dalam grup pengumuman komunitas."),
+    ("backend.community_name_required", "nama komunitas wajib diisi"),
+    ("backend.contact_name_phone_required", "Kontak memerlukan nama dan nomor telepon."),
+    ("backend.deleted_message_not_pinnable", "Pesan yang dihapus tidak dapat disematkan."),
+    ("backend.deleted_message_not_reactable", "Pesan yang dihapus tidak dapat diberi reaksi."),
+    ("backend.event_not_answerable", "Acara itu tidak dapat dijawab."),
+    ("backend.event_not_editable", "Acara itu tidak dapat diedit."),
+    ("backend.group_admins_report_only_group", "Hanya grup yang memiliki admin untuk dilaporkan."),
+    ("backend.group_invite_link_only_group", "Hanya grup yang memiliki tautan undangan."),
+    ("backend.group_name_required", "Nama grup wajib diisi."),
+    ("backend.group_participants_only_group", "Hanya grup yang memiliki peserta."),
+    ("backend.group_photo_only_group", "Hanya grup yang dapat memiliki foto grup."),
+    ("backend.group_settings_only_group", "Hanya grup yang memiliki pengaturan grup."),
+    ("backend.history_share_none", "Tidak ada berbagi riwayat yang menunggu dicoba lagi di grup ini."),
+    ("backend.invite_link_required", "tautan undangan wajib diisi"),
+    ("backend.media_unavailable_session", "Media itu tidak tersedia dalam sesi ini."),
+    ("backend.member_not_in_group", "Anggota itu tidak ada di grup ini."),
+    ("backend.message_already_deleted", "Pesan ini sudah dihapus."),
+    ("backend.message_deleted", "Pesan ini telah dihapus."),
+    ("backend.message_not_commentable", "Pesan ini tidak dapat dikomentari."),
+    ("backend.message_not_resendable", "Pesan ini tidak dapat dikirim ulang."),
+    ("backend.message_not_video", "Pesan itu bukan video."),
+    ("backend.nothing_to_save", "Tidak ada yang perlu disimpan."),
+    ("backend.order_unavailable", "Pesanan itu tidak lagi tersedia."),
+    ("backend.own_message_not_reportable", "Pesan Anda sendiri tidak dapat dilaporkan."),
+    ("backend.participant_not_contact_chat", "Peserta bukan chat kontak."),
+    ("backend.participant_required", "Tambahkan setidaknya satu peserta."),
+    ("backend.poll_not_votable", "Jajak pendapat itu tidak dapat dipilih."),
+    ("backend.poll_option_unavailable", "Opsi jajak pendapat itu tidak lagi tersedia."),
+    ("backend.privacy_audience_unavailable", "audiens itu tidak tersedia untuk pengaturan ini"),
+    ("backend.privacy_no_exceptions", "pengaturan itu tidak memiliki daftar pengecualian"),
+    ("backend.quick_reply_unavailable", "Balasan cepat itu tidak lagi tersedia."),
+    ("backend.recipient_required", "Pilih setidaknya satu penerima"),
+    ("backend.request_not_pending", "Permintaan itu tidak lagi menunggu."),
+    ("backend.status_author_no_updates", "Penulis itu tidak memiliki pembaruan status di sini."),
+    ("backend.status_no_media_to_save", "Status itu tidak memiliki foto atau video untuk disimpan."),
+    ("backend.status_not_forwardable", "Status itu tidak dapat diteruskan."),
+    ("backend.subgroup_name_required", "nama grup wajib diisi"),
+    ("backend.valid_phone_or_address", "Masukkan nomor telepon atau alamat yang valid."),
+    ("backend.view_once_not_forwardable", "Media sekali lihat tidak dapat diteruskan."),
+    ("backend.view_once_not_savable", "Media sekali lihat tidak dapat disimpan."),
     ("bug_center.area_app", "Aplikasi"),
     ("bug_center.area_calls", "Panggilan"),
     ("bug_center.area_export", "Ekspor"),
@@ -4288,7 +4407,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1928, "central catalog key count");
+            assert_eq!(table.len(), 1984, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4321,7 +4440,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (682), with no key in two tables: a duplicate would
+        // (738), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4341,7 +4460,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2164, "1482 egui keys plus 682 GPUI-only");
+        assert_eq!(seen.len(), 2220, "1482 egui keys plus 738 GPUI-only");
     }
 
     #[test]
@@ -5571,8 +5690,18 @@ mod tests {
         // the media search clear focus stop names the
         // clear key the catalog already carried at its
         // registry label site (+1), no catalog row
-        // added.
-        assert_eq!(checked, 3217, "statically named lookup keys scanned");
+        // added. 3211 at the backend-voice-copy lane:
+        // the staged-file and bound-event refusals name
+        // their keys at the Invalid sites over the two
+        // lookup sites they retire, the channel refusal
+        // mapping and its three label sites retire over
+        // the localized refusal, the lists-create
+        // name-in-use lookup retires over the same, and
+        // the pin limit lookup moves from the shell row
+        // refusal into the localized refusal (-6 net),
+        // 56 catalog rows added and the voice failures
+        // over keys the catalog already carried.
+        assert_eq!(checked, 3211, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18114,8 +18243,14 @@ mod tests {
         // modal focus trap lane: the media search
         // clear focus stop names its clear key literal
         // (+1) over the key the catalog already
-        // carried, no catalog row added.
-        assert_eq!(checked, 7838, "key-shaped literal sites scanned");
+        // carried, no catalog row added. 8166 at the
+        // backend-voice-copy lane: the 56 new catalog
+        // rows stand in both tables (+112), the backend
+        // and live refusal sites name their keys (+198),
+        // and the voice failure sites name theirs (+22),
+        // over the retired channel mapping and
+        // lists-create key literals (-4).
+        assert_eq!(checked, 8166, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18729,7 +18864,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 682 GPUI-only keys have no file to lock
+        // keys; the 738 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18753,6 +18888,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x6b82_b3be_975e_9cae, "a table value changed; see the test note");
+        assert_eq!(hash, 0x1852_3c35_d829_ebd4, "a table value changed; see the test note");
     }
 }
