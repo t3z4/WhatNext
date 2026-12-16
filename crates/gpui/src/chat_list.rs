@@ -2901,10 +2901,7 @@ fn empty_state<T: 'static>(
 /// label; the progress node alone speaks the wait, in
 /// the connect screen's own words.
 fn loading_state(theme: Theme, locale: Locale, loading: ChatListLoading) -> Stateful<Div> {
-    let label = match locale {
-        Locale::En => "Loading your chats",
-        Locale::Id => "Memuat chat Anda\u{2026}",
-    };
+    let label = i18n::t("chats.loading", locale);
     a11y::progress(label, None).apply(
         div()
             .id("chat-list-loading")
