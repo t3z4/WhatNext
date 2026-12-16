@@ -1180,10 +1180,16 @@ fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y 
 }
 
 /// One drawer control the shell registry tabs
-/// to: the header control, an entry row, the
-/// member search toggle and field, a member row
-/// with its tag chip and trailing admin and
-/// remove controls, or the See all tail, in
+/// to: the header control, the identity and
+/// business circles, an entry or common-group
+/// row, the member search toggle and field, a
+/// member row with its tag chip and trailing
+/// admin and remove controls, the See all tail,
+/// the member label editor, or a sub-page
+/// control (a gallery tab, tile or row, a
+/// starred entry, a disappearing radio or link,
+/// a group field, button or radio, an invite,
+/// request or add-participant control), in
 /// painted order behind the whole drawer stop.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FocusStop {
@@ -1391,17 +1397,323 @@ fn register_member_tag_stop(label: &str, member: &MemberOwned) -> bool {
     )
 }
 
+/// Register one identity or business action
+/// circle as a focus stop and answer whether
+/// the ring stands on it. The id and label are
+/// the circle element's own, the action its tap
+/// whole, so the standing paint names the same
+/// stop the virtual root harvest registers.
+fn register_circle_stop(id: &str, label: &str, action: InfoAction) -> bool {
+    register_focus_stop(id, label, action)
+}
+
+/// The identity circles in painted order: id,
+/// label and tap action, the one derivation the
+/// identity paint and the virtual root harvest
+/// read, so a circle stop reads the same at any
+/// member count.
+fn identity_circles(locale: Locale) -> [(&'static str, &'static str, InfoAction); 3] {
+    [
+        ("info-action-audio", i18n::t("attach.audio", locale), InfoAction::AudioCall),
+        ("info-action-video", i18n::t("message.video", locale), InfoAction::VideoCall),
+        ("info-action-search", i18n::t("profile.search", locale), InfoAction::SearchInChat),
+    ]
+}
+
+/// Harvest the identity circles' stops in
+/// painted order and answer whether the ring
+/// stands on any of them, so a Tab landing on
+/// a circle reveals the identity item past the
+/// virtualization line. Registration is data
+/// only, no element builds off-screen.
+fn register_identity_circle_stops(locale: Locale) -> bool {
+    let mut focused = false;
+    for (id, label, action) in identity_circles(locale) {
+        focused = register_circle_stop(id, label, action) || focused;
+    }
+    focused
+}
+
+/// One common-group row's accessible label: the
+/// community caption, the group name and the
+/// member-names line, each painted line in
+/// order, the row paint and its stop reading
+/// the one derivation.
+fn common_group_label(group: &CommonGroup<'_>) -> String {
+    let mut label = String::new();
+    if let Some(caption) = group.caption {
+        label.push_str(caption);
+        label.push_str(", ");
+    }
+    label.push_str(&group.chat.name);
+    if !group.members_line.is_empty() {
+        label.push_str(", ");
+        label.push_str(group.members_line);
+    }
+    label
+}
+
+/// Register one common-group row as a focus
+/// stop and answer whether the ring stands on
+/// it. The id is the row element id's flat
+/// spelling, the chat it opens naming it, and
+/// the action the row tap whole.
+fn register_common_group_stop(chat_id: ChatId, label: &str) -> bool {
+    register_focus_stop(
+        &format!("info-common-group-{}", chat_id.0),
+        label,
+        InfoAction::OpenCommonGroup(chat_id),
+    )
+}
+
+/// One gallery tab's element id, the tab paint
+/// and its stop reading the one spelling.
+fn gallery_tab_id(tab: MediaTab) -> &'static str {
+    match tab {
+        MediaTab::Media => "info-tab-media",
+        MediaTab::Links => "info-tab-links",
+        MediaTab::Docs => "info-tab-docs",
+    }
+}
+
+/// Register one gallery tab as a focus stop
+/// ahead of the items under it and answer
+/// whether the ring stands on it. The label is
+/// the painted tab word, the action the tab
+/// tap whole: open that tab in the dock.
+fn register_gallery_tab_stop(tab: MediaTab, locale: Locale) -> bool {
+    register_focus_stop(
+        gallery_tab_id(tab),
+        tab.label(locale),
+        InfoAction::OpenSubpage(InfoSubpage::Media(tab)),
+    )
+}
+
+/// Register one gallery item as a focus stop
+/// and answer whether the ring stands on it:
+/// a media tile, a link row or a document row
+/// under its element id's flat spelling, the
+/// label its accessible name whole and the
+/// action the item tap.
+fn register_gallery_item_stop(tab: MediaTab, index: usize, label: &str) -> bool {
+    let id = match tab {
+        MediaTab::Media => format!("info-gallery-tile-{index}"),
+        MediaTab::Links => format!("info-gallery-link-row-{index}"),
+        MediaTab::Docs => format!("info-gallery-row-{index}"),
+    };
+    register_focus_stop(&id, label, InfoAction::OpenGalleryItem(index))
+}
+
+/// One gallery link row's accessible label: the
+/// title and the URL it opens, the row paint
+/// and its stop reading the one derivation.
+fn gallery_link_label(title: &str, url: &str) -> String {
+    if url.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title}, {url}")
+    }
+}
+
+/// One gallery document row's accessible label:
+/// the file name and its size and date meta,
+/// the row paint and its stop reading the one
+/// derivation.
+fn gallery_doc_label(title: &str, subtitle: &str) -> String {
+    if subtitle.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title}, {subtitle}")
+    }
+}
+
+/// One starred entry's accessible label: sender
+/// and date, then the snippet, the two painted
+/// lines as one name, the entry paint and its
+/// stop reading the one derivation.
+fn starred_label(sender: &str, meta: &str, snippet: &str) -> String {
+    format!("{sender}  \u{b7}  {meta}: {snippet}")
+}
+
+/// Register one starred entry as a focus stop
+/// and answer whether the ring stands on it.
+/// The id is the entry element id's flat
+/// spelling, the action the entry tap whole:
+/// locate it in the conversation.
+fn register_starred_stop(index: usize, label: &str) -> bool {
+    register_focus_stop(
+        &format!("info-starred-entry-{index}"),
+        label,
+        InfoAction::OpenStarred(index),
+    )
+}
+
+/// Register one accent link word as a focus
+/// stop and answer whether the ring stands on
+/// it. The id and label are the link element's
+/// own, the action its tap whole.
+fn register_link_stop(id: &str, label: &str, action: InfoAction) -> bool {
+    register_focus_stop(id, label, action)
+}
+
+/// Register one disappearing duration radio as
+/// a focus stop and answer whether the ring
+/// stands on it. The id is the radio element
+/// id's flat spelling, the label the painted
+/// duration word and the action the pick whole.
+fn register_disappearing_option_stop(index: usize, duration: Disappearing, locale: Locale) -> bool {
+    register_focus_stop(
+        &format!("info-disappearing-option-{index}"),
+        duration.label(locale),
+        InfoAction::SetDisappearing(duration),
+    )
+}
+
+/// Register one group field as a focus stop and
+/// answer whether the ring stands on it. The
+/// id and label are the field element's own;
+/// Enter asks for the field's focus, the tap
+/// action, and the shell claims nothing for it
+/// while a field edit stands, so Space still
+/// types there, the member search rule.
+fn register_group_field_stop(id: &str, label: &str, field: GroupField) -> bool {
+    register_focus_stop(id, label, InfoAction::FocusGroupField(field))
+}
+
+/// Register one group button as a focus stop
+/// and answer whether the ring stands on it:
+/// the settings, invite, request, reported and
+/// member label save buttons under their
+/// element ids, the label the painted word and
+/// the action the tap whole.
+fn register_group_button_stop(id: &str, label: &str, action: InfoAction) -> bool {
+    register_focus_stop(id, label, action)
+}
+
+/// One Everyone / Only admins radio's
+/// accessible label: the permission title
+/// names which choice it is, then the painted
+/// choice word, the radio paint and its stop
+/// reading the one derivation.
+fn permission_radio_label(title: &str, label: &str) -> String {
+    format!("{title}: {label}")
+}
+
+/// Register one Everyone / Only admins radio
+/// as a focus stop and answer whether the ring
+/// stands on it. The id is the radio element
+/// id's flat spelling, the label the title and
+/// choice whole and the action the pick.
+fn register_permission_radio_stop(
+    id: &str,
+    index: usize,
+    title: &str,
+    label: &str,
+    action: InfoAction,
+) -> bool {
+    register_focus_stop(
+        &format!("{id}-{index}"),
+        &permission_radio_label(title, label),
+        action,
+    )
+}
+
+/// One named action's accessible label: the
+/// catalog action word, then who it acts on,
+/// so repeated rows never announce as
+/// identical bare verbs, the paint and its stop
+/// reading the one derivation.
+fn named_label(action: &str, name: &str) -> String {
+    format!("{action}: {name}")
+}
+
+/// Register one request review button as a
+/// focus stop and answer whether the ring
+/// stands on it. The id is the button element
+/// id's flat spelling, the label the named
+/// action whole and the action the review tap.
+fn register_request_stop(index: usize, approve: bool, label: &str) -> bool {
+    let id = if approve {
+        format!("info-request-approve-{index}")
+    } else {
+        format!("info-request-reject-{index}")
+    };
+    register_focus_stop(&id, label, InfoAction::ReviewJoinRequest(index, approve))
+}
+
+/// Register one add-participant candidate as a
+/// focus stop and answer whether the ring
+/// stands on it. The id is the candidate
+/// element id's flat spelling, the label the
+/// named action whole and the action the tap:
+/// add that contact.
+fn register_add_candidate_stop(index: usize, label: &str) -> bool {
+    register_focus_stop(
+        &format!("info-add-candidate-{index}"),
+        label,
+        InfoAction::AddParticipant(index),
+    )
+}
+
+/// Whether the member label editor's Save
+/// stands armed: a changed draft with no save
+/// in flight, the egui gate the editor paint
+/// and the virtual root harvest read, so the
+/// muted Save registers no stop at any count.
+fn member_label_save_stands(draft: &str, own_label: Option<&str>, pending: bool) -> bool {
+    draft.trim() != own_label.unwrap_or("") && !pending
+}
+
+/// The member label editor's control labels:
+/// the field caption and the armed Save word,
+/// the one derivation the editor paint and the
+/// virtual root harvest read, so a stop label
+/// never drifts from the control it names. The
+/// muted Save paints text alone, no control,
+/// and names its word at its own paint site.
+fn member_label_editor_labels(locale: Locale) -> (&'static str, &'static str) {
+    (
+        i18n::t("profile.member_label", locale),
+        i18n::t("common.save", locale),
+    )
+}
+
+/// Harvest the member label editor's stops in
+/// painted order and answer whether the ring
+/// stands on any of them: the field, then the
+/// Save button while it stands armed, so a Tab
+/// landing on either reveals the editor item
+/// past the virtualization line. Registration
+/// is data only, no element builds off-screen.
+fn register_member_label_editor_stops(
+    locale: Locale,
+    draft: &str,
+    own_label: Option<&str>,
+    pending: bool,
+) -> bool {
+    let (field_label, save_label) = member_label_editor_labels(locale);
+    let field_focused =
+        register_group_field_stop("info-member-label", field_label, GroupField::MemberLabel);
+    let save_focused = member_label_save_stands(draft, own_label, pending)
+        && register_group_button_stop(
+            "info-member-label-save",
+            save_label,
+            InfoAction::SaveMemberLabel,
+        );
+    field_focused || save_focused
+}
+
 /// Harvest one flattened root item's focus stops
 /// in painted order and answer whether the ring
 /// stands on any of them, so a Tab landing
-/// reveals that item. Entry rows, the member
-/// search toggle and field, member rows with
-/// their chip and trailing controls, and the
-/// See all tail register; the identity hero,
-/// labels, prose, separators, the empty members
-/// state and the member label editor paint no
-/// stop. Registration is data only, no element
-/// builds off-screen.
+/// reveals that item. The identity circles,
+/// entry rows, the member search toggle and
+/// field, member rows with their chip and
+/// trailing controls, the See all tail and the
+/// member label editor register; labels, prose,
+/// separators and the empty members state paint
+/// no stop. Registration is data only, no
+/// element builds off-screen.
 fn register_root_item_stops(locale: Locale, chrome: &RootChrome, item: &RootItem) -> bool {
     match item {
         RootItem::Row(spec) => register_row_stop(spec),
@@ -1421,19 +1733,24 @@ fn register_root_item_stops(locale: Locale, chrome: &RootChrome, item: &RootItem
                 })
         }
         RootItem::SeeAll(_, label) => register_see_all_stop(label),
-        RootItem::Identity
-        | RootItem::Label(_)
+        RootItem::Identity => register_identity_circle_stops(locale),
+        RootItem::MemberLabelEditor => register_member_label_editor_stops(
+            locale,
+            &chrome.member_label_draft,
+            chrome.own_label.as_deref(),
+            chrome.member_label_pending,
+        ),
+        RootItem::Label(_)
         | RootItem::Prose(_)
         | RootItem::Separator
-        | RootItem::EmptyMembers
-        | RootItem::MemberLabelEditor => false,
+        | RootItem::EmptyMembers => false,
     }
 }
 
 /// Accessible node for a starred entry: sender and date,
 /// then the snippet, the two painted lines as one name.
 fn starred_a11y(sender: &str, meta: &str, snippet: &str) -> A11y {
-    a11y::button(format!("{sender}  \u{b7}  {meta}: {snippet}"))
+    a11y::button(starred_label(sender, meta, snippet))
 }
 
 /// Accessible node for a named action on one person (add
@@ -1441,7 +1758,7 @@ fn starred_a11y(sender: &str, meta: &str, snippet: &str) -> A11y {
 /// catalog action word, then who it acts on, so repeated
 /// rows never announce as identical bare verbs.
 fn named_a11y(action: &str, name: &str) -> A11y {
-    a11y::button(format!("{action}: {name}"))
+    a11y::button(named_label(action, name))
 }
 
 /// Accessible node for one gallery tab: the painted
@@ -1456,7 +1773,7 @@ fn gallery_tab_a11y(label: &str, active: bool, index: usize) -> A11y {
 /// the permission title names which choice it is, the
 /// checked state and place in the pair ride as state.
 fn permission_radio_a11y(title: &str, label: &str, selected: bool, index: usize) -> A11y {
-    a11y::radio(format!("{title}: {label}"), selected, index + 1, 2)
+    a11y::radio(permission_radio_label(title, label), selected, index + 1, 2)
 }
 
 /// Render the drawer as a push column: hairline divider on
@@ -2230,7 +2547,12 @@ fn identity_weak<T: 'static>(
                     .child(line),
             )
         })
-        .child(
+        .child({
+            // The circles paint from the one
+            // derivation the virtual root harvest
+            // registers, in painted order, each
+            // glyph beside its circle.
+            let circles = identity_circles(locale);
             div()
                 .flex()
                 .gap(px(theme.spacing.s6))
@@ -2238,32 +2560,32 @@ fn identity_weak<T: 'static>(
                 .pb(px(theme.spacing.s2))
                 .child(action_circle_weak(
                     theme,
-                    "info-action-audio",
+                    circles[0].0,
                     Icon::Phone,
-                    i18n::t("attach.audio", locale),
-                    InfoAction::AudioCall,
+                    circles[0].1,
+                    circles[0].2.clone(),
                     weak,
                     on_action,
                 ))
                 .child(action_circle_weak(
                     theme,
-                    "info-action-video",
+                    circles[1].0,
                     Icon::Videocam,
-                    i18n::t("message.video", locale),
-                    InfoAction::VideoCall,
+                    circles[1].1,
+                    circles[1].2.clone(),
                     weak,
                     on_action,
                 ))
                 .child(action_circle_weak(
                     theme,
-                    "info-action-search",
+                    circles[2].0,
                     Icon::Search,
-                    i18n::t("profile.search", locale),
-                    InfoAction::SearchInChat,
+                    circles[2].1,
+                    circles[2].2.clone(),
                     weak,
                     on_action,
-                )),
-        )
+                ))
+        })
 }
 
 /// One action circle: accent icon on the chip rung, label
@@ -2278,6 +2600,7 @@ fn action_circle_weak<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
+    let focused = register_circle_stop(id, label, action.clone());
     div()
         .flex()
         .flex_col()
@@ -2288,6 +2611,9 @@ fn action_circle_weak<T: 'static>(
                 .id(id)
                 .size(px(48.0))
                 .rounded_full()
+                .when(focused, |disc| {
+                    disc.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .bg(theme.colors.chip_active.gpui())
                 .flex()
                 .items_center()
@@ -2526,16 +2852,8 @@ fn common_group_row<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let mut label = String::new();
-    if let Some(caption) = group.caption {
-        label.push_str(caption);
-        label.push_str(", ");
-    }
-    label.push_str(&group.chat.name);
-    if !group.members_line.is_empty() {
-        label.push_str(", ");
-        label.push_str(group.members_line);
-    }
+    let label = common_group_label(group);
+    let focused = register_common_group_stop(group.chat.id, &label);
     let node = a11y::button(label);
     let weak = cx.entity().downgrade();
     let avatar_photo = group.avatar_photo();
@@ -2546,6 +2864,9 @@ fn common_group_row<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
+        .when(focused, |row_el| {
+            row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(crate::avatar::seeded_bytes_state(
@@ -2608,6 +2929,7 @@ fn business_circle<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Stateful<Div> {
     let weak = cx.entity().downgrade();
+    let focused = register_circle_stop(id, label, action.clone());
     div()
         .id(id)
         .w(px(64.0))
@@ -2622,6 +2944,9 @@ fn business_circle<T: 'static>(
             div()
                 .size(px(52.0))
                 .rounded_full()
+                .when(focused, |disc| {
+                    disc.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .bg(theme.colors.panel_step().gpui())
                 .flex()
                 .items_center()
@@ -3327,8 +3652,8 @@ fn member_label_editor_weak<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let unchanged = draft.trim() == own_label.unwrap_or("");
-    let save = if unchanged || pending {
+    let (field_label, save_label) = member_label_editor_labels(locale);
+    let save = if !member_label_save_stands(draft, own_label, pending) {
         div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
             div()
                 .h(px(theme.layout.search_pill))
@@ -3346,7 +3671,7 @@ fn member_label_editor_weak<T: 'static>(
         group_button_weak(
             theme,
             "info-member-label-save",
-            i18n::t("common.save", locale),
+            save_label,
             InfoAction::SaveMemberLabel,
             weak,
             on_action,
@@ -3359,7 +3684,7 @@ fn member_label_editor_weak<T: 'static>(
             theme,
             focused_field,
             "info-member-label",
-            i18n::t("profile.member_label", locale),
+            field_label,
             draft,
             GroupField::MemberLabel,
             weak,
@@ -3669,13 +3994,13 @@ fn media_body<T: 'static>(
         .enumerate()
         .map(|(index, candidate)| {
             let active = candidate == tab;
+            let focused = register_gallery_tab_stop(candidate, props.locale);
             let node = gallery_tab_a11y(candidate.label(props.locale), active, index);
             node.apply(
                 div()
-                    .id(match candidate {
-                        MediaTab::Media => "info-tab-media",
-                        MediaTab::Links => "info-tab-links",
-                        MediaTab::Docs => "info-tab-docs",
+                    .id(gallery_tab_id(candidate))
+                    .when(focused, |tab_el| {
+                        tab_el.border_2().border_color(theme.colors.focus_ring.gpui())
                     })
                     .relative()
                     .flex_1()
@@ -3747,6 +4072,9 @@ fn media_body<T: 'static>(
                         // neither. The caption rides only in
                         // the accessible label either way.
                         let size = gallery_tile_size(theme);
+                        let tile_label = gallery_tile_label(item, props.locale);
+                        let focused =
+                            register_gallery_item_stop(MediaTab::Media, index, &tile_label);
                         let mut tile = div()
                             .id(("info-gallery-tile", index))
                             .relative()
@@ -3754,10 +4082,13 @@ fn media_body<T: 'static>(
                             .flex_none()
                             .rounded(px(theme.radius.micro))
                             .overflow_hidden()
+                            .when(focused, |tile_el| {
+                                tile_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                            })
                             .bg(theme.colors.bg_tile.gpui())
                             .cursor_pointer()
                             .role(gpui::Role::Button)
-                            .aria_label(gallery_tile_label(item, props.locale))
+                            .aria_label(tile_label)
                             .child(gallery_tile_content(
                                 theme,
                                 gallery_photo_bytes(props.gallery_photos, index),
@@ -3859,11 +4190,7 @@ fn media_body<T: 'static>(
 /// the URL it opens, announced as a link, the egui
 /// links section whole.
 fn gallery_link_a11y(title: &str, url: &str) -> A11y {
-    if url.is_empty() {
-        a11y::link(title.to_owned())
-    } else {
-        a11y::link(format!("{title}, {url}"))
-    }
+    a11y::link(gallery_link_label(title, url))
 }
 
 /// One shared-link row on the media sub-page, the egui
@@ -3883,10 +4210,18 @@ fn gallery_link_row<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
+    let focused = register_gallery_item_stop(
+        MediaTab::Links,
+        index,
+        &gallery_link_label(item.title, item.subtitle),
+    );
     gallery_link_a11y(item.title, item.subtitle)
         .apply(
             div()
                 .id(("info-gallery-link-row", index))
+                .when(focused, |row_el| {
+                    row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .h(px(GALLERY_ROW_H))
                 .px(px(theme.layout.drawer_inset_x))
                 .flex()
@@ -3972,11 +4307,7 @@ fn gallery_empty_state(theme: Theme, title: &str, caption: &str) -> Div {
 /// file name and its size and date meta, announced as
 /// a button, the egui docs section whole.
 fn gallery_doc_a11y(title: &str, subtitle: &str) -> A11y {
-    if subtitle.is_empty() {
-        a11y::button(title.to_owned())
-    } else {
-        a11y::button(format!("{title}, {subtitle}"))
-    }
+    a11y::button(gallery_doc_label(title, subtitle))
 }
 
 /// One shared-document row on the media sub-page, the
@@ -3995,10 +4326,18 @@ fn gallery_doc_row<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
+    let focused = register_gallery_item_stop(
+        MediaTab::Docs,
+        index,
+        &gallery_doc_label(item.title, item.subtitle),
+    );
     gallery_doc_a11y(item.title, item.subtitle)
         .apply(
             div()
                 .id(("info-gallery-row", index))
+                .when(focused, |row_el| {
+                    row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .h(px(GALLERY_ROW_H))
                 .px(px(theme.layout.drawer_inset_x))
                 .flex()
@@ -4073,11 +4412,18 @@ fn starred_body<T: 'static>(
         if index > 0 {
             body = body.child(separator(theme));
         }
+        let focused = register_starred_stop(
+            index,
+            &starred_label(entry.sender, entry.meta, entry.snippet),
+        );
         let node = starred_a11y(entry.sender, entry.meta, entry.snippet);
         body = body.child(
             node.apply(
                 div()
                     .id(("info-starred-entry", index))
+                    .when(focused, |row_el| {
+                        row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .min_h(px(58.0))
                     .px(px(theme.layout.drawer_inset_x))
                     .py(px(theme.spacing.s2))
@@ -4149,10 +4495,14 @@ fn disappearing_link<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
+    let focused = register_link_stop(id, label, action.clone());
     a11y::button(label)
         .apply(
             div()
                 .id(id)
+                .when(focused, |link_el| {
+                    link_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .cursor_pointer()
                 .text_color(theme.colors.accent.gpui())
                 .text_size(px(theme.type_scale.body2))
@@ -4192,12 +4542,16 @@ fn disappearing_body<T: 'static>(
         .child(div().h(px(theme.spacing.s3)));
     for (index, duration) in Disappearing::ALL.into_iter().enumerate() {
         let selected = duration == props.disappearing;
+        let focused = register_disappearing_option_stop(index, duration, props.locale);
         let node =
             a11y::radio(duration.label(props.locale), selected, index + 1, Disappearing::ALL.len());
         body = body.child(
             node.apply(
                 div()
                     .id(("info-disappearing-option", index))
+                    .when(focused, |row_el| {
+                        row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .min_h(px(ROW_H))
                     .px(px(theme.layout.drawer_inset_x))
                     .flex()
@@ -4393,6 +4747,7 @@ fn group_field_weak<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let focused = focused_field == Some(field);
+    let ring_focused = register_group_field_stop(id, label, field);
     let empty = value.is_empty();
     let node = a11y::text_input(label, value, label);
     div()
@@ -4422,6 +4777,9 @@ fn group_field_weak<T: 'static>(
                     .border_color(
                         if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui(),
                     )
+                    .when(ring_focused, |field_el| {
+                        field_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .cursor_pointer()
                     .child(
                         div()
@@ -4468,11 +4826,15 @@ fn group_button_weak<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
+    let focused = register_group_button_stop(id, label, action.clone());
     let node = a11y::button(label);
     div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
         node.apply(
             div()
                 .id(id)
+                .when(focused, |button_el| {
+                    button_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .h(px(theme.layout.search_pill))
                 .px(px(theme.spacing.s4))
                 .rounded_full()
@@ -4509,11 +4871,15 @@ fn admins_only_radios<T: 'static>(
             .enumerate()
     {
         let selected = current == Some(admins_only);
+        let focused = register_permission_radio_stop(id, index, title, label, action(admins_only));
         let node = permission_radio_a11y(title, label, selected, index);
         block = block.child(
             node.apply(
                 div()
                     .id((id, index))
+                    .when(focused, |row_el| {
+                        row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .min_h(px(ROW_H))
                     .px(px(theme.layout.drawer_inset_x))
                     .flex()
@@ -4954,10 +5320,18 @@ fn request_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
+    // The primary button is the Approve door,
+    // the secondary the Reject, the pair the
+    // caller paints in that order; the stop
+    // names the same review the tap dispatches.
+    let focused = register_request_stop(id.1, primary, &named_label(label, name));
     let node = named_a11y(label, name);
     node.apply(
         div()
             .id(id)
+            .when(focused, |button_el| {
+                button_el.border_2().border_color(theme.colors.focus_ring.gpui())
+            })
             .px(px(theme.spacing.s3))
             .py(px(theme.spacing.s1_5))
             .rounded_full()
@@ -5040,11 +5414,17 @@ fn add_participants_body<T: 'static>(
         body = body.child(empty_state(theme, tr(props, "profile.no_contacts_to_add"), ""));
     }
     for (index, candidate) in candidates.iter().enumerate() {
-        let node = named_a11y(tr(props, "profile.add_participant"), candidate.name);
+        let add_label = tr(props, "profile.add_participant");
+        let focused =
+            register_add_candidate_stop(index, &named_label(add_label, candidate.name));
+        let node = named_a11y(add_label, candidate.name);
         body = body.child(
             node.apply(
                 div()
                     .id(("info-add-candidate", index))
+                    .when(focused, |row_el| {
+                        row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .min_h(px(56.0))
                     .px(px(theme.layout.drawer_inset_x))
                     .flex()
@@ -5913,6 +6293,235 @@ mod tests {
         });
         assert!(stops.is_empty());
         assert!(!register_header_stop("Close", InfoAction::Close), "no collection");
+    }
+
+    /// The identity circles, business circles and
+    /// common-group rows register in painted
+    /// order: the identity harvest names the
+    /// three circles the paint builds from the
+    /// one derivation, a business circle carries
+    /// its element id, label and tap whole, and a
+    /// common-group row names the chat it opens
+    /// under its caption, name and member line.
+    #[test]
+    fn drawer_circle_and_common_group_stops_register() {
+        let (ring, stops) = collect_focus_stops(Some("info-action-video"), || {
+            let identity = register_identity_circle_stops(Locale::En);
+            let add = register_circle_stop(
+                "info-business-add",
+                "Add",
+                InfoAction::AddBusinessContact,
+            );
+            let share = register_circle_stop(
+                "info-business-share",
+                "Share profile",
+                InfoAction::ShareBusinessProfile,
+            );
+            let group = register_common_group_stop(
+                ChatId(9),
+                "Computer Science 26, Study group, Emma, Liam",
+            );
+            [identity, add, share, group]
+        });
+        assert_eq!(ring, [true, false, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "info-action-audio",
+                "info-action-video",
+                "info-action-search",
+                "info-business-add",
+                "info-business-share",
+                "info-common-group-9",
+            ]
+        );
+        let labels: Vec<&str> = stops.iter().map(|stop| stop.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Audio",
+                "Video",
+                "Search",
+                "Add",
+                "Share profile",
+                "Computer Science 26, Study group, Emma, Liam",
+            ]
+        );
+        assert_eq!(stops[0].action, InfoAction::AudioCall);
+        assert_eq!(stops[1].action, InfoAction::VideoCall);
+        assert_eq!(stops[2].action, InfoAction::SearchInChat);
+        assert_eq!(stops[3].action, InfoAction::AddBusinessContact);
+        assert_eq!(stops[4].action, InfoAction::ShareBusinessProfile);
+        assert_eq!(stops[5].action, InfoAction::OpenCommonGroup(ChatId(9)));
+        // The common-group label derivation joins
+        // the painted lines and drops the absent
+        // ones, never a bare separator.
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group chat");
+        let full = CommonGroup {
+            chat,
+            caption: Some("Computer Science 26"),
+            members_line: "Emma, Liam",
+        };
+        assert_eq!(
+            common_group_label(&full),
+            format!("Computer Science 26, {}, Emma, Liam", chat.name)
+        );
+        let bare = CommonGroup { chat, caption: None, members_line: "" };
+        assert_eq!(common_group_label(&bare), chat.name);
+        assert!(!register_identity_circle_stops(Locale::En), "no collection");
+    }
+
+    /// The drawer sub-page controls register in
+    /// painted order past the header and entry
+    /// rows: gallery tabs ahead of their tiles
+    /// and rows, starred entries, the
+    /// disappearing links around its radios, and
+    /// the group fields, buttons and radios with
+    /// the invite, request and add-participant
+    /// controls, each under its element id's flat
+    /// spelling with its accessible label and tap
+    /// action whole. The member label editor
+    /// registers its field and, only while armed,
+    /// its Save.
+    #[test]
+    fn drawer_subpage_stops_register_in_painted_order() {
+        let (rings, stops) = collect_focus_stops(Some("info-group-announce-1"), || {
+            [
+                register_gallery_tab_stop(MediaTab::Media, Locale::En),
+                register_gallery_tab_stop(MediaTab::Docs, Locale::En),
+                register_gallery_tab_stop(MediaTab::Links, Locale::En),
+                register_gallery_item_stop(MediaTab::Media, 4, "Photo, 09:41"),
+                register_gallery_item_stop(MediaTab::Links, 2, "Example, https://example.com"),
+                register_gallery_item_stop(MediaTab::Docs, 1, "notes.pdf, 12 KB"),
+                register_starred_stop(3, &starred_label("Emma", "12 Dec", "See you there")),
+                register_link_stop(
+                    "info-disappearing-learn-more",
+                    "Learn more",
+                    InfoAction::OpenDisappearingHelp,
+                ),
+                register_disappearing_option_stop(0, Disappearing::Off, Locale::En),
+                register_disappearing_option_stop(1, Disappearing::Hours24, Locale::En),
+                register_link_stop(
+                    "info-disappearing-default-timer",
+                    "default message timer",
+                    InfoAction::OpenDefaultTimerSettings,
+                ),
+                register_group_field_stop(
+                    "info-group-subject",
+                    "Group name",
+                    GroupField::Subject,
+                ),
+                register_group_button_stop(
+                    "info-group-save",
+                    "Save group info",
+                    InfoAction::SaveGroupInfo,
+                ),
+                register_permission_radio_stop(
+                    "info-group-announce",
+                    0,
+                    "Who can send messages",
+                    "Everyone",
+                    InfoAction::SetAnnounce(false),
+                ),
+                register_permission_radio_stop(
+                    "info-group-announce",
+                    1,
+                    "Who can send messages",
+                    "Only admins",
+                    InfoAction::SetAnnounce(true),
+                ),
+                register_group_button_stop(
+                    "info-group-copy-link",
+                    "Copy link",
+                    InfoAction::CopyInviteLink,
+                ),
+                register_request_stop(2, true, &named_label("Approve", "Emma")),
+                register_request_stop(2, false, &named_label("Reject", "Emma")),
+                register_add_candidate_stop(5, &named_label("Add participant", "Liam")),
+                register_member_label_editor_stops(Locale::En, "Captain", None, false),
+            ]
+        });
+        assert_eq!(
+            rings,
+            [
+                false, false, false, false, false, false, false, false, false, false, false,
+                false, false, false, true, false, false, false, false, false,
+            ]
+        );
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "info-tab-media",
+                "info-tab-docs",
+                "info-tab-links",
+                "info-gallery-tile-4",
+                "info-gallery-link-row-2",
+                "info-gallery-row-1",
+                "info-starred-entry-3",
+                "info-disappearing-learn-more",
+                "info-disappearing-option-0",
+                "info-disappearing-option-1",
+                "info-disappearing-default-timer",
+                "info-group-subject",
+                "info-group-save",
+                "info-group-announce-0",
+                "info-group-announce-1",
+                "info-group-copy-link",
+                "info-request-approve-2",
+                "info-request-reject-2",
+                "info-add-candidate-5",
+                "info-member-label",
+                "info-member-label-save",
+            ]
+        );
+        assert_eq!(stops[0].label, "Media");
+        assert_eq!(
+            stops[0].action,
+            InfoAction::OpenSubpage(InfoSubpage::Media(MediaTab::Media))
+        );
+        assert_eq!(stops[3].action, InfoAction::OpenGalleryItem(4));
+        assert_eq!(stops[6].label, "Emma  \u{b7}  12 Dec: See you there");
+        assert_eq!(stops[6].action, InfoAction::OpenStarred(3));
+        assert_eq!(stops[8].label, "Off");
+        assert_eq!(stops[8].action, InfoAction::SetDisappearing(Disappearing::Off));
+        assert_eq!(stops[9].label, "24 hours");
+        assert_eq!(
+            stops[11].action,
+            InfoAction::FocusGroupField(GroupField::Subject)
+        );
+        assert_eq!(stops[13].label, "Who can send messages: Everyone");
+        assert_eq!(stops[14].action, InfoAction::SetAnnounce(true));
+        assert_eq!(stops[16].label, "Approve: Emma");
+        assert_eq!(stops[16].action, InfoAction::ReviewJoinRequest(2, true));
+        assert_eq!(stops[17].action, InfoAction::ReviewJoinRequest(2, false));
+        assert_eq!(stops[18].label, "Add participant: Liam");
+        assert_eq!(stops[18].action, InfoAction::AddParticipant(5));
+        assert_eq!(stops[19].label, "Your label in this group");
+        assert_eq!(
+            stops[19].action,
+            InfoAction::FocusGroupField(GroupField::MemberLabel)
+        );
+        assert_eq!(stops[20].label, "Save");
+        assert_eq!(stops[20].action, InfoAction::SaveMemberLabel);
+        // A muted Save paints no tap and registers
+        // no stop: an unchanged draft, or a save
+        // already in flight, leaves the field alone.
+        for (draft, own, pending) in
+            [("", None, false), ("Captain", Some("Captain"), false), ("Captain", None, true)]
+        {
+            let (_, stops) = collect_focus_stops(None, || {
+                register_member_label_editor_stops(Locale::En, draft, own, pending)
+            });
+            let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+            assert_eq!(ids, ["info-member-label"], "{draft:?} {own:?} {pending}");
+        }
+        assert!(
+            !register_gallery_tab_stop(MediaTab::Media, Locale::En),
+            "no collection"
+        );
     }
 
     #[test]

@@ -28604,7 +28604,9 @@ entries, disappearing radios and links, group
 fields, buttons and radios, invite, request and
 add-participant controls, and the member label
 editor field and save) register no stop yet, so Tab
-walks a sub-page's rows without its other doors;
+walks a sub-page's rows without its other doors
+(superseded by the batch 50 drawer sub-page stops
+lane below);
 the gallery item menu rows register no stop and
 the viewer keeps its whole-viewer dialog trap, the
 standing bound (superseded by the batch 49 gallery
@@ -28754,3 +28756,58 @@ panel queues no reveal until the ring moves or
 leaves the pieces while the panel stands. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 50 drawer sub-page stops lane
+
+The drawer identity and business circles, the
+common-group rows and every drawer sub-page control
+now register keyboard focus stops in painted order,
+closing the batch 49 chrome stops bound that left
+Tab walking the drawer rows without those doors.
+The identity Audio, Video and Search circles register
+ahead of the sections under them from the one
+derivation the paint and the flattened root harvest
+read, so past the virtualization line a Tab landing
+on a circle reveals the identity item and below the
+line the standing paint registers the same stops in
+the same order. The business Add and Share circles
+register where they paint, ahead of the business
+rows, and each common-group row registers under the
+chat it opens with its caption, name and
+member-names label whole. On the sub-pages the
+gallery tabs register ahead of the tiles, link rows
+and document rows under them, each item under its
+accessible label; starred entries register in list
+order; the disappearing Learn more link, duration
+radios and default-timer footer link register in
+painted order around each other; the group settings
+fields, buttons and Everyone / Only admins radios
+register in card order with the permission title
+naming each radio choice; the invite Show, Copy and
+Reset link buttons, the member request Review button
+with each Approve and Reject named for who it acts
+on, the reported retry and the add-participant
+candidates register the same way. The member label
+editor registers its field and, only while its Save
+stands armed, the Save button, on the root and the
+group settings page alike, the flattened root
+harvest naming the same pair so a landing reveals
+the editor item and the muted Save registers nothing
+at any count. Enter and Space dispatch the tap
+action whole through the standing shell activation,
+a group field stop claiming nothing while a field
+edit stands so Space still types, a click moves the
+ring to the stop sharing its action, and every new
+stop paints the focus ring on its control. No copy
+or layout changes beyond the focus rings, and the
+i18n pins stand at 3211 and 8166. Bounds: chrome and
+sub-page stops standing in the standing drawer
+scroll keep that scroll with no landing reveal, the
+standing short list bound, the flattened root alone
+revealing its identity, member and editor items; a
+drawer row stop's label is the painted label alone,
+its subtitle and trailing value unspelled, the row
+aria rule; a click on a control whose action another
+stop shares moves the ring to the first stop with
+that action. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
