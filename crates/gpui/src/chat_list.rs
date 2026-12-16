@@ -1960,12 +1960,25 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// never takes a place beside the walk, so
 /// a roster of single seats pays no run
 /// read at all, and a row naming a seat no
-/// standing run names binary searches and
-/// scans its own run as it stood, a
-/// duplicate run standing at the head of
-/// the four behind it and the run named
-/// least recently leaving whole behind a
-/// fifth.
+/// standing run names binary searches the
+/// sorted seats for its run and then the
+/// taken words over that run for its lowest
+/// free seat, a duplicate run standing at
+/// the head of the four behind it and the
+/// run named least recently leaving whole
+/// behind a fifth. The taken seats in a run
+/// stand as its prefix, so the taken words
+/// over it stand full within the run ahead
+/// of the word holding its next seat and
+/// stand short of full within it from that
+/// word on, the neighbouring runs marking
+/// seats outside the run whole and standing
+/// outside its word masks, and the word
+/// search lands on that word in one mask
+/// compare a probe, no scan over the taken
+/// words from the run's first word however
+/// wide the run stands and however long it
+/// stood named behind other duplicate runs.
 fn tally_seats_stand_reordered(
     sorted_seats: &[(ChatId, bool, bool)],
     model: &DemoModel,
@@ -1994,8 +2007,8 @@ fn tally_seats_stand_reordered(
     // rows stand between its own, and a hit
     // stands the run first again. A run
     // leaving behind a fifth duplicate run
-    // names its lowest free seat by the scan
-    // as it stood when it stands named
+    // names its lowest free seat by the word
+    // search below when it stands named
     // again, the taken prefix standing whole
     // behind it either way.
     let mut runs: [Option<((ChatId, bool, bool), usize, usize)>; 4] = [None; 4];
@@ -2027,30 +2040,56 @@ fn tally_seats_stand_reordered(
         if lo == hi {
             return false;
         }
-        let mut marked = None;
-        for word in lo / 64..=(hi - 1) / 64 {
-            let start = if word == lo / 64 { lo % 64 } else { 0 };
-            let end = if word == (hi - 1) / 64 {
-                (hi - 1) % 64 + 1
+        // The taken seats in the run stand as
+        // its prefix, so its taken words stand
+        // full within the run ahead of the
+        // word holding its lowest free seat
+        // and short of full within it from
+        // that word on. The masks name the
+        // run's seats in its first and last
+        // words whole, seats in neighbouring
+        // runs standing outside them, and the
+        // search over the words lands on the
+        // first word short of full, or past
+        // the last word where the run stands
+        // taken whole and the row misses the
+        // same way the scan over the whole
+        // run missed.
+        let first_word = lo / 64;
+        let last_word = (hi - 1) / 64;
+        let first_mask = u64::MAX << (lo % 64);
+        let last_mask = if hi % 64 == 0 {
+            u64::MAX
+        } else {
+            (1u64 << (hi % 64)) - 1
+        };
+        let mask = |word: usize| {
+            if word == first_word && word == last_word {
+                first_mask & last_mask
+            } else if word == first_word {
+                first_mask
+            } else if word == last_word {
+                last_mask
             } else {
-                64
-            };
-            let mask = if end == 64 {
-                u64::MAX << start
+                u64::MAX
+            }
+        };
+        let mut low = first_word;
+        let mut high = last_word + 1;
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if taken[mid] & mask(mid) == mask(mid) {
+                low = mid + 1;
             } else {
-                ((1u64 << end) - 1) & (u64::MAX << start)
-            };
-            let free = !taken[word] & mask;
-            if free != 0 {
-                let place = word * 64 + free.trailing_zeros() as usize;
-                taken[word] |= 1u64 << free.trailing_zeros();
-                marked = Some(place);
-                break;
+                high = mid;
             }
         }
-        let Some(place) = marked else {
+        if low > last_word {
             return false;
-        };
+        }
+        let free = !taken[low] & mask(low);
+        let place = low * 64 + free.trailing_zeros() as usize;
+        taken[low] |= 1u64 << free.trailing_zeros();
         // Only a duplicate run can name a
         // further row, so a seat standing once
         // leaves the four standing runs whole
@@ -6304,6 +6343,110 @@ mod tests {
         assert!(
             !tally_seats_stand_reordered(&sorted(&legs), &assemble(past_behind_singles)),
             "one row past its run misses behind single seats"
+        );
+    }
+
+    #[test]
+    fn reordered_seats_search_taken_words_past_evicted_runs() {
+        // Six duplicate runs wider than one
+        // taken word interleaved row for row
+        // leave every run named behind five
+        // other duplicate runs, past the four
+        // standing beside the walk, so each
+        // row behind the first round names its
+        // lowest free seat by the word search
+        // over its run. The runs stand behind
+        // single seats at word offsets whole
+        // and short of whole, their widths
+        // crossing taken words whole and short
+        // of whole, and single seats standing
+        // past them mark the neighbouring
+        // seats in their last words. One row
+        // past a run's end still misses behind
+        // the other five, and a seat standing
+        // once named again still misses.
+        let model = DemoModel::demo();
+        let archived = model
+            .chats()
+            .iter()
+            .find(|chat| chat.id == ChatId(6))
+            .expect("the picked demo chat stands")
+            .clone();
+        assert!(archived.archived, "the demo chat stands archived");
+        let assemble = |chats: Vec<Chat>| {
+            DemoModel::from_parts(
+                chats,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                model.settings.clone(),
+                BTreeMap::new(),
+                model.now_minutes(),
+            )
+        };
+        let make = |id: u32, standing_archived: bool| {
+            let mut chat = archived.clone();
+            chat.id = ChatId(id);
+            chat.archived = standing_archived;
+            chat
+        };
+        let roster = |legs: &[(u32, bool, usize)]| {
+            let mut chats = Vec::new();
+            let widest = legs.iter().map(|leg| leg.2).max().unwrap_or(0);
+            for round in 0..widest {
+                for leg in legs {
+                    if round < leg.2 {
+                        chats.push(make(leg.0, leg.1));
+                    }
+                }
+            }
+            chats
+        };
+        let sorted = |legs: &[(u32, bool, usize)]| {
+            let mut seats = Vec::new();
+            for leg in legs {
+                seats.extend(vec![(ChatId(leg.0), true, leg.1); leg.2]);
+            }
+            seats.sort();
+            seats
+        };
+        for offset in [0u32, 1, 37, 63, 64, 65] {
+            let mut legs: Vec<(u32, bool, usize)> =
+                (1..=offset).map(|id| (id, false, 1)).collect();
+            legs.extend([
+                (100, true, 193),
+                (100, false, 200),
+                (101, true, 65),
+                (101, false, 128),
+                (102, true, 129),
+                (102, false, 64),
+            ]);
+            legs.extend((200..237).map(|id| (id, true, 1)));
+            assert!(
+                tally_seats_stand_reordered(&sorted(&legs), &assemble(roster(&legs))),
+                "the six wide runs name their seats behind the word search"
+            );
+            let mut past = legs.clone();
+            past[offset as usize].2 += 1;
+            past[offset as usize + 1].2 -= 1;
+            assert!(
+                !tally_seats_stand_reordered(&sorted(&legs), &assemble(roster(&past))),
+                "one row past its run misses behind the other five"
+            );
+        }
+        let mut legs: Vec<(u32, bool, usize)> =
+            (1..=37).map(|id| (id, false, 1)).collect();
+        legs.extend([(100, true, 130), (100, false, 130)]);
+        let mut named_again = roster(&legs);
+        let last = named_again.len() - 1;
+        named_again[last] = make(1, false);
+        assert!(
+            !tally_seats_stand_reordered(&sorted(&legs), &assemble(named_again)),
+            "a seat standing once named again misses"
         );
     }
 
