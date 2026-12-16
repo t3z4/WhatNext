@@ -64,7 +64,7 @@ use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{civil_from_wall_minutes, ChatId, Message, MessageKind, StatusId};
 use crate::primitives::{contains_lowercased, surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
-use crate::theme::{Theme, ON_SCRIM};
+use crate::theme::{Color, Theme, ON_SCRIM};
 
 // ----------------------------------------------------------------
 // Geometry
@@ -6626,7 +6626,12 @@ pub fn render_viewer<T: 'static>(
             // ring instead of falling through. It
             // stands with the chrome, so hiding the
             // chrome unpaints it and parks its ring,
-            // the strip's rule.
+            // the strip's rule. The 2 pt ring seat is
+            // reserved from the first paint, its width
+            // taken out of the padding and its rest
+            // colour transparent, so the line, the
+            // stage above it and the strip below it
+            // never shift when the ring lands.
             let caption_focused = register_viewer_caption_stop(&item.caption);
             root = root.child(
                 a11y::status(item.caption.trim().to_owned()).apply(
@@ -6634,13 +6639,19 @@ pub fn render_viewer<T: 'static>(
                         .id("media-viewer-caption")
                         .w_full()
                         .flex_none()
-                        .px(px(theme.spacing.s6))
-                        .py(px(theme.spacing.s2))
+                        .px(px(theme.spacing.s6 - 2.0))
+                        .py(px(theme.spacing.s2 - 2.0))
                         .flex()
                         .justify_center()
-                        .when(caption_focused, |line| {
-                            line.border_2().border_color(theme.colors.focus_ring.gpui())
-                        })
+                        .border_2()
+                        .border_color(
+                            if caption_focused {
+                                theme.colors.focus_ring
+                            } else {
+                                Color::TRANSPARENT
+                            }
+                            .gpui(),
+                        )
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
                         .cursor_pointer()
@@ -11657,6 +11668,59 @@ mod modal_focus_tests {
         assert_eq!(stops[0].action, MediaAction::ViewerGifBadge);
         assert_eq!(stops[1].label, "harbour lights");
         assert_eq!(stops[1].action, MediaAction::ViewerCaption);
+    }
+
+    #[test]
+    fn caption_and_note_ring_seats_stand_reserved() {
+        // The caption and note seats carry their 2 pt
+        // ring border from the first paint, the width
+        // taken out of the padding (the failure line,
+        // with no vertical padding, out of its foot
+        // offset too) and the rest colour transparent,
+        // so no seat grows and no words move when the
+        // ring lands. A conditional border on any of
+        // them is the layout shift returning.
+        let media = include_str!(concat!("media", ".rs"));
+        let caption = media
+            .split(".id(\"media-viewer-caption\")")
+            .nth(1)
+            .and_then(|rest| rest.split(".on_click").next())
+            .expect("the caption line stands in this file");
+        let status = include_str!(concat!("status", ".rs"));
+        let band = status
+            .split("fn caption_band")
+            .nth(1)
+            .and_then(|rest| rest.split("fn viewer_footer").next())
+            .expect("the caption band stands in the status file");
+        let failure = status
+            .split(".id(\"status-viewer-failure-note\")")
+            .nth(1)
+            .and_then(|rest| rest.split(".on_click").next())
+            .expect("the failure line stands in the status file");
+        let stage = include_str!(concat!("video_stage", ".rs"));
+        let note = stage
+            .split("pub fn render_audio_note")
+            .nth(1)
+            .and_then(|rest| rest.split("#[cfg(test)]").next())
+            .expect("the note line stands in the stage file");
+        for (seat, conditional) in [
+            (caption, ".when(caption_focused"),
+            (band, ".when(caption_focused"),
+            (failure, ".when(note_focused"),
+            (note, ".when(focused"),
+        ] {
+            assert!(seat.contains(".border_2()"), "the ring seat stands reserved");
+            assert!(seat.contains("Color::TRANSPARENT"), "the rest colour paints nothing");
+            assert!(!seat.contains(conditional), "no conditional border beside the seat");
+        }
+        assert!(caption.contains("theme.spacing.s6 - 2.0"));
+        assert!(caption.contains("theme.spacing.s2 - 2.0"));
+        assert!(band.contains("theme.spacing.s4 - 2.0"));
+        assert!(band.contains("theme.spacing.s3 - 2.0"));
+        assert_eq!(failure.matches("theme.spacing.s6 - 2.0").count(), 2);
+        assert!(note.contains("theme.spacing.s3 - 2.0"));
+        assert!(note.contains("theme.spacing.s1 - 2.0"));
+        assert_eq!(Color::TRANSPARENT.alpha, 0, "the rest colour is fully clear");
     }
 
     #[test]

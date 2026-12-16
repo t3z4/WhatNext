@@ -79,6 +79,13 @@ pub struct Color {
 pub const ON_SCRIM: Color = Color::opaque(0xff_ffff);
 
 impl Color {
+    /// No paint at all: the rest colour of a reserved
+    /// ring seat, where the border stands in layout
+    /// from the first paint and only its colour answers
+    /// focus, so the seat never shifts when the ring
+    /// lands and no translucent fill doubles under it.
+    pub const TRANSPARENT: Self = Self::with_alpha(0x00_0000, 0);
+
     /// An opaque token color.
     #[must_use]
     pub const fn opaque(hex: u32) -> Self {

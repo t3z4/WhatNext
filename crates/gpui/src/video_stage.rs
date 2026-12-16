@@ -962,7 +962,12 @@ where
 /// through to the stage chrome toggle or the tap zone
 /// behind it, the transport bar's own rule; Enter and
 /// Space dispatch the same claim, so Tab can land on
-/// and read the note without moving the viewer.
+/// and read the note without moving the viewer. The
+/// 2 pt ring seat is reserved from the first paint,
+/// its width taken out of the padding and its rest
+/// colour transparent over the bar fill, so the line
+/// and the transport it stands beside never shift
+/// when the ring lands.
 pub fn render_audio_note<T: 'static, F>(
     theme: Theme,
     note: &str,
@@ -977,12 +982,13 @@ where
     let line = div()
         .id("video-audio-note")
         .w_full()
-        .px(px(theme.spacing.s3))
-        .py(px(theme.spacing.s1))
+        .px(px(theme.spacing.s3 - 2.0))
+        .py(px(theme.spacing.s1 - 2.0))
         .bg(BAR_FILL.gpui())
-        .when(focused, |line| {
-            line.border_2().border_color(theme.colors.focus_ring.gpui())
-        })
+        .border_2()
+        .border_color(
+            if focused { theme.colors.focus_ring } else { Color::TRANSPARENT }.gpui(),
+        )
         .text_size(px(theme.type_scale.caption))
         .text_color(INK_SECONDARY.gpui())
         .cursor_pointer()

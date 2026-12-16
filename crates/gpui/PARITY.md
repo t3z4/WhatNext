@@ -29572,3 +29572,40 @@ a player that neither presents nor fails keeps
 the disc and its toggle until the viewer steps
 or closes. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 55 caption and note ring seat lane
+
+The caption and note seats no longer grow when
+their focus ring lands. Each carried its 2 pt
+border only while focused, so landing the ring
+grew the seat by 4 pt across and moved its words,
+and in the gallery viewer the caption line in flow
+moved the stage above it and the strip below it
+with them. The gallery caption line, the status
+caption band and the shared audio note line now
+carry the border from the first paint with its
+width taken out of their padding, and the status
+failure line, which carries no vertical padding to
+take it out of, reserves the seat around its words
+with the width out of its side padding and foot
+offset instead. The rest colour is transparent on
+every seat, a new token colour, so no translucent
+band or bar fill doubles under the seat and the
+rest paint stands exactly as before; only the
+border colour answers focus. Outer measure, word
+inset and word position stand unchanged in both
+states on every seat. One new test locks the
+reserved seat, the transparent rest colour and the
+padding compensation on all four seats and refuses
+a conditional border returning to any of them. No
+copy, stop or order changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched.
+Bounds: seats with a fixed measure of their own,
+the discs and the composer caption pill among
+them, keep their standing rule, the border landing
+inside the measure they already hold; the looping
+GIF badge, an absolute overlay with no padding to
+compensate from, still grows by its ring when the
+ring lands, its words moving with it and nothing
+behind it shifting. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
