@@ -33793,7 +33793,7 @@ impl Shell {
                         self.model(),
                         self.chat_selection.is_some(),
                         self.locale,
-                        words.archived_count,
+                        words.archived_count(),
                     )
                     .map(|(name, count)| ControlWords::Counted {
                         name,
