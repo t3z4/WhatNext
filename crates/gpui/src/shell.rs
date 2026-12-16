@@ -12322,7 +12322,7 @@ impl Shell {
             "info-drawer"
         });
         if let Some(stop) = self.drawer_focus_stops.iter().find(|stop| stop.action == action) {
-            self.focus_stop = Some(stop.id.as_str().into());
+            self.focus_stop = Some(stop.id.clone());
         }
         match action {
             InfoAction::Close => {
@@ -15140,7 +15140,7 @@ impl Shell {
         if let Some(stop) =
             self.business_focus_stops.iter().find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.as_str().into());
+            self.focus_stop = Some(stop.id.clone());
         }
         match &action {
             BusinessAction::Back
@@ -16519,7 +16519,7 @@ impl Shell {
             .chain(self.status_focus_stops.iter())
             .find(|stop| status_stop_claims(&stop.action, &action))
         {
-            self.focus_stop = Some(stop.id.as_str().into());
+            self.focus_stop = Some(stop.id.clone());
         }
         if let StatusAction::FocusField(field) = action {
             self.text_target = TextTarget::Status(field);
@@ -17220,7 +17220,7 @@ impl Shell {
             .chain(self.channels_focus_stops.iter())
             .find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.as_str().into());
+            self.focus_stop = Some(stop.id.clone());
         }
         if let ChannelsAction::FocusField(field) = action {
             // The create draft rests while its create is
@@ -17880,7 +17880,7 @@ impl Shell {
             .chain(self.communities_focus_stops.iter())
             .find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.as_str().into());
+            self.focus_stop = Some(stop.id.clone());
         }
         if let CommunitiesAction::FocusField(field) = action {
             // A field whose submit is in flight rests
@@ -19613,7 +19613,7 @@ impl Shell {
             .chain(self.calls_focus_stops.iter())
             .find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.as_str().into());
+            self.focus_stop = Some(stop.id.clone());
         }
         if let CallsAction::FocusField(field) = action {
             self.calls_state.apply(CallsAction::FocusField(field));
@@ -33938,8 +33938,8 @@ impl Shell {
                 Destination::Surface(Surface::Status) => {
                     for (index, stop) in self.status_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.as_str(),
-                            stop.label.as_str(),
+                            stop.id.clone(),
+                            stop.label.clone(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -33950,8 +33950,8 @@ impl Shell {
                         let base = self.status_focus_stops.len() as i32 + 1;
                         for (index, stop) in self.channels_focus_stops.iter().enumerate() {
                             let _ = registry.register(FocusEntry::new(
-                                stop.id.as_str(),
-                                stop.label.as_str(),
+                                stop.id.clone(),
+                                stop.label.clone(),
                                 FocusGroup::ChatList,
                                 base + index as i32,
                             ));
@@ -33961,8 +33961,8 @@ impl Shell {
                 Destination::Surface(Surface::Channels) => {
                     for (index, stop) in self.channels_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.as_str(),
-                            stop.label.as_str(),
+                            stop.id.clone(),
+                            stop.label.clone(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -33971,8 +33971,8 @@ impl Shell {
                 Destination::Surface(Surface::Communities) => {
                     for (index, stop) in self.communities_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.as_str(),
-                            stop.label.as_str(),
+                            stop.id.clone(),
+                            stop.label.clone(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -33981,8 +33981,8 @@ impl Shell {
                 Destination::Business => {
                     for (index, stop) in self.business_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.as_str(),
-                            stop.label.as_str(),
+                            stop.id.clone(),
+                            stop.label.clone(),
                             FocusGroup::Settings,
                             index as i32 + 1,
                         ));
@@ -34001,8 +34001,8 @@ impl Shell {
                 Destination::Surface(Surface::Calls) => {
                     for (index, stop) in self.calls_focus_stops.iter().enumerate() {
                         let _ = registry.register(FocusEntry::new(
-                            stop.id.as_str(),
-                            stop.label.as_str(),
+                            stop.id.clone(),
+                            stop.label.clone(),
                             FocusGroup::ChatList,
                             index as i32 + 1,
                         ));
@@ -34024,8 +34024,8 @@ impl Shell {
         if self.drawer_painted() {
             for (index, stop) in self.drawer_focus_stops.iter().enumerate() {
                 let _ = registry.register(FocusEntry::new(
-                    stop.id.as_str(),
-                    stop.label.as_str(),
+                    stop.id.clone(),
+                    stop.label.clone(),
                     FocusGroup::Drawer,
                     index as i32 + 1,
                 ));
@@ -34051,14 +34051,14 @@ impl Shell {
                 .status_overlay_focus_stops
                 .iter()
                 .filter(|stop| {
-                    status_overlay_stop_answers(&stop.id, status_sublayer(&self.status_state))
+                    status_overlay_stop_answers(&*stop.id, status_sublayer(&self.status_state))
                 })
-                .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
                 .collect(),
             Some(EscapeLayer::ChannelsSheet) => self
                 .channels_sheet_focus_stops
                 .iter()
-                .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
                 .collect(),
             Some(EscapeLayer::UpdateDialog) => self
                 .update_focus_stops
@@ -34094,19 +34094,19 @@ impl Shell {
                 };
                 stops
                     .iter()
-                    .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
+                    .map(|stop| (stop.id.clone(), stop.label.clone()))
                     .collect()
             }
             _ => match self.sheet_focus_trap(top_layer) {
                 Some(PanelSheetTrap::Communities) => self
                     .communities_sheet_focus_stops
                     .iter()
-                    .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
+                    .map(|stop| (stop.id.clone(), stop.label.clone()))
                     .collect(),
                 Some(PanelSheetTrap::Calls) => self
                     .calls_sheet_focus_stops
                     .iter()
-                    .map(|stop| (Rc::from(stop.id.as_str()), Rc::from(stop.label.as_str())))
+                    .map(|stop| (stop.id.clone(), stop.label.clone()))
                     .collect(),
                 None => Vec::new(),
             },
@@ -35598,7 +35598,7 @@ fn settings_stop_for_action<'a>(
             stop.action == action
                 || stop.segment.as_ref().is_some_and(|segment| segment.actions.contains(&action))
         })
-        .map(|stop| stop.id.as_str())
+        .map(|stop| &*stop.id)
 }
 
 /// Where focus lands when an About picker pick closes
@@ -37572,8 +37572,8 @@ fn settings_focus_entries(stops: &[settings_deep::SettingsFocusStop]) -> Vec<Foc
         .enumerate()
         .map(|(order, stop)| {
             FocusEntry::new(
-                stop.id.as_str(),
-                stop.label.as_str(),
+                stop.id.clone(),
+                stop.label.clone(),
                 FocusGroup::Settings,
                 order as i32,
             )
@@ -37605,12 +37605,12 @@ fn compose_focus_entries(
     if setup_active && settings_painted {
         let mut trapped: Vec<FocusEntry> = stops
             .iter()
-            .filter(|stop| is_setup_stop(&stop.id))
+            .filter(|stop| is_setup_stop(&*stop.id))
             .enumerate()
             .map(|(order, stop)| {
                 FocusEntry::new(
-                    stop.id.as_str(),
-                    stop.label.as_str(),
+                    stop.id.clone(),
+                    stop.label.clone(),
                     FocusGroup::Dialog,
                     order as i32,
                 )
@@ -37660,12 +37660,12 @@ fn editor_frame_entries(
         .iter()
         .enumerate()
         .map(|(order, stop)| {
-            FocusEntry::new(stop.id.as_str(), stop.label.as_str(), FocusGroup::Dialog, order as i32)
+            FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
         })
         .collect();
     let resolved = match focus_stop {
         Some(id) if entries.iter().any(|entry| entry.id == id) => None,
-        _ => stops.first().map(|stop| stop.id.as_str().into()),
+        _ => stops.first().map(|stop| stop.id.clone()),
     };
     (entries, resolved)
 }
@@ -37699,11 +37699,11 @@ fn frame_focus_entries(
     let mut entries =
         compose_focus_entries(base, settings_stops, settings_painted, setup_active, locale);
     entries.extend(about_stops.iter().enumerate().map(|(order, stop)| {
-        FocusEntry::new(stop.id.as_str(), stop.label.as_str(), FocusGroup::Dialog, order as i32)
+        FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
     }));
     let resolved = match focus_stop {
         Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| entry.id == id) => {
-            about_stops.first().map(|stop| stop.id.as_str().into())
+            about_stops.first().map(|stop| stop.id.clone())
         }
         _ => resolve_focus_stop(focus_stop, &entries, settings_painted, setup_active),
     };
@@ -46798,14 +46798,14 @@ mod tests {
     fn settings_stops_walk_the_registry_and_arrows_move_segments() {
         let stops = vec![
             settings_deep::SettingsFocusStop {
-                id: "settings-chats-theme".to_owned(),
-                label: "Theme".to_owned(),
+                id: "settings-chats-theme".into(),
+                label: "Theme".into(),
                 action: SettingsAction::OpenThemeDialog,
                 segment: None,
             },
             settings_deep::SettingsFocusStop {
-                id: "settings-download-audio".to_owned(),
-                label: "Voice messages".to_owned(),
+                id: "settings-download-audio".into(),
+                label: "Voice messages".into(),
                 action: SettingsAction::SetAutoDownload {
                     kind: settings_deep::MediaKind::Audio,
                     choice: settings_deep::AutoDownload::Wifi,
@@ -46829,14 +46829,20 @@ mod tests {
                 }),
             },
             settings_deep::SettingsFocusStop {
-                id: "settings-blocked-0".to_owned(),
-                label: "Promo: Unblock".to_owned(),
+                id: "settings-blocked-0".into(),
+                label: "Promo: Unblock".into(),
                 action: SettingsAction::UnblockContact(0),
                 segment: None,
             },
         ];
+        let entries = settings_focus_entries(&stops);
+        // The registry entries share the stops' interned
+        // id and label allocations instead of cloning
+        // each string into the registry again.
+        assert!(Rc::ptr_eq(&entries[0].id, &stops[0].id));
+        assert!(Rc::ptr_eq(&entries[0].label, &stops[0].label));
         let mut registry = FocusRegistry::new();
-        for entry in settings_focus_entries(&stops) {
+        for entry in entries {
             registry.register(entry).expect("valid settings stop");
         }
         assert_eq!(
@@ -46930,11 +46936,9 @@ mod tests {
         // field stop itself and the password field
         // keep their text routing, and an unpainted
         // stop dispatches nothing.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
         };
         let stops = [
             stop("settings-gradient-hex-field", SettingsAction::EditGradientStop { from: true }),
@@ -47067,11 +47071,9 @@ mod tests {
         // owes no repaint, while a ring left on the
         // editor field resolves onto that same search
         // stop instead of stranding on the left page.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
         };
         let root_stops = vec![
             stop("settings-deep-search", SettingsAction::EditSettingsSearch),
@@ -47130,11 +47132,9 @@ mod tests {
         // a moved ring) has no unit seam and stays
         // proven by reading that one call site, as
         // PARITY records.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
         };
         let base = |destination| {
             focus_entries(
@@ -47300,11 +47300,9 @@ mod tests {
         // reports the move so render paints the ring
         // there on the owed frame; the next frame over
         // the same stops resolves nothing.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
         };
         let base = || {
             focus_entries(
@@ -47456,11 +47454,9 @@ mod tests {
         // composer made Shift+Tab from the first
         // settings stop land in the composer and Tab
         // reach the panel only past the conversation.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
         };
         let stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
@@ -47574,11 +47570,9 @@ mod tests {
 
     #[test]
     fn setup_prompt_traps_the_walk_and_dispatches_its_stops() {
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
         };
         let stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
@@ -47688,14 +47682,14 @@ mod tests {
         // page's first registered stop.
         let stops = vec![
             settings_deep::SettingsFocusStop {
-                id: "settings-deep-back".to_owned(),
-                label: "Back".to_owned(),
+                id: "settings-deep-back".into(),
+                label: "Back".into(),
                 action: SettingsAction::Back,
                 segment: None,
             },
             settings_deep::SettingsFocusStop {
-                id: "settings-chats-theme".to_owned(),
-                label: "Theme".to_owned(),
+                id: "settings-chats-theme".into(),
+                label: "Theme".into(),
                 action: SettingsAction::OpenThemeDialog,
                 segment: None,
             },
@@ -49084,10 +49078,9 @@ mod tests {
     /// into the trap instead of behind the stage.
     #[test]
     fn editor_tab_order_walks_the_painted_stops_and_traps() {
-        let stop = |id: &str, action: EditorAction| photo_editor::EditorFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
+        let stop = |id: &str, action: EditorAction| {
+            let id: Rc<str> = id.into();
+            photo_editor::EditorFocusStop { id: id.clone(), label: id, action }
         };
         let stops = vec![
             stop("photo-editor-close", EditorAction::Cancel),
@@ -49099,6 +49092,11 @@ mod tests {
             stop("photo-editor-add-text", EditorAction::AddText),
         ];
         let (entries, resolved) = editor_frame_entries(&stops, Some("nav-chats"));
+        // The registry entries share the stops' interned
+        // id and label allocations instead of cloning
+        // each string into the registry again.
+        assert!(Rc::ptr_eq(&entries[0].id, &stops[0].id));
+        assert!(Rc::ptr_eq(&entries[0].label, &stops[0].label));
         assert_eq!(resolved.as_deref(), Some("photo-editor-close"), "stranded ring traps");
         let (_, resolved) = editor_frame_entries(&stops, Some("photo-editor-hd"));
         assert_eq!(resolved, None, "a standing stop keeps the ring");
@@ -49113,7 +49111,7 @@ mod tests {
             walked.push(next.id.to_string());
             current = Some(next.id.to_string());
         }
-        let painted: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let painted: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             walked,
             painted.iter().chain(painted.first()).map(|id| (*id).to_owned()).collect::<Vec<_>>(),

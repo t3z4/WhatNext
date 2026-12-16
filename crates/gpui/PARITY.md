@@ -29717,27 +29717,61 @@ return carry the stop id interned, so a Tab
 landing shares the registry entry allocation it
 landed on, a click on a harvested media, connect,
 bug, update or account stop shares that stop's
-allocation, and every capture, restore, re-park
-and activation read of the standing ring is a
-refcount instead of a string copy. The gallery
-menu step, the gallery opener return, the frame
-and editor resolves, the selection resolve, the
-viewer door handoff, the tray re-park and the
-dead-ring home hand the ring its next stop
-interned the same way, the registry-sourced
-homes sharing the entry allocation whole. One
-new test locks the shared allocation across a
+allocation, and so does a click on a drawer,
+business, status, channels, communities or calls
+stop once the registry intern rest lane below
+stands beside this one, the click resolution
+cloning the interned id itself. Every capture,
+restore, re-park and activation read of the
+standing ring is a refcount instead of a string
+copy. The gallery menu step, the gallery opener
+return, the frame and editor resolves and the
+registry-sourced dead-ring homes hand the ring
+its next stop sharing the entry allocation
+whole. One new test locks the shared allocation across a
 landing, a capture and return, and the dead-ring
 home. No copy, layout or stop changes, and the
 i18n pins stand at 3215 and 8174 with no i18n
-file touched. Bounds: a click on a plain-string
-stop, the drawer, business, status, channels,
-communities and calls stops among them, still
-allocates the one interned copy of its id, the
-count its owned clone paid before, and a literal
-home still allocates its interned id once on the
-landing that names it; the plain stop types
-themselves still clone id and label once per
-frame into the registry until a lane interns
-them the same way. Still UNVERIFIED: no build,
+file touched. Bounds: the viewer door handoff
+and the selection resolve still name their
+successor from a borrowed id, the selection pick
+still formats its stop id, the tray re-park
+still copies the plain staged stop id it lands
+on, a settings click still lands on a literal
+stop id, and a literal home still allocates its
+interned id once on the landing that names it,
+each the one interned copy its owned clone paid
+before. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 56 registry intern rest lane
+
+The status, channels, communities, calls, business,
+drawer, settings and editor stops no longer clone
+their id and label into the registry, closing the
+bound the batch 55 replay lane left. Each surface's
+focus stop carries its pair interned the way the
+media stop and the registry entry already did, so
+the shell registration of the standing panel, the
+drawer, the status overlay, the channels,
+communities and calls sheets, the call stage, the
+settings and About pages, the setup trap and the
+editor stage shares the collected allocations frame
+after frame instead of cloning two strings per stop
+per repaint. The standing-child replay and the
+harvest replay on the six panel surfaces register
+the interned pair whole the same way, a blank label
+there shares its id allocation, and a painted
+control outside a collection or under a duplicate
+id still allocates nothing on those surfaces, the
+editor and the settings button stops. No copy,
+layout or stop changes, and the i18n pins stand at
+3215 and 8174 with no i18n file touched. Bounds:
+the staged tray stops still stand plain and build
+fresh each frame from the staged items, moving
+their strings into the registry entry; the settings
+rows that build their stop whole still intern the
+pair before the dedup check, so a duplicate there
+pays the pair it built. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

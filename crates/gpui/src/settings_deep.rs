@@ -124,10 +124,14 @@ pub fn label(key: &'static str, fallback: &'static str, locale: Locale) -> &'sta
 /// arrow keys dispatch the neighbouring segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsFocusStop {
-    /// Stable stop id, the element's own id key.
-    pub id: String,
-    /// Accessible name for the registry.
-    pub label: String,
+    /// Stable stop id, the element's own id key,
+    /// interned so the shell registry registers the
+    /// stop by sharing its allocation instead of
+    /// cloning the string each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name for the registry, interned
+    /// the same way.
+    pub label: std::rc::Rc<str>,
     /// What Enter and Space dispatch.
     pub action: SettingsAction,
     /// Segment group facts, when this stop is one.
@@ -193,7 +197,22 @@ fn register_focus_stop(stop: SettingsFocusStop) {
 /// row grammar carries, for the controls that paint
 /// outside it.
 fn register_button_stop(id: &str, label: String, action: SettingsAction) {
-    register_focus_stop(SettingsFocusStop { id: id.to_owned(), label, action, segment: None });
+    // Intern only once the stop stands admitted, so a
+    // paint collecting nothing and a duplicate id pay
+    // no interned copy of the label the caller built.
+    let admitted = FOCUS_STOPS.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|stops| !stops.iter().any(|standing| standing.id == id))
+    });
+    if admitted {
+        register_focus_stop(SettingsFocusStop {
+            id: id.into(),
+            label: label.into(),
+            action,
+            segment: None,
+        });
+    }
 }
 
 /// Whether the registry's standing stop names `id`:
@@ -5423,8 +5442,8 @@ fn status_audience_row<T: 'static>(
     let title = label(audience.label_key(), audience.label(), props.locale).to_string();
     let row_id = format!("settings-audience-{index}");
     register_focus_stop(SettingsFocusStop {
-        id: row_id.clone(),
-        label: title.clone(),
+        id: row_id.as_str().into(),
+        label: title.as_str().into(),
         action,
         segment: None,
     });
@@ -6045,8 +6064,8 @@ fn linked_device_row<T: 'static>(
     let log_out = label("account.log_out", "Log out", props.locale);
     let key = RowId::Indexed("settings-linked-device", index).key();
     register_focus_stop(SettingsFocusStop {
-        id: key.clone(),
-        label: format!("{}: {log_out}", device.name),
+        id: key.as_str().into(),
+        label: format!("{}: {log_out}", device.name).into(),
         action,
         segment: None,
     });
@@ -6249,8 +6268,8 @@ fn spell_personal_editor<T: 'static>(
     let text = props.spell_personal_text;
     let hint = label("chats_page.spell_personal_hint", "Separate words by commas", props.locale);
     register_focus_stop(SettingsFocusStop {
-        id: "settings-chats-spell-personal".to_owned(),
-        label: label("chats_page.spell_personal", "Personal dictionary", props.locale).to_string(),
+        id: "settings-chats-spell-personal".into(),
+        label: label("chats_page.spell_personal", "Personal dictionary", props.locale).into(),
         action: SettingsAction::EditSpellPersonal,
         segment: None,
     });
@@ -8880,8 +8899,8 @@ fn row<T: 'static>(
     let theme = props.theme;
     let node = row_a11y(&title, &subtitle, &trailing);
     register_focus_stop(SettingsFocusStop {
-        id: id.key(),
-        label: title.clone(),
+        id: id.key().into(),
+        label: title.as_str().into(),
         action,
         segment: None,
     });
@@ -9064,8 +9083,8 @@ fn person_row<T: 'static>(
     let theme = props.theme;
     let key = RowId::Indexed(id.0, id.1).key();
     register_focus_stop(SettingsFocusStop {
-        id: key.clone(),
-        label: format!("{}: {}", person.name, action_label),
+        id: key.as_str().into(),
+        label: format!("{}: {}", person.name, action_label).into(),
         action,
         segment: None,
     });
@@ -9144,8 +9163,8 @@ fn segmented<T: 'static>(
     // One registry stop for the whole radio group;
     // the arrows move selection from there.
     register_focus_stop(SettingsFocusStop {
-        id: id_prefix.to_owned(),
-        label: group_label.to_owned(),
+        id: id_prefix.into(),
+        label: group_label.into(),
         action: actions.get(selected_index).copied().unwrap_or(SettingsAction::Back),
         segment: Some(SegmentFocus { actions: actions.clone(), selected: selected_index }),
     });
@@ -9907,21 +9926,24 @@ mod tests {
         // The collector dedups by id and keeps painted
         // order; a segment stop arrows from its
         // selected segment.
-        let stop = |id: &str| SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action: SettingsAction::Back,
-            segment: None,
+        let stop = |id: &str| {
+            let id: std::rc::Rc<str> = id.into();
+            SettingsFocusStop {
+                id: id.clone(),
+                label: id,
+                action: SettingsAction::Back,
+                segment: None,
+            }
         };
         let ((), stops) = collect_focus_stops(|| {
             register_focus_stop(stop("a"));
             register_focus_stop(stop("b"));
             register_focus_stop(stop("a"));
         });
-        assert_eq!(stops.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(stops.iter().map(|s| &*s.id).collect::<Vec<_>>(), ["a", "b"]);
         let group = SettingsFocusStop {
-            id: "group".to_owned(),
-            label: "Group".to_owned(),
+            id: "group".into(),
+            label: "Group".into(),
             action: SettingsAction::Back,
             segment: Some(SegmentFocus {
                 actions: vec![
@@ -10998,7 +11020,7 @@ mod tests {
             for (index, ((stop, choice), wording)) in
                 stops[1..].iter().zip(LanguageChoice::ALL).zip(expected).enumerate()
             {
-                assert_eq!(stop.id, format!("language-{index}"));
+                assert_eq!(&*stop.id, format!("language-{index}"));
                 assert_eq!(
                     stop.label, wording,
                     "menu rows register the wording derived from their choice"

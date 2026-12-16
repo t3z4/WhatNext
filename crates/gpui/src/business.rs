@@ -2788,10 +2788,15 @@ impl<'a> BusinessProps<'a> {
 /// painted control stays pointer-only.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FocusStop {
-    /// Stable control id, the element id it paints with.
-    pub id: String,
-    /// Accessible name, the control's own label.
-    pub label: String,
+    /// Stable control id, the element id it paints with,
+    /// interned so a replayed stop registers by sharing
+    /// its allocation instead of cloning the string
+    /// into the standing collection or the registry
+    /// each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, the control's own label,
+    /// interned the same way.
+    pub label: std::rc::Rc<str>,
     /// The click action, dispatched whole on activation.
     pub action: BusinessAction,
 }
@@ -2841,11 +2846,41 @@ fn register_focus_stop(id: &str, label: &str, action: BusinessAction) -> bool {
         let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.id.as_str())) {
-            let label = if label.trim().is_empty() { id } else { label };
-            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
+        if index.admits(id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+            // Intern only once the stop stands admitted,
+            // so an overlay paint collecting nothing and
+            // a duplicate id allocate nothing, and a
+            // blank label shares the id allocation.
+            let id: std::rc::Rc<str> = id.into();
+            let label: std::rc::Rc<str> =
+                if label.trim().is_empty() { id.clone() } else { label.into() };
+            stops.push(FocusStop { id, label, action });
         }
         focused.as_deref() == Some(id)
+    })
+}
+
+/// Register one stop whose id and label already stand
+/// interned, a replay's shape: the standing
+/// collection shares the harvested allocations, so a
+/// repaint clones no string however long the list
+/// stands. A blank label names its id, sharing that
+/// allocation, the registry rule whole.
+fn register_interned_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: BusinessAction,
+) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits(&id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+            let label = if label.trim().is_empty() { id.clone() } else { label };
+            stops.push(FocusStop { id: id.clone(), label, action });
+        }
+        focused.as_deref() == Some(&*id)
     })
 }
 
@@ -2898,8 +2933,8 @@ fn collecting_focused_name() -> u64 {
             .find(|stop| stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
-                    stop.id.as_str(),
-                    stop.label.as_str(),
+                    &*stop.id,
+                    &*stop.label,
                     format!("{:?}", stop.action),
                 ))
             })
@@ -2938,10 +2973,10 @@ fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
     let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
     let mut ring = false;
     for stop in stops {
-        if focused.as_deref() == Some(stop.id.as_str()) {
+        if focused.as_deref() == Some(&*stop.id) {
             ring = true;
         }
-        register_focus_stop(&stop.id, &stop.label, stop.action);
+        register_interned_stop(stop.id, stop.label, stop.action);
     }
     (painted, ring)
 }
@@ -3140,7 +3175,7 @@ fn harvest_business_stops(
         }
     };
     for (stop, _) in stops.iter() {
-        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
     }
     stops
 }
@@ -10471,7 +10506,7 @@ mod batch11_product_image_tests {
         });
         assert_eq!(children.0, (false, false));
         assert_eq!(children.1, ([true, false], true));
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["business-standing-first", "business-standing-second"]);
         assert_eq!(stops[0].label, "First");
     }
@@ -10505,7 +10540,7 @@ mod batch11_product_image_tests {
             focused_child
         });
         assert_eq!(focused, Some(1));
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["business-piece-first", "business-piece-second"]);
         assert_eq!(stops[1].label, "Second");
     }
@@ -10526,7 +10561,7 @@ mod batch11_product_image_tests {
             ]
         });
         assert_eq!(rings, [false, true, false, false]);
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["business-first", "business-second", "business-blank"]);
         assert_eq!(stops[0].label, "First");
         // A blank label falls back to the id, so the
@@ -10549,7 +10584,7 @@ mod batch11_product_image_tests {
             collecting_focused_stop()
         });
         assert_eq!(focused_stop.as_deref(), Some("business-product-41"));
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["business-product-41"]);
         assert!(!focus_collection_active());
         let ring = collect_closure_ring(focused_stop.as_deref(), || {
