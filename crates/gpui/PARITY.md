@@ -36360,10 +36360,18 @@ offsets whole and short of whole,
 their widths crossing taken words
 whole and short of whole and single
 seats standing past them, naming their
-seats one for one behind the other
-five and one row past a run's end
-missing behind them, and a seat
-standing once named again missing,
+seats one for one by the word search
+while the six stand interleaved, the
+four remaining once the shortest runs
+finish standing beside the walk in
+the cache and marking their next
+seats direct, and one row past the
+shortest run's end, named while the
+other five still stand interleaved,
+missing behind them by the word
+search over its taken whole run, and
+a seat standing once named again
+missing,
 beside the four and five wide runs
 interleaved and the wide run behind
 single seats whole the batch 77 lane

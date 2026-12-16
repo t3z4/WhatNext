@@ -6352,19 +6352,28 @@ mod tests {
         // taken word interleaved row for row
         // leave every run named behind five
         // other duplicate runs, past the four
-        // standing beside the walk, so each
-        // row behind the first round names its
+        // standing beside the walk, so while
+        // the six stand interleaved each row
+        // behind the first round names its
         // lowest free seat by the word search
-        // over its run. The runs stand behind
+        // over its run. Once the shortest
+        // runs finish and four remain, those
+        // four stand beside the walk in the
+        // cache and mark their next seats
+        // direct. The runs stand behind
         // single seats at word offsets whole
         // and short of whole, their widths
         // crossing taken words whole and short
         // of whole, and single seats standing
         // past them mark the neighbouring
         // seats in their last words. One row
-        // past a run's end still misses behind
-        // the other five, and a seat standing
-        // once named again still misses.
+        // past the shortest run's end, named
+        // while the other five still stand
+        // interleaved, still misses behind
+        // them by the word search over its
+        // taken whole run, and a seat
+        // standing once named again still
+        // misses.
         let model = DemoModel::demo();
         let archived = model
             .chats()
@@ -6431,7 +6440,7 @@ mod tests {
                 "the six wide runs name their seats behind the word search"
             );
             let mut past = legs.clone();
-            past[offset as usize].2 += 1;
+            past[offset as usize + 5].2 += 1;
             past[offset as usize + 1].2 -= 1;
             assert!(
                 !tally_seats_stand_reordered(&sorted(&legs), &assemble(roster(&past))),
