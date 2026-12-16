@@ -3771,11 +3771,10 @@ mod driver {
                             hd: false,
                         },
                     ];
-                    let item_refs: Vec<&media::StagedItem> = items.iter().collect();
                     let props = media::StagedProps {
                         theme,
                         locale: self.locale,
-                        items: &item_refs,
+                        items: &items[..],
                         caption: "Weekend plans",
                         sending: false,
                         caption_focused: false,
@@ -4407,11 +4406,10 @@ mod driver {
     #[cfg(test)]
     impl Render for TrayProbe {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            let item_refs: Vec<&media::StagedItem> = self.items.iter().collect();
             let props = media::StagedProps {
                 theme: Theme::for_scheme(Scheme::Dark),
                 locale: Locale::En,
-                items: &item_refs,
+                items: &self.items[..],
                 caption: "",
                 sending: self.sending,
                 caption_focused: false,
