@@ -5567,8 +5567,12 @@ mod tests {
         // short keys (+33), 28 catalog rows added and
         // the audio kind, label, retry and starred
         // session lines over keys the catalog already
-        // carried.
-        assert_eq!(checked, 3216, "statically named lookup keys scanned");
+        // carried. 3217 at the modal focus trap lane:
+        // the media search clear focus stop names the
+        // clear key the catalog already carried at its
+        // registry label site (+1), no catalog row
+        // added.
+        assert_eq!(checked, 3217, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18106,8 +18110,12 @@ mod tests {
         // search strings table, counter and date
         // picker name their 33 keys (+33), and the
         // catalog-fields test names the strings
-        // table's 25 keys again (+25).
-        assert_eq!(checked, 7837, "key-shaped literal sites scanned");
+        // table's 25 keys again (+25). 7838 at the
+        // modal focus trap lane: the media search
+        // clear focus stop names its clear key literal
+        // (+1) over the key the catalog already
+        // carried, no catalog row added.
+        assert_eq!(checked, 7838, "key-shaped literal sites scanned");
     }
 
     #[test]

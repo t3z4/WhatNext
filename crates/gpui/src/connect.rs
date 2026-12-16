@@ -1420,6 +1420,58 @@ pub fn account_focus_stops(
     stops
 }
 
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Color, Vec<ConnectFocusStop>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring in `ring`. The
+/// shell collects the bug center and update dialog this
+/// way and registers the stops in its dialog group, so
+/// Tab traps inside the modal standing over the shell,
+/// the channels sheet pattern. Outside a collection
+/// registration is a no-op and no ring paints, so the
+/// connect screen, account switcher, crash dialog and
+/// screenshot paints that stand outside the shell
+/// registry stay exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    ring: Color,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<ConnectFocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), ring, Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, _, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a dialog-group focus
+/// stop and answer the ring color when the shell ring
+/// stands on it, so the caller paints the ring in the
+/// same breath. A second registration under one id
+/// keeps the first, the settings registry rule: one
+/// id, one stop, painted order preserved.
+fn register_focus_stop(id: &str, label: &str, action: ConnectAction) -> Option<Color> {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let (focused, ring, stops) = slot.as_mut()?;
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.entry.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            focus_stop(stops, a11y::FocusGroup::Dialog, id.to_owned(), label.to_owned(), action);
+        }
+        (focused.as_deref() == Some(id)).then_some(*ring)
+    })
+}
+
 /// The status line for a phase, in the locale's voice. The
 /// card carries no standing status line while pairing; this
 /// speaks only where a state must name itself (the QR slot's
@@ -1722,11 +1774,25 @@ fn pressable<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    node.apply(div().id(id).cursor_pointer().on_click(cx.listener(
-        move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        },
-    )))
+    // The update backdrop is a dismissal catcher, not a
+    // control Tab may land on: its safe action already
+    // stands as the dialog's own pill.
+    let ring = if id == "update-backdrop" {
+        None
+    } else {
+        register_focus_stop(id, node.label.as_deref().unwrap_or(id), action.clone())
+    };
+    node.apply(
+        div()
+            .id(id)
+            .cursor_pointer()
+            .when_some(ring, |control, ring| {
+                control.border_2().border_color(ring.gpui())
+            })
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action.clone(), cx);
+            })),
+    )
 }
 
 /// The native page's primary button: a green pill, white
@@ -4024,8 +4090,16 @@ fn text_action<T: 'static>(
             node = node.with_description(reason.to_owned());
         }
     }
-    let base =
-        node.apply(div().id(id)).text_size(px(theme.type_scale.caption)).child(label.to_owned());
+    let ring = if enabled {
+        register_focus_stop(id, label, action.clone())
+    } else {
+        None
+    };
+    let base = node
+        .apply(div().id(id))
+        .text_size(px(theme.type_scale.caption))
+        .when_some(ring, |control, ring| control.border_2().border_color(ring.gpui()))
+        .child(label.to_owned());
     if enabled {
         base.cursor_pointer()
             .text_color(
@@ -4405,10 +4479,17 @@ fn bug_filter_chips<T: 'static>(
             IssueFilter::Fixed => strings.bug_filter_fixed,
         };
         let selected = view.filter == filter;
+        let chip_id = format!("bug-filter-{chip_index}");
+        let ring = register_focus_stop(
+            &chip_id,
+            &format!("{label} {count}"),
+            ConnectAction::SetBugFilter(filter),
+        );
         row = row.child(
             a11y::tab(label, selected, chip_index + 1, IssueFilter::ALL.len()).apply(
                 div()
-                    .id(("bug-filter", chip_index))
+                    .id(chip_id)
+                    .when_some(ring, |chip, ring| chip.border_2().border_color(ring.gpui()))
                     .h(px(28.0))
                     .px(px(theme.spacing.s3))
                     .flex()
@@ -4560,6 +4641,15 @@ fn bug_entry_row<T: 'static>(
         when(entry.first_unix)
     };
     let meta = bug_meta_line(entry, &seen, &when(entry.first_unix), locale, strings);
+    let severity_id = format!("bug-severity-{index}");
+    let severity_ring = register_focus_stop(
+        &severity_id,
+        severity_label,
+        ConnectAction::CycleBugSeverity(index),
+    );
+    let dismiss_id = format!("bug-dismiss-{index}");
+    let dismiss_ring =
+        register_focus_stop(&dismiss_id, strings.close, ConnectAction::DismissBug(index));
     let mut card = div()
         .p(px(theme.spacing.s3))
         .flex()
@@ -4577,7 +4667,10 @@ fn bug_entry_row<T: 'static>(
                         .with_description(strings.bug_change_severity.to_owned())
                         .apply(
                             div()
-                                .id(("bug-severity", index))
+                                .id(severity_id)
+                                .when_some(severity_ring, |chip, ring| {
+                                    chip.border_2().border_color(ring.gpui())
+                                })
                                 .h(px(20.0))
                                 .px(px(theme.spacing.s2))
                                 .flex()
@@ -4612,7 +4705,10 @@ fn bug_entry_row<T: 'static>(
                 .child(
                     a11y::button(strings.close).apply(
                         div()
-                            .id(("bug-dismiss", index))
+                            .id(dismiss_id)
+                            .when_some(dismiss_ring, |disc, ring| {
+                                disc.border_2().border_color(ring.gpui())
+                            })
                             .size(px(24.0))
                             .flex_none()
                             .rounded_full()
@@ -4784,9 +4880,15 @@ fn bug_row_action<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
+    let row_id = format!(
+        "bug-row-action-{}",
+        index.saturating_mul(8).saturating_add(slot)
+    );
+    let ring = register_focus_stop(&row_id, label, action.clone());
     a11y::button(label).apply(
         div()
-            .id(("bug-row-action", index.saturating_mul(8).saturating_add(slot)))
+            .id(row_id)
+            .when_some(ring, |control, ring| control.border_2().border_color(ring.gpui()))
             .cursor_pointer()
             .text_color(
                 if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
@@ -4825,6 +4927,36 @@ mod tests {
             has_other_accounts: false,
             window_width: 1440.0,
         }
+    }
+
+    #[test]
+    fn modal_focus_collection_registers_painted_order_once() {
+        let ring = Color::opaque(0x00_8000);
+        // Outside a collection a control registers
+        // nothing and paints no ring.
+        assert_eq!(
+            register_focus_stop("bug-close", "Close", ConnectAction::ClosePanel),
+            None
+        );
+        let (focused_ring, stops) = collect_focus_stops(Some("bug-search"), ring, || {
+            let first =
+                register_focus_stop("bug-close", "Close", ConnectAction::ClosePanel);
+            let second =
+                register_focus_stop("bug-search", "Search", ConnectAction::FocusBugSearch);
+            // A repeated id registers once, first wins.
+            let repeat =
+                register_focus_stop("bug-close", "Close again", ConnectAction::ClosePanel);
+            (first, second, repeat)
+        });
+        assert_eq!(focused_ring.0, None);
+        assert_eq!(focused_ring.1, Some(ring));
+        assert_eq!(focused_ring.2, None);
+        assert_eq!(stops.len(), 2);
+        assert_eq!(stops[0].entry.id, "bug-close");
+        assert_eq!(stops[0].entry.label, "Close");
+        assert_eq!(stops[0].entry.group, a11y::FocusGroup::Dialog);
+        assert_eq!(stops[1].entry.id, "bug-search");
+        assert_eq!(stops[1].action, ConnectAction::FocusBugSearch);
     }
 
     #[test]

@@ -3606,6 +3606,28 @@ pub struct Shell {
     /// Business panel controls the last business render
     /// painted, in order.
     business_focus_stops: Vec<business::FocusStop>,
+    /// Bug center controls the last bug render painted,
+    /// in order: the registry's dialog stops while the
+    /// center stands on top of the deferred stack,
+    /// trapping Tab inside it.
+    bug_focus_stops: Vec<connect::ConnectFocusStop>,
+    /// Update dialog controls the last update render
+    /// painted, in order: the registry's dialog stops
+    /// while the dialog stands on top of the deferred
+    /// stack, trapping Tab inside it. A hidden
+    /// presentation paints none and traps nothing.
+    update_focus_stops: Vec<connect::ConnectFocusStop>,
+    /// Media picker controls the last picker render
+    /// painted, in order: the registry's dialog stops
+    /// while a location, contact, forward, poll or
+    /// event picker stands on top of the deferred
+    /// stack, trapping Tab inside it.
+    media_overlay_focus_stops: Vec<media::FocusStop>,
+    /// Camera dialog controls the last camera render
+    /// painted, in order: the registry's dialog stops
+    /// while the dialog stands on top of the deferred
+    /// stack, trapping Tab inside it.
+    camera_focus_stops: Vec<media::FocusStop>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
     /// Persistent scroll for the virtualized drawer root
@@ -4234,6 +4256,10 @@ impl Shell {
             communities_sheet_focus_stops: Vec::new(),
             calls_sheet_focus_stops: Vec::new(),
             business_focus_stops: Vec::new(),
+            bug_focus_stops: Vec::new(),
+            update_focus_stops: Vec::new(),
+            media_overlay_focus_stops: Vec::new(),
+            camera_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             drawer_root_scroll: crate::r#virtual::VariableScroll::new(),
@@ -9977,6 +10003,11 @@ impl Shell {
         self.leave_caption_edit("conversation");
         self.event_edit = Some((chat_id, id));
         self.media_overlay = Some(MediaOverlay::Event);
+        if !self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("media-event-")) {
+            self.focus_return = self.focus_stop.clone();
+        }
+        self.focus_stop = Some("media-panel-close".to_owned());
+        self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
 
@@ -16531,7 +16562,7 @@ impl Shell {
                     self.forward_state = media::ForwardState::new_status(StatusId(raw));
                     self.media_overlay = Some(MediaOverlay::Forward);
                     self.focus_return = self.focus_stop.clone();
-                    self.focus_stop = Some("media-forward".to_owned());
+                    self.focus_stop = Some("media-panel-close".to_owned());
                     self.pending_focus = PendingFocus::Shell;
                     cx.notify();
                 }
@@ -19813,6 +19844,20 @@ impl Shell {
                 "composer"
             });
         }
+        // A click on a picker or camera control moves
+        // the ring to it, the surface panel rule, so
+        // Tab walks on from the control just used.
+        let modal_standing = self.media_overlay.is_some() || self.camera_capture.is_some();
+        if modal_standing {
+            if let Some(stop) = self
+                .media_overlay_focus_stops
+                .iter()
+                .chain(self.camera_focus_stops.iter())
+                .find(|stop| stop.action == action)
+            {
+                self.focus_stop = Some(stop.id.clone());
+            }
+        }
         match action {
             MediaAction::CloseGallery => self.go(Destination::Chats, cx),
             MediaAction::SelectTab(tab) => {
@@ -20444,6 +20489,26 @@ impl Shell {
                 cx.notify();
             }
         }
+        // A picker or camera close or send hands focus
+        // back to the stop that opened the modal, never
+        // strands it on a dead modal stop, the dialog
+        // rule. Escape and the camera backdrop restore
+        // on their own paths and clear the return, so
+        // this only answers the action closes.
+        if modal_standing
+            && self.media_overlay.is_none()
+            && self.camera_capture.is_none()
+            && self.focus_stop.as_deref().is_some_and(|stop| {
+                self.media_overlay_focus_stops
+                    .iter()
+                    .chain(self.camera_focus_stops.iter())
+                    .any(|candidate| candidate.id == stop)
+            })
+        {
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.media_overlay_focus_stops.clear();
+            self.camera_focus_stops.clear();
+        }
     }
 
     /// Close the gallery viewer whole: the player
@@ -20788,7 +20853,7 @@ impl Shell {
             }
         }
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-picker".to_owned());
+        self.focus_stop = Some("media-panel-close".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -22552,7 +22617,7 @@ impl Shell {
             last_frame: None,
         });
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-camera".to_owned());
+        self.focus_stop = Some("media-panel-close".to_owned());
         self.start_camera_timer(cx);
         cx.notify();
     }
@@ -22819,7 +22884,7 @@ impl Shell {
         self.forward_state = media::ForwardState::new(messages);
         self.media_overlay = Some(MediaOverlay::Forward);
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-forward".to_owned());
+        self.focus_stop = Some("media-panel-close".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -22897,7 +22962,7 @@ impl Shell {
         self.bug_open = true;
         self.settle_connect_text_target();
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("bug-center".to_owned());
+        self.focus_stop = Some("bug-close".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -23947,6 +24012,28 @@ impl Shell {
             cx.notify();
             return;
         }
+        // A click on a bug center or update dialog
+        // control moves the ring to it, the surface
+        // panel rule, only while that modal stands on
+        // top of the deferred stack: a crash dialog
+        // over the center keeps its own ring.
+        match escape_layer(self.escape_stack()) {
+            Some(EscapeLayer::BugCenter) => {
+                if let Some(stop) =
+                    self.bug_focus_stops.iter().find(|stop| stop.action == action)
+                {
+                    self.focus_stop = Some(stop.entry.id.clone());
+                }
+            }
+            Some(EscapeLayer::UpdateDialog) => {
+                if let Some(stop) =
+                    self.update_focus_stops.iter().find(|stop| stop.action == action)
+                {
+                    self.focus_stop = Some(stop.entry.id.clone());
+                }
+            }
+            _ => {}
+        }
         match action {
             ConnectAction::Back => {
                 // Back from an added account's pairing
@@ -24222,7 +24309,7 @@ impl Shell {
                 cx.notify();
             }
             ConnectAction::UpdateLater => {
-                self.update_dialog_open = false;
+                self.close_update_dialog();
                 cx.notify();
             }
             ConnectAction::UpdatePrimary => match self.platform.update.phase {
@@ -25705,7 +25792,7 @@ impl Shell {
                     // dialog that rode over a standing
                     // selection closes itself, not the
                     // picks.
-                    self.update_dialog_open = false;
+                    self.close_update_dialog();
                 }
                 EscapeLayer::CrashDialog => {
                     let _ = self.close_crash_dialog();
@@ -26213,7 +26300,8 @@ impl Shell {
                     if matches!(
                         escape_layer(self.escape_stack()),
                         Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
-                    ) || self.sheet_focus_trap(escape_layer(self.escape_stack())).is_some() =>
+                    ) || self.sheet_focus_trap(escape_layer(self.escape_stack())).is_some()
+                        || self.modal_focus_trap(escape_layer(self.escape_stack())) =>
                 {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
                     cx.stop_propagation();
@@ -27220,9 +27308,13 @@ impl Shell {
                             top_layer,
                             Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
                         )
-                        || self.sheet_focus_trap(top_layer).is_some())
-                        && (tab_registry_answers(top_layer, menu_fallthrough)
-                            || self.sheet_focus_trap(top_layer).is_some()
+                        || self.sheet_focus_trap(top_layer).is_some()
+                        || self.modal_focus_trap(top_layer))
+                        && (tab_registry_answers(
+                            top_layer,
+                            menu_fallthrough,
+                            self.modal_focus_trap(top_layer),
+                        ) || self.sheet_focus_trap(top_layer).is_some()
                             || top_layer == Some(EscapeLayer::PhotoEditor)) =>
                 {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
@@ -27409,7 +27501,7 @@ impl Shell {
         // no highlight is the exception: the menu never
         // took the press, so the surface order stands.
         if key == "tab" {
-            if tab_registry_answers(top_layer, menu_fallthrough)
+            if tab_registry_answers(top_layer, menu_fallthrough, self.modal_focus_trap(top_layer))
                 || self.sheet_focus_trap(top_layer).is_some()
             {
                 self.walk_focus(event.keystroke.modifiers.shift, cx);
@@ -27607,6 +27699,74 @@ impl Shell {
                             self.calls_state.focused = None;
                         }
                     }
+                }
+            } else if let Some(action) = self
+                .media_overlay_focus_stops
+                .iter()
+                .chain(self.camera_focus_stops.iter())
+                .find(|stop| stop.id == id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on a media picker field edits
+                // it, so typing and its Enter work from
+                // the keyboard alone; landing on any
+                // other picker or camera stop ends the
+                // picker field edit behind the ring, the
+                // status overlay rule.
+                match action {
+                    MediaAction::FocusField(field) => {
+                        self.media_focused = Some(field);
+                        self.text_target = match field {
+                            media::FieldId::LocationSearch => TextTarget::LocationSearch,
+                            media::FieldId::ContactSearch => TextTarget::ContactSearch,
+                            draft_field => TextTarget::Media(draft_field),
+                        };
+                    }
+                    _ => {
+                        if matches!(
+                            self.text_target,
+                            TextTarget::LocationSearch
+                                | TextTarget::ContactSearch
+                                | TextTarget::Media(_)
+                        ) {
+                            self.text_target = TextTarget::None;
+                            self.media_focused = None;
+                        }
+                    }
+                }
+            } else if let Some(action) = self
+                .bug_focus_stops
+                .iter()
+                .find(|stop| stop.entry.id == id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on the bug search edits it;
+                // landing on any other center stop ends
+                // the search edit behind the ring.
+                match action {
+                    ConnectAction::FocusBugSearch => {
+                        self.text_target = TextTarget::BugSearch;
+                    }
+                    _ => {
+                        if self.text_target == TextTarget::BugSearch {
+                            self.text_target = TextTarget::None;
+                        }
+                    }
+                }
+            } else if self.update_focus_stops.iter().any(|stop| stop.entry.id == id) {
+                // Landing on an update dialog stop ends
+                // a bug or media field edit the dialog
+                // covers, so Enter and Space dispatch
+                // the stop instead of typing behind it.
+                if matches!(
+                    self.text_target,
+                    TextTarget::BugSearch
+                        | TextTarget::LocationSearch
+                        | TextTarget::ContactSearch
+                        | TextTarget::Media(_)
+                ) {
+                    self.text_target = TextTarget::None;
+                    self.media_focused = None;
                 }
             } else if let Some(target) = settings_field_text_target(&id) {
                 self.text_target = target;
@@ -28118,6 +28278,40 @@ impl Shell {
         true
     }
 
+    /// Open the update dialog, taking keyboard focus
+    /// onto its safe action and remembering the stop to
+    /// hand focus back to on close, the dialog rule.
+    /// Opening an open dialog moves nothing.
+    fn open_update_dialog(&mut self) {
+        if !self.update_dialog_open
+            && !self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("update-"))
+        {
+            self.focus_return = self.focus_stop.clone();
+        }
+        self.update_dialog_open = true;
+        self.focus_stop = Some("update-later".to_owned());
+        self.pending_focus = PendingFocus::Shell;
+        self.settle_connect_text_target();
+    }
+
+    /// Close the update dialog and hand keyboard focus
+    /// back to the stop that held it when the dialog
+    /// opened, when the ring still stands on a dialog
+    /// stop. Every dismissal runs through here (safe
+    /// action, backdrop, Escape, the check or download
+    /// the primary starts), so no path strands focus
+    /// on a dead dialog stop.
+    fn close_update_dialog(&mut self) {
+        if !self.update_dialog_open {
+            return;
+        }
+        self.update_dialog_open = false;
+        self.update_focus_stops.clear();
+        if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("update-")) {
+            self.focus_stop = restored_focus(self.focus_return.take(), self.focus_stop.take());
+        }
+    }
+
     /// The rail update entry's click, by the platform click
     /// rule: a standing offer or staged restart opens the
     /// update dialog, a resting phase checks in the
@@ -28131,8 +28325,7 @@ impl Shell {
         }
         match platform::update_click(&self.platform.update.phase) {
             platform::UpdateClick::ShowDialog => {
-                self.update_dialog_open = true;
-                self.settle_connect_text_target();
+                self.open_update_dialog();
                 cx.notify();
             }
             platform::UpdateClick::CheckInBackground => self.start_update_check(cx),
@@ -28188,7 +28381,7 @@ impl Shell {
             }
             return;
         }
-        self.update_dialog_open = false;
+        self.close_update_dialog();
         self.update_check_silent = !manual;
         let locale = self.locale;
         cx.spawn(async move |this, cx| {
@@ -28215,11 +28408,14 @@ impl Shell {
                         settings.update_last_check = now;
                         let _ = shell.backend.update_settings(settings);
                         shell.drain_backend_events();
-                        shell.update_dialog_open = manual
+                        if manual
                             && matches!(
                                 shell.platform.update.phase,
                                 platform::UpdatePhase::Available
-                            );
+                            )
+                        {
+                            shell.open_update_dialog();
+                        }
                     }
                     Err(failure) => {
                         if manual {
@@ -28263,7 +28459,7 @@ impl Shell {
         ) {
             Ok(plan) => plan,
             Err(failure) => {
-                self.update_dialog_open = false;
+                self.close_update_dialog();
                 self.platform.update.fail(failure);
                 cx.notify();
                 return;
@@ -28272,7 +28468,7 @@ impl Shell {
         if !self.platform.update.start_download(plan.asset.size) {
             return;
         }
-        self.update_dialog_open = false;
+        self.close_update_dialog();
         self.update_check_silent = false;
         let progress = std::sync::Arc::new(crate::update::UpdateProgress::default());
         let locale = self.locale;
@@ -28314,8 +28510,7 @@ impl Shell {
                             // The staged restart opens its
                             // dialog for the decision, the
                             // egui rule.
-                            shell.update_dialog_open = true;
-                            shell.settle_connect_text_target();
+                            shell.open_update_dialog();
                         }
                     }
                     Err(failure) => {
@@ -31259,87 +31454,97 @@ impl Shell {
     /// number under the name); places are the standing
     /// search results.
     fn media_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let overlay = self.media_overlay?;
-        let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
-        let body: gpui::AnyElement = match overlay {
-            MediaOverlay::Location => {
-                let props = media::LocationProps {
-                    theme,
-                    state: &self.location_state,
-                    places: &self.place_results,
-                    map: None,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_location(&props, cx, Self::on_media_action)
-            }
-            MediaOverlay::Contacts => {
-                let contacts: Vec<media::ContactEntry> = self
-                    .backend
-                    .contacts()
-                    .iter()
-                    .map(|contact| media::ContactEntry {
-                        id: u64::from(contact.chat_id.0),
-                        name: contact.name.clone(),
-                        subtitle: contact.phone.clone(),
-                        avatar: self.model().chat(contact.chat_id).and_then(chat_photo_source),
-                    })
-                    .collect();
-                let props = media::ContactProps {
-                    theme,
-                    state: &self.contact_state,
-                    contacts: &contacts,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_contacts(&props, cx, Self::on_media_action)
-            }
-            MediaOverlay::Poll => {
-                let props = media::PollProps {
-                    theme,
-                    draft: &self.poll_draft,
-                    focused: self.media_focused,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_poll(&props, cx, Self::on_media_action).into_any_element()
-            }
-            MediaOverlay::Event => {
-                let props = media::EventProps {
-                    theme,
-                    draft: &self.event_draft,
-                    focused: self.media_focused,
-                    width,
-                    editing: self.event_edit.is_some(),
-                    locale: self.locale,
-                    can_submit: self.event_draft_for_submit().can_create(),
-                };
-                media::render_event(&props, cx, Self::on_media_action).into_any_element()
-            }
-            MediaOverlay::Forward => {
-                // Every chat but the open one, the egui
-                // forward picker's targets.
-                let targets: Vec<media::ForwardTarget> = self
-                    .model()
-                    .chats()
-                    .iter()
-                    .filter(|chat| Some(chat.id) != self.open_chat)
-                    .map(|chat| media::ForwardTarget {
-                        chat_id: chat.id,
-                        name: chat.name.clone(),
-                        avatar: chat_photo_source(chat),
-                    })
-                    .collect();
-                let props = media::ForwardProps {
-                    theme,
-                    state: &self.forward_state,
-                    targets: &targets,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_forward(&props, cx, Self::on_media_action)
-            }
+        let Some(overlay) = self.media_overlay else {
+            self.media_overlay_focus_stops.clear();
+            return None;
         };
+        let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
+        // The picker controls register their stops while
+        // they paint, the channels sheet shape: without
+        // it the modal standing over the conversation
+        // was pointer-only, its ring never painting and
+        // Tab held at the backdrop with nowhere to land.
+        let (body, stops) =
+            media::collect_focus_stops(self.focus_stop.as_deref(), || match overlay {
+                MediaOverlay::Location => {
+                    let props = media::LocationProps {
+                        theme,
+                        state: &self.location_state,
+                        places: &self.place_results,
+                        map: None,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_location(&props, cx, Self::on_media_action)
+                }
+                MediaOverlay::Contacts => {
+                    let contacts: Vec<media::ContactEntry> = self
+                        .backend
+                        .contacts()
+                        .iter()
+                        .map(|contact| media::ContactEntry {
+                            id: u64::from(contact.chat_id.0),
+                            name: contact.name.clone(),
+                            subtitle: contact.phone.clone(),
+                            avatar: self.model().chat(contact.chat_id).and_then(chat_photo_source),
+                        })
+                        .collect();
+                    let props = media::ContactProps {
+                        theme,
+                        state: &self.contact_state,
+                        contacts: &contacts,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_contacts(&props, cx, Self::on_media_action)
+                }
+                MediaOverlay::Poll => {
+                    let props = media::PollProps {
+                        theme,
+                        draft: &self.poll_draft,
+                        focused: self.media_focused,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_poll(&props, cx, Self::on_media_action).into_any_element()
+                }
+                MediaOverlay::Event => {
+                    let props = media::EventProps {
+                        theme,
+                        draft: &self.event_draft,
+                        focused: self.media_focused,
+                        width,
+                        editing: self.event_edit.is_some(),
+                        locale: self.locale,
+                        can_submit: self.event_draft_for_submit().can_create(),
+                    };
+                    media::render_event(&props, cx, Self::on_media_action).into_any_element()
+                }
+                MediaOverlay::Forward => {
+                    // Every chat but the open one, the egui
+                    // forward picker's targets.
+                    let targets: Vec<media::ForwardTarget> = self
+                        .model()
+                        .chats()
+                        .iter()
+                        .filter(|chat| Some(chat.id) != self.open_chat)
+                        .map(|chat| media::ForwardTarget {
+                            chat_id: chat.id,
+                            name: chat.name.clone(),
+                            avatar: chat_photo_source(chat),
+                        })
+                        .collect();
+                    let props = media::ForwardProps {
+                        theme,
+                        state: &self.forward_state,
+                        targets: &targets,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_forward(&props, cx, Self::on_media_action)
+                }
+            });
+        self.media_overlay_focus_stops = stops;
         Some(
             deferred(
                 div()
@@ -31402,7 +31607,10 @@ impl Shell {
     /// inside it, so reaching for Take photo can never
     /// dismiss the dialog under the pointer.
     fn camera_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let capture = self.camera_capture.as_ref()?;
+        let Some(capture) = self.camera_capture.as_ref() else {
+            self.camera_focus_stops.clear();
+            return None;
+        };
         let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
         let props = media::CameraProps {
             theme,
@@ -31412,6 +31620,12 @@ impl Shell {
             width,
             locale: self.locale,
         };
+        // The dialog controls register their stops while
+        // they paint, the media picker shape.
+        let (camera, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
+            media::render_camera(&props, cx, Self::on_media_action)
+        });
+        self.camera_focus_stops = stops;
         Some(
             deferred(
                 div()
@@ -31426,7 +31640,7 @@ impl Shell {
                     .child(
                         div()
                             .id("camera-capture-panel")
-                            .child(media::render_camera(&props, cx, Self::on_media_action))
+                            .child(camera)
                             .on_mouse_up_out(
                                 MouseButton::Left,
                                 cx.listener(|shell, _event, _window, cx| {
@@ -31566,6 +31780,7 @@ impl Shell {
 
     fn bug_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.bug_open {
+            self.bug_focus_stops.clear();
             return None;
         }
         let strings = self.connect_strings();
@@ -31581,6 +31796,14 @@ impl Shell {
             width: 560.0_f32.min((self.platform.window.width - 32.0).max(280.0)),
             height: 520.0_f32.min((self.platform.window.height - 32.0).max(280.0)),
         };
+        // The center controls register their stops while
+        // they paint, the channels sheet shape.
+        let (bug_panel, stops) = connect::collect_focus_stops(
+            self.focus_stop.as_deref(),
+            theme.colors.focus_ring,
+            || connect::bug_center(theme, &view, &strings, cx, Self::on_connect_action),
+        );
+        self.bug_focus_stops = stops;
         Some(
             deferred(
                 div()
@@ -31598,13 +31821,7 @@ impl Shell {
                         // panel, never a press inside it.
                         div()
                             .id("bug-center-panel")
-                            .child(connect::bug_center(
-                                theme,
-                                &view,
-                                &strings,
-                                cx,
-                                Self::on_connect_action,
-                            ))
+                            .child(bug_panel)
                             .on_mouse_up_out(
                                 MouseButton::Left,
                                 cx.listener(|shell, _event, _window, cx| {
@@ -31639,9 +31856,16 @@ impl Shell {
             system_package: self.update_system_package,
             dialog_open: self.update_dialog_open,
         };
-        if let Some(dialog) =
-            connect::update_dialog(theme, &view, &strings, cx, Self::on_connect_action)
-        {
+        // The dialog controls register their stops while
+        // they paint, the bug center shape; a hidden
+        // presentation collects none and traps nothing.
+        let (dialog, stops) = connect::collect_focus_stops(
+            self.focus_stop.as_deref(),
+            theme.colors.focus_ring,
+            || connect::update_dialog(theme, &view, &strings, cx, Self::on_connect_action),
+        );
+        self.update_focus_stops = if dialog.is_some() { stops } else { Vec::new() };
+        if let Some(dialog) = dialog {
             return Some(
                 deferred(
                     div()
@@ -31955,13 +32179,29 @@ impl Shell {
         )
     }
 
+    /// Whether the standing deferred modal traps Tab
+    /// on its painted stops now, the sheet trap's shape
+    /// for the update dialog, bug center, camera dialog
+    /// and media pickers.
+    fn modal_focus_trap(&self, top_layer: Option<EscapeLayer>) -> bool {
+        modal_trap_answers(
+            top_layer,
+            !self.update_focus_stops.is_empty(),
+            !self.bug_focus_stops.is_empty(),
+            !self.camera_focus_stops.is_empty(),
+            !self.media_overlay_focus_stops.is_empty(),
+        )
+    }
+
     /// Fires the standing modal surface stop's action,
     /// the same action its click fires: a status
     /// viewer or composer control while the overlay is
     /// the deferred stack's top layer, a channels sheet
-    /// row while the sheet is, a communities or calls
-    /// sheet control while its sheet traps Tab over
-    /// the panel or the call stage. Returns whether a
+    /// row while the sheet is, an update dialog, bug
+    /// center, camera or media picker control while
+    /// that modal is, a communities or calls sheet
+    /// control while its sheet traps Tab over the
+    /// panel or the call stage. Returns whether a
     /// stop claimed the key. A field stop claims
     /// nothing while a field edit stands, so Enter
     /// still submits and Space still types there; a
@@ -32006,6 +32246,54 @@ impl Shell {
                 }
                 let action = found.action.clone();
                 self.on_channels_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::UpdateDialog) => {
+                let Some(found) =
+                    self.update_focus_stops.iter().find(|candidate| candidate.entry.id == stop)
+                else {
+                    return false;
+                };
+                let action = found.action.clone();
+                self.on_connect_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::BugCenter) => {
+                let Some(found) =
+                    self.bug_focus_stops.iter().find(|candidate| candidate.entry.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, ConnectAction::FocusBugSearch) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_connect_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::Camera) => {
+                let Some(found) =
+                    self.camera_focus_stops.iter().find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::MediaPicker) => {
+                let Some(found) = self
+                    .media_overlay_focus_stops
+                    .iter()
+                    .find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, MediaAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
                 true
             }
             _ => match self.sheet_focus_trap(top_layer) {
@@ -32235,6 +32523,7 @@ impl Shell {
             self.menu.is_some(),
             self.bug_open
                 || self.media_overlay.is_some()
+                || self.camera_capture.is_some()
                 || self.status_state.overlay_open()
                 || self.channels_state.sheet != channels::Sheet::None
                 || self.calls_state.active.is_some(),
@@ -32376,6 +32665,7 @@ impl Shell {
         // nowhere and registers nothing.
         if self.photo_editor.is_none()
             && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
+            && !self.modal_focus_trap(top_layer)
             && self.sheet_focus_trap(top_layer).is_none()
             && self.gallery_state.viewer.is_some()
             && self.destination == Destination::Surface(Surface::Media)
@@ -32540,10 +32830,12 @@ impl Shell {
         // The status overlay and the channels sheet
         // trap Tab on their own painted controls while
         // either stands on top of the deferred stack,
-        // and the communities and calls sheets trap it
-        // on theirs while either stands over its painted
-        // panel (the invite sheet over the call stage):
-        // the viewer, composer and sheet stops this
+        // the update dialog, bug center, camera dialog
+        // and media pickers trap it on theirs while
+        // either stands on top, and the communities and
+        // calls sheets trap it on theirs while either
+        // stands over its painted panel (the invite
+        // sheet over the call stage): the stops this
         // frame collected register in the dialog group,
         // replacing the generic modal stop the base
         // entries named for them, whose ring no control
@@ -32561,6 +32853,26 @@ impl Shell {
                 .collect(),
             Some(EscapeLayer::ChannelsSheet) => self
                 .channels_sheet_focus_stops
+                .iter()
+                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .collect(),
+            Some(EscapeLayer::UpdateDialog) => self
+                .update_focus_stops
+                .iter()
+                .map(|stop| (stop.entry.id.as_str(), stop.entry.label.as_str()))
+                .collect(),
+            Some(EscapeLayer::BugCenter) => self
+                .bug_focus_stops
+                .iter()
+                .map(|stop| (stop.entry.id.as_str(), stop.entry.label.as_str()))
+                .collect(),
+            Some(EscapeLayer::Camera) => self
+                .camera_focus_stops
+                .iter()
+                .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                .collect(),
+            Some(EscapeLayer::MediaPicker) => self
+                .media_overlay_focus_stops
                 .iter()
                 .map(|stop| (stop.id.as_str(), stop.label.as_str()))
                 .collect(),
@@ -35057,10 +35369,20 @@ fn menu_none_falls_through(
 /// registry stops in the dialog group, so the trap
 /// scopes the walk to the viewer, composer or sheet
 /// standing over the panel and no stop behind its
-/// backdrop can take the ring. A Tab the standing menu
-/// left untouched falls through the same way, the menu
+/// backdrop can take the ring. The update dialog, bug
+/// center, camera dialog and media pickers answer the
+/// same way while their painted stops stand
+/// (`modal_trap`, see [`modal_trap_answers`]): a modal
+/// painting no stops, the update dialog in a hidden
+/// presentation, holds Tab whole instead of walking
+/// the shell behind it. A Tab the standing menu left
+/// untouched falls through the same way, the menu
 /// layer alone: the press was never the menu's to hold.
-fn tab_registry_answers(top_layer: Option<EscapeLayer>, menu_fallthrough: bool) -> bool {
+fn tab_registry_answers(
+    top_layer: Option<EscapeLayer>,
+    menu_fallthrough: bool,
+    modal_trap: bool,
+) -> bool {
     matches!(
         top_layer,
         None | Some(
@@ -35069,7 +35391,41 @@ fn tab_registry_answers(top_layer: Option<EscapeLayer>, menu_fallthrough: bool) 
                 | EscapeLayer::StatusOverlay
                 | EscapeLayer::ChannelsSheet
         )
-    ) || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
+    ) || (modal_trap
+        && matches!(
+            top_layer,
+            Some(
+                EscapeLayer::UpdateDialog
+                    | EscapeLayer::BugCenter
+                    | EscapeLayer::Camera
+                    | EscapeLayer::MediaPicker
+            )
+        ))
+        || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
+}
+
+/// Whether the standing deferred modal traps Tab on
+/// its painted stops now: the update dialog, bug
+/// center, camera dialog or a media picker on top of
+/// the deferred stack with stops collected from its
+/// last paint. A modal painting no stops traps
+/// nothing, and a covering layer keeps every trap out
+/// whole, so Tab and Enter always name the surface
+/// Escape peels.
+fn modal_trap_answers(
+    top_layer: Option<EscapeLayer>,
+    update_stops: bool,
+    bug_stops: bool,
+    camera_stops: bool,
+    media_stops: bool,
+) -> bool {
+    match top_layer {
+        Some(EscapeLayer::UpdateDialog) => update_stops,
+        Some(EscapeLayer::BugCenter) => bug_stops,
+        Some(EscapeLayer::Camera) => camera_stops,
+        Some(EscapeLayer::MediaPicker) => media_stops,
+        _ => false,
+    }
 }
 
 /// A sheet painting inside its panel (or, for the
@@ -47293,6 +47649,30 @@ mod tests {
     }
 
     #[test]
+    fn modal_trap_answers_only_its_own_layer_with_stops() {
+        use EscapeLayer::*;
+        assert!(modal_trap_answers(Some(UpdateDialog), true, false, false, false));
+        assert!(modal_trap_answers(Some(BugCenter), false, true, false, false));
+        assert!(modal_trap_answers(Some(Camera), false, false, true, false));
+        assert!(modal_trap_answers(Some(MediaPicker), false, false, false, true));
+        // No painted stops, no trap: a hidden update
+        // presentation holds Tab instead of walking the
+        // surface behind it.
+        for top in [UpdateDialog, BugCenter, Camera, MediaPicker] {
+            assert!(!modal_trap_answers(Some(top), false, false, false, false));
+        }
+        // Another modal's stops never answer for the
+        // standing layer.
+        assert!(!modal_trap_answers(Some(UpdateDialog), false, true, true, true));
+        assert!(!modal_trap_answers(Some(BugCenter), true, false, true, true));
+        assert!(!modal_trap_answers(Some(Camera), true, true, false, true));
+        assert!(!modal_trap_answers(Some(MediaPicker), true, true, true, false));
+        assert!(!modal_trap_answers(None, true, true, true, true));
+        assert!(!modal_trap_answers(Some(Dialog), true, true, true, true));
+        assert!(!modal_trap_answers(Some(ActiveCall), true, true, true, true));
+    }
+
+    #[test]
     fn tab_registry_and_composer_hold_under_covering_layers() {
         use EscapeLayer::*;
         // Tab walks the registry only with no deferred
@@ -47304,11 +47684,11 @@ mod tests {
         // surfaces at rebuild, and the status overlay
         // and channels sheet walk it trapped on their
         // own painted controls over the panel.
-        assert!(tab_registry_answers(None, false));
-        assert!(tab_registry_answers(Some(DebugInspector), false));
-        assert!(tab_registry_answers(Some(DebugExport), false));
-        assert!(tab_registry_answers(Some(StatusOverlay), false));
-        assert!(tab_registry_answers(Some(ChannelsSheet), false));
+        assert!(tab_registry_answers(None, false, false));
+        assert!(tab_registry_answers(Some(DebugInspector), false, false));
+        assert!(tab_registry_answers(Some(DebugExport), false, false));
+        assert!(tab_registry_answers(Some(StatusOverlay), false, false));
+        assert!(tab_registry_answers(Some(ChannelsSheet), false, false));
         for top in [
             AboutDialog,
             MessageInfo,
@@ -47328,17 +47708,33 @@ mod tests {
             ChannelsEmoji,
             EmojiPanel,
         ] {
-            assert!(!tab_registry_answers(Some(top), false), "tab must hold under {top:?}");
+            assert!(!tab_registry_answers(Some(top), false, false), "tab must hold under {top:?}");
             // A menu fallthrough opens the registry
             // under the menu layer alone, never under
             // any other covering layer.
             assert_eq!(
-                tab_registry_answers(Some(top), true),
+                tab_registry_answers(Some(top), true, false),
                 top == Menu,
                 "menu fallthrough must stay narrow under {top:?}"
             );
         }
-        assert!(tab_registry_answers(None, true));
+        assert!(tab_registry_answers(None, true, false));
+        // A standing modal trap walks the registry
+        // inside its own painted stops, and only under
+        // its own layer: the trap flag never opens Tab
+        // under a dialog, menu or call stage.
+        for top in [UpdateDialog, BugCenter, Camera, MediaPicker] {
+            assert!(
+                tab_registry_answers(Some(top), false, true),
+                "tab must walk the modal trap under {top:?}"
+            );
+        }
+        for top in [Dialog, Menu, ActiveCall, AboutDialog] {
+            assert!(
+                !tab_registry_answers(Some(top), false, true),
+                "modal trap must not open tab under {top:?}"
+            );
+        }
         // The composer answers uncovered and under its
         // own emoji panel and attach menu, and holds
         // under every other layer, a call stage or an

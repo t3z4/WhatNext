@@ -1805,6 +1805,71 @@ fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
     });
 }
 
+/// One keyboard focus stop on a modal picker or the
+/// camera dialog: the painted control's stable id, its
+/// accessible name, and the action Enter and Space
+/// dispatch, the same action its click fires. The
+/// shell collects these while the modal paints and
+/// registers them in its dialog group, trapping Tab
+/// inside the modal, the channels sheet pattern.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with.
+    pub id: String,
+    /// Accessible name, the control's own label.
+    pub label: String,
+    /// The click action, dispatched whole on activation.
+    pub action: MediaAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so the gallery, viewer, attach menu, picker
+/// and screenshot paints that stand outside the shell
+/// registry stay exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: MediaAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops)) = slot.as_mut() else {
+            return false;
+        };
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
 /// Whether the view-once toggle may show: a single staged
 /// photo or video, never a document and never an album, the
 /// egui staging rule.
@@ -3782,7 +3847,7 @@ pub struct EventProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     selected: bool,
     ink: crate::theme::Color,
@@ -3791,6 +3856,8 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, label, action.clone());
     let mark = if selected {
         icons::element_selected(icon, icons::SIZE_MENU, ink)
     } else {
@@ -3803,6 +3870,9 @@ fn icon_button<T: 'static>(
         .size(px(theme.layout.hit_target_min))
         .flex_none()
         .rounded_full()
+        .when(focused, |disc| {
+            disc.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -3826,8 +3896,10 @@ fn pill_button<T: 'static>(
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = enabled && register_focus_stop(id, &label, action.clone());
     let button = div()
         .id(id)
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .px(px(theme.spacing.s5))
         .py(px(theme.spacing.s2_5))
         .rounded(px(theme.radius.button_medium))
@@ -3859,8 +3931,12 @@ fn text_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
+    let focused = register_focus_stop(id, label, action.clone());
     div()
         .id(id)
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s2))
         .rounded(px(theme.radius.button_medium))
@@ -3885,13 +3961,23 @@ fn search_field<T: 'static>(
     placeholder: &'static str,
     field: FieldId,
     target: SearchTarget,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
+    let focused = register_focus_stop(id, placeholder, MediaAction::FocusField(field));
+    let clear_id = format!("{id}-clear");
+    let clear_focused = !empty
+        && register_focus_stop(
+            &clear_id,
+            i18n::t("search.clear", locale),
+            MediaAction::ClearSearch(target),
+        );
     let mut row = div()
         .id(id)
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .h(px(theme.layout.search_pill))
         .px(px(theme.spacing.s4))
         .flex()
@@ -3916,7 +4002,10 @@ fn search_field<T: 'static>(
     if !empty {
         row = row.child(
             div()
-                .id((id, 1usize))
+                .id(clear_id)
+                .when(clear_focused, |disc| {
+                    disc.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .size(px(24.0))
                 .rounded_full()
                 .flex()
@@ -3938,7 +4027,7 @@ fn search_field<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn form_field<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: &'static str,
     value: &str,
     placeholder: &'static str,
@@ -3949,6 +4038,8 @@ fn form_field<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let empty = value.is_empty();
+    let id = id.into();
+    let ring_focused = register_focus_stop(&id, label, MediaAction::FocusField(field));
     div()
         .flex()
         .flex_col()
@@ -3970,8 +4061,16 @@ fn form_field<T: 'static>(
                 .rounded(px(theme.radius.small))
                 .bg(colors.bg_search.gpui())
                 .border_1()
+                .when(ring_focused, |field_box| field_box.border_2())
                 .border_color(
-                    if focused == Some(field) { colors.accent } else { colors.border }.gpui(),
+                    if ring_focused {
+                        colors.focus_ring
+                    } else if focused == Some(field) {
+                        colors.accent
+                    } else {
+                        colors.border
+                    }
+                    .gpui(),
                 )
                 .cursor_pointer()
                 .child(
@@ -4002,8 +4101,10 @@ fn toggle_row<T: 'static>(
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, label, action.clone());
     div()
         .id(id)
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .py(px(theme.spacing.s2_5))
         .flex()
         .items_center()
@@ -4262,6 +4363,7 @@ pub fn render_gallery<T: 'static>(
             i18n::t("gallery.search_hint", props.locale),
             FieldId::GallerySearch,
             SearchTarget::Gallery,
+            props.locale,
             cx,
             on_action,
         )))
@@ -6405,6 +6507,7 @@ pub fn render_picker<T: 'static>(
             state.tab.search_hint(props.locale),
             FieldId::PickerSearch,
             SearchTarget::Picker,
+            props.locale,
             cx,
             on_action,
         )))
@@ -7154,6 +7257,111 @@ pub fn render_location<T: 'static>(
         (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
         _ => i18n::t("attach.location_no_pin", props.locale).to_string(),
     };
+    // Header, search, map and name build before the
+    // results so the collected stops stand in painted
+    // order.
+    let header = panel_header(
+        theme,
+        i18n::t("attach.location", props.locale),
+        props.locale,
+        MediaAction::CloseLocation,
+        cx,
+        on_action,
+    );
+    let search = div()
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(div().flex_1().child(search_field(
+            theme,
+            "media-location-search",
+            &state.query,
+            i18n::t("attach.location_search_hint", props.locale),
+            FieldId::LocationSearch,
+            SearchTarget::Location,
+            props.locale,
+            cx,
+            on_action,
+        )))
+        .child(pill_button(
+            theme,
+            "media-location-search-run",
+            i18n::t("attach.location_search", props.locale).to_string(),
+            !state.searching,
+            MediaAction::LocationSearch,
+            cx,
+            on_action,
+        ));
+    let map = div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(
+        div()
+            .relative()
+            .w(px(map_w))
+            .h(px(map_h))
+            .rounded(px(theme.radius.panel))
+            .overflow_hidden()
+            .bg(colors.bg_tile.gpui())
+            .child(map_content)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(map_h / 2.0 - 18.0))
+                    .left(px(map_w / 2.0 - 18.0))
+                    .size(px(36.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.accent.gpui())
+                    .child(icons::element_selected(
+                        Icon::LocationOn,
+                        icons::SIZE_MENU,
+                        colors.on_accent,
+                    )),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(px(theme.spacing.s3))
+                    .bottom(px(theme.spacing.s3))
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme.spacing.s1))
+                    .child(icon_button(
+                        theme,
+                        "media-location-zoom-in",
+                        Icon::Plus,
+                        false,
+                        theme.colors.text_primary,
+                        i18n::t("attach.location_zoom_in", props.locale),
+                        MediaAction::LocationZoomBy(1),
+                        cx,
+                        on_action,
+                    ))
+                    .child(icon_button(
+                        theme,
+                        "media-location-zoom-out",
+                        Icon::Minus,
+                        false,
+                        theme.colors.text_primary,
+                        i18n::t("attach.location_zoom_out", props.locale),
+                        MediaAction::LocationZoomBy(-1),
+                        cx,
+                        on_action,
+                    )),
+            ),
+    );
+    let name_field = div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
+        theme,
+        "media-location-name",
+        i18n::t("attach.location_name", props.locale),
+        &state.name,
+        i18n::t("attach.location_name_hint", props.locale),
+        FieldId::LocationName,
+        None,
+        cx,
+        on_action,
+    ));
     let results: AnyElement = if state.searching {
         div()
             .py(px(theme.spacing.s4))
@@ -7186,8 +7394,14 @@ pub fn render_location<T: 'static>(
             .enumerate()
             .map(|(index, place)| {
                 let selected = state.selected == Some(index);
+                let row_id = format!("media-place-row-{index}");
+                let focused =
+                    register_focus_stop(&row_id, &place.name, MediaAction::PickPlace(index));
                 div()
-                    .id(("media-place-row", index))
+                    .id(row_id)
+                    .when(focused, |row| {
+                        row.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(place.name.clone())
                     .aria_selected(selected)
@@ -7257,100 +7471,9 @@ pub fn render_location<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("attach.location", props.locale),
-            props.locale,
-            MediaAction::CloseLocation,
-            cx,
-            on_action,
-        ))
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .child(div().flex_1().child(search_field(
-                    theme,
-                    "media-location-search",
-                    &state.query,
-                    i18n::t("attach.location_search_hint", props.locale),
-                    FieldId::LocationSearch,
-                    SearchTarget::Location,
-                    cx,
-                    on_action,
-                )))
-                .child(pill_button(
-                    theme,
-                    "media-location-search-run",
-                    i18n::t("attach.location_search", props.locale).to_string(),
-                    !state.searching,
-                    MediaAction::LocationSearch,
-                    cx,
-                    on_action,
-                )),
-        )
-        .child(
-            div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(
-                div()
-                    .relative()
-                    .w(px(map_w))
-                    .h(px(map_h))
-                    .rounded(px(theme.radius.panel))
-                    .overflow_hidden()
-                    .bg(colors.bg_tile.gpui())
-                    .child(map_content)
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(map_h / 2.0 - 18.0))
-                            .left(px(map_w / 2.0 - 18.0))
-                            .size(px(36.0))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(colors.accent.gpui())
-                            .child(icons::element_selected(
-                                Icon::LocationOn,
-                                icons::SIZE_MENU,
-                                colors.on_accent,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .right(px(theme.spacing.s3))
-                            .bottom(px(theme.spacing.s3))
-                            .flex()
-                            .flex_col()
-                            .gap(px(theme.spacing.s1))
-                            .child(icon_button(
-                                theme,
-                                "media-location-zoom-in",
-                                Icon::Plus,
-                                false,
-                                theme.colors.text_primary,
-                                i18n::t("attach.location_zoom_in", props.locale),
-                                MediaAction::LocationZoomBy(1),
-                                cx,
-                                on_action,
-                            ))
-                            .child(icon_button(
-                                theme,
-                                "media-location-zoom-out",
-                                Icon::Minus,
-                                false,
-                                theme.colors.text_primary,
-                                i18n::t("attach.location_zoom_out", props.locale),
-                                MediaAction::LocationZoomBy(-1),
-                                cx,
-                                on_action,
-                            )),
-                    ),
-            ),
-        )
+        .child(header)
+        .child(search)
+        .child(map)
         .child(
             div()
                 .px(px(theme.spacing.s4))
@@ -7376,17 +7499,7 @@ pub fn render_location<T: 'static>(
                         )),
                 ),
         )
-        .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
-            theme,
-            "media-location-name",
-            i18n::t("attach.location_name", props.locale),
-            &state.name,
-            i18n::t("attach.location_name_hint", props.locale),
-            FieldId::LocationName,
-            None,
-            cx,
-            on_action,
-        )))
+        .child(name_field)
         .child(div().px(px(theme.spacing.s4)).child(results))
         .child(
             div()
@@ -7428,6 +7541,27 @@ pub fn render_contacts<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
+    // Header and search build before the rows so the
+    // collected stops stand in painted order.
+    let header = panel_header(
+        theme,
+        i18n::t("attach.contact", props.locale),
+        props.locale,
+        MediaAction::CloseContacts,
+        cx,
+        on_action,
+    );
+    let search = div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+        theme,
+        "media-contact-search",
+        &state.query,
+        i18n::t("attach.contact_search", props.locale),
+        FieldId::ContactSearch,
+        SearchTarget::Contact,
+        props.locale,
+        cx,
+        on_action,
+    ));
     let visible = state.visible(props.contacts);
     let body: AnyElement = if visible.is_empty() {
         if !state.query.trim().is_empty() {
@@ -7481,8 +7615,14 @@ pub fn render_contacts<T: 'static>(
                         .into_any_element(),
                 };
                 let id = contact.id;
+                let row_id = format!("media-contact-row-{index}");
+                let focused =
+                    register_focus_stop(&row_id, &contact.name, MediaAction::ToggleContact(id));
                 div()
-                    .id(("media-contact-row", index))
+                    .id(row_id)
+                    .when(focused, |row| {
+                        row.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(contact.name.clone())
                     .aria_selected(selected)
@@ -7559,24 +7699,8 @@ pub fn render_contacts<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("attach.contact", props.locale),
-            props.locale,
-            MediaAction::CloseContacts,
-            cx,
-            on_action,
-        ))
-        .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "media-contact-search",
-            &state.query,
-            i18n::t("attach.contact_search", props.locale),
-            FieldId::ContactSearch,
-            SearchTarget::Contact,
-            cx,
-            on_action,
-        )))
+        .child(header)
+        .child(search)
         .child(
             div()
                 .id("media-contact-scroll")
@@ -7627,6 +7751,27 @@ pub fn render_forward<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
+    // Header and search build before the chips and rows
+    // so the collected stops stand in painted order.
+    let header = panel_header(
+        theme,
+        i18n::t("forward.title", props.locale),
+        props.locale,
+        MediaAction::CloseForward,
+        cx,
+        on_action,
+    );
+    let search = div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+        theme,
+        "media-forward-search",
+        &state.query,
+        i18n::t("forward.search", props.locale),
+        FieldId::ForwardSearch,
+        SearchTarget::Forward,
+        props.locale,
+        cx,
+        on_action,
+    ));
     let visible = state.visible(props.targets);
     let chips: Vec<AnyElement> = state
         .picked
@@ -7635,14 +7780,24 @@ pub fn render_forward<T: 'static>(
         .enumerate()
         .map(|(index, target)| {
             let chat_id = target.chat_id;
+            let chip_id = format!("media-forward-chip-{index}");
+            let chip_label = i18n::tf(
+                "common.remove_named",
+                props.locale,
+                &[("name", &target.name)],
+            );
+            let focused = register_focus_stop(
+                &chip_id,
+                &chip_label,
+                MediaAction::ToggleForwardTarget(chat_id),
+            );
             div()
-                .id(("media-forward-chip", index))
+                .id(chip_id)
+                .when(focused, |chip| {
+                    chip.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .role(Role::Button)
-                .aria_label(i18n::tf(
-                    "common.remove_named",
-                    props.locale,
-                    &[("name", &target.name)],
-                ))
+                .aria_label(chip_label)
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1_5))
                 .rounded_full()
@@ -7717,8 +7872,17 @@ pub fn render_forward<T: 'static>(
                         .into_any_element(),
                 };
                 let chat_id = target.chat_id;
+                let row_id = format!("media-forward-row-{index}");
+                let focused = register_focus_stop(
+                    &row_id,
+                    &target.name,
+                    MediaAction::ToggleForwardTarget(chat_id),
+                );
                 div()
-                    .id(("media-forward-row", index))
+                    .id(row_id)
+                    .when(focused, |row| {
+                        row.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(target.name.clone())
                     .aria_selected(selected)
@@ -7786,24 +7950,8 @@ pub fn render_forward<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("forward.title", props.locale),
-            props.locale,
-            MediaAction::CloseForward,
-            cx,
-            on_action,
-        ))
-        .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "media-forward-search",
-            &state.query,
-            i18n::t("forward.search", props.locale),
-            FieldId::ForwardSearch,
-            SearchTarget::Forward,
-            cx,
-            on_action,
-        )));
+        .child(header)
+        .child(search);
     if !chips.is_empty() {
         panel = panel.child(
             div()
@@ -7858,6 +8006,27 @@ pub fn render_poll<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let draft = props.draft;
+    // Header and question build before the options so
+    // the collected stops stand in painted order.
+    let header = panel_header(
+        theme,
+        i18n::t("poll.create_title", props.locale),
+        props.locale,
+        MediaAction::ClosePoll,
+        cx,
+        on_action,
+    );
+    let question = form_field(
+        theme,
+        "media-poll-question",
+        i18n::t("poll.question", props.locale),
+        &draft.question,
+        i18n::t("poll.ask_question", props.locale),
+        FieldId::PollQuestion,
+        props.focused,
+        cx,
+        on_action,
+    );
     let options: Vec<AnyElement> = draft
         .options
         .iter()
@@ -7869,7 +8038,7 @@ pub fn render_poll<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(div().flex_1().child(form_field(
                     theme,
-                    ("media-poll-option", index),
+                    format!("media-poll-option-{index}"),
                     i18n::t("poll.option", props.locale),
                     option,
                     i18n::t("poll.option", props.locale),
@@ -7881,7 +8050,7 @@ pub fn render_poll<T: 'static>(
                 .when(draft.options.len() > 2, |row| {
                     row.child(icon_button(
                         theme,
-                        ("media-poll-remove", index),
+                        format!("media-poll-remove-{index}"),
                         Icon::X,
                         false,
                         theme.colors.text_primary,
@@ -7898,31 +8067,14 @@ pub fn render_poll<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("poll.create_title", props.locale),
-            props.locale,
-            MediaAction::ClosePoll,
-            cx,
-            on_action,
-        ))
+        .child(header)
         .child(
             div()
                 .px(px(theme.spacing.s4))
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s3))
-                .child(form_field(
-                    theme,
-                    "media-poll-question",
-                    i18n::t("poll.question", props.locale),
-                    &draft.question,
-                    i18n::t("poll.ask_question", props.locale),
-                    FieldId::PollQuestion,
-                    props.focused,
-                    cx,
-                    on_action,
-                ))
+                .child(question)
                 .children(options),
         );
     if draft.options.len() < POLL_MAX_OPTIONS {
@@ -9553,6 +9705,38 @@ mod tests {
         assert_eq!(gif_mime(std::path::Path::new("loop.webm")), Some("video/webm"));
         assert_eq!(gif_mime(std::path::Path::new("still.png")), None);
         assert_eq!(gif_mime(std::path::Path::new("noext")), None);
+    }
+}
+
+#[cfg(test)]
+mod modal_focus_tests {
+    use super::*;
+
+    #[test]
+    fn modal_focus_collection_registers_painted_order_once() {
+        // Outside a collection a control registers
+        // nothing and paints no ring.
+        assert!(!register_focus_stop(
+            "media-panel-close",
+            "Close",
+            MediaAction::ClosePoll
+        ));
+        let (rings, stops) = collect_focus_stops(Some("media-poll-send"), || {
+            let first =
+                register_focus_stop("media-panel-close", "Close", MediaAction::ClosePoll);
+            let second =
+                register_focus_stop("media-poll-send", "Send", MediaAction::SendPoll);
+            // A repeated id registers once, first wins.
+            let repeat =
+                register_focus_stop("media-panel-close", "Close again", MediaAction::ClosePoll);
+            (first, second, repeat)
+        });
+        assert_eq!(rings, (false, true, false));
+        assert_eq!(stops.len(), 2);
+        assert_eq!(stops[0].id, "media-panel-close");
+        assert_eq!(stops[0].label, "Close");
+        assert_eq!(stops[1].id, "media-poll-send");
+        assert_eq!(stops[1].action, MediaAction::SendPoll);
     }
 }
 
