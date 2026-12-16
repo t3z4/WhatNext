@@ -30730,3 +30730,78 @@ paint, no standing stop naming it yet, still
 allocates its interned id once on that landing.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 63 staged tray standing copies lane
+
+The copies the tray paint and its accessibility
+node own no longer build from the standing words,
+the sending word and the element ids no longer
+build per paint, and a partial tail gaining the
+view-once toggle or Send no longer interns its
+id fresh, closing the bounds the batch 62 staged
+tray words one pass lane left. Every stop carries
+its element id and its word in the shared form
+gpui owns beside the interned pair the registry
+shares, built once where the stop interns or
+rebuilds, so the tile controls, the caption
+field, the view-once toggle and Send clone the
+standing element id and word cheaply, inline
+bytes or a refcount, for the painted child and
+the accessible name alike, with no copy built
+from the standing word and no element id
+materialised from the borrowed stop id inside
+gpui per paint. The tail rows stamp their role
+and accessible name direct, the tile controls'
+own form, the caption a text input carrying its
+value with its hint as the name alone, the
+toggle a toggled button under its long name and
+Send a plain button resting disabled while a
+send stands, so the accessibility node owns the
+same shared word the paint owns instead of a
+string copy of it. The words no stop names, the
+HD hint, the view-once row's short word and the
+sending word the disabled Send control paints
+while no Send stop stands, stand in the standing
+locale beside the stop cache and clone the same
+way, and the disabled control's element id is
+the shared literal. A partial tail gaining the
+view-once toggle or Send shares that literal id
+allocation, interned once, with its word alone
+interning fresh where the standing tail lacked
+it, and a Send stop whose count stands shares
+whole, paint forms included. Tests lock the
+paint forms reading as the interned pair, the
+long view-once word cloning by refcount, both
+literal ids sharing across a gain, a leave and
+a regain with their words fresh, and the locale
+words replaying whole and rebuilding on a locale
+move. No copy, layout or stop changes, and the
+i18n pins stand at 3215 and 8174 with no i18n
+file touched and the dotted key literals in the
+diff standing at net zero. Bounds: the paint
+still pays the one pass over the standing stops,
+to the standing end while no view-once stop or
+no Send stop stands, and a rebuild pays the one
+pass over the standing stops where the matched
+prefix scan stood, a replay paying none; the
+paint forms convert once where a stop interns
+or rebuilds, the moved tile ids still format
+fresh, a tile word standing nowhere in the
+standing tray still interns fresh once and
+shares behind it, a tail with no standing words
+behind it still interns its words whole, the
+caption id with them, and a partial tail still
+interns the view-once or Send word its standing
+tail lacked, the literal id alone sharing; the
+caption value the caller owns still copies into
+the accessibility value and, while it stands,
+the painted child; the locale words still
+rebuild once when the locale moves or another
+locale evicts them, and the formatted tile id
+and locale word still stand as the fallback
+where no stop answers a control; the props
+reference list buffer still builds fresh per
+paint, and the one-entry stop cache still
+rebuilds once when the tray shape moves or
+another shape evicts it. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
