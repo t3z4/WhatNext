@@ -1264,7 +1264,72 @@ fn draft_to_park(editing: bool, text: &str) -> Option<&str> {
 /// width; a fixed character cut would end mid-word
 /// with no ellipsis at any width.
 fn quote_excerpt_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    // One pass into one buffer sized by the input
+    // already standing: a large quoted or pinned body
+    // must not also allocate a word-pointer vector
+    // before the join allocates the excerpt.
+    let mut flat = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !flat.is_empty() {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+    }
+    flat
+}
+
+/// The group-info member rows to paint, with the count
+/// standing behind See all: the search filters name,
+/// member label and the self row's localized "You",
+/// and the painted list caps at the egui 200 until See
+/// all lifts it, each row keeping its full-list index
+/// for its actions. Only painted rows clone their
+/// names: a large roster filtered on every paint must
+/// not clone every member's label and member label
+/// only to drop all but the first 200.
+fn capped_group_member_rows(
+    members: &[crate::backend::GroupMember],
+    query: &str,
+    expanded: bool,
+    locale: Locale,
+) -> (Vec<(usize, String, String, bool, bool)>, Option<usize>) {
+    let limit = if expanded { usize::MAX } else { 200 };
+    let mut rows = Vec::new();
+    let mut filtered_total = 0usize;
+    for (index, member) in members.iter().enumerate() {
+        let matches = query.is_empty()
+            || member.label.to_lowercase().contains(query)
+            || member
+                .member_label
+                .as_deref()
+                .is_some_and(|label| label.to_lowercase().contains(query))
+            || (member.is_self
+                && (i18n::t("profile.you", locale).to_lowercase().contains(query)
+                    || "you".contains(query)));
+        if !matches {
+            continue;
+        }
+        filtered_total += 1;
+        if rows.len() >= limit {
+            continue;
+        }
+        let name = if member.is_self {
+            i18n::t("profile.you", locale).to_owned()
+        } else if member.label.is_empty() {
+            i18n::t("call.unknown", locale).to_owned()
+        } else {
+            member.label.clone()
+        };
+        rows.push((
+            index,
+            name,
+            member.member_label.clone().unwrap_or_default(),
+            member.admin,
+            member.is_self,
+        ));
+    }
+    let see_all_more = (filtered_total > rows.len()).then(|| filtered_total - rows.len());
+    (rows, see_all_more)
 }
 
 fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> bool {
@@ -29392,56 +29457,20 @@ impl Shell {
             .collect();
         // Group members paint from the port record,
         // never the subtitle: admin badges, labels and
-        // the self row are the backend's facts. The
-        // search filters name, member label and the
-        // self row's localized "You", and the painted list caps
-        // at the egui 200 until See all lifts it; each
-        // row keeps its full-list index for its actions.
+        // the self row are the backend's facts.
         let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
         let query = self.group_member_search.trim().to_lowercase();
-        let filtered: Vec<(usize, String, String, bool, bool)> = group_info
-            .as_ref()
-            .map(|info| {
-                info.members
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, member)| {
-                        query.is_empty()
-                            || member.label.to_lowercase().contains(&query)
-                            || member
-                                .member_label
-                                .as_deref()
-                                .is_some_and(|label| label.to_lowercase().contains(&query))
-                            || (member.is_self
-                                && (i18n::t("profile.you", self.locale)
-                                    .to_lowercase()
-                                    .contains(&query)
-                                    || "you".contains(&query)))
-                    })
-                    .map(|(index, member)| {
-                        let name = if member.is_self {
-                            i18n::t("profile.you", self.locale).to_owned()
-                        } else if member.label.is_empty() {
-                            i18n::t("call.unknown", self.locale).to_owned()
-                        } else {
-                            member.label.clone()
-                        };
-                        (
-                            index,
-                            name,
-                            member.member_label.clone().unwrap_or_default(),
-                            member.admin,
-                            member.is_self,
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let shown =
-            if self.group_members_expanded { filtered.len() } else { filtered.len().min(200) };
-        let see_all_more = (filtered.len() > shown).then(|| filtered.len() - shown);
-        let member_owned: Vec<(usize, String, String, bool, bool)> =
-            filtered.into_iter().take(shown).collect();
+        let (member_owned, see_all_more) = group_info.as_ref().map_or_else(
+            || (Vec::new(), None),
+            |info| {
+                capped_group_member_rows(
+                    &info.members,
+                    &query,
+                    self.group_members_expanded,
+                    self.locale,
+                )
+            },
+        );
         let members: Vec<Member<'_>> = member_owned
             .iter()
             .map(|(index, name, subtitle, admin, is_self)| Member {
@@ -35290,6 +35319,37 @@ fn badge_disc(theme: Theme, count: u32) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A roster past the painted cap clones only the
+    /// rows that paint until See all lifts the cap, and
+    /// the count behind See all still states the whole
+    /// filtered roster, search included.
+    #[test]
+    fn capped_group_member_rows_clone_only_painted_rows() {
+        let members: Vec<crate::backend::GroupMember> = (0..250)
+            .map(|index| crate::backend::GroupMember {
+                address: format!("{index}@s.whatsapp.net"),
+                label: format!("Member {index}"),
+                admin: index == 0,
+                member_label: Some(format!("Label {index}")),
+                chat_id: None,
+                is_self: index == 249,
+            })
+            .collect();
+        let (rows, more) = capped_group_member_rows(&members, "", false, Locale::En);
+        assert_eq!(rows.len(), 200);
+        assert_eq!(more, Some(50));
+        assert_eq!(rows[0].0, 0);
+        assert_eq!(rows[199].1, "Member 199");
+        let (rows, more) = capped_group_member_rows(&members, "", true, Locale::En);
+        assert_eq!(rows.len(), 250);
+        assert_eq!(more, None);
+        assert_eq!(rows[249].1, "You", "the self row keeps its localized name");
+        let (rows, more) = capped_group_member_rows(&members, "member 24", false, Locale::En);
+        assert_eq!(rows.len(), 11, "Member 24 and Member 240..249 match");
+        assert_eq!(more, None);
+        assert_eq!(rows[0].0, 24, "rows keep their full-list index");
+    }
 
     /// The drop gate across kinds and roles: only a
     /// channel the account cannot post to refuses
