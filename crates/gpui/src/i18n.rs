@@ -5492,8 +5492,12 @@ mod tests {
         // already carried. 3182 at the
         // log-severity-copy lane: the diagnostics severity
         // table names its five label keys at their field
-        // sites (+5), five catalog rows added.
-        assert_eq!(checked, 3182, "statically named lookup keys scanned");
+        // sites (+5), five catalog rows added. 3183 at
+        // the sheet focus lane: the calls link field
+        // focus stop names the paste hint key the calls
+        // table already carried at its registry label
+        // site (+1), no catalog row added.
+        assert_eq!(checked, 3183, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18022,8 +18026,11 @@ mod tests {
         // the log-severity-copy lane: the five new catalog
         // rows stand in both tables (+10) and the
         // diagnostics severity table names its five label
-        // keys (+5).
-        assert_eq!(checked, 7722, "key-shaped literal sites scanned");
+        // keys (+5). 7723 at the sheet focus lane: the
+        // calls link field focus stop names its paste
+        // hint key literal (+1) over the key the calls
+        // table already carried, no catalog row added.
+        assert_eq!(checked, 7723, "key-shaped literal sites scanned");
     }
 
     #[test]
