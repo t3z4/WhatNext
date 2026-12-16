@@ -1945,17 +1945,27 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// names. A run always marks its lowest
 /// free seat, so the seats taken in it stand
 /// as its prefix and the next seat it names
-/// stands one past the last mark: the run
-/// the last row named stands beside the
-/// walk with that next seat, and a duplicate
-/// row naming it again marks that seat
-/// direct, no binary search over the sorted
-/// seats and no scan over the taken words
-/// from the run's first word again, however
-/// wide the run stands. A row naming
-/// another seat binary searches and scans
-/// its own run as it stood and stands as
-/// the run named last in its place.
+/// stands one past the last mark: the four
+/// duplicate runs named most recently stand
+/// beside the walk with that next seat
+/// each, and a duplicate row naming one of
+/// them again marks that seat direct, no
+/// binary search over the sorted seats and
+/// no scan over the taken words from the
+/// run's first word again, however wide the
+/// run stands and however many other seats
+/// stand between its rows, while no more
+/// than three other duplicate runs stand
+/// named between them. A seat standing once
+/// never takes a place beside the walk, so
+/// a roster of single seats pays no run
+/// read at all, and a row naming a seat no
+/// standing run names binary searches and
+/// scans its own run as it stood, a
+/// duplicate run standing at the head of
+/// the four behind it and the run named
+/// least recently leaving whole behind a
+/// fifth.
 fn tally_seats_stand_reordered(
     sorted_seats: &[(ChatId, bool, bool)],
     model: &DemoModel,
@@ -1972,27 +1982,45 @@ fn tally_seats_stand_reordered(
         heap = vec![0u64; words];
         &mut heap
     };
-    // The run the last row named and the next
-    // seat it names: its seat, the run's end
-    // and the seat one past its last mark, the
-    // lowest free seat in the run while one
-    // stands. No other row marks between a
-    // duplicate row and the row before it, so
-    // that next seat still stands free, and a
-    // row naming another seat replaces it
-    // whole behind its own scan.
-    let mut last_run: Option<((ChatId, bool, bool), usize, usize)> = None;
+    // The four duplicate runs named most
+    // recently and the next seat each names:
+    // its seat, the run's end and the seat
+    // one past its last mark, the lowest
+    // free seat in the run while one stands,
+    // the run named last standing first.
+    // Runs naming other seats mark seats
+    // outside this run whole, so that next
+    // seat still stands free however many
+    // rows stand between its own, and a hit
+    // stands the run first again. A run
+    // leaving behind a fifth duplicate run
+    // names its lowest free seat by the scan
+    // as it stood when it stands named
+    // again, the taken prefix standing whole
+    // behind it either way.
+    let mut runs: [Option<((ChatId, bool, bool), usize, usize)>; 4] = [None; 4];
+    let mut run_count = 0usize;
     for chat in model.chats() {
         let seat = tally_seat(chat);
-        if let Some((standing, hi, next)) = &mut last_run {
-            if *standing == seat {
+        let mut hit = None;
+        for (place, run) in runs[..run_count].iter().enumerate() {
+            if let Some((standing, _, _)) = run {
+                if *standing == seat {
+                    hit = Some(place);
+                    break;
+                }
+            }
+        }
+        if let Some(place) = hit {
+            if let Some((_, hi, next)) = &mut runs[place] {
                 if *next == *hi {
                     return false;
                 }
                 taken[*next / 64] |= 1u64 << (*next % 64);
                 *next += 1;
-                continue;
             }
+            runs[..=place].rotate_right(1);
+            continue;
         }
         let lo = sorted_seats.partition_point(|standing| *standing < seat);
         let hi = sorted_seats.partition_point(|standing| *standing <= seat);
@@ -2023,7 +2051,17 @@ fn tally_seats_stand_reordered(
         let Some(place) = marked else {
             return false;
         };
-        last_run = Some((seat, hi, place + 1));
+        // Only a duplicate run can name a
+        // further row, so a seat standing once
+        // leaves the four standing runs whole
+        // and a roster of single seats keeps
+        // the read above empty.
+        if hi - lo > 1 {
+            let span = (run_count + 1).min(runs.len());
+            runs[..span].rotate_right(1);
+            runs[0] = Some((seat, hi, place + 1));
+            run_count = span;
+        }
     }
     true
 }
@@ -6140,6 +6178,132 @@ mod tests {
         assert!(
             !tally_seats_stand_reordered(&sorted_seats, &assemble(past_interleaved)),
             "one archived row past its run misses interleaved"
+        );
+    }
+
+    #[test]
+    fn reordered_seats_resume_four_duplicate_runs_interleaved() {
+        // Four wide duplicate runs interleaved
+        // row for row name their seats one for
+        // one, each run resuming past its last
+        // mark behind the other three, and one
+        // row past a run's end still misses
+        // interleaved. A fifth wide run
+        // interleaved the same way leaves the
+        // run named least recently to name its
+        // lowest free seat by the scan again
+        // and still names every seat, missing
+        // the same past its end, and single
+        // seats standing between duplicate rows
+        // leave the standing run naming its
+        // seats behind them.
+        let model = DemoModel::demo();
+        let archived = model
+            .chats()
+            .iter()
+            .find(|chat| chat.id == ChatId(6))
+            .expect("the picked demo chat stands")
+            .clone();
+        assert!(archived.archived, "the demo chat stands archived");
+        let assemble = |chats: Vec<Chat>| {
+            DemoModel::from_parts(
+                chats,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                model.settings.clone(),
+                BTreeMap::new(),
+                model.now_minutes(),
+            )
+        };
+        let make = |id: u32, standing_archived: bool| {
+            let mut chat = archived.clone();
+            chat.id = ChatId(id);
+            chat.archived = standing_archived;
+            chat
+        };
+        // Each leg names an id, its archived
+        // seat and how many rows name it, the
+        // roster standing them round for round.
+        let roster = |legs: &[(u32, bool, usize)]| {
+            let mut chats = Vec::new();
+            let widest = legs.iter().map(|leg| leg.2).max().unwrap_or(0);
+            for round in 0..widest {
+                for leg in legs {
+                    if round < leg.2 {
+                        chats.push(make(leg.0, leg.1));
+                    }
+                }
+            }
+            chats
+        };
+        let sorted = |legs: &[(u32, bool, usize)]| {
+            let mut seats = Vec::new();
+            for leg in legs {
+                seats.extend(vec![(ChatId(leg.0), true, leg.1); leg.2]);
+            }
+            seats.sort();
+            seats
+        };
+        let four = [(6, true, 70), (6, false, 70), (7, true, 70), (7, false, 70)];
+        assert!(
+            tally_seats_stand_reordered(&sorted(&four), &assemble(roster(&four))),
+            "the four wide runs interleaved name their seats"
+        );
+        let four_past = [(6, true, 71), (6, false, 70), (7, true, 70), (7, false, 69)];
+        assert!(
+            !tally_seats_stand_reordered(&sorted(&four), &assemble(roster(&four_past))),
+            "one row past its run misses behind the other three"
+        );
+        let five = [
+            (6, true, 70),
+            (6, false, 70),
+            (7, true, 70),
+            (7, false, 70),
+            (8, true, 70),
+        ];
+        assert!(
+            tally_seats_stand_reordered(&sorted(&five), &assemble(roster(&five))),
+            "the five wide runs interleaved name their seats"
+        );
+        let five_past = [
+            (6, true, 71),
+            (6, false, 70),
+            (7, true, 70),
+            (7, false, 70),
+            (8, true, 69),
+        ];
+        assert!(
+            !tally_seats_stand_reordered(&sorted(&five), &assemble(roster(&five_past))),
+            "one row past its run misses behind the other four"
+        );
+        let mut legs = vec![(6, true, 70)];
+        for id in 100..170 {
+            legs.push((id, false, 1));
+        }
+        let mut behind_singles = Vec::new();
+        for id in 100..170 {
+            behind_singles.push(make(6, true));
+            behind_singles.push(make(id, false));
+        }
+        assert!(
+            tally_seats_stand_reordered(&sorted(&legs), &assemble(behind_singles)),
+            "the wide run names its seats behind single seats"
+        );
+        let mut past_behind_singles = Vec::new();
+        for id in 100..169 {
+            past_behind_singles.push(make(6, true));
+            past_behind_singles.push(make(id, false));
+        }
+        past_behind_singles.push(make(6, true));
+        past_behind_singles.push(make(6, true));
+        assert!(
+            !tally_seats_stand_reordered(&sorted(&legs), &assemble(past_behind_singles)),
+            "one row past its run misses behind single seats"
         );
     }
 
