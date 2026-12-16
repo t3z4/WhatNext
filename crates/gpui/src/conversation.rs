@@ -860,7 +860,7 @@ pub fn unread_divider_for(unread: u32, messages: &[&Message]) -> Option<UnreadDi
         }
         if !message.is_outgoing() && message.kind != MessageKind::Notice {
             first = Some(message.id);
-            remaining -= 1;
+            remaining = remaining.saturating_sub(1);
         }
     }
     first.map(|first_unread_id| UnreadDivider { count: unread, first_unread_id })
