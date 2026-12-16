@@ -427,10 +427,12 @@ pub struct ChatListState {
     /// the stamp while the roster stands, and a
     /// snapshot assembled fresh under a fresh
     /// stamp answers off the seats standing
-    /// equal row for row, instead of hashing
-    /// each chat id into the picked set again.
-    /// A seat moving pays the one tally walk
-    /// and stands in its place.
+    /// equal row for row, or off the same seats
+    /// standing in another order behind their
+    /// sorted seats, instead of hashing each
+    /// chat id into the picked set again. A
+    /// seat moving pays the one tally walk and
+    /// stands in its place.
     standing_counts: RefCell<Option<StandingCounts>>,
     /// The frame legs one phase resolved, stamped
     /// with its paint generation and the legs they
@@ -565,7 +567,9 @@ pub struct ChipLabels {
 /// and archived leg in roster order. The seats
 /// name the roster the tally answers for
 /// whole, so a snapshot assembled fresh under
-/// a fresh stamp whose seats stand equal
+/// a fresh stamp whose seats stand equal, in
+/// roster order or in another order behind
+/// the sorted seats standing beside them,
 /// shares the standing tally instead of
 /// scanning the roster hashing each chat id
 /// into the picked set again, and a seat
@@ -585,6 +589,18 @@ struct StandingCounts {
     /// stands archived, the three legs the
     /// tally reads and no other.
     seats: Vec<(ChatId, bool, bool)>,
+    /// The same tally seats in sorted order,
+    /// standing beside the roster order seats
+    /// so a roster standing again in another
+    /// order names the same seats whole by
+    /// binary search instead of missing on
+    /// its first moved row and paying the
+    /// tally walk and its seat allocation
+    /// again. A reorder standing whole
+    /// rewrites the roster order seats in
+    /// place, so the roster standing again in
+    /// that order answers row for row.
+    sorted_seats: Vec<(ChatId, bool, bool)>,
     /// The eligible picked rows and the
     /// archived among them under the
     /// selection leg, so the next revision
@@ -730,10 +746,14 @@ impl ChatListState {
         // stamp an edit moving no count keeps
         // standing, and behind a fresh stamp
         // where the tally seats stand equal row
-        // for row, a snapshot assembled fresh
-        // over the roster standing sharing the
-        // tally instead of hashing each chat id
-        // into the picked set again. A pick move
+        // for row or in another order behind
+        // their sorted seats, a snapshot
+        // assembled fresh over the roster
+        // standing, or over the same roster
+        // standing again in another order,
+        // sharing the tally instead of hashing
+        // each chat id into the picked set
+        // again. A pick move
         // behind either settles the tally by the
         // one toggled pick where the standing
         // tally names the revision before it,
@@ -766,37 +786,88 @@ impl ChatListState {
                 standing => {
                     let (tally, all_archived) = {
                         let mut cache = self.standing_counts.borrow_mut();
-                        match cache.as_mut() {
-                            // The stamp standing, or the
-                            // seats standing equal behind
-                            // a fresh stamp, names the
-                            // roster the tally answers
-                            // for whole: the standing
-                            // tally shares across the
-                            // assemblies, a pick move
-                            // settling by its one toggle
-                            // behind it. No selection
+                        // The stamp standing names the
+                        // roster whole with no seat
+                        // walk at all. Behind a fresh
+                        // stamp the seats standing
+                        // equal row for row name it
+                        // next, and the same seats
+                        // standing in another order
+                        // name it behind their sorted
+                        // seats, each row binary
+                        // searching its seat and
+                        // marking it taken, so a
+                        // roster standing again in
+                        // another order shares the
+                        // tally instead of paying the
+                        // tally walk and its seat
+                        // allocation whole. A seat
+                        // the standing seats do not
+                        // name in either order misses.
+                        let reordered = match cache.as_ref() {
+                            Some(standing)
+                                if standing.roster_stamp == model.roster_stamp()
+                                    || tally_seats_stand(&standing.seats, model) =>
+                            {
+                                Some(false)
+                            }
+                            Some(standing)
+                                if tally_seats_stand_reordered(
+                                    &standing.sorted_seats,
+                                    model,
+                                ) =>
+                            {
+                                Some(true)
+                            }
+                            _ => None,
+                        };
+                        match (cache.as_mut(), reordered) {
+                            // The standing tally shares
+                            // across the assemblies, a
+                            // pick move settling by its
+                            // one toggle behind it. The
+                            // settle stands whole
+                            // before any seat, stamp or
+                            // tally leg moves, so a
+                            // panic mid-settle leaves
+                            // the standing seat naming
+                            // the roster and selection
+                            // it named before it. A
+                            // reorder standing whole
+                            // then rewrites the roster
+                            // order seats in place, no
+                            // allocation behind it, so
+                            // the roster standing again
+                            // in that order answers row
+                            // for row. No selection
                             // standing leaves the seat
                             // naming its selection and
                             // tally for the pick that
                             // stands again, the phase
                             // itself tallying nothing.
-                            Some(standing)
-                                if standing.roster_stamp == model.roster_stamp()
-                                    || tally_seats_stand(&standing.seats, model) =>
-                            {
-                                standing.roster_stamp = model.roster_stamp();
-                                if selection.is_some() && standing.selection != selection_key {
-                                    standing.tally = settle_tally(
+                            (Some(standing), Some(reordered)) => {
+                                if selection.is_some()
+                                    && standing.selection != selection_key
+                                {
+                                    let tally = settle_tally(
                                         Some((standing.selection, standing.tally)),
                                         selection_key,
                                         selection,
                                         model,
                                     );
+                                    standing.tally = tally;
                                     standing.all_archived =
-                                        standing.tally.0 > 0 && standing.tally.0 == standing.tally.1;
+                                        tally.0 > 0 && tally.0 == tally.1;
                                     standing.selection = selection_key;
                                 }
+                                if reordered {
+                                    for (seat, chat) in
+                                        standing.seats.iter_mut().zip(model.chats())
+                                    {
+                                        *seat = tally_seat(chat);
+                                    }
+                                }
+                                standing.roster_stamp = model.roster_stamp();
                                 if selection.is_some() {
                                     (standing.tally, standing.all_archived)
                                 } else {
@@ -808,8 +879,9 @@ impl ChatListState {
                             // standing at all, scans the
                             // roster whole in the one
                             // walk that tallies the picks
-                            // and stands the seats the
-                            // next assembly shares
+                            // and stands the seats, in
+                            // roster order and sorted,
+                            // the next assembly shares
                             // behind. The seat is written
                             // only once that walk stands
                             // whole, so a panic mid-walk
@@ -821,12 +893,14 @@ impl ChatListState {
                             // for a roster standing again.
                             _ => match selection {
                                 Some(selection) => {
-                                    let (tally, seats) = tally_and_seats(selection, model);
+                                    let (tally, seats, sorted_seats) =
+                                        tally_and_seats(selection, model);
                                     let all_archived = tally.0 > 0 && tally.0 == tally.1;
                                     *cache = Some(StandingCounts {
                                         roster_stamp: model.roster_stamp(),
                                         selection: selection_key,
                                         seats,
+                                        sorted_seats,
                                         tally,
                                         all_archived,
                                     });
@@ -1850,6 +1924,75 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
             .all(|(seat, chat)| *seat == tally_seat(chat))
 }
 
+/// Whether the sorted tally seats name this
+/// roster whole in another order, the same
+/// seats standing as a multiset whatever
+/// order the rows stand in, so a tally
+/// standing under them answers for a roster
+/// standing again in another order behind a
+/// fresh stamp without hashing each chat id
+/// into the picked set. Each row binary
+/// searches the run of seats naming it
+/// whole, id, eligibility and archived leg
+/// alike, and marks one seat in that run
+/// taken, so duplicate rows name duplicate
+/// seats one for one and a seat standing
+/// twice in the roster behind one standing
+/// seat still misses. The taken marks stand
+/// on the stack up to 512 seats and in one
+/// word a 64 seats past it, and the walk
+/// leaves at the first row no standing seat
+/// names.
+fn tally_seats_stand_reordered(
+    sorted_seats: &[(ChatId, bool, bool)],
+    model: &DemoModel,
+) -> bool {
+    if sorted_seats.len() != model.chats().len() {
+        return false;
+    }
+    let words = sorted_seats.len().div_ceil(64);
+    let mut stack = [0u64; 8];
+    let mut heap;
+    let taken: &mut [u64] = if words <= stack.len() {
+        &mut stack[..words]
+    } else {
+        heap = vec![0u64; words];
+        &mut heap
+    };
+    for chat in model.chats() {
+        let seat = tally_seat(chat);
+        let lo = sorted_seats.partition_point(|standing| *standing < seat);
+        let hi = sorted_seats.partition_point(|standing| *standing <= seat);
+        if lo == hi {
+            return false;
+        }
+        let mut marked = false;
+        for word in lo / 64..=(hi - 1) / 64 {
+            let start = if word == lo / 64 { lo % 64 } else { 0 };
+            let end = if word == (hi - 1) / 64 {
+                (hi - 1) % 64 + 1
+            } else {
+                64
+            };
+            let mask = if end == 64 {
+                u64::MAX << start
+            } else {
+                ((1u64 << end) - 1) & (u64::MAX << start)
+            };
+            let free = !taken[word] & mask;
+            if free != 0 {
+                taken[word] |= 1u64 << free.trailing_zeros();
+                marked = true;
+                break;
+            }
+        }
+        if !marked {
+            return false;
+        }
+    }
+    true
+}
+
 /// The selection tally and the tally seats
 /// standing it, read in the one walk over the
 /// roster: each row stands its seat in roster
@@ -1858,11 +2001,19 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// the same way the scanning tally counts
 /// them, so the walk behind a seat miss pays
 /// no second pass to stand the seats the next
-/// assembly shares behind.
+/// assembly shares behind. The sorted seats
+/// stand beside them in the same miss, one
+/// copy sorted whole, so the next assembly
+/// standing in another order shares behind
+/// them instead of missing on its order.
 fn tally_and_seats(
     selection: &ChatSelection,
     model: &DemoModel,
-) -> ((usize, usize), Vec<(ChatId, bool, bool)>) {
+) -> (
+    (usize, usize),
+    Vec<(ChatId, bool, bool)>,
+    Vec<(ChatId, bool, bool)>,
+) {
     let mut seats = Vec::with_capacity(model.chats().len());
     let mut picked = 0usize;
     let mut archived = 0usize;
@@ -1876,7 +2027,9 @@ fn tally_and_seats(
         }
         seats.push(seat);
     }
-    ((picked, archived), seats)
+    let mut sorted_seats = seats.clone();
+    sorted_seats.sort_unstable();
+    ((picked, archived), seats, sorted_seats)
 }
 
 /// The selection tally settled from the
@@ -5749,6 +5902,138 @@ mod tests {
         assert!(!moved.all_archived, "the moved seat resolves the tally fresh");
         assert_eq!(moved.counts(), chip_counts(&swapped));
         assert_eq!(moved.archived_count(), swapped.archived_count());
+    }
+
+    #[test]
+    fn standing_tally_shares_behind_a_fresh_snapshot_in_another_order() {
+        // A snapshot assembled fresh over the
+        // same roster standing in another order
+        // mints its fresh roster stamp and
+        // misses row for row, but the sorted
+        // seats name the same seats whole, so
+        // the tally and labels share behind the
+        // reorder and a pick move settles by
+        // its one toggle the same way. The
+        // roster standing again in the first
+        // order shares the same way, while an
+        // archived leg swapped under equal
+        // counts behind a reorder moves a seat
+        // in either order and the tally
+        // resolves fresh.
+        let model = DemoModel::demo();
+        let mut selection = ChatSelection::new();
+        selection.toggle(ChatId(6));
+        let state = ChatListState::new();
+        crate::r#virtual::next_paint_generation();
+        let first = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        assert!(first.all_archived, "the one picked chat stands archived");
+        let mut reversed_chats = model.chats().to_vec();
+        reversed_chats.reverse();
+        let reversed = DemoModel::from_parts(
+            reversed_chats,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            model.settings.clone(),
+            BTreeMap::new(),
+            model.now_minutes(),
+        );
+        assert_ne!(
+            reversed.roster_stamp(),
+            model.roster_stamp(),
+            "the fresh assembly mints its own stamp"
+        );
+        crate::r#virtual::next_paint_generation();
+        let shared = state.registry_chip_words(&reversed, Locale::En, Some(&selection));
+        assert!(shared.all_archived, "the reordered seats share the standing tally");
+        assert_eq!(shared.counts(), first.counts());
+        assert_eq!(shared.archived_count(), first.archived_count());
+        assert!(Rc::ptr_eq(&first.labels, &shared.labels), "the labels stand whole");
+        selection.toggle(ChatId(1));
+        crate::r#virtual::next_paint_generation();
+        let picked = state.registry_chip_words(&reversed, Locale::En, Some(&selection));
+        assert!(!picked.all_archived, "the pick move settles behind the reorder");
+        selection.toggle(ChatId(1));
+        crate::r#virtual::next_paint_generation();
+        let back = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        assert!(back.all_archived, "the first order standing again shares the tally");
+        assert!(Rc::ptr_eq(&first.labels, &back.labels), "the labels stand whole");
+        // The archived leg swaps from the picked
+        // row to a row the counts name the same
+        // behind the reorder: every count
+        // stands, a seat moves in either order,
+        // and the tally answers the roster
+        // standing.
+        let mut swapped = reversed.clone();
+        assert!(swapped.set_archived(ChatId(6), false));
+        assert!(swapped.set_archived(ChatId(8), true));
+        assert_eq!(chip_counts(&swapped), chip_counts(&reversed), "the counts stand equal");
+        assert_eq!(swapped.archived_count(), reversed.archived_count());
+        crate::r#virtual::next_paint_generation();
+        let moved = state.registry_chip_words(&swapped, Locale::En, Some(&selection));
+        assert!(!moved.all_archived, "the moved seat resolves the tally fresh");
+        assert_eq!(moved.counts(), chip_counts(&swapped));
+        assert_eq!(moved.archived_count(), swapped.archived_count());
+    }
+
+    #[test]
+    fn reordered_seats_name_duplicate_rows_one_for_one() {
+        // Duplicate rows name duplicate seats
+        // one for one behind the sorted seats:
+        // the same two seats in either order
+        // stand whole, while a roster naming
+        // one of them twice behind one standing
+        // seat misses, so a tally standing
+        // under the seats never answers for a
+        // roster whose duplicate legs moved.
+        let model = DemoModel::demo();
+        let archived = model
+            .chats()
+            .iter()
+            .find(|chat| chat.id == ChatId(6))
+            .expect("the picked demo chat stands")
+            .clone();
+        assert!(archived.archived, "the demo chat stands archived");
+        let mut unarchived = archived.clone();
+        unarchived.archived = false;
+        let sorted_seats = vec![
+            (ChatId(6), true, false),
+            (ChatId(6), true, true),
+        ];
+        let assemble = |chats: Vec<Chat>| {
+            DemoModel::from_parts(
+                chats,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                model.settings.clone(),
+                BTreeMap::new(),
+                model.now_minutes(),
+            )
+        };
+        let standing = assemble(vec![archived.clone(), unarchived.clone()]);
+        assert!(
+            tally_seats_stand_reordered(&sorted_seats, &standing),
+            "the duplicate seats stand in another order"
+        );
+        let doubled_archived = assemble(vec![archived.clone(), archived]);
+        assert!(
+            !tally_seats_stand_reordered(&sorted_seats, &doubled_archived),
+            "one archived seat standing twice misses"
+        );
+        let doubled_unarchived = assemble(vec![unarchived.clone(), unarchived]);
+        assert!(
+            !tally_seats_stand_reordered(&sorted_seats, &doubled_unarchived),
+            "one unarchived seat standing twice misses"
+        );
     }
 
     #[test]

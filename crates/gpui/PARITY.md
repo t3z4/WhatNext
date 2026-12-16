@@ -35294,3 +35294,180 @@ still build once per locale with a drift
 fallback building where its stop first
 stands. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 75 selection seats order lane
+
+The standing tally shares behind a roster
+standing again in another order, closing the
+reorder bound the batch 74 selection counts
+share lane left. The tally seats stand in
+roster order as they stood, and the same
+seats stand sorted beside them, every row's
+id, pick eligibility and archived leg in
+either order, the three legs the tally
+reads and no other. A snapshot assembled
+fresh mints its fresh roster stamp as it
+stood, and behind that stamp the seats
+standing equal row for row answer first
+with no sorted walk behind them, while the
+same seats standing in another order answer
+behind the sorted seats: each row binary
+searches the run of seats naming it whole
+and marks one seat in that run taken, so
+duplicate rows name duplicate seats one for
+one and a seat standing twice in the roster
+behind one standing seat still misses. A
+reorder standing whole shares the standing
+tally and labels whole instead of paying
+the tally walk hashing each chat id into
+the picked set and its seat allocation
+again, a pick move behind it settling by
+its one toggled pick the same way it
+settles behind the stamp or the seats in
+order, and the roster order seats rewrite
+in place behind the settle, no allocation
+behind the rewrite, so the roster standing
+again in that order answers row for row and
+the first order standing again shares
+behind the sorted seats the same way. The
+settle stands whole before any seat, stamp
+or tally leg moves, so a panic mid-settle
+leaves the standing seat naming the roster
+and selection it named before it. A seat
+moving under equal counts, an archived leg
+swapped between two rows the counts name
+the same behind a reorder alike, a lock or
+channel leg moving, a row landing or
+leaving, still misses in either order: that
+phase walks the roster once, tallying the
+picks and standing the seats in roster
+order and sorted, one copy sorted whole in
+the same miss, the seat written only once
+that walk stands whole, so a panic mid-walk
+leaves the standing seat naming the roster
+it named before it. No selection standing
+tallies nothing and leaves the seat naming
+its selection and tally, a reorder behind
+no selection still rewriting the roster
+order seats and taking the fresh stamp, so
+the pick standing again behind either
+order answers whole instead of scanning
+behind a phase that painted no selection
+bar.
+
+Tests lock a fresh assembly minting its own
+stamp over the same roster in another order
+and sharing the tally and labels whole
+behind the sorted seats, a pick move
+settling behind the reorder, the first
+order standing again sharing the same way,
+and an archived leg swapped under equal
+counts behind a reorder resolving the tally
+fresh, beside the duplicate seats standing
+in another order whole and one duplicate
+seat standing twice missing either leg. The
+standing tally tests beside it name the
+equal seats sharing, no selection keeping
+its tally and a moved seat resolving fresh.
+No copy, layout or stop changes, and the
+i18n pins stand at 3214 and 8173 with no
+i18n file touched and the dotted key
+literals in the diff standing at net zero.
+
+Bounds: a locale standing first still builds
+the four chip labels and the Archived label
+it names, the two seats retaining up to two
+label sets beside the counts each names, and
+a count, label chip name or Archived count
+move still rebuilds the moved parts fresh
+behind it, under its own locale or on the
+move back alike, the standing parts cloning
+by refcount; a snapshot assembled fresh still
+pays the one counts pass at assembly beside
+the rows it already owns and mints a fresh
+roster stamp, no backend revision standing to
+name its roster across assemblies, and the
+counts standing beside the chats still clone
+with the model whole, the first phase behind
+the fresh stamp walking the standing seats
+against the roster row for row, three legs a
+row and leaving at the first seat that moved,
+and a roster standing again in another order
+then binary searching each row against the
+sorted seats, two partition points a row,
+marking its seat taken in marks standing on
+the stack up to 512 seats and in one heap
+word a 64 seats past it, a duplicate run
+scanning the taken words from its first word
+a row, and rewriting the roster order seats
+in place behind the share, the seats retained
+beside the tally at two seats a row, roster
+order and sorted, a seat miss paying the seat
+walks in either order ahead of the one tally
+walk, its seat allocation, the sorted copy
+and its sort whole, and a seat miss behind no
+selection paying those seat walks and no tally
+walk and leaving the standing seat for a
+roster standing again;
+a roster edit moving a count still mints the
+stamp and settles its delta, and a landing
+or leaving counted row the same; a pick move
+no one toggle names, a retain narrowing many
+picks, a selection clone under its own
+instance or toggles landing between phases
+still scans the roster whole hashing each
+chat id by the fold, and the one toggled
+pick still reads the rows naming it whole
+for duplicate rows; below the standing
+threshold a fresh registration still shifts
+the sorted seat bytes behind its place, the
+crossing registration still hashes every
+standing id by the fold behind its final mix
+into the map it builds and clones each id
+refcount into it, and past the threshold each
+register, flip and standing id still hashes
+the id once by that fold and mix, the map
+allocating, growing by doubling, taking an id
+refcount clone per fresh registration and
+cloning whole with the registry, a compaction
+leaving between the drop line and the
+threshold keeping it standing and the sorted
+row stale beside it, and a compaction
+dropping below that line rebuilding the
+sorted row by sorting the stops left; the
+first settle over a registry still builds the
+settlement index in one pass with the walk
+sorted once and a map seat per reachable
+stop, a reachable seat landing or leaving
+still memmoves the walk seats behind its
+place, and a trap move still rescopes into a
+fresh buffer; the predicate compaction is
+panic safe against its own keep and hashes
+only in its fused pass, a shifted kept stop
+into the standing map while it stands and,
+reachable, the reachable map, and a dropped
+stop out of both, but a caller's own keep
+still walks the entries whole ahead of that
+pass, the walk filters or the trap rescope
+and, where the settings head dropped or none
+stood, the settings head scan behind them,
+the dropped seats past the stack paying their
+one buffer and a walk seat reading its
+compacted place off the dropped seats by
+binary search where the remap answered in one
+read, the registry's own rules paying that
+walk remap behind their fused entries pass
+the same way; a counted label past the 1024
+byte stack spelling still pays its exact
+joined string ahead of the registry copy each
+build, no safe spelling filling the registry
+allocation direct from the parts, the stack
+spelling standing zeroed at its tier width
+behind every counted build under it, and a
+moved wide label still copying once into its
+registry allocation; the ordered buffer still
+builds for the ordered entries its callers
+read, and the ordered find still walks the
+settlement walk to its match. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
