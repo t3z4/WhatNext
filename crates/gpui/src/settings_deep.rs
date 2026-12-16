@@ -1393,6 +1393,14 @@ thread_local! {
     /// buffer.
     static PENDING_MAINTAINS: std::cell::RefCell<Vec<PendingMaintain>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The buffer a drain took its notes in,
+    /// standing empty between drains for the
+    /// next take naming standing notes to land
+    /// in at its standing capacity instead of
+    /// allocating its list fresh behind every
+    /// drain.
+    static PENDING_TAKEN_SPARE: std::cell::RefCell<Vec<PendingMaintain>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Stand one owed maintenance beside the cache
@@ -1487,11 +1495,15 @@ fn queue_pending_maintain(
 /// at most into the places the taken notes
 /// left and keeping their order in the
 /// standing list itself at its standing
-/// capacity, then allocates its list exact at
-/// the staged count once and copies the staged
-/// notes into it in their order, no walk ahead
-/// of the compaction counting the notes owed
-/// first.
+/// capacity, then copies the staged notes in
+/// their order into the buffer the last drain
+/// stood back beside the cache at its standing
+/// capacity, growing it exact to the staged
+/// count only where it stands narrower, no
+/// walk ahead of the compaction counting the
+/// notes owed first and no list allocating
+/// fresh behind a drain standing at the width
+/// an earlier drain already paid for.
 fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
     PENDING_MAINTAINS.with(|cell| {
         let Ok(mut pending) = cell.try_borrow_mut() else {
@@ -1520,7 +1532,24 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
             }
         }
         pending.truncate(kept);
-        let mut mine = Vec::with_capacity(taken);
+        // The staged notes land in the buffer
+        // the last drain stood back, at its
+        // standing capacity where it covers the
+        // staged count and grown exact to that
+        // count where it stands narrower, so a
+        // repeat drain at a width already paid
+        // for allocates nothing.
+        let mut mine = PENDING_TAKEN_SPARE
+            .try_with(|cell| {
+                cell.try_borrow_mut()
+                    .map(|mut spare| std::mem::take(&mut *spare))
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        mine.clear();
+        if mine.capacity() < taken {
+            mine.reserve_exact(taken - mine.len());
+        }
         mine.extend(staged.into_iter().take(taken).flatten());
         mine
     })
@@ -1564,7 +1593,8 @@ fn drain_pending_maintains(
     stops: &[SettingsFocusStop],
     stops_version: u64,
 ) {
-    for note in take_pending_maintains(entry.buffer) {
+    let mut taken = take_pending_maintains(entry.buffer);
+    for note in taken.drain(..) {
         if note.version == entry.version {
             continue;
         }
@@ -1586,6 +1616,22 @@ fn drain_pending_maintains(
         }
         entry.len = stops.len();
         entry.version = note.version;
+    }
+    // The emptied buffer stands back beside
+    // the cache for the next take naming
+    // standing notes, the wider of it and any
+    // buffer a drain behind this one stood
+    // there keeping its capacity, so repeat
+    // drains land in a buffer already paid for
+    // instead of allocating their list fresh.
+    if taken.capacity() > 0 {
+        let _ = PENDING_TAKEN_SPARE.try_with(|cell| {
+            if let Ok(mut spare) = cell.try_borrow_mut() {
+                if spare.capacity() < taken.capacity() {
+                    *spare = taken;
+                }
+            }
+        });
     }
 }
 
@@ -13233,8 +13279,9 @@ mod tests {
         // notes put and allocates nothing, a
         // take at the cap stages every note
         // standing and lands them in their order
-        // in a list exact at their count, and a
-        // take behind it names nothing standing.
+        // in a list at their count or wider
+        // behind a retained buffer, and a take
+        // behind it names nothing standing.
         queue_pending_maintain(usize::MAX - 301, 61, 1, None);
         let absent = take_pending_maintains(usize::MAX - 302);
         assert!(absent.is_empty(), "a take naming no note takes nothing");
@@ -13256,10 +13303,9 @@ mod tests {
         assert_eq!(owed_len(), PENDING_MAINTAIN_MAX, "the cap stages whole");
         let capped = take_pending_maintains(usize::MAX - 303);
         assert_eq!(capped.len(), PENDING_MAINTAIN_MAX, "every capped note takes");
-        assert_eq!(
-            capped.capacity(),
-            PENDING_MAINTAIN_MAX,
-            "the taken list stands exact at its count"
+        assert!(
+            capped.capacity() >= PENDING_MAINTAIN_MAX,
+            "the taken list stands at its count or wider"
         );
         for (at, note) in capped.iter().enumerate() {
             assert_eq!(
@@ -13273,6 +13319,30 @@ mod tests {
             take_pending_maintains(usize::MAX - 303).is_empty(),
             "a take behind the cap take names nothing"
         );
+        // The buffer a drain emptied stands
+        // back beside the cache, so the next
+        // take naming standing notes lands in
+        // that same buffer at its standing
+        // capacity instead of allocating fresh.
+        let capped_ptr = capped.as_ptr();
+        let capped_capacity = capped.capacity();
+        let mut capped = capped;
+        capped.clear();
+        PENDING_TAKEN_SPARE.with(|cell| *cell.borrow_mut() = capped);
+        queue_pending_maintain(usize::MAX - 304, 71, 1, None);
+        let reused = take_pending_maintains(usize::MAX - 304);
+        assert_eq!(reused.len(), 1, "the standing note takes whole");
+        assert_eq!(reused[0].version, 71, "the reused buffer names it");
+        assert!(
+            std::ptr::eq(reused.as_ptr(), capped_ptr),
+            "the take lands in the buffer stood back"
+        );
+        assert_eq!(
+            reused.capacity(),
+            capped_capacity,
+            "the reused buffer keeps its capacity"
+        );
+        assert_eq!(owed_len(), 0, "no note stands behind the reuse");
         // Page after page of new ids at one page
         // size reuses and compacts the stale seats
         // the settles dropped instead of growing
