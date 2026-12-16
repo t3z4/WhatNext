@@ -52,28 +52,51 @@ use crate::theme::{Color, Theme};
 /// many seats, each answering on length before any
 /// byte reads, costs less than hashing every id whole
 /// or initializing a table the collection may never
-/// fill. The first fresh id past it builds the table
-/// once, hashing the standing ids there.
+/// fill. The first fresh id past it opens the table
+/// and drains the standing seats into it in steps,
+/// hashing a few standing ids per admission behind
+/// it instead of every standing id on that one call.
 const FOCUS_ID_SHORT_BELOW: usize = 16;
 
 /// The table's first slot count, twice the short
 /// seats, doubling from there whenever a fresh id
 /// would stand past three quarters full. Growth
-/// reinserts the standing hashes the table already
-/// carries, so no standing id hashes again and no
-/// second shape ever stands beside the table: the
-/// fresh id that once paid a whole promotion into a
-/// map, its scan, its allocation and each standing
-/// hash hashed again into it, now pays at most the
-/// one doubling its own admission needs, and only
-/// at a growth line. Probing steps by a stride the
-/// hash's high bits name, odd so the sequence walks
-/// every slot, so hashes crafted onto one home slot
-/// scatter by their strides instead of gathering
-/// onto the one sequence a fixed step kept; hashes
-/// sharing home and stride alike, a full hash shared
-/// included, still probe that one sequence.
+/// opens the doubled table beside the standing one
+/// and drains the old slots into it in steps behind
+/// the admissions that follow, reinserting the
+/// standing hashes the old table already carries,
+/// so no standing id hashes again and no admission
+/// pays the doubling whole: the fresh id at a
+/// growth line pays the grown allocation and one
+/// drain step, and the old table leaves whole once
+/// its last slot drains. Probing folds the hash
+/// halves for its home slot and its stride alike,
+/// the stride odd so the sequence walks every
+/// slot, so hashes crafted onto one home and
+/// stride of the raw hash scatter by the bits the
+/// fold brings in instead of gathering onto the
+/// one sequence; hashes sharing the folded home
+/// and stride alike, a full hash shared included,
+/// still probe that one sequence.
 const FOCUS_ID_TABLE_FIRST_SLOTS: usize = FOCUS_ID_SHORT_BELOW * 2;
+
+/// The standing short seats one admission drains
+/// into the table behind the short line, hashing
+/// each as it drains: the first fresh id past the
+/// seats hashes this many standing ids beside its
+/// own instead of every standing id whole, and the
+/// seats drain whole within a few admissions,
+/// well ahead of the first growth line.
+const FOCUS_ID_MIGRATE_SHORT_PER_ADMIT: usize = 4;
+
+/// The old slots one admission drains into the
+/// grown table behind a growth line, occupied or
+/// empty: the fresh id at the line reinserts at
+/// most this many standing hashes instead of every
+/// standing hash whole, and the old table drains
+/// whole within an eighth of its slot count in
+/// admissions, well ahead of the next growth line.
+const FOCUS_ID_MIGRATE_SLOTS_PER_ADMIT: usize = 8;
 
 /// The one-id index a focus collection carries beside
 /// its stops, in two shapes by standing count.
@@ -82,40 +105,62 @@ const FOCUS_ID_TABLE_FIRST_SLOTS: usize = FOCUS_ID_SHORT_BELOW * 2;
 /// length first over those seats, hashing nothing,
 /// allocating nothing and carrying no table whole.
 /// Past that the hash and seat of every standing id
-/// stand in one open-addressing table built once
-/// behind the first fresh id that needs it and
-/// boxed, so the index itself never carries or moves
-/// the slots and a short collection never pays them;
-/// the table doubles past three quarters full,
-/// reinserting the hashes it already carries, so a
-/// long collection answers off the same table shape
-/// however far it grows and no promotion into a map
-/// ever stands. A fresh id answers off its hash
-/// alone past the short line, a duplicate would
-/// carry the same hash, and only a hash hit reads a
-/// standing id, the one seat the hash names, so a
-/// hash collision between two different ids still
-/// admits the second exactly as the plain walk did,
-/// the second standing further along the same probe
-/// sequence. No crossing is paid by a call that
-/// admits nothing: a duplicate at the short line
-/// builds no table and a duplicate at a growth line
-/// grows nothing, each answering in the shape
-/// standing before the next fresh id pays the
-/// crossing it needs. The index never decides
-/// equality alone.
+/// stand in one open-addressing table opened behind
+/// the first fresh id that needs it and boxed, so
+/// the index itself never carries or moves the
+/// slots and a short collection never pays them;
+/// the standing seats drain into it a few per
+/// admission, a duplicate behind the crossing
+/// answering off the table and the seats not yet
+/// drained alike, and the table doubles past three
+/// quarters full the same way, the grown table
+/// opening beside the old one and its slots
+/// draining a few per admission behind the
+/// admissions that follow, a duplicate behind the
+/// growth answering off either table. A fresh id
+/// answers off its hash alone past the short line,
+/// a duplicate would carry the same hash, and only
+/// a hash hit reads a standing id, the one seat
+/// the hash names, so a hash collision between two
+/// different ids still admits the second exactly
+/// as the plain walk did, the second standing
+/// further along the same probe sequence. No
+/// crossing is started by a call that admits
+/// nothing: a duplicate at the short line opens no
+/// table and a duplicate at a growth line grows
+/// nothing, each answering in the shape standing
+/// before the next fresh id starts the crossing it
+/// needs, and a duplicate behind a crossing
+/// already started only helps drain it the one
+/// step every admission pays there. The index
+/// never decides equality alone.
 #[derive(Debug)]
 pub(crate) struct FocusIdIndex {
     /// Standing seats while the collection stands
-    /// short, the first `entries` of them standing.
+    /// short, the first `entries` of them standing,
+    /// and the seats not yet drained into the table
+    /// behind the short line.
     short: [u32; FOCUS_ID_SHORT_BELOW],
     /// Standing entries the index holds.
     entries: usize,
     /// Hash and seat per slot, a seat of `u32::MAX`
     /// naming an empty slot, standing boxed from the
     /// short line on and doubling past three
-    /// quarters full.
+    /// quarters full. Fresh ids stand here from the
+    /// crossing that opened it on.
     table: Option<Box<[(u64, u32)]>>,
+    /// The table a growth line replaced, standing
+    /// beside the grown table while its slots drain
+    /// into it and leaving whole behind the last
+    /// one. Its drained slots stand as they stood,
+    /// so a duplicate answers off it whole until it
+    /// leaves.
+    old: Option<Box<[(u64, u32)]>>,
+    /// The next seat or slot to drain: the next
+    /// short seat while the short seats drain, the
+    /// next old slot while an old table drains, and
+    /// past either bound once nothing drains.
+    migrate: usize,
 }
 
 impl Default for FocusIdIndex {
@@ -133,6 +178,8 @@ impl FocusIdIndex {
             short: [u32::MAX; FOCUS_ID_SHORT_BELOW],
             entries: 0,
             table: None,
+            old: None,
+            migrate: 0,
         }
     }
 
@@ -145,10 +192,12 @@ impl FocusIdIndex {
     /// seat and never removes one, so a recorded seat
     /// names its id for the collection's whole life.
     /// A duplicate answers in the shape standing,
-    /// short walk or table probe alike, and pays no
-    /// crossing; the first fresh id past a line pays
-    /// the table build or the doubling its own
-    /// admission needs.
+    /// short walk or table probe alike, and starts
+    /// no crossing; the first fresh id past a line
+    /// opens the table or the grown table its own
+    /// admission needs and drains one step into it,
+    /// the admissions behind it draining the rest a
+    /// step at a time.
     pub(crate) fn admits_at<'a>(
         &mut self,
         id: &str,
@@ -159,10 +208,15 @@ impl FocusIdIndex {
             return false;
         }
         let seat = standing_count as u32;
+        let mut checked = false;
         if self.table.is_none() {
             // Short: length first over the standing
             // seats, no hash and no table. Only a
-            // fresh id past the seats builds one.
+            // fresh id past the seats opens one, and
+            // that id stands checked against every
+            // standing seat here, so it answers
+            // behind the opening without probing the
+            // seats not yet drained again.
             for &standing in &self.short[..self.entries] {
                 let standing = id_at(standing as usize);
                 if standing.len() == id.len() && standing == id {
@@ -174,96 +228,214 @@ impl FocusIdIndex {
                 self.entries += 1;
                 return true;
             }
-            self.build_table(&id_at);
+            self.table =
+                Some(vec![(0, u32::MAX); FOCUS_ID_TABLE_FIRST_SLOTS].into_boxed_slice());
+            self.migrate = 0;
+            checked = true;
         }
+        // Drain one step of a crossing already
+        // standing before answering, so the empty
+        // slot the probe names stands for the insert
+        // behind it and no drained entry lands on it
+        // between the two. A duplicate behind a
+        // crossing already started helps drain it
+        // this one step; a duplicate at a line not
+        // yet crossed starts nothing.
+        self.migrate_step(&id_at);
         let hash = focus_id_hash(id);
-        // Probe from the hash's home slot to the
-        // first empty one, reading a standing id
-        // only where its hash stands equal. A
-        // duplicate answers here even at a growth
-        // line, so it pays no doubling.
-        let mut empty = {
-            let table = self.table.as_deref().expect("the table stands");
-            let mask = table.len() - 1;
-            let step = ((hash >> 32) as usize & mask) | 1;
-            let mut slot = hash as usize & mask;
-            loop {
-                let (standing_hash, standing_seat) = table[slot];
-                if standing_seat == u32::MAX {
-                    break slot;
-                }
-                if standing_hash == hash && id_at(standing_seat as usize) == id {
+        if !checked {
+            // Probe from the folded home slot to the
+            // first empty one, reading a standing id
+            // only where its hash stands equal. A
+            // duplicate answers here even at a growth
+            // line, so it starts no doubling.
+            let Some(empty) = focus_id_probe(
+                self.table.as_deref().expect("the table stands"),
+                hash,
+                id,
+                &id_at,
+            ) else {
+                return false;
+            };
+            // Behind a crossing the standing ids not
+            // yet drained answer beside the table: the
+            // old table whole while it drains, its
+            // drained slots standing as they stood,
+            // and the short seats not yet drained on
+            // length first behind the short line.
+            if let Some(old) = self.old.as_deref() {
+                if focus_id_probe(old, hash, id, &id_at).is_none() {
                     return false;
                 }
-                slot = (slot + step) & mask;
+            } else if self.migrate < FOCUS_ID_SHORT_BELOW {
+                for &standing in &self.short[self.migrate..FOCUS_ID_SHORT_BELOW] {
+                    let standing = id_at(standing as usize);
+                    if standing.len() == id.len() && standing == id {
+                        return false;
+                    }
+                }
             }
-        };
-        if self.entries * 4 >= self.table.as_deref().expect("the table stands").len() * 3 {
+            if self.entries * 4
+                < self.table.as_deref().expect("the table stands").len() * 3
+            {
+                self.table.as_deref_mut().expect("the table stands")[empty] =
+                    (hash, seat);
+                self.entries += 1;
+                return true;
+            }
             // A fresh id past three quarters full
-            // pays the one doubling its admission
-            // needs, the standing hashes reinserted
-            // as they stand, then answers off the
-            // grown table.
-            self.grow_table();
-            empty = focus_id_empty_slot(self.table.as_deref().expect("the table stands"), hash);
+            // opens the doubled table its admission
+            // needs and drains one step of the old
+            // slots into it, instead of paying the
+            // doubling whole. A drain still standing
+            // finishes whole here first, so one old
+            // table stands at a time; the drain steps
+            // finish each crossing well ahead of the
+            // next line, so that finish stands behind
+            // no admission the steps already served.
+            self.finish_migration(&id_at);
+            self.begin_growth();
+            self.migrate_step(&id_at);
         }
+        let empty =
+            focus_id_empty_slot(self.table.as_deref().expect("the table stands"), hash);
         self.table.as_deref_mut().expect("the table stands")[empty] = (hash, seat);
         self.entries += 1;
         true
     }
 
-    /// Build the table whole from the short seats,
-    /// the collection having outgrown them: each
-    /// standing id hashes once here, the first fresh
-    /// id past the seats paying the build its
-    /// admission needs and a duplicate there paying
-    /// nothing.
-    fn build_table<'a>(&mut self, id_at: &impl Fn(usize) -> &'a str) {
-        let mut table = vec![(0, u32::MAX); FOCUS_ID_TABLE_FIRST_SLOTS].into_boxed_slice();
-        for &seat in &self.short[..self.entries] {
-            let hash = focus_id_hash(id_at(seat as usize));
-            let slot = focus_id_empty_slot(&table, hash);
-            table[slot] = (hash, seat);
+    /// Drain one step of the crossing standing, if
+    /// one stands: a few short seats hashing into
+    /// the table behind the short line, or a few
+    /// old slots reinserting their standing hashes
+    /// into the grown table behind a growth line,
+    /// the old table leaving whole behind its last
+    /// slot.
+    fn migrate_step<'a>(&mut self, id_at: &impl Fn(usize) -> &'a str) {
+        if self.old.is_some() {
+            self.migrate_old(FOCUS_ID_MIGRATE_SLOTS_PER_ADMIT);
+        } else if self.table.is_some() && self.migrate < FOCUS_ID_SHORT_BELOW {
+            let end = (self.migrate + FOCUS_ID_MIGRATE_SHORT_PER_ADMIT)
+                .min(FOCUS_ID_SHORT_BELOW);
+            while self.migrate < end {
+                let seat = self.short[self.migrate];
+                self.migrate += 1;
+                let hash = focus_id_hash(id_at(seat as usize));
+                let table = self.table.as_deref_mut().expect("the table stands");
+                let slot = focus_id_empty_slot(table, hash);
+                table[slot] = (hash, seat);
+            }
         }
-        self.table = Some(table);
     }
 
-    /// Double the table whole, a fresh id having
-    /// crossed three quarters full: every standing
-    /// hash and seat reinserts as it stands, no id
-    /// hashing again and no map allocating beside
-    /// the one grown table. The scan reads the old
-    /// slots, empty ones included; only the
-    /// admitting call pays it, and the next doubling
-    /// stands twice as many admissions away.
-    fn grow_table(&mut self) {
-        let Some(old) = self.table.take() else {
+    /// Drain up to `budget` old slots into the grown
+    /// table, each standing hash and seat
+    /// reinserting as it stands and no id hashing
+    /// again, the old table leaving whole once its
+    /// last slot drains.
+    fn migrate_old(&mut self, budget: usize) {
+        let Some(old) = self.old.as_deref() else {
             return;
         };
-        let mut table = vec![(0, u32::MAX); old.len() * 2].into_boxed_slice();
-        for (hash, seat) in old.iter().copied() {
+        let end = self.migrate.saturating_add(budget).min(old.len());
+        while self.migrate < end {
+            let (hash, seat) =
+                self.old.as_deref().expect("the old table stands")[self.migrate];
+            self.migrate += 1;
             if seat == u32::MAX {
                 continue;
             }
-            let slot = focus_id_empty_slot(&table, hash);
+            let table = self.table.as_deref_mut().expect("the table stands");
+            let slot = focus_id_empty_slot(table, hash);
             table[slot] = (hash, seat);
         }
-        self.table = Some(table);
+        if self.migrate >= self.old.as_deref().expect("the old table stands").len() {
+            self.old = None;
+        }
     }
+
+    /// Finish the drain standing whole, ahead of a
+    /// growth line opening the next one, so one old
+    /// table stands at a time.
+    fn finish_migration<'a>(&mut self, id_at: &impl Fn(usize) -> &'a str) {
+        if self.old.is_some() {
+            self.migrate_old(usize::MAX);
+        } else {
+            while self.table.is_some() && self.migrate < FOCUS_ID_SHORT_BELOW {
+                self.migrate_step(id_at);
+            }
+        }
+    }
+
+    /// Open the doubled table beside the standing
+    /// one, a fresh id having crossed three
+    /// quarters full: the standing table stands as
+    /// the old one draining into the grown table a
+    /// step at a time behind the admissions that
+    /// follow, and fresh ids stand in the grown
+    /// table from here on.
+    fn begin_growth(&mut self) {
+        let Some(old) = self.table.take() else {
+            return;
+        };
+        self.table = Some(vec![(0, u32::MAX); old.len() * 2].into_boxed_slice());
+        self.old = Some(old);
+        self.migrate = 0;
+    }
+}
+
+/// The home slot and stride `hash` probes by in a
+/// table masking with `mask`: the hash halves fold
+/// for the home and the hash quarters fold for the
+/// stride, odd so the sequence walks every slot.
+/// Hashes crafted onto one home and stride of the
+/// raw hash scatter by the bits the fold brings in
+/// from the other half and quarters; hashes
+/// sharing the folded home and stride alike still
+/// probe that one sequence.
+fn focus_id_home_step(hash: u64, mask: usize) -> (usize, usize) {
+    let home = (hash ^ (hash >> 32)) as usize & mask;
+    let step = (((hash >> 16) ^ (hash >> 48)) as usize & mask) | 1;
+    (home, step)
 }
 
 /// The first empty slot on `hash`'s probe sequence,
 /// the table standing at most three quarters full
-/// and the odd stride walking every slot, so the
-/// sequence always reaches one.
+/// of the entries it carries and the odd stride
+/// walking every slot, so the sequence always
+/// reaches one.
 fn focus_id_empty_slot(table: &[(u64, u32)], hash: u64) -> usize {
     let mask = table.len() - 1;
-    let step = ((hash >> 32) as usize & mask) | 1;
-    let mut slot = hash as usize & mask;
+    let (mut slot, step) = focus_id_home_step(hash, mask);
     while table[slot].1 != u32::MAX {
         slot = (slot + step) & mask;
     }
     slot
+}
+
+/// The first empty slot on `hash`'s probe sequence
+/// where `id` stands nowhere in the table, reading
+/// a standing id only where its hash stands equal,
+/// and nothing where a standing id names `id`
+/// whole, the duplicate answering there.
+fn focus_id_probe<'a>(
+    table: &[(u64, u32)],
+    hash: u64,
+    id: &str,
+    id_at: &impl Fn(usize) -> &'a str,
+) -> Option<usize> {
+    let mask = table.len() - 1;
+    let (mut slot, step) = focus_id_home_step(hash, mask);
+    loop {
+        let (standing_hash, standing_seat) = table[slot];
+        if standing_seat == u32::MAX {
+            return Some(slot);
+        }
+        if standing_hash == hash && id_at(standing_seat as usize) == id {
+            return None;
+        }
+        slot = (slot + step) & mask;
+    }
 }
 
 /// One focus id's index hash. The value never leaves
@@ -3046,6 +3218,16 @@ mod focus_id_index_tests {
             let id = format!("stop-{n}");
             assert!(index.admits_at(&id, standing.len(), |seat| standing[seat].as_str()));
             standing.push(id);
+            // A duplicate behind a crossing still
+            // draining answers duplicate beside the
+            // fresh admissions draining it.
+            if n % 10 == 9 {
+                assert!(!index.admits_at(
+                    &format!("stop-{}", n - 1),
+                    standing.len(),
+                    |seat| standing[seat].as_str()
+                ));
+            }
         }
         assert!(!index.admits_at("stop-0", standing.len(), |seat| standing[seat].as_str()));
         assert!(!index.admits_at("stop-199", standing.len(), |seat| standing[seat].as_str()));
@@ -3064,12 +3246,12 @@ mod focus_id_index_tests {
         assert!(!short.admits_at("stop-a", 1, |seat| standing[seat].as_str()));
         assert!(short.admits_at("stop-b", 1, |seat| standing[seat].as_str()));
         assert!(short.table.is_none(), "a short collection carries no table");
-        // A duplicate at either line pays no crossing:
-        // at the short seats it builds no table and
-        // at a growth line it doubles nothing, and
-        // the first fresh id past each line pays the
-        // crossing its admission needs, the table
-        // standing in the one shape throughout.
+        // A duplicate at either line starts no
+        // crossing: at the short seats it opens no
+        // table and at a growth line it doubles
+        // nothing, and the first fresh id past each
+        // line opens the crossing its admission needs
+        // and drains one step into it.
         let mut crossing = FocusIdIndex::new();
         let mut standing: Vec<String> = Vec::new();
         for n in 0..FOCUS_ID_SHORT_BELOW {
@@ -3082,11 +3264,31 @@ mod focus_id_index_tests {
         assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
             standing[seat].as_str()
         }));
-        assert!(crossing.table.is_none(), "a duplicate builds no table");
-        // The first fresh id past the seats builds
-        // the table at its first slot count, and it
-        // stands there until three quarters full.
-        for n in FOCUS_ID_SHORT_BELOW..24 {
+        assert!(crossing.table.is_none(), "a duplicate opens no table");
+        // The first fresh id past the seats opens
+        // the table at its first slot count and
+        // drains one step of the short seats into
+        // it instead of hashing every standing id
+        // whole, and a duplicate answers duplicate
+        // off the drained seats and the seats not
+        // yet drained alike while the drain stands.
+        let id = format!("cross-{FOCUS_ID_SHORT_BELOW}");
+        assert!(crossing.admits_at(&id, standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        standing.push(id);
+        assert_eq!(
+            crossing.migrate, FOCUS_ID_MIGRATE_SHORT_PER_ADMIT,
+            "one drain step stands behind the opening"
+        );
+        assert!(crossing.old.is_none(), "no old table stands at the opening");
+        assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!crossing.admits_at("cross-15", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        for n in (FOCUS_ID_SHORT_BELOW + 1)..24 {
             let id = format!("cross-{n}");
             assert!(crossing.admits_at(&id, standing.len(), |seat| {
                 standing[seat].as_str()
@@ -3094,9 +3296,13 @@ mod focus_id_index_tests {
             standing.push(id);
         }
         assert_eq!(
+            crossing.migrate, FOCUS_ID_SHORT_BELOW,
+            "the short seats drained whole ahead of the growth line"
+        );
+        assert_eq!(
             crossing.table.as_deref().map(<[(u64, u32)]>::len),
             Some(FOCUS_ID_TABLE_FIRST_SLOTS),
-            "a fresh id built the table"
+            "a fresh id opened the table"
         );
         assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
             standing[seat].as_str()
@@ -3112,12 +3318,34 @@ mod focus_id_index_tests {
         assert_eq!(
             crossing.table.as_deref().map(<[(u64, u32)]>::len),
             Some(FOCUS_ID_TABLE_FIRST_SLOTS * 2),
-            "a fresh id paid the one doubling"
+            "a fresh id opened the doubled table"
+        );
+        // The doubling drains in steps instead of
+        // whole: the old table stands beside the
+        // grown one behind one drain step, a
+        // duplicate answers duplicate off either
+        // table while the drain stands, and the old
+        // table leaves whole behind its last slot.
+        assert!(crossing.old.is_some(), "the old table stands draining");
+        assert_eq!(
+            crossing.migrate, FOCUS_ID_MIGRATE_SLOTS_PER_ADMIT,
+            "one drain step stands behind the doubling"
         );
         standing.push("cross-fresh".to_owned());
         assert!(!crossing.admits_at("cross-fresh", standing.len(), |seat| {
             standing[seat].as_str()
         }));
+        assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!crossing.admits_at("cross-23", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(crossing.admits_at("cross-drained", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        standing.push("cross-drained".to_owned());
+        assert!(crossing.old.is_none(), "the old table drained whole and left");
         // Every id standing before the doubling
         // still answers duplicate behind it, the
         // standing hashes reinserted as they stood.
@@ -3126,5 +3354,19 @@ mod focus_id_index_tests {
                 standing[seat].as_str()
             }));
         }
+        // Hashes crafted onto one home and stride
+        // of the raw hash scatter by the fold: the
+        // same low home bits and high stride bits
+        // with different middle bits probe by
+        // different strides, and every stride stands
+        // odd so the sequence walks every slot.
+        let first = 3u64 | (5u64 << 32);
+        let second = first | (7u64 << 16);
+        let (first_home, first_step) = focus_id_home_step(first, 31);
+        let (second_home, second_step) = focus_id_home_step(second, 31);
+        assert_eq!(first_home, second_home);
+        assert_ne!(first_step, second_step);
+        assert_eq!(first_step & 1, 1);
+        assert_eq!(second_step & 1, 1);
     }
 }

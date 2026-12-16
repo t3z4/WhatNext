@@ -2149,22 +2149,23 @@ thread_local! {
 
     /// The caption values the paint last owned, in
     /// the shared form, in their bounded row of
-    /// eight seats least to most recent: a repaint
-    /// while the caption stands clones it for the
+    /// eight fixed seats: a repaint while the
+    /// caption stands clones it for the
     /// accessibility value and the painted child
     /// alike instead of copying the caller string
     /// into both per paint, and a caption standing
     /// again behind a tray shape move or another
     /// caption shares its allocation whole while it
     /// stands in the row. A paint answers on the
+    /// most recent seat direct, then on the
     /// standing lengths the row carries beside its
-    /// seats, most recent first, reading no seat
-    /// and no caption bytes where every standing
-    /// length differs and hashing nothing on any
-    /// paint, and captions of one length stand in
-    /// seats of their own, so no shared length
-    /// evicts the earlier caption behind the later
-    /// one's insert.
+    /// seats, reading no seat and no caption bytes
+    /// where no standing length shares the
+    /// caption's length residue and hashing nothing
+    /// on any paint, and captions of one length
+    /// stand in seats of their own, so no shared
+    /// length evicts the earlier caption behind
+    /// the later one's insert.
     static STAGED_CAPTION_VALUES: std::cell::RefCell<StagedCaptionValues> =
         const { std::cell::RefCell::new(StagedCaptionValues::new()) };
 }
@@ -2287,28 +2288,40 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
     })
 }
 
-/// The bounded caption row: eight seats least to
-/// most recent, each caption standing in a seat
-/// of its own whatever length another caption
-/// shares with it, its length standing beside the
-/// seat in the row itself. A read answers on
-/// those lengths first, most recent seat first,
-/// so the caption the paint keeps naming answers
-/// off the last length alone and a caption whose
-/// length no standing seat names reads no seat
-/// and no standing bytes at all; only a seat of
-/// the same length reads its bytes against the
-/// caption, and that compare answers at the
-/// first byte that differs. Nothing hashes on
-/// any paint. A hit stands most recent and a
-/// miss past the bound evicts the least recent
-/// seat alone, the row holding twice the captions
-/// it held so a caption standing again behind up
-/// to seven others shares whole instead of
-/// rebuilding behind the fourth.
+/// The bounded caption row: eight fixed seats,
+/// each caption standing in a seat of its own
+/// whatever length another caption shares with
+/// it, its length and its recency rank standing
+/// beside the seat in the row itself, rank zero
+/// the least recent seat and the highest rank
+/// the most recent. A read answers on the most
+/// recent seat direct first, so the caption the
+/// paint keeps naming answers off that one seat
+/// alone, and a caption whose length residue no
+/// standing length shares answers off the row's
+/// length mask alone, reading no seat and no
+/// standing bytes at all; past those a read
+/// answers on the standing lengths, and only a
+/// seat of the same length reads its bytes
+/// against the caption, that compare answering
+/// at the first byte that differs. Nothing
+/// hashes on any paint and no seat ever moves:
+/// a hit rewrites the ranks alone, at most eight
+/// rank bytes, where the row once rotated the
+/// seats and lengths behind the hit whole, and a
+/// miss past the bound replaces the least recent
+/// seat direct in its own place, where the row
+/// once rotated every seat and length whole. A
+/// caption standing again behind up to seven
+/// others still shares whole, and the eviction
+/// order stands exact least recent first, a hit
+/// standing most recent behind it.
 struct StagedCaptionValues {
     entries: [Option<SharedString>; 8],
     lengths: [u32; 8],
+    ranks: [u8; 8],
+    length_mask: u64,
+    last: usize,
     len: usize,
 }
 
@@ -2317,37 +2330,92 @@ impl StagedCaptionValues {
         Self {
             entries: [None, None, None, None, None, None, None, None],
             lengths: [0; 8],
+            ranks: [0; 8],
+            length_mask: 0,
+            last: 0,
             len: 0,
         }
     }
 
     fn value(&mut self, caption: &str) -> SharedString {
-        for at in (0..self.len).rev() {
-            if self.lengths[at] as usize == caption.len() {
-                let standing = self.entries[at].as_ref().expect("the seat stands");
-                if &**standing == caption {
-                    self.entries[at..self.len].rotate_left(1);
-                    self.lengths[at..self.len].rotate_left(1);
-                    return self.entries[self.len - 1]
+        if self.len > 0 && (self.length_mask >> (caption.len() & 63)) & 1 == 1 {
+            // The most recent seat direct first,
+            // then the other standing seats in seat
+            // order: at most one seat names the
+            // caption, so the order past the direct
+            // seat settles nothing.
+            for step in 0..self.len {
+                let at = if step == 0 {
+                    self.last
+                } else if step <= self.last {
+                    step - 1
+                } else {
+                    step
+                };
+                if self.lengths[at] as usize == caption.len()
+                    && &**self.entries[at].as_ref().expect("the seat stands") == caption
+                {
+                    let value = self.entries[at]
                         .as_ref()
                         .expect("the seat stands")
                         .clone();
+                    self.touch(at);
+                    return value;
                 }
             }
         }
         let value = SharedString::from(caption);
         let length = u32::try_from(caption.len()).unwrap_or(u32::MAX);
-        if self.len < self.entries.len() {
-            self.entries[self.len] = Some(value.clone());
-            self.lengths[self.len] = length;
+        let at = if self.len < self.entries.len() {
+            let at = self.len;
+            self.ranks[at] = self.len as u8;
             self.len += 1;
+            at
         } else {
-            self.entries.rotate_left(1);
-            self.lengths.rotate_left(1);
-            self.entries[self.len - 1] = Some(value.clone());
-            self.lengths[self.len - 1] = length;
+            // The least recent seat, replaced direct
+            // in its own place: every other rank
+            // steps down one and the fresh caption
+            // stands most recent in that seat.
+            let mut at = 0;
+            for seat in 1..self.len {
+                if self.ranks[seat] == 0 {
+                    at = seat;
+                    break;
+                }
+            }
+            for seat in 0..self.len {
+                self.ranks[seat] = self.ranks[seat].saturating_sub(1);
+            }
+            self.ranks[at] = (self.len - 1) as u8;
+            at
+        };
+        self.entries[at] = Some(value.clone());
+        self.lengths[at] = length;
+        self.last = at;
+        self.length_mask = 0;
+        for seat in 0..self.len {
+            self.length_mask |= 1u64 << (self.lengths[seat] & 63);
         }
         value
+    }
+
+    /// Stand the seat at `at` most recent behind a
+    /// hit, rewriting ranks alone: every seat more
+    /// recent than it steps down one rank and it
+    /// takes the highest, no seat or length
+    /// moving.
+    fn touch(&mut self, at: usize) {
+        if at == self.last {
+            return;
+        }
+        let rank = self.ranks[at];
+        for seat in 0..self.len {
+            if self.ranks[seat] > rank {
+                self.ranks[seat] -= 1;
+            }
+        }
+        self.ranks[at] = (self.len - 1) as u8;
+        self.last = at;
     }
 }
 
@@ -2359,11 +2427,13 @@ impl StagedCaptionValues {
 /// either per paint, and a caption standing
 /// again behind another caption or a tray shape
 /// move shares its allocation whole. The row
-/// answers on the lengths standing beside its
-/// eight seats and hashes nothing, so no paint
-/// reads the caption's bytes whole for a hash
-/// and captions of one length stand beside each
-/// other instead of evicting each other in turn.
+/// answers on its most recent seat direct and
+/// the lengths standing beside its eight fixed
+/// seats and hashes nothing, so no paint reads
+/// the caption's bytes whole for a hash, no hit
+/// or eviction rotates a seat, and captions of
+/// one length stand beside each other instead of
+/// evicting each other in turn.
 fn staged_caption_value(caption: &str) -> SharedString {
     STAGED_CAPTION_VALUES.with(|standing| standing.borrow_mut().value(caption))
 }
@@ -13300,6 +13370,61 @@ mod tests {
         assert!(!std::ptr::eq(
             value.as_ptr(),
             staged_caption_value("Weekend plans with the whole album attached").as_ptr()
+        ));
+        // The seats stand fixed and a hit stands
+        // most recent by rank alone: eight fresh
+        // captions fill the row, a hit on the first
+        // behind the other seven refreshes it, seven
+        // newer captions evict the other seven
+        // around it while it still shares whole, and
+        // eight newer captions behind that hit evict
+        // it, so it rebuilds in a fresh allocation.
+        let seats: Vec<String> = (0..8)
+            .map(|n| format!("Seat direct caption {n} standing"))
+            .collect();
+        let first = staged_caption_value(&seats[0]);
+        for caption in &seats[1..] {
+            staged_caption_value(caption);
+        }
+        assert!(std::ptr::eq(
+            first.as_ptr(),
+            staged_caption_value(&seats[0]).as_ptr()
+        ));
+        for n in 0..7 {
+            staged_caption_value(&format!("Seat direct newer {n} standing"));
+        }
+        assert!(std::ptr::eq(
+            first.as_ptr(),
+            staged_caption_value(&seats[0]).as_ptr()
+        ));
+        for n in 7..15 {
+            staged_caption_value(&format!("Seat direct newer {n} standing"));
+        }
+        assert!(!std::ptr::eq(
+            first.as_ptr(),
+            staged_caption_value(&seats[0]).as_ptr()
+        ));
+        // Captions of one length stand beside each
+        // other in seats of their own, each sharing
+        // whole behind the other, and a caption of a
+        // length no standing seat names builds whole
+        // and shares behind its own length mask.
+        let amber = staged_caption_value("Seat direct amber x");
+        let ivory = staged_caption_value("Seat direct ivory x");
+        assert!(std::ptr::eq(
+            amber.as_ptr(),
+            staged_caption_value("Seat direct amber x").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            ivory.as_ptr(),
+            staged_caption_value("Seat direct ivory x").as_ptr()
+        ));
+        let apart =
+            staged_caption_value("Seat direct length mask caption standing apart from the row");
+        assert!(std::ptr::eq(
+            apart.as_ptr(),
+            staged_caption_value("Seat direct length mask caption standing apart from the row")
+                .as_ptr()
         ));
     }
 

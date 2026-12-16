@@ -32948,3 +32948,171 @@ and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 70 staged tray caption seat direct lane
+
+The tray caption seats stand fixed with their
+recency in ranks beside them and the one-id
+index drains each crossing in steps instead of
+whole, closing the bounds the batch 69 staged
+tray promotion cheap lane left. The caption
+values stand in a bounded row of eight fixed
+seats, each caption in a seat of its own
+whatever length another caption shares with it,
+its length and its recency rank standing in the
+row beside the seat, rank zero the least recent
+and the highest rank the most recent, with a
+length mask naming every length residue a
+standing seat carries. A paint answers off the
+mask alone where no standing length shares the
+caption's length residue, reading no seat and
+no standing bytes at all, and past the mask on
+the most recent seat direct first, so the
+caption the paint keeps naming answers off that
+one seat alone and its hit rewrites nothing,
+then on the standing lengths of the other
+seats, only a seat of the same length reading
+its bytes against the caption, that compare
+answering at the first byte that differs, with
+nothing hashing on any paint. No seat ever
+moves: a hit behind the most recent seat stands
+most recent by rewriting the ranks alone, at
+most eight rank bytes, where the row once
+rotated the seats and lengths behind the hit
+whole, and a miss past the bound replaces the
+least recent seat direct in its own place,
+where the row once rotated every seat and
+length whole, the eviction order standing exact
+least recent first and a caption standing again
+behind up to seven others still sharing its
+allocation whole, two captions of one length
+still standing beside each other instead of
+evicting each other in turn. The one-id index
+the probe collector and the other focus
+collections carry answers in two shapes by
+standing count: while the collection stands
+under sixteen it holds only the standing seats
+and answers on length first over them, hashing
+nothing, allocating nothing and carrying no
+table; the first fresh id past the seats opens
+the table at 32 slots boxed, so the index never
+carries or moves the slots and a short
+collection never pays them whole, and drains
+four standing seats into it beside its own
+admission instead of hashing every standing id
+whole on that one call, the admissions behind
+it draining four seats a step until the seats
+stand drained whole well ahead of the first
+growth line, a duplicate behind the crossing
+answering off the table and the seats not yet
+drained alike. The table doubles past three
+quarters full the same way: a fresh id at a
+growth line opens the doubled table beside the
+standing one and drains eight old slots into it
+beside its own admission instead of paying the
+doubling whole, the admissions behind it
+draining eight slots a step, occupied or empty,
+until the old table leaves whole behind its
+last slot well ahead of the next growth line,
+the standing hashes reinserting as they stand
+and no standing id hashing again, a duplicate
+behind the growth answering off either table
+and fresh ids standing in the grown table from
+the line on. No crossing is started by a call
+that admits nothing: a duplicate at the short
+seats opens no table and a duplicate at a
+growth line doubles nothing, each answering in
+the shape standing, and a duplicate behind a
+crossing already started only helps drain it
+the one step every admission pays there. A hash
+collision between two different ids still
+admits the second further along the same probe
+sequence and a blank id never registers at all.
+Probing folds the hash halves for its home slot
+and the hash quarters for its stride alike, the
+stride odd so the sequence walks every slot, so
+hashes crafted onto one home and stride of the
+raw hash scatter by the bits the fold brings in
+from the other half and quarters instead of
+probing the one sequence whole. Tests lock the
+caption row holding eight captions whole, a hit
+behind the other seven standing most recent by
+rank while seven newer captions evict the other
+seven around it and eight newer behind that hit
+evicting it, captions of one length standing
+beside each other and a caption apart in length
+sharing behind its length mask, and the one-id
+index admitting each of 200 ids once with
+duplicates behind crossings still draining, a
+short collection carrying no table, a duplicate
+at either line starting no crossing, one drain
+step standing behind the table opening and
+behind the doubling alike, a duplicate answering
+off the drained and undrained seats and off
+either table while a drain stands, the old
+table draining whole and leaving, every id
+standing before the doubling still answering
+duplicate behind it, and hashes crafted onto
+one raw home and stride probing by different
+folded strides, every stride odd. No copy,
+layout or painted stop changes, and the i18n
+pins stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero. Bounds: a caption
+still builds once where it first stands and
+again behind its eviction past the bound of
+eight, the row retaining up to eight caption
+allocations per thread beside their lengths,
+ranks and mask, a paint whose length residue a
+standing length shares still reads up to eight
+standing lengths, a same-length seat still
+reads its bytes against the caption to the
+first byte that differs, a hit behind the most
+recent seat still rewrites up to eight rank
+bytes, and a miss past the bound still scans
+the ranks for the least recent seat, steps
+every rank down and rebuilds the length mask
+over the eight standing lengths beside the one
+caption allocation and its copy; a drift stop,
+tile id, album word and drift Send stop still
+build once where they first stand and again
+behind their eviction past each bound, their
+cache map still hashing each key it answers and
+their slots standing at the bound beside the
+one a miss evicts from; the collector still
+walks the standing seats length first under
+sixteen, a same-length standing id reading its
+bytes against the registering id there, the
+first fresh id past the seats still pays the
+one 32 slot allocation whole beside hashing
+four standing ids and its own, each admission
+behind it hashing four standing ids more until
+the seats drain whole, a duplicate behind that
+drain still paying its drain step and walking
+the seats not yet drained length first beside
+its table probe, every registration past the
+seats still hashes its id whole short or long,
+a fresh id at a growth line still pays the
+grown allocation whole, its slots standing
+zeroed beside the old table until the drain
+leaves it, each admission behind the line
+still scanning eight old slots and reinserting
+the standing hashes among them and a duplicate
+behind the growth still probing either table
+to its answer, a set of hashes crafted onto
+one folded home and stride alike, a full hash
+shared included, still probes that one sequence
+to the first empty slot and a duplicate behind
+it to its own, bounded by the three quarters
+full table the growth line keeps, and a hash
+two ids share still reads each standing id
+behind that hash to tell a duplicate from a
+collision, the index leaving whole when the
+render returns; a tray shape still rebuilds
+once where no standing shape names it, the
+shapes walk and the resolve walk both reading
+the keys on that miss, and a shape standing
+again behind four newer shapes rebuilds once;
+and the locale words still build once where a
+locale first stands. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
