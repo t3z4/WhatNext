@@ -28,13 +28,10 @@
 //! Starred, labels, blocked and archived are destinations,
 //! not chips: a back chevron and title header, their own
 //! search pill where the native page searches itself, then
-//! rows. Wording resolves through [`Strings`]: fields that
-//! name a catalog key (the starred and labels empty
-//! states, the blocked caption, the label delete title,
-//! the starred kind labels) look it up in the central
+//! rows. Wording resolves through [`Strings`]: every field
+//! names a catalog key and looks it up in the central
 //! `i18n` catalog, so no copy here can drift from the
-//! catalogs, and the rest carry WhatsApp's own wording in
-//! both locales. Label colors resolve through
+//! catalogs. Label colors resolve through
 //! `business::label_color`, the one palette table, and a label
 //! row's chat count goes through the catalog's plural pair.
 //!
@@ -685,14 +682,9 @@ impl SearchProps {
 // Strings
 // ----------------------------------------------------------------
 
-/// Page wording in one locale. Catalog-backed fields name
-/// their key and resolve through the central `i18n`
-/// catalog in [`Strings::for_locale`]. The rest (kind
-/// chips, section titles, recent-search rows) have no
-/// catalog key yet: they carry WhatsApp's own English and
-/// Indonesian wording for the same rows and are marked as
-/// such, so the eventual catalog copy is a move, not a
-/// re-translation.
+/// Page wording in one locale. Every field names its
+/// catalog key and resolves through the central `i18n`
+/// catalog in [`Strings::for_locale`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strings {
     /// `starred.empty`.
@@ -717,69 +709,68 @@ pub struct Strings {
     pub kind_sticker: &'static str,
     /// `starred.kind_event`.
     pub kind_event: &'static str,
-    /// No catalog key yet: the contact kind label.
+    /// `search.kind_contact`: the contact kind label.
     pub kind_contact: &'static str,
-    /// No catalog key yet: the link kind label.
+    /// `search.kind_link`: the link kind label.
     pub kind_link: &'static str,
-    /// No catalog key yet: the location kind label.
+    /// `search.kind_location`: the location kind label.
     pub kind_location: &'static str,
-    /// No catalog key yet: kind chip, resting.
+    /// `search.kind_all`: kind chip, resting.
     pub kind_all: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `search.kind_media`: kind chip.
     pub kind_media: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `search.kind_links`: kind chip.
     pub kind_links: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `search.kind_documents`: kind chip.
     pub kind_documents: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `starred.kind_audio`: kind chip.
     pub kind_audio: &'static str,
-    /// No catalog key yet: global results section title.
+    /// `search.section_chats`: global results section title.
     pub section_chats: &'static str,
-    /// No catalog key yet: global results section title.
+    /// `search.section_messages`: global results section title.
     pub section_messages: &'static str,
-    /// No catalog key yet: recent searches section title.
+    /// `search.recent_searches`: recent searches section title.
     pub recent_searches: &'static str,
-    /// No catalog key yet: forget every recent search.
+    /// `search.clear_recent_searches`: forget every recent search.
     pub clear_recent: &'static str,
-    /// No catalog key yet: recent chats section title.
+    /// `search.recent_chats`: recent chats section title.
     pub recent_chats: &'static str,
-    /// No catalog key yet: remove one recent search, the
-    /// disc's accessible name.
+    /// `search.remove_recent_search`: remove one recent
+    /// search, the disc's accessible name.
     pub remove_recent: &'static str,
-    /// No catalog key yet: the date-filter chip's name.
+    /// `search.by_date`: the date-filter chip's name.
     pub search_by_date: &'static str,
-    /// No catalog key yet: the date picker's previous
+    /// `search.previous_month`: the date picker's previous
     /// month disc's accessible name.
     pub prev_month: &'static str,
-    /// No catalog key yet: the date picker's next month
+    /// `search.next_month`: the date picker's next month
     /// disc's accessible name.
     pub next_month: &'static str,
-    /// No catalog key yet: archived selection bar verb.
+    /// `search.unarchive`: archived selection bar verb.
     pub unarchive_selected: &'static str,
-    /// No catalog key yet: select-mode entry on Archived.
+    /// `search.select`: select-mode entry on Archived.
     pub select: &'static str,
-    /// No catalog key yet: remove a chat from its label.
+    /// `labels.remove_from_label`: remove a chat from its label.
     pub remove_from_label: &'static str,
-    /// No catalog key yet: a label page with no chats.
+    /// `labels.no_chats`: a label page with no chats.
     pub label_no_chats: &'static str,
     /// `chats.archived_empty`.
     pub archived_empty: &'static str,
-    /// No catalog key yet: loading rows' status line.
+    /// `search.loading`: loading rows' status line.
     pub loading: &'static str,
-    /// No catalog key yet: the failed load's retry verb.
+    /// `common.retry`: the failed load's retry verb.
     pub retry: &'static str,
-    /// No catalog key yet: the session-only scope caption
+    /// `search.session_only`: the session-only scope caption
     /// over global results.
     pub session_only_search: &'static str,
-    /// No catalog key yet: the session-only scope caption
+    /// `starred.session_only`: the session-only scope caption
     /// over the starred page.
     pub session_only_starred: &'static str,
 }
 
 impl Strings {
-    /// The table for a locale: catalog fields resolve
-    /// through their keys, the rest pick between the
-    /// two wordings below.
+    /// The table for a locale: every field resolves
+    /// through its catalog key.
     #[must_use]
     pub fn for_locale(locale: Locale) -> Self {
         Self {
@@ -794,55 +785,33 @@ impl Strings {
             kind_poll: i18n::t("starred.kind_poll", locale),
             kind_sticker: i18n::t("starred.kind_sticker", locale),
             kind_event: i18n::t("starred.kind_event", locale),
-            kind_contact: pick(locale, "Contact", "Kontak"),
-            kind_link: pick(locale, "Link", "Tautan"),
-            kind_location: pick(locale, "Location", "Lokasi"),
-            kind_all: pick(locale, "All", "Semua"),
-            kind_media: pick(locale, "Photos & videos", "Foto & video"),
-            kind_links: pick(locale, "Links", "Tautan"),
-            kind_documents: pick(locale, "Documents", "Dokumen"),
-            kind_audio: pick(locale, "Audio", "Audio"),
-            section_chats: pick(locale, "Chats", "Chat"),
-            section_messages: pick(locale, "Messages", "Pesan"),
-            recent_searches: pick(locale, "Recent searches", "Pencarian terakhir"),
-            clear_recent: pick(locale, "Clear recent searches", "Hapus pencarian terakhir"),
-            recent_chats: pick(locale, "Recent chats", "Chat terbaru"),
-            remove_recent: pick(locale, "Remove recent search", "Hapus pencarian terakhir"),
-            search_by_date: pick(locale, "Search by date", "Cari berdasarkan tanggal"),
-            prev_month: pick(locale, "Previous month", "Bulan sebelumnya"),
-            next_month: pick(locale, "Next month", "Bulan berikutnya"),
-            unarchive_selected: pick(locale, "Unarchive", "Buka arsip"),
-            select: pick(locale, "Select", "Pilih"),
-            remove_from_label: pick(locale, "Remove from label", "Hapus dari label"),
-            label_no_chats: pick(
-                locale,
-                "No chats with this label",
-                "Tidak ada chat dengan label ini",
-            ),
+            kind_contact: i18n::t("search.kind_contact", locale),
+            kind_link: i18n::t("search.kind_link", locale),
+            kind_location: i18n::t("search.kind_location", locale),
+            kind_all: i18n::t("search.kind_all", locale),
+            kind_media: i18n::t("search.kind_media", locale),
+            kind_links: i18n::t("search.kind_links", locale),
+            kind_documents: i18n::t("search.kind_documents", locale),
+            kind_audio: i18n::t("starred.kind_audio", locale),
+            section_chats: i18n::t("search.section_chats", locale),
+            section_messages: i18n::t("search.section_messages", locale),
+            recent_searches: i18n::t("search.recent_searches", locale),
+            clear_recent: i18n::t("search.clear_recent_searches", locale),
+            recent_chats: i18n::t("search.recent_chats", locale),
+            remove_recent: i18n::t("search.remove_recent_search", locale),
+            search_by_date: i18n::t("search.by_date", locale),
+            prev_month: i18n::t("search.previous_month", locale),
+            next_month: i18n::t("search.next_month", locale),
+            unarchive_selected: i18n::t("search.unarchive", locale),
+            select: i18n::t("search.select", locale),
+            remove_from_label: i18n::t("labels.remove_from_label", locale),
+            label_no_chats: i18n::t("labels.no_chats", locale),
             archived_empty: i18n::t("chats.archived_empty", locale),
-            loading: pick(locale, "Loading…", "Memuat…"),
-            retry: pick(locale, "Retry", "Coba lagi"),
-            session_only_search: pick(
-                locale,
-                "Searching this session only. Older messages are not included.",
-                "Hanya mencari di sesi ini. Pesan lama tidak termasuk.",
-            ),
-            session_only_starred: pick(
-                locale,
-                "Showing this session only. Older starred messages are not included.",
-                "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk.",
-            ),
+            loading: i18n::t("search.loading", locale),
+            retry: i18n::t("common.retry", locale),
+            session_only_search: i18n::t("search.session_only", locale),
+            session_only_starred: i18n::t("starred.session_only", locale),
         }
-    }
-}
-
-/// One line with no catalog key yet, in the locale
-/// asked for: WhatsApp's own wording in both, kept
-/// side by side so the pair cannot drift apart.
-fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
-    match locale {
-        Locale::En => en,
-        Locale::Id => id,
     }
 }
 
@@ -1161,7 +1130,7 @@ impl InChatState {
         if self.query.trim().is_empty() {
             String::new()
         } else if self.failed {
-            pick(locale, "Search failed", "Pencarian gagal").to_owned()
+            i18n::t("search.failed", locale).to_owned()
         } else if self.matches.is_empty() {
             i18n::t("search.no_results", locale).to_owned()
         } else {
@@ -4282,10 +4251,15 @@ fn date_picker_overlay<T: 'static>(
     let (year, month) = state.date_shown;
     let (leading, days) = month_shape(year, month);
     let month_name = i18n::month_name(locale, month);
-    let weekdays: [&str; 7] = match locale {
-        Locale::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-        Locale::Id => ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"],
-    };
+    let weekdays: [&str; 7] = [
+        i18n::t("search.weekday_mon", locale),
+        i18n::t("search.weekday_tue", locale),
+        i18n::t("search.weekday_wed", locale),
+        i18n::t("search.weekday_thu", locale),
+        i18n::t("search.weekday_fri", locale),
+        i18n::t("search.weekday_sat", locale),
+        i18n::t("search.weekday_sun", locale),
+    ];
     let first = days_from_civil(year, month, 1);
     let mut cells: Vec<AnyElement> = Vec::new();
     for blank in 0..leading {
@@ -5620,6 +5594,31 @@ mod tests {
                 (strings.kind_sticker, "starred.kind_sticker"),
                 (strings.kind_event, "starred.kind_event"),
                 (strings.archived_empty, "chats.archived_empty"),
+                (strings.kind_contact, "search.kind_contact"),
+                (strings.kind_link, "search.kind_link"),
+                (strings.kind_location, "search.kind_location"),
+                (strings.kind_all, "search.kind_all"),
+                (strings.kind_media, "search.kind_media"),
+                (strings.kind_links, "search.kind_links"),
+                (strings.kind_documents, "search.kind_documents"),
+                (strings.kind_audio, "starred.kind_audio"),
+                (strings.section_chats, "search.section_chats"),
+                (strings.section_messages, "search.section_messages"),
+                (strings.recent_searches, "search.recent_searches"),
+                (strings.clear_recent, "search.clear_recent_searches"),
+                (strings.recent_chats, "search.recent_chats"),
+                (strings.remove_recent, "search.remove_recent_search"),
+                (strings.search_by_date, "search.by_date"),
+                (strings.prev_month, "search.previous_month"),
+                (strings.next_month, "search.next_month"),
+                (strings.unarchive_selected, "search.unarchive"),
+                (strings.select, "search.select"),
+                (strings.remove_from_label, "labels.remove_from_label"),
+                (strings.label_no_chats, "labels.no_chats"),
+                (strings.loading, "search.loading"),
+                (strings.retry, "common.retry"),
+                (strings.session_only_search, "search.session_only"),
+                (strings.session_only_starred, "starred.session_only"),
             ] {
                 assert_eq!(
                     i18n::try_t(key, locale),
