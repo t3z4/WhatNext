@@ -2565,6 +2565,14 @@ fn gif_duration_secs(path: &std::path::Path) -> u32 {
         return 0;
     }
     let Ok(bytes) = std::fs::read(path) else { return 0 };
+    // The frame walk decodes each frame it sums, so the
+    // same bound the thumbnail hand-off stands under
+    // gates it first: a canvas past the decode bound, or
+    // frames together past the animated cap, label zero
+    // instead of asking the decoder for the bitmap.
+    if !crate::asset_cache::image_bytes_within_decode_bound(&bytes) {
+        return 0;
+    }
     let Ok(decoder) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
         return 0;
     };
