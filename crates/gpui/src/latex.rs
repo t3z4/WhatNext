@@ -104,7 +104,7 @@ fn find_inline_close(text: &str, from: usize) -> Option<usize> {
                 }
                 return None;
             }
-            _ => i += 1,
+            _ => i = i.saturating_add(1),
         }
     }
     None
