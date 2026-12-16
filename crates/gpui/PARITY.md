@@ -28229,3 +28229,37 @@ exact to the standing paint; the lookup pin moves
 3217 to 3211 and the literal pin 7838 to 8166. Still
 UNVERIFIED: no build, test, clippy, check or capture
 ran.
+
+## Batch 47 picker click focus lane
+
+A glyph, sticker or GIF pick in the conversation
+picker now lands typing and the ring on the composer
+on every outcome, superseding the batch 46 bound that
+left real focus where it stood. That bound stranded
+the ring on the picked cell while the glyph insert
+focused the composer, left a refused sticker or GIF
+typing into the shell or the picker search, and a
+sent sticker or GIF closed the panel past the focus
+return, stranding the ring on a dead cell with the
+captured opener standing stale. A glyph pick leaves
+the picker standing with the ring on the composer and
+the search edit ended; a refused sticker or GIF does
+the same beside the standing picker; a sent sticker
+or GIF closes onto the composer, clearing the picker
+stops and dropping the captured return instead of
+restoring the opener. Tab re-enters the standing
+picker trap at its first stop and Shift+Tab at its
+last. Bounds: navigation clicks (tab, category, tone,
+pack, favorite, search clear) and the search field
+still take the ring and shell focus for the trap, so
+keyboard picking walks back in with Tab; Escape and
+the toggle still restore the captured opener, the
+single shared return slot bounding that return as
+before; a channel or list create glyph still closes
+back to its opener, and a sticker or GIF send under
+a standing create picker closes only the covered
+conversation panel; picker cell stops stay index
+based and tabbing still does not scroll an off-screen
+cell into view; the lookup pin stays 3211 and the
+literal pin stays 8166. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
