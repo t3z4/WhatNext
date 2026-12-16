@@ -32221,3 +32221,119 @@ ids the tests and debug dumps read, and the
 ordered find still walks the settlement walk to
 its match. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 68 settings wide direct lane
+
+A wide settings label, dial template and
+indexed spelling past 512 bytes join in the
+standing per-thread scratch and copy once into
+the one exact registry allocation, and the
+standing stops stand in a version stamped
+registry whose stamp answers a literal standing
+nowhere off the index probe alone.
+
+Past the stack spelling the parts, the template
+part and digit by digit seat, and the indexed
+prefix, dash and digits land in the scratch the
+thread keeps at the widest such spelling it has
+joined, grown exact only where the spelling
+stands wider than every one before it, and copy
+once into the registry allocation: at a width
+already joined the build pays that one exact
+allocation alone, no intermediate string
+allocating ahead of the copy and dropping
+behind it, where the spelling past 512 bytes
+paid both allocations and both copies before.
+At or under 512 bytes the spelling still lands
+on the stack and copies once the same way, and
+a replay and a stamped duplicate naming the
+admitted words still share the standing label
+and wording by refcount, joining nothing. The
+standing stops stand private behind a read-only
+slice in the stamped registry, changing only
+through the collector settling a fresh
+sequence, a clear and a same-length replace,
+each stamping a fresh version no earlier
+sequence on the thread carries, and the
+per-surface cache entry takes that stamp where
+it settles, validates or refreshes over the
+sequence: an entry stamped with the standing
+version seats exactly the stops standing now,
+however the buffer was reused since, so a
+literal standing nowhere answers none off the
+probe with no walk over the standing seats
+whole, and the collection behind that stamp
+validates nothing whole either. A same-length
+replace naming that same literal between two
+calls restamps the registry, so the next call
+naming it validates the seats by pointer once,
+refreshes only where the replace left them
+stale, and answers the replaced-in stop's
+standing allocation direct, naming no other
+literal first, never the nowhere the earlier
+version stood under.
+
+Tests lock the wide label, dial template and
+indexed spelling past 512 bytes reading back
+exact whole through the scratch, a narrower
+wide spelling joining behind the widest with
+the scratch capacity standing whole, a literal
+standing nowhere answering none again behind
+the standing version stamp, and a same-length
+replace naming that same literal restamping
+the registry and answering its standing
+allocation direct on the next call naming it.
+No copy, layout or stop changes, and the i18n
+pins stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero.
+
+Bounds: the first wide spelling a thread
+joins, and one wider than every spelling
+before it, still grows the standing scratch,
+which stands retained at that widest width per
+thread for its whole life and never shrinks,
+holding its last joined words beside every
+later label, so that build pays the scratch
+growth allocation beside the one exact
+registry allocation and copies its parts into
+the scratch and the scratch into the registry
+copy; the scratch borrow stands held across
+the join and that copy, so no build may
+re-enter the leg while one stands, which the
+part and template fills never do, and a panic
+growing or filling it leaves it cleared or
+part joined for the next build to clear whole;
+a duplicate naming other words and a paint
+collecting nothing still join their own parts
+through an intermediate exact string standing
+as the wording allocation itself, and the
+shared wording still converts once where a
+stamped stop interns or its words move; a
+registry built outside the collector, a length
+the cache did not seat and any sequence under
+a stamp the entry does not carry still
+validate the standing seats whole by pointer
+once on a nowhere miss or refresh or build the
+index whole over the stops standing now, a
+hit under another stamp adopting no stamp, so
+a nowhere behind it still pays that one
+validation, and the first stop standing
+nowhere in a collection under another stamp
+still validates them once that collection; the
+version counter stands per thread and wraps
+only after its whole range, a stamp reused
+behind that wrap standing apart from nothing
+the entry seated under it; each stop and
+literal still hashes its id once, byte by byte
+over its spelling, and a probe still walks the
+collisions and stale seats ahead of its slot
+to the first empty slot on a miss, stale seats
+still compact whole where they would grow the
+table, the per-surface cache standing four
+surfaces at most with the oldest leaving whole
+past it, and a stop standing nowhere still
+interns its pair once that frame, the ring
+allocation sharing where a literal landing
+named it. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

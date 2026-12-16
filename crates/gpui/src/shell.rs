@@ -3583,11 +3583,11 @@ pub struct Shell {
     /// Settings rows, segment groups, person rows and
     /// fields the last settings render painted, in
     /// order: the registry's settings stops.
-    settings_focus_stops: Vec<settings_deep::SettingsFocusStop>,
+    settings_focus_stops: settings_deep::SettingsFocusStops,
     /// About dialog controls the last overlay render
     /// painted, in order: the registry's dialog stops
     /// while the modal stands, trapping Tab inside it.
-    about_focus_stops: Vec<settings_deep::SettingsFocusStop>,
+    about_focus_stops: settings_deep::SettingsFocusStops,
     /// Photo editor controls the last stage render
     /// painted, in order: the registry's dialog stops
     /// while the stage stands, trapping Tab inside it.
@@ -4328,8 +4328,8 @@ impl Shell {
             bug_expanded: None,
             focus_registry: FocusRegistry::new(),
             focus_stop: Some("nav-chats".into()),
-            settings_focus_stops: Vec::new(),
-            about_focus_stops: Vec::new(),
+            settings_focus_stops: settings_deep::SettingsFocusStops::default(),
+            about_focus_stops: settings_deep::SettingsFocusStops::default(),
             editor_focus_stops: Vec::new(),
             status_focus_stops: Vec::new(),
             status_overlay_focus_stops: Vec::new(),
@@ -35801,8 +35801,8 @@ thread_local! {
 /// paint then shares through the collector instead
 /// of interning a second.
 fn settings_literal_ring(
-    stops: &[settings_deep::SettingsFocusStop],
-    about_stops: &[settings_deep::SettingsFocusStop],
+    stops: &settings_deep::SettingsFocusStops,
+    about_stops: &settings_deep::SettingsFocusStops,
     literal: &'static str,
 ) -> Rc<str> {
     if let Some(id) = settings_deep::standing_stop_id(about_stops, literal)
@@ -48349,12 +48349,15 @@ mod tests {
             ],
             1,
         ));
-        let page = vec![
+        let page = settings_deep::SettingsFocusStops::new(vec![
             stop("settings-profile-about", SettingsAction::OpenAboutDialog),
             stop("settings-app-lock-enable", SettingsAction::Toggle(SettingToggle::AppLockEnabled)),
             segment,
-        ];
-        let about = vec![stop("settings-about-dialog-field", SettingsAction::OpenAboutDialog)];
+        ]);
+        let about = settings_deep::SettingsFocusStops::new(vec![stop(
+            "settings-about-dialog-field",
+            SettingsAction::OpenAboutDialog,
+        )]);
         let clicked = settings_stop_for_action(
             SettingsAction::Toggle(SettingToggle::AppLockEnabled),
             &page,
@@ -48407,12 +48410,20 @@ mod tests {
         // the literal's one interned allocation on
         // every landing, not a fresh copy each time,
         // and a different literal stands apart.
-        let landed_again = settings_literal_ring(&[], &[], "settings-deep-search");
+        let landed_again = settings_literal_ring(
+            &settings_deep::SettingsFocusStops::default(),
+            &settings_deep::SettingsFocusStops::default(),
+            "settings-deep-search",
+        );
         assert!(
             Rc::ptr_eq(&unpainted, &landed_again),
             "the unpainted landing shares its literal allocation"
         );
-        let other = settings_literal_ring(&[], &[], "settings-deep-back");
+        let other = settings_literal_ring(
+            &settings_deep::SettingsFocusStops::default(),
+            &settings_deep::SettingsFocusStops::default(),
+            "settings-deep-back",
+        );
         assert!(!Rc::ptr_eq(&unpainted, &other));
         // Picker and editor closes return the ring to
         // the control that opened them, stop and typing
