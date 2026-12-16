@@ -1942,7 +1942,20 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// on the stack up to 512 seats and in one
 /// word a 64 seats past it, and the walk
 /// leaves at the first row no standing seat
-/// names.
+/// names. A run always marks its lowest
+/// free seat, so the seats taken in it stand
+/// as its prefix and the next seat it names
+/// stands one past the last mark: the run
+/// the last row named stands beside the
+/// walk with that next seat, and a duplicate
+/// row naming it again marks that seat
+/// direct, no binary search over the sorted
+/// seats and no scan over the taken words
+/// from the run's first word again, however
+/// wide the run stands. A row naming
+/// another seat binary searches and scans
+/// its own run as it stood and stands as
+/// the run named last in its place.
 fn tally_seats_stand_reordered(
     sorted_seats: &[(ChatId, bool, bool)],
     model: &DemoModel,
@@ -1959,14 +1972,34 @@ fn tally_seats_stand_reordered(
         heap = vec![0u64; words];
         &mut heap
     };
+    // The run the last row named and the next
+    // seat it names: its seat, the run's end
+    // and the seat one past its last mark, the
+    // lowest free seat in the run while one
+    // stands. No other row marks between a
+    // duplicate row and the row before it, so
+    // that next seat still stands free, and a
+    // row naming another seat replaces it
+    // whole behind its own scan.
+    let mut last_run: Option<((ChatId, bool, bool), usize, usize)> = None;
     for chat in model.chats() {
         let seat = tally_seat(chat);
+        if let Some((standing, hi, next)) = &mut last_run {
+            if *standing == seat {
+                if *next == *hi {
+                    return false;
+                }
+                taken[*next / 64] |= 1u64 << (*next % 64);
+                *next += 1;
+                continue;
+            }
+        }
         let lo = sorted_seats.partition_point(|standing| *standing < seat);
         let hi = sorted_seats.partition_point(|standing| *standing <= seat);
         if lo == hi {
             return false;
         }
-        let mut marked = false;
+        let mut marked = None;
         for word in lo / 64..=(hi - 1) / 64 {
             let start = if word == lo / 64 { lo % 64 } else { 0 };
             let end = if word == (hi - 1) / 64 {
@@ -1981,14 +2014,16 @@ fn tally_seats_stand_reordered(
             };
             let free = !taken[word] & mask;
             if free != 0 {
+                let place = word * 64 + free.trailing_zeros() as usize;
                 taken[word] |= 1u64 << free.trailing_zeros();
-                marked = true;
+                marked = Some(place);
                 break;
             }
         }
-        if !marked {
+        let Some(place) = marked else {
             return false;
-        }
+        };
+        last_run = Some((seat, hi, place + 1));
     }
     true
 }
@@ -6033,6 +6068,78 @@ mod tests {
         assert!(
             !tally_seats_stand_reordered(&sorted_seats, &doubled_unarchived),
             "one unarchived seat standing twice misses"
+        );
+    }
+
+    #[test]
+    fn reordered_seats_name_a_wide_duplicate_run_one_for_one() {
+        // A duplicate run wider than one taken
+        // word names its seats one for one
+        // standing in a row, the next seat
+        // resuming past the last mark across
+        // the word line, and interleaved with
+        // another wide run the same way, while
+        // one row past the run's end still
+        // misses behind the resumed seat and
+        // behind a fresh scan alike.
+        let model = DemoModel::demo();
+        let archived = model
+            .chats()
+            .iter()
+            .find(|chat| chat.id == ChatId(6))
+            .expect("the picked demo chat stands")
+            .clone();
+        assert!(archived.archived, "the demo chat stands archived");
+        let mut unarchived = archived.clone();
+        unarchived.archived = false;
+        let assemble = |chats: Vec<Chat>| {
+            DemoModel::from_parts(
+                chats,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                model.settings.clone(),
+                BTreeMap::new(),
+                model.now_minutes(),
+            )
+        };
+        let mut sorted_seats = vec![(ChatId(6), true, false); 70];
+        sorted_seats.extend(vec![(ChatId(6), true, true); 70]);
+        let mut in_a_row = vec![archived.clone(); 70];
+        in_a_row.extend(vec![unarchived.clone(); 70]);
+        assert!(
+            tally_seats_stand_reordered(&sorted_seats, &assemble(in_a_row)),
+            "the wide runs standing in a row name their seats"
+        );
+        let interleaved: Vec<Chat> = (0..70)
+            .flat_map(|_| [archived.clone(), unarchived.clone()])
+            .collect();
+        assert!(
+            tally_seats_stand_reordered(&sorted_seats, &assemble(interleaved)),
+            "the wide runs interleaved name their seats"
+        );
+        let mut past_the_run = vec![archived.clone(); 71];
+        past_the_run.extend(vec![unarchived.clone(); 69]);
+        assert!(
+            !tally_seats_stand_reordered(&sorted_seats, &assemble(past_the_run)),
+            "one archived row past its run misses"
+        );
+        let mut past_interleaved: Vec<Chat> = (0..68)
+            .flat_map(|_| [archived.clone(), unarchived.clone()])
+            .collect();
+        past_interleaved.extend([
+            archived.clone(),
+            archived.clone(),
+            unarchived,
+            archived,
+        ]);
+        assert!(
+            !tally_seats_stand_reordered(&sorted_seats, &assemble(past_interleaved)),
+            "one archived row past its run misses interleaved"
         );
     }
 
