@@ -29810,11 +29810,48 @@ stop by literal still allocates its interned id
 once on that landing, as does a ring home a
 caller names without the registry in hand, the
 tray and conversation exits among them; the
-viewer door handoff and the selection resolve
-still name their successor from a borrowed id
-and the selection pick still formats its stop
-id; the staged tray stops still stand plain;
-the strings a settings caller builds for the
-paint itself, a row key or title among them,
-still stand before the guard. Still UNVERIFIED:
-no build, test, clippy, check or capture ran.
+staged tray stops still stand plain; the strings
+a settings caller builds for the paint itself, a
+row key or title among them, still stand before
+the guard, and a segmented group still builds its
+actions list before the guard and clones it into
+the segment and each segment element. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
+
+## Batch 57 successor share lane
+
+The viewer door handoff and the selection resolve
+no longer name their successor from a borrowed id,
+closing that half of the bound the batch 56 ring
+lane left. Both resolves read the ordered registry
+as its interned id allocations whole, so the
+successor a dead viewer door hands to and the
+landing a stranded selection ring resolves onto
+share the fresh registry entry allocation by
+refcount instead of copying the id out of a
+borrowed slice, and a Select messages pick click
+shares the standing registry allocation for its
+bubble pick the same way instead of formatting a
+fresh copy. One new test locks the shared
+allocation across the handoff successor, the
+selection landing and the standing pick with
+`Rc::ptr_eq`, and the formatted fallback beside
+them. No copy, layout or stop changes, and the
+i18n pins stand at 3215 and 8174 with no i18n
+file touched. Bounds: a pick standing in no
+ordered walk yet, the registry not rebuilt or a
+trap scoping the walk past it, still formats its
+stop id whole, the one copy its owned clone paid
+before; the selection pick entries still format
+their stop id when a frame builds them, the
+registry keeping its standing allocation on
+re-register and discarding the formatted copy;
+the ordered allocation lists still build per
+rebuild, the selection resolve cloning N refcounts
+and the handoff previous and fresh lists 2N more,
+3N of Rc churn and their buffers where the
+borrowed lists stood, no string copied either
+way; the tray re-park still copies the plain
+staged stop id it lands on. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.

@@ -1322,6 +1322,15 @@ impl FocusRegistry {
         self.ordered().iter().map(|e| &*e.id).collect()
     }
 
+    /// Ids in Tab order sharing each entry allocation, so a
+    /// successor or landing resolve names its stop by the
+    /// registry allocation itself instead of copying the id
+    /// out of a borrowed slice.
+    #[must_use]
+    pub fn ordered_id_rcs(&self) -> Vec<std::rc::Rc<str>> {
+        self.ordered().iter().map(|e| e.id.clone()).collect()
+    }
+
     /// First reachable stop, where focus lands when a surface
     /// opens.
     #[must_use]
