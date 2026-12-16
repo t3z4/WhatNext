@@ -1299,7 +1299,7 @@ fn is_masked_or_bogus_label(text: &str) -> bool {
         let (mut seen_digits, mut masks) = (0usize, 0usize);
         for c in rest.chars() {
             if c.is_ascii_digit() {
-                seen_digits += 1;
+                seen_digits = seen_digits.saturating_add(1);
             } else if matches!(
                 c,
                 '\u{2022}'
@@ -1310,7 +1310,7 @@ fn is_masked_or_bogus_label(text: &str) -> bool {
                     | '\u{2217}'
                     | '\u{2588}'
             ) {
-                masks += 1;
+                masks = masks.saturating_add(1);
             } else {
                 return false;
             }
@@ -11684,7 +11684,7 @@ impl LiveBackend {
         let mut counts: Vec<(String, u32)> = Vec::new();
         for standing in entry.reaction_actors.values() {
             if let Some((_, count)) = counts.iter_mut().find(|(e, _)| e == standing) {
-                *count += 1;
+                *count = count.saturating_add(1);
             } else {
                 counts.push((standing.clone(), 1));
             }
@@ -21527,7 +21527,10 @@ mod tests {
             }),
             save_label: Arc::new(|_| {}),
             delete_label: Arc::new(|_| {}),
-            set_chat_label: Arc::new(move |_, _, _| *counter.lock().unwrap() += 1),
+            set_chat_label: Arc::new(move |_, _, _| {
+                let mut count = counter.lock().unwrap();
+                *count = count.saturating_add(1);
+            }),
             set_message_label: Arc::new(|_, _, _, _| {}),
             replace_custom_labels: Arc::new(|_, _| {}),
         };
@@ -21807,7 +21810,7 @@ mod tests {
         let mut asked = 0;
         while let Ok(command) = cmd_rx.try_recv() {
             if matches!(command, WireCommand::RebuildLabels) {
-                asked += 1;
+                asked = asked.saturating_add(1);
             }
         }
         assert_eq!(asked, 1, "the rebuild ask leaves before the writes");
@@ -31313,7 +31316,7 @@ mod tests {
         // Three pin commands left, the refused fourth did not.
         let mut commands = 0;
         while cmd_rx.try_recv().is_ok() {
-            commands += 1;
+            commands = commands.saturating_add(1);
         }
         assert_eq!(commands, 3);
     }
