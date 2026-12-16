@@ -1357,11 +1357,26 @@ pub fn decode_pasted_image(bytes: &[u8]) -> Result<image::DynamicImage, String> 
 
 /// The longest side an untrusted image may decode at,
 /// the egui shell's bound.
-const MAX_DECODE_SIDE: u32 = 8192;
+pub(crate) const MAX_DECODE_SIDE: u32 = 8192;
 
 /// The most a decoder may allocate for one untrusted
 /// image, the egui shell's bound.
-const MAX_DECODE_ALLOC: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_DECODE_ALLOC: u64 = 64 * 1024 * 1024;
+
+/// Whether a header's dimensions stand inside the
+/// decode bound, for the seams that hand encoded bytes
+/// to a decoder they cannot set limits on (GPUI's asset
+/// loader): each side at the side bound and the whole
+/// frame at the allocation bound in RGBA pixels, the
+/// sticker stamp's arithmetic. An empty side stands
+/// outside: no decoder claims it.
+pub(crate) fn dimensions_within_decode_bound(width: u32, height: u32) -> bool {
+    width > 0
+        && height > 0
+        && width <= MAX_DECODE_SIDE
+        && height <= MAX_DECODE_SIDE
+        && u64::from(width) * u64::from(height) <= MAX_DECODE_ALLOC / 4
+}
 
 /// The allocation bound every untrusted decode in the
 /// editor shares: pasted bytes, staged photo bytes and
@@ -3128,6 +3143,12 @@ mod tests {
         // Stray measures stamp nothing.
         assert_eq!(sticker_stamp_size(f32::NAN, 100.0, 10, 10), None);
         assert_eq!(sticker_stamp_size(0.3, 100.0, 0, 10), None);
+        // The header bound the byte-source seams share:
+        // each side and the RGBA pixel budget both cap.
+        assert!(dimensions_within_decode_bound(8192, 2048));
+        assert!(!dimensions_within_decode_bound(8193, 1));
+        assert!(!dimensions_within_decode_bound(4096, 4097));
+        assert!(!dimensions_within_decode_bound(0, 10));
 
         let dir =
             std::env::temp_dir().join(format!("whatnext-sticker-limit-test-{}", std::process::id()));

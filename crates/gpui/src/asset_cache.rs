@@ -289,6 +289,52 @@ thread_local! {
 /// How many capped re-encodes stand cached.
 const MAX_CAPPED: usize = 32;
 
+/// How many encoded bytes the capped re-encodes hold
+/// between them, the egui media texture byte budget
+/// (`MAX_MEDIA_TEXTURE_BYTES`): the entry cap alone
+/// does not bound memory, since one re-encode under
+/// the widest display cap is a 2048 px PNG.
+const MAX_CAPPED_BYTES: usize = 96 * 1024 * 1024;
+
+/// Evicts the oldest capped re-encodes until the cache
+/// stands inside its entry and byte budgets. The
+/// newest entry goes too when it alone stands past
+/// the byte budget: the caller still paints the
+/// re-encode it just made, it simply is not kept.
+fn trim_capped(cache: &mut Vec<CappedEntry>, max_entries: usize, max_bytes: usize) {
+    let mut total: usize =
+        cache.iter().map(|(_, _, bytes)| bytes.len()).fold(0usize, usize::saturating_add);
+    while cache.len() > max_entries || total > max_bytes {
+        if cache.is_empty() {
+            break;
+        }
+        total = total.saturating_sub(cache.remove(0).2.len());
+    }
+}
+
+/// Whether encoded image bytes may be handed to
+/// GPUI's asset loader at all: the header's
+/// dimensions stand inside the egui decode bound
+/// (8192 px a side, 64 MiB of RGBA), the bound
+/// `decode_photo` set on its decoder and this loader
+/// cannot be set. Bytes whose header no decoder
+/// reads stand outside too, so a truncated or hostile
+/// header paints the caller's fallback instead of
+/// asking the loader for an unbounded bitmap. The
+/// header read allocates nothing past the bytes
+/// already in hand.
+#[must_use]
+pub fn image_bytes_within_decode_bound(bytes: &[u8]) -> bool {
+    let Some(dimensions) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+    else {
+        return false;
+    };
+    crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1)
+}
+
 /// The egui byte fingerprint (FNV-1a seeded with the
 /// length), so identical bytes never downscale twice.
 fn byte_fingerprint(bytes: &[u8]) -> u64 {
@@ -321,7 +367,13 @@ pub fn capped_media_bytes(bytes: &[u8], format: ImageFormat) -> Option<(ImageFor
         .ok()?
         .into_dimensions()
         .ok()?;
-    if dimensions.0.max(dimensions.1) <= cap {
+    if dimensions.0.max(dimensions.1) <= cap
+        || !crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1)
+    {
+        // Inside the display cap the original paints;
+        // past the decode bound nothing here may hand
+        // the original on either, and the caller's
+        // decode-bound gate refuses it outright.
         return None;
     }
     let key = (byte_fingerprint(bytes), cap);
@@ -350,9 +402,7 @@ pub fn capped_media_bytes(bytes: &[u8], format: ImageFormat) -> Option<(ImageFor
     CAPPED.with(|cache| {
         let mut cache = cache.borrow_mut();
         cache.push((key, encoded.0, encoded.1.clone()));
-        while cache.len() > MAX_CAPPED {
-            cache.remove(0);
-        }
+        trim_capped(&mut cache, MAX_CAPPED, MAX_CAPPED_BYTES);
     });
     Some(encoded)
 }
@@ -489,6 +539,37 @@ mod tests {
         // original bytes.
         assert!(capped_media_bytes(&png, ImageFormat::Png).is_none());
         assert!(capped_media_bytes(&png, ImageFormat::Gif).is_none());
+    }
+
+    #[test]
+    fn decode_bound_and_capped_byte_budget_hold() {
+        // A small PNG stands inside the decode bound;
+        // a side past it and unreadable bytes stand
+        // outside, so neither reaches GPUI's loader.
+        let mut png: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8, 8)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        assert!(image_bytes_within_decode_bound(&png));
+        let mut wide: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8193, 1)
+            .write_to(&mut std::io::Cursor::new(&mut wide), image::ImageFormat::Png)
+            .unwrap();
+        assert!(!image_bytes_within_decode_bound(&wide));
+        assert!(!image_bytes_within_decode_bound(b"not an image"));
+        // The capped cache evicts oldest first until
+        // both budgets stand, and an entry past the
+        // byte budget alone is not kept.
+        let entry = |id: u64, len: usize| ((id, 512), ImageFormat::Png, vec![0u8; len]);
+        let mut cache = vec![entry(1, 40), entry(2, 40), entry(3, 40)];
+        trim_capped(&mut cache, 32, 100);
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache[0].0, (2, 512));
+        trim_capped(&mut cache, 1, 100);
+        assert_eq!(cache.len(), 1);
+        let mut oversize = vec![entry(4, 101)];
+        trim_capped(&mut oversize, 32, 100);
+        assert!(oversize.is_empty());
     }
 
     #[test]

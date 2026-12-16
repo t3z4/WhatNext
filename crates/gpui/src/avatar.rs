@@ -310,7 +310,13 @@ fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
 /// the caller;
 /// bytes no known format claims return `None` and the
 /// caller paints the default form, the same honesty a
-/// failed decode gets from the facade's fallback.
+/// failed decode gets from the facade's fallback. Bytes
+/// whose header stands past the egui decode bound return
+/// `None` too: GPUI's loader takes no limits, so the
+/// bound the egui `decode_photo` set on its decoder
+/// lands here, before the bytes are copied and handed
+/// on, and a hostile profile picture cannot ask it for
+/// an unbounded bitmap.
 #[must_use]
 pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
     source_with_class(bytes, crate::asset_cache::ImageClass::Avatar)
@@ -326,6 +332,14 @@ pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
 #[must_use]
 pub fn media_source(bytes: &[u8]) -> Option<ImageSource> {
     let format = sniff_format(bytes)?;
+    // The decode bound stands before the display cap:
+    // a GIF keeps its animation under that cap and a
+    // photo past the bound fails the capped re-encode,
+    // and neither may fall back to handing GPUI the
+    // original bytes unbounded.
+    if !crate::asset_cache::image_bytes_within_decode_bound(bytes) {
+        return None;
+    }
     let source = match crate::asset_cache::capped_media_bytes(bytes, format) {
         Some((capped_format, capped)) => {
             ImageSource::Image(Arc::new(Image::from_bytes(capped_format, capped)))
@@ -354,6 +368,9 @@ fn sniff_format(bytes: &[u8]) -> Option<ImageFormat> {
 
 fn source_with_class(bytes: &[u8], class: crate::asset_cache::ImageClass) -> Option<ImageSource> {
     let format = sniff_format(bytes)?;
+    if !crate::asset_cache::image_bytes_within_decode_bound(bytes) {
+        return None;
+    }
     let source = ImageSource::Image(Arc::new(Image::from_bytes(format, bytes.to_vec())));
     crate::asset_cache::touch(&source, class);
     Some(source)
@@ -837,14 +854,26 @@ mod tests {
 
     #[test]
     fn photo_source_sniffs_the_encoded_format() {
-        // The fixture PNG and a JPEG header both claim a
-        // source; unknown or empty bytes claim none, so
-        // the default form paints instead of a broken img.
+        // The fixture PNG claims a source; unknown,
+        // empty or header-truncated bytes claim none, so
+        // the default form paints instead of a broken img
+        // or an unbounded decode.
         assert!(photo_source(crate::model::DEMO_PHOTO_PNG).is_some());
-        assert!(photo_source(&[0xff, 0xd8, 0xff, 0xe0, 0, 0]).is_some());
-        assert!(photo_source(b"RIFF\x00\x00\x00\x00WEBP").is_some());
+        assert!(photo_source(&[0xff, 0xd8, 0xff, 0xe0, 0, 0]).is_none());
+        assert!(photo_source(b"RIFF\x00\x00\x00\x00WEBP").is_none());
         assert!(photo_source(b"not an image").is_none());
         assert!(photo_source(&[]).is_none());
+        // A header past the decode side bound claims no
+        // source on either seat, avatar or media: the
+        // capped re-encode failing must not fall back
+        // to the original bytes.
+        let mut wide: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8193, 1)
+            .write_to(&mut std::io::Cursor::new(&mut wide), image::ImageFormat::Png)
+            .unwrap();
+        assert!(photo_source(&wide).is_none());
+        assert!(media_source(&wide).is_none());
+        assert!(media_source(crate::model::DEMO_PHOTO_PNG).is_some());
     }
 
     #[test]
