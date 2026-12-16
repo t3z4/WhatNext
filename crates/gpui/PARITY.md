@@ -29775,3 +29775,39 @@ pair before the dedup check, so a duplicate there
 pays the pair it built. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 57 successor share lane
+
+The viewer door handoff and the selection resolve
+no longer name their successor from a borrowed id,
+closing that half of the bound the batch 56 ring
+lane left. Both resolves read the ordered registry
+as its interned id allocations whole, so the
+successor a dead viewer door hands to and the
+landing a stranded selection ring resolves onto
+share the fresh registry entry allocation by
+refcount instead of copying the id out of a
+borrowed slice, and a Select messages pick click
+shares the standing registry allocation for its
+bubble pick the same way instead of formatting a
+fresh copy. One new test locks the shared
+allocation across the handoff successor, the
+selection landing and the standing pick with
+`Rc::ptr_eq`, and the formatted fallback beside
+them. No copy, layout or stop changes, and the
+i18n pins stand at 3215 and 8174 with no i18n
+file touched. Bounds: a pick standing in no
+ordered walk yet, the registry not rebuilt or a
+trap scoping the walk past it, still formats its
+stop id whole, the one copy its owned clone paid
+before; the selection pick entries still format
+their stop id when a frame builds them, the
+registry keeping its standing allocation on
+re-register and discarding the formatted copy;
+the ordered allocation list itself still builds
+per rebuild, a vector of refcounts where the
+borrowed list stood, no string copied either
+way; the tray re-park, a settings click and a
+literal home keep the batch 56 bound whole.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.

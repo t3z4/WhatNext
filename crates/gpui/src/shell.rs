@@ -12044,7 +12044,7 @@ impl Shell {
                         // Pointer and keyboard picks land
                         // the ring on the same bubble stop.
                         self.text_target = TextTarget::None;
-                        self.focus_stop = Some(conversation::selection_pick_focus_stop(id).into());
+                        self.focus_stop = Some(selection_pick_ring(&self.focus_registry, id));
                         self.refresh_rows(RowsRefresh::Remeasure);
                         cx.notify();
                     }
@@ -34197,7 +34197,7 @@ impl Shell {
         // does not paint at all (the panel page, Status,
         // a full screen drawer) registers neither the
         // bar close nor the conversation to land on.
-        match resolve_selection_focus(self.focus_stop.as_deref(), &registry.ordered_ids()) {
+        match resolve_selection_focus(self.focus_stop.as_deref(), &registry.ordered_id_rcs()) {
             SelectionFocus::Keep => {}
             SelectionFocus::Move(stop) => {
                 self.focus_stop = Some(stop);
@@ -34280,8 +34280,8 @@ impl Shell {
         // ring rests until the sheet peels.
         let mut handoff_moved = false;
         if self.gate.is_none() && !setup_active {
-            let previous = self.focus_registry.ordered_ids();
-            let fresh = registry.ordered_ids();
+            let previous = self.focus_registry.ordered_id_rcs();
+            let fresh = registry.ordered_id_rcs();
             if let Some(successor) =
                 viewer_door_handoff(self.focus_stop.as_deref(), &previous, &fresh)
             {
@@ -36892,13 +36892,20 @@ fn status_play_intent_stands(intent: &mut Option<String>, shown: Option<&str>) -
 /// one, the viewer closed or a sheet standing over
 /// it, so the ring parks or rests as before instead
 /// of landing on a body stop at a borrowed slot.
-fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) -> Option<Rc<str>> {
+fn viewer_door_handoff(
+    ring: Option<&str>,
+    previous: &[Rc<str>],
+    fresh: &[Rc<str>],
+) -> Option<Rc<str>> {
     let dead = ring?;
-    if !viewer_stage_stop_stands(dead) || fresh.contains(&dead) {
+    if !viewer_stage_stop_stands(dead) || fresh.iter().any(|id| &**id == dead) {
         return None;
     }
-    let position = previous.iter().position(|id| *id == dead)?;
-    if !previous.iter().any(|id| fresh.contains(id)) {
+    let position = previous.iter().position(|id| &**id == dead)?;
+    if !previous
+        .iter()
+        .any(|id| fresh.iter().any(|standing| standing == id))
+    {
         return None;
     }
     let successor = previous[..position]
@@ -36907,7 +36914,10 @@ fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) ->
         .find_map(|id| fresh.iter().position(|standing| standing == id))
         .and_then(|survivor| fresh.get(survivor + 1))
         .or_else(|| fresh.first());
-    successor.map(|id| (*id).into())
+    // The successor stands in the fresh registry by
+    // construction, so the ring shares that entry
+    // allocation whole instead of copying its id.
+    successor.cloned()
 }
 
 /// Whether a media click claims one focus stop: the
@@ -37436,24 +37446,47 @@ enum SelectionFocus {
 /// it clears. `Keep` is also what the next frame over
 /// the same registry returns once a resolve landed,
 /// so the repaint a resolve owes cannot loop.
-fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&str]) -> SelectionFocus {
+fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[Rc<str>]) -> SelectionFocus {
     let Some(id) = focus_stop else {
         return SelectionFocus::Keep;
     };
     let selection_stop = conversation::selection_control_action(id).is_some()
         || conversation::selection_pick_id(id).is_some();
-    if !selection_stop || ordered.contains(&id) {
+    if !selection_stop || ordered.iter().any(|standing| &**standing == id) {
         return SelectionFocus::Keep;
     }
+    // Every landing stands in the ordered registry by
+    // construction, so the ring shares that entry
+    // allocation whole instead of copying its id.
     for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
-        if ordered.contains(&landing) {
-            return SelectionFocus::Move(landing.into());
+        if let Some(standing) = ordered.iter().find(|standing| &***standing == landing) {
+            return SelectionFocus::Move(standing.clone());
         }
     }
     match ordered.first() {
-        Some(first) => SelectionFocus::Move((*first).into()),
+        Some(first) => SelectionFocus::Move(first.clone()),
         None => SelectionFocus::Clear,
     }
+}
+
+/// The ring a Select messages pick lands on: the
+/// standing registry allocation for that bubble pick
+/// while the pick stands in the ordered walk, so the
+/// click shares the stop it names instead of
+/// formatting a fresh copy of its id. A pick standing
+/// in no ordered walk yet (the registry has not
+/// rebuilt, or a trap scopes the walk past it) falls
+/// back to formatting the id whole, the one copy its
+/// owned clone paid before.
+fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
+    registry
+        .ordered()
+        .into_iter()
+        .find(|entry| conversation::selection_pick_id(&entry.id) == Some(id))
+        .map_or_else(
+            || conversation::selection_pick_focus_stop(id).into(),
+            |entry| entry.id.clone(),
+        )
 }
 
 /// What one key does while the Message info panel
@@ -48661,6 +48694,66 @@ mod tests {
     }
 
     #[test]
+    fn successor_resolves_share_the_registry_allocation() {
+        // The viewer door handoff, the selection
+        // resolve and a standing selection pick all
+        // name their successor by the registry
+        // allocation it stands on, never a copy of
+        // its id; a pick standing in no ordered walk
+        // falls back to formatting its id whole.
+        let rc = |ids: &[&str]| -> Vec<Rc<str>> {
+            ids.iter().map(|id| Rc::from(*id)).collect()
+        };
+        let previous = rc(&[
+            "media-viewer",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+        ]);
+        let fresh = rc(&[
+            "media-viewer",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "video-transport-play",
+        ]);
+        let successor = viewer_door_handoff(Some("media-viewer-next"), &previous, &fresh)
+            .expect("the transport play succeeds the next arrow");
+        assert!(
+            Rc::ptr_eq(&successor, &fresh[3]),
+            "the successor shares the fresh registry allocation"
+        );
+        let ordered = rc(&[conversation::FOCUS_SELECTION_CLOSE, "composer"]);
+        let SelectionFocus::Move(landing) =
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &ordered)
+        else {
+            panic!("a stranded bulk ring lands on the bar close");
+        };
+        assert!(
+            Rc::ptr_eq(&landing, &ordered[0]),
+            "the selection landing shares the ordered registry allocation"
+        );
+        let mut registry = FocusRegistry::new();
+        let pick: Rc<str> = conversation::selection_pick_focus_stop(MessageId(7)).into();
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Conversation,
+                4,
+            ))
+            .expect("pick stop");
+        assert!(
+            Rc::ptr_eq(&selection_pick_ring(&registry, MessageId(7)), &pick),
+            "a standing pick shares its registry allocation"
+        );
+        assert_eq!(
+            &*selection_pick_ring(&registry, MessageId(9)),
+            "message-selection-pick-9",
+            "a pick standing nowhere formats its id whole"
+        );
+    }
+
+    #[test]
     fn stale_row_menu_closes_when_its_chat_leaves() {
         let visible = [ChatId(1), ChatId(2)];
         assert!(!stale_row_menu(Some(MenuKind::RowChat(ChatId(1))), &visible));
@@ -49420,7 +49513,10 @@ mod tests {
         // fullscreen where the mute stood, and the
         // door the fresh paint inserted there where
         // a disc and a transport swap.
-        let gallery = [
+        let rc = |ids: &[&str]| -> Vec<Rc<str>> {
+            ids.iter().map(|id| Rc::from(*id)).collect()
+        };
+        let gallery = rc(&[
             "media-viewer",
             "media-viewer-close",
             "media-viewer-stage",
@@ -49431,12 +49527,12 @@ mod tests {
             "video-transport-mute",
             "video-transport-fullscreen",
             "media-viewer-zoom-in",
-        ];
+        ]);
         let without = |dead: &str| {
             gallery
                 .iter()
-                .copied()
-                .filter(|id| *id != dead)
+                .filter(|id| &***id != dead)
+                .cloned()
                 .collect::<Vec<_>>()
         };
         assert_eq!(
@@ -49478,7 +49574,7 @@ mod tests {
             .as_deref(),
             Some("video-transport-seek")
         );
-        let disc = [
+        let disc = rc(&[
             "media-viewer",
             "media-viewer-close",
             "media-viewer-stage",
@@ -49486,7 +49582,7 @@ mod tests {
             "media-viewer-next",
             "media-viewer-play-disc",
             "media-viewer-zoom-in",
-        ];
+        ]);
         assert_eq!(
             viewer_door_handoff(Some("media-viewer-play-disc"), &disc, &gallery).as_deref(),
             Some("video-transport-play"),
@@ -49499,7 +49595,7 @@ mod tests {
         );
         // The status transport hands over in its own
         // painted order, tap zones ahead of it.
-        let status = [
+        let status = rc(&[
             "status-viewer-close",
             "status-viewer-tap-back",
             "status-viewer-tap-forward",
@@ -49507,11 +49603,11 @@ mod tests {
             "video-transport-seek",
             "video-transport-mute",
             "video-transport-fullscreen",
-        ];
+        ]);
         let status_fresh = status
             .iter()
-            .copied()
-            .filter(|id| *id != "video-transport-mute")
+            .filter(|id| &***id != "video-transport-mute")
+            .cloned()
             .collect::<Vec<_>>();
         assert_eq!(
             viewer_door_handoff(Some("video-transport-mute"), &status, &status_fresh).as_deref(),
@@ -49522,13 +49618,13 @@ mod tests {
         assert_eq!(
             viewer_door_handoff(
                 Some("media-viewer-next"),
-                &[
+                &rc(&[
                     "media-viewer",
                     "media-viewer-stage",
                     "media-viewer-previous",
                     "media-viewer-next",
-                ],
-                &["media-viewer", "media-viewer-stage", "media-viewer-previous"],
+                ]),
+                &rc(&["media-viewer", "media-viewer-stage", "media-viewer-previous"]),
             )
             .as_deref(),
             Some("media-viewer")
@@ -49553,7 +49649,7 @@ mod tests {
         assert_eq!(
             viewer_door_handoff(
                 Some("media-viewer-next"),
-                &["media-gallery"],
+                &rc(&["media-gallery"]),
                 &without("media-viewer-next"),
             ),
             None
@@ -49562,7 +49658,7 @@ mod tests {
             viewer_door_handoff(
                 Some("media-viewer-next"),
                 &gallery,
-                &["nav-chats", "media-gallery"],
+                &rc(&["nav-chats", "media-gallery"]),
             ),
             None,
             "a closed viewer parks as before"
@@ -49571,7 +49667,7 @@ mod tests {
             viewer_door_handoff(
                 Some("video-transport-mute"),
                 &status,
-                &["status-viewers-close", "status-viewers-row-0"],
+                &rc(&["status-viewers-close", "status-viewers-row-0"]),
             ),
             None,
             "a sheet over the stage keeps the ring resting"
@@ -49585,20 +49681,20 @@ mod tests {
         assert_eq!(
             viewer_door_handoff(
                 Some("media-viewer-next"),
-                &[
+                &rc(&[
                     "media-viewer",
                     "media-viewer-stage",
                     "media-viewer-previous",
                     "media-viewer-next",
                     "video-transport-play",
-                ],
-                &[
+                ]),
+                &rc(&[
                     "media-viewer-close",
                     "media-viewer",
                     "media-viewer-stage",
                     "media-viewer-previous",
                     "video-transport-play",
-                ],
+                ]),
             )
             .as_deref(),
             Some("video-transport-play")
@@ -49613,19 +49709,19 @@ mod tests {
         assert_eq!(
             viewer_door_handoff(
                 Some("status-viewer-play-disc"),
-                &[
+                &rc(&[
                     "status-viewer-close",
                     "status-viewer-tap-back",
                     "status-viewer-tap-forward",
                     "status-viewer-play-disc",
-                ],
-                &[
+                ]),
+                &rc(&[
                     "status-viewer-close",
                     "status-viewer-tap-back",
                     "status-viewer-tap-forward",
                     "video-transport-play",
                     "video-transport-seek",
-                ],
+                ]),
             )
             .as_deref(),
             Some("video-transport-play")
@@ -49633,17 +49729,17 @@ mod tests {
         assert_eq!(
             viewer_door_handoff(
                 Some("status-viewer-failure-note"),
-                &[
+                &rc(&[
                     "status-viewer-close",
                     "status-viewer-tap-back",
                     "status-viewer-tap-forward",
                     "status-viewer-failure-note",
-                ],
-                &[
+                ]),
+                &rc(&[
                     "status-viewer-close",
                     "status-viewer-tap-back",
                     "status-viewer-tap-forward",
-                ],
+                ]),
             )
             .as_deref(),
             Some("status-viewer-close"),
@@ -50345,10 +50441,9 @@ mod tests {
             for entry in entries {
                 registry.register(entry).expect("valid focus entry");
             }
-            registry.ordered_ids().into_iter().map(str::to_owned).collect::<Vec<_>>()
+            registry.ordered_id_rcs()
         };
         let standing = ordered_ids(entries);
-        let standing: Vec<&str> = standing.iter().map(String::as_str).collect();
         assert_eq!(
             resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &standing),
             SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.into())
@@ -50375,7 +50470,6 @@ mod tests {
             false,
             None,
         ));
-        let gone: Vec<&str> = gone.iter().map(String::as_str).collect();
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
@@ -50391,7 +50485,10 @@ mod tests {
         // so the ring lands on the first standing stop
         // instead of stranding invisible until the next
         // Tab, and clears when no stop stands.
-        let unpainted = ["nav-chats", "chat-list"];
+        let unpainted: Vec<Rc<str>> = ["nav-chats", "chat-list"]
+            .iter()
+            .map(|id| Rc::from(*id))
+            .collect();
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
