@@ -2399,6 +2399,101 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+/// The followed harvest cache key: every input a followed
+/// row's two stops read, in painted order. The row stop
+/// reads its position (the order here), the channel id
+/// (its action), and the row label (name, followers,
+/// unread and muted under the locale); the menu stop
+/// reads its position, the same id and the locale. The
+/// open channel, theme, photo and preview lines paint
+/// only, so they never invalidate. The key stands whole
+/// and compares whole, never hashed, so a hit replays
+/// exactly the stops the standing rows would register.
+struct FollowedHarvestKey {
+    locale: Locale,
+    rows: Vec<(String, String, u64, u32, bool)>,
+}
+
+thread_local! {
+    /// The last followed harvest: one list's key and its
+    /// stops, so a frame that repaints the standing list
+    /// (scroll, hover, ring move) replays the stops
+    /// instead of building every row element again. One
+    /// entry bounds it; another list evicts and rebuilds
+    /// once.
+    static FOLLOWED_HARVEST: std::cell::RefCell<
+        Option<(FollowedHarvestKey, std::rc::Rc<[FocusStop]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn followed_harvest_key(locale: Locale, rows: &[&ChannelEntry]) -> FollowedHarvestKey {
+    FollowedHarvestKey {
+        locale,
+        rows: rows
+            .iter()
+            .map(|entry| {
+                (
+                    entry.id.clone(),
+                    entry.name.clone(),
+                    entry.followers,
+                    entry.unread,
+                    entry.muted,
+                )
+            })
+            .collect(),
+    }
+}
+
+fn followed_harvest_matches(
+    key: &FollowedHarvestKey,
+    locale: Locale,
+    rows: &[&ChannelEntry],
+) -> bool {
+    key.locale == locale
+        && key.rows.len() == rows.len()
+        && key.rows.iter().zip(rows.iter()).all(|(cached, entry)| {
+            cached.0 == entry.id
+                && cached.1 == entry.name
+                && cached.2 == entry.followers
+                && cached.3 == entry.unread
+                && cached.4 == entry.muted
+        })
+}
+
+/// Harvest the followed rows' stops into the standing
+/// collection, building every row through `build` only
+/// when the cache key moved. A miss harvests inside a
+/// nested collection and replays, so the standing
+/// collection sees the same sequence either way: the
+/// replay registers through the one registry rule, and
+/// a stop the chrome already registered keeps its first
+/// place exactly as a direct harvest would leave it.
+fn harvest_followed_stops(locale: Locale, rows: &[&ChannelEntry], build: impl FnOnce()) {
+    let cached = FOLLOWED_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, stops)) if followed_harvest_matches(key, locale, rows) => {
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let (_, harvested) = collect_focus_stops(None, build);
+            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            FOLLOWED_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((followed_harvest_key(locale, rows), stops.clone()));
+            });
+            stops
+        }
+    };
+    for stop in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -3663,24 +3758,29 @@ fn followed_body<T: 'static>(
             );
         // The processor runs after the shell collection
         // closes, so harvest every row's focus stop here
-        // in painted order, off-screen rows included,
-        // building each row once and dropping the
-        // element; the window paint then only answers
-        // the captured ring. The doors below register
-        // after, as they paint.
+        // in painted order, off-screen rows included.
+        // The harvest cache builds each row once per
+        // standing list and replays its stops on later
+        // frames; the window paint then only answers the
+        // captured ring. The doors below register after,
+        // as they paint.
         if focus_collection_active() {
-            for (index, entry) in rows.iter().enumerate() {
-                let _ = followed_row(
-                    theme,
-                    locale,
-                    state.open_id.as_deref(),
-                    entry,
-                    index + 1,
-                    total,
-                    cx,
-                    on_action,
-                );
-            }
+            let harvest_cx = &mut *cx;
+            let build_rows = rows.clone();
+            harvest_followed_stops(locale, &rows, move || {
+                for (index, entry) in build_rows.iter().enumerate() {
+                    let _ = followed_row(
+                        theme,
+                        locale,
+                        state.open_id.as_deref(),
+                        entry,
+                        index + 1,
+                        total,
+                        &mut *harvest_cx,
+                        on_action,
+                    );
+                }
+            });
         }
     } else {
         let total = rows.len();
@@ -7255,6 +7355,59 @@ mod tests {
             assert_ne!(theme.colors.bubble_in, theme.colors.text_primary);
             assert_eq!(theme.layout.chat_list, WIDTH);
         }
+    }
+    #[test]
+    fn followed_harvest_cache_replays_until_the_key_moves() {
+        // The standing list replays its harvested stops
+        // frame after frame; any stop input moving (the
+        // unread count inside the row label here, the
+        // locale after) rebuilds once, and a replay into
+        // a collection that already holds a row id keeps
+        // the first stop, the direct harvest's rule.
+        let builds = std::cell::Cell::new(0usize);
+        let mut alpha = entry("cache-alpha@newsletter", "Cache Alpha", Role::Follower);
+        alpha.followers = 12;
+        let beta = entry("cache-beta@newsletter", "Cache Beta", Role::Follower);
+        let harvest = |locale: Locale, rows: &[&ChannelEntry]| {
+            collect_focus_stops(None, || {
+                harvest_followed_stops(locale, rows, || {
+                    builds.set(builds.get() + 1);
+                    for (index, entry) in rows.iter().enumerate() {
+                        let _ = register_focus_stop(
+                            &format!("channels-followed-row-{}", index + 1),
+                            &channel_row_label(entry, locale),
+                            ChannelsAction::OpenChannel(entry.id.clone()),
+                        );
+                    }
+                });
+            })
+            .1
+        };
+        let rows = vec![&alpha, &beta];
+        let first = harvest(Locale::En, &rows);
+        assert_eq!(builds.get(), 1);
+        assert_eq!(harvest(Locale::En, &rows), first);
+        assert_eq!(builds.get(), 1);
+        alpha.unread = 3;
+        let rows = vec![&alpha, &beta];
+        let moved = harvest(Locale::En, &rows);
+        assert_eq!(builds.get(), 2);
+        assert_ne!(moved[0].label, first[0].label);
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop(
+                "channels-followed-row-1",
+                "Chrome first",
+                ChannelsAction::Back,
+            );
+            harvest_followed_stops(Locale::En, &rows, || {
+                builds.set(builds.get() + 1);
+            });
+        });
+        assert_eq!(builds.get(), 2);
+        assert_eq!(deduped.len(), moved.len());
+        assert_eq!(deduped[0].label, "Chrome first");
+        let _ = harvest(Locale::Id, &rows);
+        assert_eq!(builds.get(), 3);
     }
 }
 
