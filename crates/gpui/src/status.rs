@@ -2837,6 +2837,121 @@ fn harvest_feed_stops(
     }
 }
 
+/// Whether two photo seats hold the one picture: the
+/// same delivered image allocation, or no picture on
+/// either side. A fresh allocation rebuilds rather than
+/// risking a stale tile, and a seat form this rule does
+/// not name never matches, so it rebuilds too.
+fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => {
+            std::sync::Arc::ptr_eq(x, y)
+        }
+        _ => false,
+    }
+}
+
+/// The feed items cache key: every input the flattening
+/// reads, whole. The rows stand whole in painted order,
+/// the section labels under the locale, the Hidden run
+/// under its expanded flag, and each feed item's author,
+/// stamp and photo seat, the legs the author-photo
+/// resolution reads. The key stands whole and compares
+/// whole, never hashed, so a hit reuses exactly the
+/// items the standing feed would flatten.
+struct FeedItemsKey {
+    locale: Locale,
+    muted_expanded: bool,
+    rows: Vec<FeedRow>,
+    photos: Vec<(String, i64, Option<ImageSource>)>,
+}
+
+thread_local! {
+    /// The last flattened feed: one list's key and its
+    /// items, so a frame that repaints the standing
+    /// feed (scroll, hover, ring move) hands the window
+    /// closure and the harvest the standing items
+    /// instead of flattening and cloning every row
+    /// again. One entry bounds it; another feed evicts
+    /// and rebuilds once.
+    static FEED_ITEMS: std::cell::RefCell<
+        Option<(FeedItemsKey, std::rc::Rc<[FeedItem]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn feed_items_key(
+    locale: Locale,
+    muted_expanded: bool,
+    feed: &[StatusItem],
+    rows: &[FeedRow],
+) -> FeedItemsKey {
+    FeedItemsKey {
+        locale,
+        muted_expanded,
+        rows: rows.to_vec(),
+        photos: feed
+            .iter()
+            .map(|item| (item.author_id.clone(), item.posted_at, item.author_photo.clone()))
+            .collect(),
+    }
+}
+
+fn feed_items_matches(
+    key: &FeedItemsKey,
+    locale: Locale,
+    muted_expanded: bool,
+    feed: &[StatusItem],
+    rows: &[FeedRow],
+) -> bool {
+    key.locale == locale
+        && key.muted_expanded == muted_expanded
+        && key.rows.as_slice() == rows
+        && key.photos.len() == feed.len()
+        && key.photos.iter().zip(feed.iter()).all(|(cached, item)| {
+            cached.0 == item.author_id
+                && cached.1 == item.posted_at
+                && photo_same(&cached.2, &item.author_photo)
+        })
+}
+
+/// The flattened feed items owned for the window
+/// closure, built through `build` only when the items
+/// key moved, the harvest cache's rule carried to the
+/// flattening that stands in front of it.
+fn feed_items_cached(
+    locale: Locale,
+    muted_expanded: bool,
+    feed: &[StatusItem],
+    rows: &[FeedRow],
+    build: impl FnOnce() -> Vec<FeedItem>,
+) -> std::rc::Rc<[FeedItem]> {
+    let cached = FEED_ITEMS.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, items))
+                if feed_items_matches(key, locale, muted_expanded, feed, rows) =>
+            {
+                Some(items.clone())
+            }
+            _ => None,
+        }
+    });
+    match cached {
+        Some(items) => items,
+        None => {
+            let items: std::rc::Rc<[FeedItem]> = build().into();
+            FEED_ITEMS.with(|slot| {
+                *slot.borrow_mut() = Some((
+                    feed_items_key(locale, muted_expanded, feed, rows),
+                    items.clone(),
+                ));
+            });
+            items
+        }
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -3712,7 +3827,16 @@ fn feed_list<T: 'static>(
     on_action: StatusHandler<T>,
 ) -> Div {
     let total = rows.len();
-    let items: std::rc::Rc<[FeedItem]> = feed_items(props, &rows).into();
+    // The items cache reuses the standing flattening
+    // while every leg it reads stands, so a repaint
+    // clones no row.
+    let items: std::rc::Rc<[FeedItem]> = feed_items_cached(
+        props.locale,
+        props.state.muted_expanded,
+        props.feed,
+        &rows,
+        || feed_items(props, &rows),
+    );
     // One feed identity, so reopening the panel keeps
     // its scroll; the revision remeasures a same-length
     // section swap (Recent to Viewed, Hidden toggled).
@@ -8154,6 +8278,47 @@ mod batch11_chip_tests {
         assert_eq!(builds.get(), 3);
         let _ = harvest(Locale::Id, now + 86_400, &items);
         assert_eq!(builds.get(), 4);
+    }
+
+    #[test]
+    fn feed_items_cache_reuses_until_a_flattening_leg_moves() {
+        // The standing feed reuses its flattened items
+        // frame after frame; a row leg moving (the
+        // unviewed count here) or the Hidden run opening
+        // rebuilds once, and one entry bounds the cache,
+        // so another feed evicts and coming back
+        // rebuilds again.
+        let builds = std::cell::Cell::new(0usize);
+        let row = |unviewed: usize| FeedRow {
+            author_id: "items-author".to_owned(),
+            name: "Items Author".to_owned(),
+            segments: vec![false],
+            latest: 1_796_896_400,
+            count: 1,
+            unviewed,
+            open_index: 0,
+            muted: false,
+        };
+        let flatten = |muted_expanded: bool, rows: &[FeedRow]| {
+            feed_items_cached(Locale::En, muted_expanded, &[], rows, || {
+                builds.set(builds.get() + 1);
+                vec![FeedItem::Hidden]
+            })
+        };
+        let rows = vec![row(1)];
+        let first = flatten(false, &rows);
+        assert_eq!(builds.get(), 1);
+        assert!(std::rc::Rc::ptr_eq(&first, &flatten(false, &rows)));
+        assert_eq!(builds.get(), 1);
+        let rows = vec![row(2)];
+        let _ = flatten(false, &rows);
+        assert_eq!(builds.get(), 2);
+        let _ = flatten(true, &rows);
+        assert_eq!(builds.get(), 3);
+        let _ = flatten(false, &[]);
+        assert_eq!(builds.get(), 4);
+        let _ = flatten(true, &rows);
+        assert_eq!(builds.get(), 5);
     }
 }
 

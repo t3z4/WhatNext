@@ -2194,6 +2194,312 @@ fn harvest_home_stops(locale: Locale, items: &[HomeItem], build: impl FnOnce()) 
     }
 }
 
+/// Whether two photo seats hold the one picture: the
+/// same delivered image allocation, or no picture on
+/// either side. A fresh allocation rebuilds rather than
+/// risking a stale tile, and a seat form this rule does
+/// not name never matches, so it rebuilds too.
+fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => {
+            std::sync::Arc::ptr_eq(x, y)
+        }
+        _ => false,
+    }
+}
+
+/// One group row as the snapshot caches read it: the
+/// harvest key whole, plus the photo seat the harvest
+/// leaves out because no stop reads it and the window
+/// row paints it.
+struct GroupSnapshotKey {
+    harvest: GroupHarvestKey,
+    photo: Option<ImageSource>,
+}
+
+fn group_snapshot_key(group: &GroupRow) -> GroupSnapshotKey {
+    GroupSnapshotKey { harvest: group_harvest_key(group), photo: group.photo.clone() }
+}
+
+fn group_snapshot_matches(key: &GroupSnapshotKey, group: &GroupRow) -> bool {
+    group_harvest_matches(&key.harvest, group) && photo_same(&key.photo, &group.photo)
+}
+
+/// One member row as the home items cache reads it:
+/// the harvest key whole, plus the photo seat.
+struct MemberSnapshotKey {
+    harvest: MemberHarvestKey,
+    photo: Option<ImageSource>,
+}
+
+fn member_snapshot_key(member: &MemberRow) -> MemberSnapshotKey {
+    MemberSnapshotKey { harvest: member_harvest_key(member), photo: member.photo.clone() }
+}
+
+fn member_snapshot_matches(key: &MemberSnapshotKey, member: &MemberRow) -> bool {
+    member_harvest_matches(&key.harvest, member) && photo_same(&key.photo, &member.photo)
+}
+
+/// The overview snapshot cache key: every input an
+/// overview block paints, in painted order, the harvest
+/// key's legs plus the photo seats. The key stands
+/// whole and compares whole, never hashed, so a hit
+/// reuses exactly the snapshot the standing blocks
+/// would clone. Legs the overview never paints
+/// (description, members, invite, permissions) never
+/// invalidate.
+struct OverviewSnapshotKey {
+    blocks: Vec<OverviewSnapshotBlock>,
+}
+
+struct OverviewSnapshotBlock {
+    id: String,
+    name: String,
+    photo: Option<ImageSource>,
+    announcement: Option<GroupSnapshotKey>,
+    preview: Vec<GroupSnapshotKey>,
+    has_more: bool,
+}
+
+thread_local! {
+    /// The last overview snapshot: one list's key and
+    /// its slim blocks, so a frame that repaints the
+    /// standing overview (scroll, hover, ring move)
+    /// hands the window closure the standing snapshot
+    /// instead of cloning every block again. One entry
+    /// bounds it; another list evicts and rebuilds
+    /// once.
+    static OVERVIEW_SNAPSHOT: std::cell::RefCell<
+        Option<(OverviewSnapshotKey, std::rc::Rc<[Community]>)>,
+    > = const { std::cell::RefCell::new(None) };
+
+    /// The last flattened home: one home's key and its
+    /// items, the overview snapshot's twin for the
+    /// flattening that stands in front of the home
+    /// harvest.
+    static HOME_ITEMS: std::cell::RefCell<
+        Option<(HomeItemsKey, std::rc::Rc<[HomeItem]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn overview_snapshot_key(communities: &[Community]) -> OverviewSnapshotKey {
+    OverviewSnapshotKey {
+        blocks: communities
+            .iter()
+            .map(|community| OverviewSnapshotBlock {
+                id: community.id.clone(),
+                name: community.name.clone(),
+                photo: community.photo.clone(),
+                announcement: community.announcement.as_ref().map(group_snapshot_key),
+                preview: community
+                    .preview_groups()
+                    .iter()
+                    .map(|group| group_snapshot_key(group))
+                    .collect(),
+                has_more: community.has_more_groups(),
+            })
+            .collect(),
+    }
+}
+
+fn overview_snapshot_matches(key: &OverviewSnapshotKey, communities: &[Community]) -> bool {
+    key.blocks.len() == communities.len()
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            if cached.id != community.id
+                || cached.name != community.name
+                || cached.has_more != community.has_more_groups()
+                || !photo_same(&cached.photo, &community.photo)
+            {
+                return false;
+            }
+            let announcement = match (&cached.announcement, &community.announcement) {
+                (None, None) => true,
+                (Some(cached), Some(group)) => group_snapshot_matches(cached, group),
+                _ => false,
+            };
+            if !announcement {
+                return false;
+            }
+            let preview = community.preview_groups();
+            cached.preview.len() == preview.len()
+                && cached
+                    .preview
+                    .iter()
+                    .zip(preview.iter())
+                    .all(|(cached, group)| group_snapshot_matches(cached, group))
+        })
+}
+
+/// The overview blocks owned for the window closure,
+/// cloned through `build` only when the snapshot key
+/// moved, the harvest cache's rule carried to the
+/// snapshot that stands in front of it.
+fn overview_snapshot_cached(
+    communities: &[Community],
+    build: impl FnOnce() -> Vec<Community>,
+) -> std::rc::Rc<[Community]> {
+    let cached = OVERVIEW_SNAPSHOT.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, snapshot)) if overview_snapshot_matches(key, communities) => {
+                Some(snapshot.clone())
+            }
+            _ => None,
+        }
+    });
+    match cached {
+        Some(snapshot) => snapshot,
+        None => {
+            let snapshot: std::rc::Rc<[Community]> = build().into();
+            OVERVIEW_SNAPSHOT.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((overview_snapshot_key(communities), snapshot.clone()));
+            });
+            snapshot
+        }
+    }
+}
+
+/// The home items cache key: every input the flattening
+/// reads, whole. The community legs stand whole (group
+/// and member rows with their photo seats), the section
+/// words under the locale, the empty-groups row under
+/// the load, the expanders and the subgroup form under
+/// their state legs, the joinable rows under their
+/// joining flags in painted order, and the self member
+/// row under the own addresses. The key stands whole
+/// and compares whole, never hashed, so a hit reuses
+/// exactly the items the standing home would flatten.
+struct HomeItemsKey {
+    locale: Locale,
+    load: LoadState,
+    id: String,
+    description: Option<String>,
+    own_admin: bool,
+    announcement: Option<GroupSnapshotKey>,
+    groups: Vec<GroupSnapshotKey>,
+    other_groups: Vec<GroupSnapshotKey>,
+    members: Vec<MemberSnapshotKey>,
+    invite_link: Option<String>,
+    permissions: Option<CommunityPermissions>,
+    link_candidates: Vec<GroupSnapshotKey>,
+    desc_expanded: bool,
+    archive_open: bool,
+    add_group_open: bool,
+    link_picker_open: bool,
+    subgroup_name: String,
+    subgroup_pending: bool,
+    focused: Option<Field>,
+    joining: Vec<bool>,
+    own_addresses: Vec<String>,
+}
+
+fn home_items_key(props: &CommunitiesProps<'_>, community: &Community) -> HomeItemsKey {
+    let state = props.state;
+    HomeItemsKey {
+        locale: props.locale,
+        load: props.load.clone(),
+        id: community.id.clone(),
+        description: community.description.clone(),
+        own_admin: community.own_admin,
+        announcement: community.announcement.as_ref().map(group_snapshot_key),
+        groups: community.groups.iter().map(group_snapshot_key).collect(),
+        other_groups: community.other_groups.iter().map(group_snapshot_key).collect(),
+        members: community.members.iter().map(member_snapshot_key).collect(),
+        invite_link: community.invite_link.clone(),
+        permissions: community.permissions,
+        link_candidates: community.link_candidates.iter().map(group_snapshot_key).collect(),
+        desc_expanded: state.desc_expanded(&community.id),
+        archive_open: state.archive_open(&community.id),
+        add_group_open: state.add_group_open(&community.id),
+        link_picker_open: state.link_picker_open,
+        subgroup_name: state.subgroup_name.clone(),
+        subgroup_pending: state.subgroup_pending,
+        focused: state.focused,
+        joining: community.other_groups.iter().map(|group| state.is_joining(&group.id)).collect(),
+        own_addresses: props.own_addresses.to_vec(),
+    }
+}
+
+fn group_snapshot_list_matches(keys: &[GroupSnapshotKey], groups: &[GroupRow]) -> bool {
+    keys.len() == groups.len()
+        && keys.iter().zip(groups.iter()).all(|(key, group)| group_snapshot_matches(key, group))
+}
+
+fn home_items_matches(
+    key: &HomeItemsKey,
+    props: &CommunitiesProps<'_>,
+    community: &Community,
+) -> bool {
+    let state = props.state;
+    key.locale == props.locale
+        && key.load == *props.load
+        && key.id == community.id
+        && key.description == community.description
+        && key.own_admin == community.own_admin
+        && match (&key.announcement, &community.announcement) {
+            (None, None) => true,
+            (Some(cached), Some(group)) => group_snapshot_matches(cached, group),
+            _ => false,
+        }
+        && group_snapshot_list_matches(&key.groups, &community.groups)
+        && group_snapshot_list_matches(&key.other_groups, &community.other_groups)
+        && key.members.len() == community.members.len()
+        && key
+            .members
+            .iter()
+            .zip(community.members.iter())
+            .all(|(cached, member)| member_snapshot_matches(cached, member))
+        && key.invite_link == community.invite_link
+        && key.permissions == community.permissions
+        && group_snapshot_list_matches(&key.link_candidates, &community.link_candidates)
+        && key.desc_expanded == state.desc_expanded(&community.id)
+        && key.archive_open == state.archive_open(&community.id)
+        && key.add_group_open == state.add_group_open(&community.id)
+        && key.link_picker_open == state.link_picker_open
+        && key.subgroup_name == state.subgroup_name
+        && key.subgroup_pending == state.subgroup_pending
+        && key.focused == state.focused
+        && key.joining.len() == community.other_groups.len()
+        && key
+            .joining
+            .iter()
+            .zip(community.other_groups.iter())
+            .all(|(joining, group)| *joining == state.is_joining(&group.id))
+        && key.own_addresses.as_slice() == props.own_addresses
+}
+
+/// The flattened home items owned for the window
+/// closure, built through `build` only when the items
+/// key moved, the overview snapshot's rule whole.
+fn home_items_cached(
+    props: &CommunitiesProps<'_>,
+    community: &Community,
+    build: impl FnOnce() -> Vec<HomeItem>,
+) -> std::rc::Rc<[HomeItem]> {
+    let cached = HOME_ITEMS.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, items)) if home_items_matches(key, props, community) => {
+                Some(items.clone())
+            }
+            _ => None,
+        }
+    });
+    match cached {
+        Some(items) => items,
+        None => {
+            let items: std::rc::Rc<[HomeItem]> = build().into();
+            HOME_ITEMS.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((home_items_key(props, community), items.clone()));
+            });
+            items
+        }
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -3329,8 +3635,12 @@ fn overview_body<T: 'static>(
         // paints (header, announcement, preview run, the
         // See all gate), so cloning the window's source
         // never copies member rosters it never shows.
-        let snapshot: std::rc::Rc<[Community]> =
-            props.communities.iter().map(overview_snapshot).collect::<Vec<_>>().into();
+        // The snapshot cache reuses the standing blocks
+        // while every paint leg stands, so a repaint
+        // clones no block.
+        let snapshot: std::rc::Rc<[Community]> = overview_snapshot_cached(props.communities, || {
+            props.communities.iter().map(overview_snapshot).collect()
+        });
         // One overview identity; the revision remeasures
         // when a block changes at the same community
         // count (preview run, announcement, unread).
@@ -4330,9 +4640,11 @@ fn home_body<T: 'static>(
     let theme = props.theme;
     let locale = props.locale;
     let weak = cx.entity().downgrade();
-    let items = home_items(props, community);
+    // The items cache reuses the standing flattening
+    // while every leg it reads stands, so a repaint
+    // clones no group or member row.
+    let items = home_items_cached(props, community, || home_items(props, community));
     if crate::r#virtual::virtualizes(items.len()) {
-        let items: std::rc::Rc<[HomeItem]> = items.into();
         // Keyed by community: another home opens at the
         // top; the revision remeasures the same-length
         // changes (description expanded above all).
@@ -4383,7 +4695,7 @@ fn home_body<T: 'static>(
         return (body, true);
     }
     let mut body = div().flex().flex_col();
-    for item in &items {
+    for item in items.iter() {
         body = body.child(home_item(theme, locale, item, &weak, on_action));
     }
     (body, false)
@@ -6482,6 +6794,59 @@ mod tests {
         assert_eq!(builds.get(), 5);
         let _ = harvest_home(Locale::Id, &items);
         assert_eq!(builds.get(), 6);
+    }
+
+    #[test]
+    fn overview_and_home_snapshot_caches_reuse_until_a_leg_moves() {
+        // The standing overview and home reuse their
+        // owned snapshot and flattened items frame after
+        // frame; a preview leg or a home leg moving
+        // rebuilds once, and one entry bounds each
+        // cache, so another list evicts and coming back
+        // rebuilds again.
+        let mut block = community();
+        block.id = "snapshot-community".to_owned();
+        block.name = "Snapshot Weekend".to_owned();
+        let blocks = vec![block.clone()];
+        let snapshot = |blocks: &[Community]| {
+            overview_snapshot_cached(blocks, || {
+                blocks.iter().map(overview_snapshot).collect()
+            })
+        };
+        let first = snapshot(&blocks);
+        assert!(std::rc::Rc::ptr_eq(&first, &snapshot(&blocks)));
+        block.groups[0].preview = Some("Moved preview".to_owned());
+        let blocks = vec![block.clone()];
+        let moved = snapshot(&blocks);
+        assert!(!std::rc::Rc::ptr_eq(&first, &moved));
+        assert_eq!(moved[0].groups[0].preview.as_deref(), Some("Moved preview"));
+        let _ = snapshot(&[]);
+        assert!(!std::rc::Rc::ptr_eq(&moved, &snapshot(&blocks)));
+
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let props = || CommunitiesProps {
+            theme: Theme::dark(),
+            locale: Locale::En,
+            state: &state,
+            communities: &[],
+            load: &load,
+            own_addresses: &[],
+            live_mode: true,
+            create_photo: None,
+        };
+        let items = |community: &Community| {
+            let props = props();
+            home_items_cached(&props, community, || home_items(&props, community))
+        };
+        let first = items(&block);
+        assert!(std::rc::Rc::ptr_eq(&first, &items(&block)));
+        block.description = Some("Moved description".to_owned());
+        let moved = items(&block);
+        assert!(!std::rc::Rc::ptr_eq(&first, &moved));
+        let other = community();
+        let _ = items(&other);
+        assert!(!std::rc::Rc::ptr_eq(&moved, &items(&block)));
     }
 }
 
