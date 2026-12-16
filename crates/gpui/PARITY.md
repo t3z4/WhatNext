@@ -32948,3 +32948,121 @@ and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+
+## Batch 70 selection counts direct lane
+
+The selection tally settles direct behind the
+standing counts, the below-threshold lookup
+binary-searches sorted seats, the registry's own
+group and prefix rules compact fused, and the
+counted label joins on a tiered stack, closing
+the bounds the batch 69 selection compact one-
+walk lane left. A frame stamp with its counts
+read answers those counts whole whatever
+selection the phase names, the counts naming no
+pick, so a pick move behind the stamp pays no
+counts pass again for a tally alone: the all-
+archived tally settles direct off the roster,
+answering at the first eligible unarchived pick,
+no selection and an empty selection scanning
+nothing, and the stamp takes the tally whole for
+the phases behind it. Below the standing
+threshold the entry seats stand sorted by id in
+one byte a seat on the registry itself, so a
+register, a replace out of standing order, a
+fresh stop proving its absence, a reach flip, a
+standing id and an unregister answer by binary
+search over that row instead of walking the
+entries linear at worst, hashing and allocating
+nothing; a fresh registration inserts its one
+seat byte at the place the search named, the
+bytes behind it shifting whole, and a compaction
+leaving no map standing rebuilds the row over
+the stops left, sorting the seats by id in
+place. The registry's own compaction rules, a
+group clear and the debug layer's groups beside
+its export prefix, cannot panic, so they compact
+in the one fused pass with no keep answer
+walking the entries ahead of the settlement,
+recording only the dropped seats, on the stack
+while few drop and in one buffer past them,
+while a caller's own keep still answers whole
+first and a keep panicking mid-answer leaves the
+registry exactly as it stood. A counted label
+joins on a stack spelling tiered to its width,
+the narrow label a chip paints zeroing its
+narrow tier alone instead of the full 1024 byte
+width, and copies once into the registry
+allocation. Tests lock a pick move settling the
+tally direct while the stamp counts stand whole
+behind a roster move, the sorted seats answering
+a replace, a flip, a standing id and an
+unregister below the threshold, the group and
+prefix rules compacting fused with the trap and
+walk settled behind them, and wide and huge
+counted labels building whole on and past the
+stack. No copy, layout or stop changes, and the
+i18n pins stand at 3214 and 8173 with no i18n
+file touched and the dotted key literals in the
+diff standing at net zero.
+
+Bounds: the first phase of a generation still
+pays the one counts pass over the standing
+roster where a chip row or a selection bar
+paints or registers, no roster revision standing
+to answer it across generations, and the labels
+still rebuild once where the counts, locale or
+label chip name move, the standing labels
+cloning whole while they stand; a pick move
+behind the stamp still scans the roster for its
+tally at worst, where every eligible pick stands
+archived or none stands eligible, hashing each
+chat id into the picked set on the way and
+answering early only at an eligible unarchived
+pick; below the standing threshold a fresh
+registration still shifts the sorted seat bytes
+behind its place and a compaction leaving no map
+still sorts the seats left by id, the crossing
+registration hashing every standing id into the
+map it builds, and past the threshold each
+register, flip and standing id still hashes the
+id once, the map allocating, growing by
+doubling, taking an id refcount clone per fresh
+registration and cloning whole with the
+registry, a compaction leaving between the drop
+line and the threshold keeping it standing and
+the sorted row stale beside it; the first settle
+over a registry still builds the settlement
+index in one pass with the walk sorted once and
+a map seat per reachable stop, a reachable seat
+landing or leaving still memmoves the walk seats
+behind its place, and a trap move still rescopes
+into a fresh buffer; the predicate compaction is
+panic safe against its own keep and hashes only
+in its fused pass, a shifted kept stop into the
+standing map while it stands and, reachable, the
+reachable map, and a dropped stop out of both,
+but a caller's own keep still walks the entries
+whole ahead of that pass, the walk filters or
+the trap rescope and, where the settings head
+dropped or none stood, the settings head scan
+behind them, the dropped seats past the stack
+paying their one buffer and a walk seat reading
+its compacted place off the dropped seats by
+binary search where the remap answered in one
+read, the registry's own rules paying that walk
+remap behind their fused entries pass the same
+way; a counted label past the 1024 byte stack
+spelling still pays its exact joined string
+ahead of the registry copy each build, no safe
+spelling filling the registry allocation direct
+from the parts, the stack spelling standing
+zeroed at its tier width behind every counted
+build under it, and a moved wide label still
+copying once into its registry allocation; the
+ordered buffer still builds for the ordered ids
+the tests and debug dumps read, and the ordered
+find still walks the settlement walk to its
+match. Still UNVERIFIED: no build, test, clippy,
+check or capture ran.

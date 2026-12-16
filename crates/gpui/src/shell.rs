@@ -34421,10 +34421,10 @@ impl Shell {
         if self.debug_banner_stands()
             && matches!(top_layer, Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport))
         {
-            registry.retain(|entry| {
-                matches!(entry.group, FocusGroup::Debug | FocusGroup::Toast)
-                    || entry.id.starts_with("debug-export-")
-            });
+            registry.retain_groups_or_prefix(
+                &[FocusGroup::Debug, FocusGroup::Toast],
+                "debug-export-",
+            );
         }
         // A ring whose viewer stage door unpainted
         // this frame hands to the first fresh stop
@@ -37472,12 +37472,13 @@ enum ControlWords<'a> {
 
 /// The widest counted label joining on the
 /// stack: at or under it the parts join in a
-/// stack spelling and copy once into the
-/// registry allocation, no standing scratch
-/// growing to the widest label a thread joins
-/// or holding its words beside the next, and
-/// a wider label joins in one exact string
-/// ahead of that copy and drops it behind.
+/// stack spelling tiered to their width and
+/// copy once into the registry allocation, no
+/// standing scratch growing to the widest
+/// label a thread joins or holding its words
+/// beside the next, and a wider label joins
+/// in one exact string ahead of that copy and
+/// drops it behind.
 const COUNTED_LABEL_STACK_BYTES: usize = 1024;
 
 impl ControlWords<'_> {
@@ -37506,8 +37507,11 @@ impl ControlWords<'_> {
     /// The words interned whole, the one registry
     /// allocation a new or moved label pays: one
     /// part standing whole interns direct, counted
-    /// parts join on the stack at or under 1024
-    /// bytes and copy once into that allocation,
+    /// parts join on a stack spelling tiered to
+    /// their width at or under 1024 bytes, the
+    /// narrow label a chip paints zeroing its
+    /// narrow tier alone instead of the full
+    /// width, and copy once into that allocation,
     /// and a wider counted label joins in one
     /// exact string and copies once the same way,
     /// that string dropping behind the copy. No
@@ -37519,7 +37523,9 @@ impl ControlWords<'_> {
     /// for a re-entrant build to trip on; the
     /// bound stands at a label past the stack
     /// spelling paying its exact joined string
-    /// ahead of the registry copy each build.
+    /// ahead of the registry copy each build, no
+    /// safe spelling filling the registry
+    /// allocation direct from the parts.
     fn build(&self) -> Rc<str> {
         // One part standing whole interns direct,
         // a wide label chip name included: no stack
@@ -37550,15 +37556,28 @@ impl ControlWords<'_> {
             }
             return Rc::from(joined.as_str());
         }
-        let mut joined = [0u8; COUNTED_LABEL_STACK_BYTES];
-        let mut at = 0;
-        for part in parts {
-            joined[at..at + part.len()].copy_from_slice(part.as_bytes());
-            at += part.len();
+        // The stack spelling tiers to the label
+        // width: a counted chip or archived entry
+        // joins in the narrow tier and zeroes that
+        // tier alone, a wide name in the tier its
+        // width names, never the full width behind
+        // every counted build.
+        fn joined_on_stack<const N: usize>(parts: [&str; 3], total: usize) -> Rc<str> {
+            let mut joined = [0u8; N];
+            let mut at = 0;
+            for part in parts {
+                joined[at..at + part.len()].copy_from_slice(part.as_bytes());
+                at += part.len();
+            }
+            std::str::from_utf8(&joined[..total])
+                .expect("control words stand utf8")
+                .into()
         }
-        std::str::from_utf8(&joined[..total])
-            .expect("control words stand utf8")
-            .into()
+        match total {
+            0..=64 => joined_on_stack::<64>(parts, total),
+            65..=256 => joined_on_stack::<256>(parts, total),
+            _ => joined_on_stack::<COUNTED_LABEL_STACK_BYTES>(parts, total),
+        }
     }
 }
 

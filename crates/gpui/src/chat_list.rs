@@ -606,22 +606,32 @@ impl ChatListState {
         });
         // The frame legs stand once across the
         // phases: a stamp standing for this
-        // generation and legs, counts read and the
-        // selection tally naming this selection,
-        // answers whole with no counts pass, no
-        // label roster scan and no all-archived
-        // scan; behind no stamp the one pass reads
-        // counts, archived and picked together, the
-        // label name resolves once beside it, and
-        // the stamp stands for the phases behind.
+        // generation and legs with its counts read
+        // answers the counts whole with no counts
+        // pass and no label roster scan, whatever
+        // selection the phase names, the counts
+        // naming no pick; a pick move behind the
+        // stamp settles the all-archived tally
+        // direct off the roster, answering at the
+        // first eligible unarchived pick and
+        // stamping the tally for the phases behind
+        // it, instead of paying the counts pass
+        // again for a tally alone. Behind no stamp
+        // the one pass reads counts, archived and
+        // picked together, the label name resolves
+        // once beside it, and the stamp stands for
+        // the phases behind.
         let (counts, archived_count, all_archived) = {
             let mut slot = self.frame_legs.borrow_mut();
             match slot.as_mut() {
-                Some(legs)
-                    if legs.stands_for(model, locale)
-                        && legs.counts_standing
-                        && legs.selection == selection_key =>
-                {
+                Some(legs) if legs.stands_for(model, locale) && legs.counts_standing => {
+                    if legs.selection != selection_key {
+                        legs.all_archived = selection.is_some_and(|selection| {
+                            selection.count() > 0
+                                && rowmenu::selection_all_archived(selection, model.chats())
+                        });
+                        legs.selection = selection_key;
+                    }
                     (legs.counts, legs.archived_count, legs.all_archived)
                 }
                 standing => {
@@ -5157,7 +5167,8 @@ mod tests {
         // them whole, a roster move behind the stamp
         // answers standing until the next generation
         // resolves fresh, and a pick move settles
-        // the tally off its revision whole.
+        // the tally direct behind the stamp while
+        // its counts stand whole.
         let mut model = DemoModel::demo();
         model.set_label_filter(Some("demo-label-work".to_owned()));
         assert!(model.set_archived(ChatId(2), true));
@@ -5175,6 +5186,19 @@ mod tests {
         selection.toggle(ChatId(1));
         let picked = state.registry_chip_words(&model, Locale::En, Some(&selection));
         assert!(!picked.all_archived, "an unarchived pick settles the tally");
+        // The pick move settled the tally direct
+        // behind the stamp: the counts the stamp
+        // stands answer whole, never the counts
+        // pass again for a tally alone, the roster
+        // move behind the stamp included.
+        assert_eq!(picked.counts, registered.counts, "the stamp counts stand");
+        assert_eq!(picked.archived_count, registered.archived_count);
+        let unpicked = state.registry_chip_words(&model, Locale::En, None);
+        assert!(!unpicked.all_archived, "no selection, no tally");
+        assert_eq!(unpicked.counts, registered.counts);
+        let repicked = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        assert!(!repicked.all_archived, "the tally settles direct again");
+        assert_eq!(repicked.counts, registered.counts);
         crate::r#virtual::next_paint_generation();
         let fresh = state.registry_chip_words(&model, Locale::En, Some(&selection));
         assert_eq!(fresh.counts, chip_counts(&model));
