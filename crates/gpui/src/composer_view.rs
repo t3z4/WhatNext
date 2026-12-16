@@ -2156,7 +2156,7 @@ fn utf16_offset_to_byte(text: &str, utf16_offset: usize) -> usize {
         if units >= utf16_offset {
             return index;
         }
-        units += ch.len_utf16();
+        units = units.saturating_add(ch.len_utf16());
         if units > utf16_offset {
             return index;
         }
