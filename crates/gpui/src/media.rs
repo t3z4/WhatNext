@@ -1846,6 +1846,170 @@ impl StagedWord {
     }
 }
 
+/// One bounded least-recent cache the tray words and
+/// drift stops stand in: a hash map from each key to
+/// its slot beside the slots linked least to most
+/// recent, so a hit answers off the map and stands
+/// most recent by relinking its slot alone, and a
+/// miss past the bound evicts the head slot alone,
+/// neither reading a stamp, walking a row nor
+/// scanning the standing entries however the bound
+/// stands. An evicted slot stands again for the next
+/// miss, so the slots stand at the bound
+/// beside the one a miss evicts from.
+struct StagedLru<K, V> {
+    /// Each standing key's slot.
+    map: std::collections::HashMap<K, usize>,
+    /// The slots, an evicted one standing empty for
+    /// the next miss to take.
+    slots: Vec<Option<StagedLruEntry<K, V>>>,
+    /// The empty slots a miss may take.
+    free: Vec<usize>,
+    /// The least recent slot, the one a miss past
+    /// the bound evicts.
+    head: Option<usize>,
+    /// The most recent slot, the one a hit or a miss
+    /// stands its entry in.
+    tail: Option<usize>,
+    /// The most entries that stand at once.
+    bound: usize,
+}
+
+/// One standing cache entry, linked to the entries
+/// beside it in recency.
+struct StagedLruEntry<K, V> {
+    key: K,
+    value: V,
+    prev: Option<usize>,
+    next: Option<usize>,
+}
+
+impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
+    fn new(bound: usize) -> Self {
+        Self {
+            map: std::collections::HashMap::new(),
+            slots: Vec::new(),
+            free: Vec::new(),
+            head: None,
+            tail: None,
+            bound,
+        }
+    }
+
+    /// The entries standing now.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    /// The value `key` names, standing most recent
+    /// behind the read, where it stands and `holds`
+    /// answers for it whole: the caption row reads
+    /// its value back against the caption that named
+    /// its key, so a key two captions share answers
+    /// nothing for the one standing nowhere.
+    fn get_where(&mut self, key: &K, holds: impl Fn(&V) -> bool) -> Option<V> {
+        let slot = *self.map.get(key)?;
+        let value = self.slots[slot].as_ref().expect("the slot stands").value.clone();
+        if !holds(&value) {
+            return None;
+        }
+        self.touch(slot);
+        Some(value)
+    }
+
+    /// The value `key` names, standing most recent
+    /// behind the read.
+    fn get(&mut self, key: &K) -> Option<V> {
+        self.get_where(key, |_| true)
+    }
+
+    /// Stand `value` under `key` most recent,
+    /// replacing the value the key already named
+    /// where it stood, and evict the least recent
+    /// entry alone past the bound.
+    fn insert(&mut self, key: K, value: V) {
+        if let Some(&slot) = self.map.get(&key) {
+            self.slots[slot].as_mut().expect("the slot stands").value = value;
+            self.touch(slot);
+            return;
+        }
+        let entry = StagedLruEntry {
+            key: key.clone(),
+            value,
+            prev: self.tail,
+            next: None,
+        };
+        let slot = match self.free.pop() {
+            Some(slot) => {
+                self.slots[slot] = Some(entry);
+                slot
+            }
+            None => {
+                self.slots.push(Some(entry));
+                self.slots.len() - 1
+            }
+        };
+        if let Some(tail) = self.tail {
+            self.slots[tail].as_mut().expect("the tail stands").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        self.tail = Some(slot);
+        self.map.insert(key, slot);
+        while self.map.len() > self.bound {
+            self.evict_head();
+        }
+    }
+
+    /// Stand `slot` most recent, relinking it alone
+    /// behind the tail.
+    fn touch(&mut self, slot: usize) {
+        if self.tail == Some(slot) {
+            return;
+        }
+        self.unlink(slot);
+        let entry = self.slots[slot].as_mut().expect("the slot stands");
+        entry.prev = self.tail;
+        entry.next = None;
+        if let Some(tail) = self.tail {
+            self.slots[tail].as_mut().expect("the tail stands").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        self.tail = Some(slot);
+    }
+
+    /// Take `slot` out of the recency link, its
+    /// neighbours standing beside each other.
+    fn unlink(&mut self, slot: usize) {
+        let (prev, next) = {
+            let entry = self.slots[slot].as_ref().expect("the slot stands");
+            (entry.prev, entry.next)
+        };
+        if let Some(prev) = prev {
+            self.slots[prev].as_mut().expect("the neighbour stands").next = next;
+        } else {
+            self.head = next;
+        }
+        if let Some(next) = next {
+            self.slots[next].as_mut().expect("the neighbour stands").prev = prev;
+        } else {
+            self.tail = prev;
+        }
+    }
+
+    /// Evict the least recent entry alone, its slot
+    /// standing empty for the next miss.
+    fn evict_head(&mut self) {
+        let head = self.head.expect("an entry stands past the bound");
+        self.unlink(head);
+        let entry = self.slots[head].take().expect("the head stands");
+        self.map.remove(&entry.key);
+        self.free.push(head);
+    }
+}
+
 /// One tray stop whole from the id and label
 /// words that already stand shared, so no paint
 /// or rebuild converts either word again while
@@ -1958,79 +2122,62 @@ thread_local! {
 
     /// The standing Send words per locale: the
     /// plain word a standing stop named, beside
-    /// the album words in a bounded row, the
-    /// count each names beside it. A partial
-    /// tail gaining Send, and a count moving
-    /// back to a standing count, share the word
-    /// whole instead of formatting it again, an
-    /// album standing between two single trays
-    /// evicting neither and another album count
-    /// evicting only the least recent album
-    /// word past the row's bound. Each album word
-    /// carries the stamp it last stood at beside
-    /// the row's counter, so a hit stands most
-    /// recent by its stamp alone, with no walk
-    /// over the row to move it and no row shift
-    /// behind it. A plain gain no standing
-    /// tail named shares the locale words' own
-    /// base word, so the first gain builds
-    /// nothing.
+    /// the album words in their bounded cache by
+    /// count. A partial tail gaining Send, and a
+    /// count moving back to a standing count, share
+    /// the word whole instead of formatting it
+    /// again, an album standing between two single
+    /// trays evicting neither and another album
+    /// count evicting only the least recent album
+    /// word past the bound, a hit answering off the
+    /// cache's map and a miss evicting its head
+    /// alone, neither scanning a row nor reading a
+    /// stamp. A plain gain no standing tail named
+    /// shares the locale words' own base word, so
+    /// the first gain builds nothing.
     static STAGED_SEND_WORDS: std::cell::RefCell<
-        [(
-            Option<StagedWord>,
-            std::collections::VecDeque<(usize, StagedWord, u64)>,
-            u64,
-        ); 2],
-    > = const {
-        std::cell::RefCell::new([
-            (None, std::collections::VecDeque::new(), 0),
-            (None, std::collections::VecDeque::new(), 0),
-        ])
-    };
+        [(Option<StagedWord>, StagedLru<usize, StagedWord>); 2],
+    > = std::cell::RefCell::new([
+        (None, StagedLru::new(8)),
+        (None, StagedLru::new(8)),
+    ]);
 
     /// The tile id words already interned, by
-    /// control and staging id, each beside the
-    /// stamp it last stood at and the map's
-    /// counter, so a hit stands most recent by
-    /// its stamp alone, with no walk over a
-    /// standing order to move it: a tile
-    /// that moved,
-    /// left and staged again, or stands behind a
-    /// moved leg shares its id word whole instead
-    /// of formatting it fresh. Past its bound the
-    /// map evicts the least recent id alone, so
-    /// a long session staging file after file
-    /// holds no
+    /// control and staging id, in their bounded
+    /// cache, so a hit answers off the map and
+    /// stands most recent by relinking its slot
+    /// alone: a tile that moved, left and staged
+    /// again, or stands behind a moved leg shares
+    /// its id word whole instead of formatting it
+    /// fresh. Past its bound the cache evicts the
+    /// least recent id alone off its head, reading
+    /// no stamp and scanning no entry, so a long
+    /// session staging file after file holds no
     /// more than the bound however many ids stood
     /// and the ids still standing keep sharing
     /// whole instead of formatting again behind a
     /// whole clear.
-    static STAGED_TILE_IDS: std::cell::RefCell<(
-        std::collections::HashMap<(u8, u64), (StagedWord, u64)>,
-        u64,
-    )> = std::cell::RefCell::new((std::collections::HashMap::new(), 0));
+    static STAGED_TILE_IDS: std::cell::RefCell<StagedLru<(u8, u64), StagedWord>> =
+        std::cell::RefCell::new(StagedLru::new(96));
 
     /// The caption values the paint last owned, in
-    /// the shared form, in a bounded row: a
-    /// repaint while the caption stands clones it
-    /// for the accessibility value and the painted
-    /// child alike instead of copying the caller
-    /// string into both per paint, and a caption
-    /// standing again behind a tray shape move or
-    /// another caption shares its allocation whole
-    /// while it stands in the row. Each caption
-    /// carries the stamp it last stood at beside
-    /// the row's counter, so a hit stands most
-    /// recent by its stamp alone, with no walk
-    /// over the row to move it and no row shift
-    /// behind it. Past the row's
-    /// bound the least recent caption alone leaves.
-    static STAGED_CAPTION_VALUES: std::cell::RefCell<(
-        std::collections::VecDeque<(SharedString, u64)>,
-        u64,
-    )> = const {
-        std::cell::RefCell::new((std::collections::VecDeque::new(), 0))
-    };
+    /// the shared form, in their bounded cache by
+    /// the caption's hash and length: a repaint
+    /// while the caption stands clones it for the
+    /// accessibility value and the painted child
+    /// alike instead of copying the caller string
+    /// into both per paint, and a caption standing
+    /// again behind a tray shape move or another
+    /// caption shares its allocation whole while it
+    /// stands in the cache. A hit answers off the
+    /// map, its value read back against the caption
+    /// whole so a hash two captions share answers
+    /// nothing for the one standing nowhere, and a
+    /// miss past the bound evicts the head alone,
+    /// neither scanning a row nor reading a stamp.
+    static STAGED_CAPTION_VALUES: std::cell::RefCell<
+        StagedLru<(u64, usize), SharedString>,
+    > = std::cell::RefCell::new(StagedLru::new(4));
 }
 
 /// The standing locale words for `locale`,
@@ -2062,11 +2209,14 @@ fn staged_locale_words(locale: Locale) -> std::rc::Rc<StagedLocaleWords> {
 
 /// The standing Send word for `count` in
 /// `locale`, shared whole while the count
-/// stands in its row: the plain word the
+/// stands in its cache: the plain word the
 /// locale words already own on a first gain no
 /// standing tail named, and an album word
 /// standing again behind another album count
-/// while its count stands in the bounded row.
+/// while its count stands in the bounded cache,
+/// a hit answering off the map with no row scan
+/// and a miss past the bound evicting the head
+/// alone with no stamp read.
 fn staged_send_word(count: usize, locale: Locale) -> StagedWord {
     if count <= 1 {
         let remembered = STAGED_SEND_WORDS.with(|slots| {
@@ -2076,33 +2226,12 @@ fn staged_send_word(count: usize, locale: Locale) -> StagedWord {
     }
     STAGED_SEND_WORDS.with(|slots| {
         let mut slots = slots.borrow_mut();
-        let (_, album, counter) = &mut slots[staged_locale_slot(locale)];
-        if let Some(at) = album.iter().position(|(standing, _, _)| *standing == count) {
-            // A hit stands most recent by its stamp
-            // alone, so the count the paint keeps
-            // naming is the last the row evicts past
-            // its bound, with no walk over the row
-            // to move it and no shift behind it.
-            *counter += 1;
-            let entry = &mut album[at];
-            entry.2 = *counter;
-            return entry.1.clone();
+        let (_, album) = &mut slots[staged_locale_slot(locale)];
+        if let Some(word) = album.get(&count) {
+            return word;
         }
         let word = StagedWord::new(&staged_send_label(count, false, locale));
-        *counter += 1;
-        album.push_back((count, word.clone(), *counter));
-        while album.len() > 8 {
-            // Past the bound the least recent stamp
-            // alone leaves, read off the row only on
-            // the miss that crossed it.
-            let at = album
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, entry)| entry.2)
-                .map(|(at, _)| at)
-                .expect("the row stands past its bound");
-            album.remove(at);
-        }
+        album.insert(count, word.clone());
         word
     })
 }
@@ -2110,8 +2239,9 @@ fn staged_send_word(count: usize, locale: Locale) -> StagedWord {
 /// Remember the Send word a standing stop
 /// already names, so a tail gaining Send after
 /// the stop left shares that allocation whole,
-/// an album word standing in its row beside
-/// the album counts already there.
+/// an album word standing in its cache beside
+/// the album counts already there, most recent
+/// behind the remembering.
 fn staged_remember_send_word(count: usize, locale: Locale, stop: &StagedFocusStop) {
     let word = StagedWord {
         text: stop.label.clone(),
@@ -2122,32 +2252,8 @@ fn staged_remember_send_word(count: usize, locale: Locale, stop: &StagedFocusSto
         let slot = &mut slots[staged_locale_slot(locale)];
         if count <= 1 {
             slot.0 = Some(word);
-            return;
-        }
-        slot.2 += 1;
-        let stamp = slot.2;
-        match slot.1.iter().position(|(standing, _, _)| *standing == count) {
-            Some(at) => {
-                // A remembered count stands most
-                // recent by its stamp alone behind
-                // its new word.
-                let entry = &mut slot.1[at];
-                entry.1 = word;
-                entry.2 = stamp;
-            }
-            None => {
-                slot.1.push_back((count, word, stamp));
-                while slot.1.len() > 8 {
-                    let at = slot
-                        .1
-                        .iter()
-                        .enumerate()
-                        .min_by_key(|(_, entry)| entry.2)
-                        .map(|(at, _)| at)
-                        .expect("the row stands past its bound");
-                    slot.1.remove(at);
-                }
-            }
+        } else {
+            slot.1.insert(count, word);
         }
     });
 }
@@ -2174,84 +2280,50 @@ fn staged_send_word_matches(word: &str, count: usize, locale: Locale) -> bool {
 
 /// The tile id word for one control of the tile
 /// staging `id` names, shared whole while it
-/// stands in the bounded map: control 0 the
+/// stands in the bounded cache: control 0 the
 /// edit surface, 1 the remove badge, 2 the HD
-/// chip, each under its standing prefix.
+/// chip, each under its standing prefix. A hit
+/// answers off the map and a miss past the bound
+/// evicts the head alone, neither scanning the
+/// standing entries nor reading a stamp.
 fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
     STAGED_TILE_IDS.with(|standing| {
-        let mut standing = standing.borrow_mut();
-        let (map, counter) = &mut *standing;
-        if let Some(entry) = map.get_mut(&(control, id)) {
-            // A hit stands most recent by its stamp
-            // alone, so the id the paint keeps
-            // naming is the last the map evicts past
-            // its bound, with no walk over a standing
-            // order to move it.
-            *counter += 1;
-            entry.1 = *counter;
-            return entry.0.clone();
+        let mut cache = standing.borrow_mut();
+        if let Some(word) = cache.get(&(control, id)) {
+            return word;
         }
         let word = StagedWord::new(&format!("{prefix}{id}"));
-        *counter += 1;
-        map.insert((control, id), (word.clone(), *counter));
-        while map.len() > 96 {
-            // Past the bound the least recent stamp
-            // alone leaves, read off the map only on
-            // the miss that crossed it.
-            let oldest = map
-                .iter()
-                .min_by_key(|(_, entry)| entry.1)
-                .map(|(key, _)| *key)
-                .expect("the map stands past its bound");
-            map.remove(&oldest);
-        }
+        cache.insert((control, id), word.clone());
         word
     })
 }
 
 /// The caption value in the shared form, shared
 /// whole while the caption stands in its bounded
-/// row: the paint clones it for the
+/// cache: the paint clones it for the
 /// accessibility value and the painted child
 /// instead of copying the caller string into
 /// either per paint, and a caption standing
 /// again behind another caption or a tray shape
-/// move shares its allocation whole. The row
-/// answers on length before it reads a caption's
-/// bytes, so a caption of another length costs
-/// no byte read.
+/// move shares its allocation whole. The cache
+/// answers off the caption's hash and length,
+/// its standing value read back against the
+/// caption whole before it shares, so no row
+/// scans and a hash two captions share stands
+/// the later caption in the earlier one's seat
+/// instead of answering its value.
 fn staged_caption_value(caption: &str) -> SharedString {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    caption.hash(&mut hasher);
+    let key = (hasher.finish(), caption.len());
     STAGED_CAPTION_VALUES.with(|standing| {
-        let mut standing = standing.borrow_mut();
-        let (row, counter) = &mut *standing;
-        if let Some(at) = row.iter().position(|(value, _)| {
-            value.len() == caption.len() && &**value == caption
-        }) {
-            // A hit stands most recent by its stamp
-            // alone, so the caption the paint keeps
-            // naming is the last the row evicts past
-            // its bound, with no walk over the row
-            // to move it and no shift behind it.
-            *counter += 1;
-            let entry = &mut row[at];
-            entry.1 = *counter;
-            return entry.0.clone();
+        let mut cache = standing.borrow_mut();
+        if let Some(value) = cache.get_where(&key, |value| &**value == caption) {
+            return value;
         }
         let value = SharedString::from(caption);
-        *counter += 1;
-        row.push_back((value.clone(), *counter));
-        while row.len() > 4 {
-            // Past the bound the least recent stamp
-            // alone leaves, read off the row only on
-            // the miss that crossed it.
-            let at = row
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, entry)| entry.1)
-                .map(|(at, _)| at)
-                .expect("the row stands past its bound");
-            row.remove(at);
-        }
+        cache.insert(key, value.clone());
         value
     })
 }
@@ -2262,57 +2334,51 @@ thread_local! {
     /// built from the same items cannot reach
     /// that leg: each tile control's stop stands
     /// shared whole by locale, control and staging
-    /// id, beside the stamp it last stood at, so a
-    /// drifted control builds its stop, its HD
-    /// label included, once where it first stands
-    /// and every paint behind it shares the stop
-    /// whole instead of building it per control
-    /// per paint. Past its bound the least recent
-    /// drift stop alone leaves.
-    static STAGED_DRIFT_TILE_STOPS: std::cell::RefCell<(
-        std::collections::HashMap<
-            (usize, u8, u64),
-            (std::rc::Rc<StagedFocusStop>, u64),
-        >,
-        u64,
-    )> = std::cell::RefCell::new((std::collections::HashMap::new(), 0));
+    /// id in its bounded cache, so a drifted
+    /// control builds its stop, its HD label
+    /// included, once where it first stands and
+    /// every paint behind it shares the stop whole
+    /// instead of building it per control per
+    /// paint. Past its bound the least recent
+    /// drift stop alone leaves off the cache's
+    /// head, reading no stamp and scanning no
+    /// entry.
+    static STAGED_DRIFT_TILE_STOPS: std::cell::RefCell<
+        StagedLru<(usize, u8, u64), std::rc::Rc<StagedFocusStop>>,
+    > = std::cell::RefCell::new(StagedLru::new(96));
 
     /// The drift tail stops the paint built where
     /// a direct tail slot did not stand, per
     /// locale: the caption and view-once stops
     /// stand shared whole in their slots and the
-    /// Send stops in a bounded row by count, each
-    /// beside the stamp it last stood at, so a
-    /// missing slot builds its stop once where it
-    /// first stands and every paint behind it
-    /// shares the stop whole. Past the Send row's
-    /// bound the least recent Send stop alone
-    /// leaves.
+    /// Send stops in their bounded cache by count,
+    /// so a missing slot builds its stop once where
+    /// it first stands and every paint behind it
+    /// shares the stop whole. Past the Send bound
+    /// the least recent Send stop alone leaves off
+    /// the cache's head.
     static STAGED_DRIFT_TAIL_STOPS: std::cell::RefCell<
         [(
             Option<std::rc::Rc<StagedFocusStop>>,
             Option<std::rc::Rc<StagedFocusStop>>,
-            std::collections::VecDeque<(usize, std::rc::Rc<StagedFocusStop>, u64)>,
-            u64,
+            StagedLru<usize, std::rc::Rc<StagedFocusStop>>,
         ); 2],
-    > = const {
-        std::cell::RefCell::new([
-            (None, None, std::collections::VecDeque::new(), 0),
-            (None, None, std::collections::VecDeque::new(), 0),
-        ])
-    };
+    > = std::cell::RefCell::new([
+        (None, None, StagedLru::new(8)),
+        (None, None, StagedLru::new(8)),
+    ]);
 }
 
 /// The drift stop for one tile control, shared
-/// whole while it stands in its bounded map: the
-/// id word shares from the standing tile ids and
-/// the label word builds from the control's
+/// whole while it stands in its bounded cache:
+/// the id word shares from the standing tile ids
+/// and the label word builds from the control's
 /// locale word only where the stop first stands,
 /// so no drifted control builds its stop, its HD
 /// label included, per paint. A hit answers off
-/// the map with no scan; a miss past the bound
-/// reads the stamps of its 97 entries to evict
-/// the least recent.
+/// the map with no scan and a miss past the bound
+/// evicts the head alone, reading no stamp and
+/// scanning no entry.
 fn staged_drift_tile_stop(
     control: u8,
     prefix: &str,
@@ -2322,31 +2388,17 @@ fn staged_drift_tile_stop(
     fallback: &dyn Fn() -> &'static str,
 ) -> std::rc::Rc<StagedFocusStop> {
     STAGED_DRIFT_TILE_STOPS.with(|standing| {
-        let mut standing = standing.borrow_mut();
-        let (map, counter) = &mut *standing;
+        let mut cache = standing.borrow_mut();
         let key = (staged_locale_slot(locale), control, id);
-        if let Some(entry) = map.get_mut(&key) {
-            // A hit stands most recent by its stamp
-            // alone and shares the stop whole.
-            *counter += 1;
-            entry.1 = *counter;
-            return entry.0.clone();
+        if let Some(stop) = cache.get(&key) {
+            return stop;
         }
         let stop = std::rc::Rc::new(staged_stop(
             staged_tile_id(control, prefix, id),
             StagedWord::new(fallback()),
             action,
         ));
-        *counter += 1;
-        map.insert(key, (stop.clone(), *counter));
-        while map.len() > 96 {
-            let oldest = map
-                .iter()
-                .min_by_key(|(_, entry)| entry.1)
-                .map(|(key, _)| *key)
-                .expect("the map stands past its bound");
-            map.remove(&oldest);
-        }
+        cache.insert(key, stop.clone());
         stop
     })
 }
@@ -2396,41 +2448,26 @@ fn staged_drift_view_once_stop(locale: Locale) -> std::rc::Rc<StagedFocusStop> {
 
 /// The drift Send stop for `count` in `locale`,
 /// shared whole while its count stands in its
-/// bounded row: a hit scans the row of eight
-/// counts at most to find its count, then stands
-/// most recent by its stamp alone with no walk
-/// or shift to move it, and a miss past the
-/// bound reads the nine row stamps to evict the
-/// least recent.
+/// bounded cache: a hit answers off the map with
+/// no row scan and stands most recent by
+/// relinking its slot alone, and a miss past the
+/// bound evicts the head alone, reading no stamp.
 fn staged_drift_send_stop(
     count: usize,
     locale: Locale,
 ) -> std::rc::Rc<StagedFocusStop> {
     STAGED_DRIFT_TAIL_STOPS.with(|slots| {
         let mut slots = slots.borrow_mut();
-        let (_, _, row, counter) = &mut slots[staged_locale_slot(locale)];
-        if let Some(at) = row.iter().position(|(standing, _, _)| *standing == count) {
-            *counter += 1;
-            let entry = &mut row[at];
-            entry.2 = *counter;
-            return entry.1.clone();
+        let (_, _, cache) = &mut slots[staged_locale_slot(locale)];
+        if let Some(stop) = cache.get(&count) {
+            return stop;
         }
         let stop = std::rc::Rc::new(staged_stop(
             staged_send_id(),
             staged_send_word(count, locale),
             MediaAction::SendStaged,
         ));
-        *counter += 1;
-        row.push_back((count, stop.clone(), *counter));
-        while row.len() > 8 {
-            let at = row
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, entry)| entry.2)
-                .map(|(at, _)| at)
-                .expect("the row stands past its bound");
-            row.remove(at);
-        }
+        cache.insert(count, stop.clone());
         stop
     })
 }
@@ -3141,16 +3178,18 @@ thread_local! {
     /// order, while a probe collects them, beside
     /// the one-id index the other focus collections
     /// carry: a registration answers its one-id rule
-    /// off the standing ids whole while the tray
-    /// stands short, allocating no hash set and
-    /// cloning no id refcount into one, and off the
-    /// index's hashes alone past its line however
-    /// long the tray stands. Rendering is
-    /// single-threaded per window; the collector
-    /// stands only for the one render call. An
-    /// admitted stop clones whole into the painted
-    /// list beside the index, and both leave whole
-    /// when the render returns.
+    /// off its id's hash alone, the inline table
+    /// while the tray stands short, allocating no
+    /// hash set and cloning no id refcount into one,
+    /// and the map past its line however long the
+    /// tray stands, a hash hit reading the one
+    /// standing id its seat names and no
+    /// registration walking the standing ids whole.
+    /// Rendering is single-threaded per window; the
+    /// collector stands only for the one render
+    /// call. An admitted stop clones whole into the
+    /// painted list beside the index, and both leave
+    /// whole when the render returns.
     static STAGED_FOCUS_STOPS: std::cell::RefCell<
         Option<(Vec<StagedFocusStop>, crate::primitives::FocusIdIndex)>,
     > = const { std::cell::RefCell::new(None) };
@@ -3185,17 +3224,18 @@ pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<Stag
 /// stand (Send while a send stands) recording
 /// nothing. A second registration under one id
 /// keeps the first, answered off the one-id index
-/// with no hash set allocating under a short tray
-/// and no id refcount cloning into one, and a
-/// blank id never registers at all, the registry
-/// rule the index carries whole: no painted tray
-/// stop names one, its ids standing literal or
-/// staged, so the qualification moves no stop
-/// the tray paints.
+/// by hash alone with no hash set allocating under
+/// a short tray, no id refcount cloning into one
+/// and no walk over the standing ids short or
+/// long, and a blank id never registers at all,
+/// the registry rule the index carries whole: no
+/// painted tray stop names one, its ids standing
+/// literal or staged, so the qualification moves
+/// no stop the tray paints.
 fn register_staged_stop(stop: &StagedFocusStop) {
     STAGED_FOCUS_STOPS.with(|cell| {
         if let Some((painted, index)) = cell.borrow_mut().as_mut() {
-            if index.admits(&stop.id, painted.len(), painted.iter().map(|stop| &*stop.id)) {
+            if index.admits_at(&stop.id, painted.len(), |seat| &*painted[seat].id) {
                 painted.push(stop.clone());
             }
         }
@@ -3332,7 +3372,7 @@ fn register_focus_stop(id: &str, label: &str, action: MediaAction) -> bool {
         let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if index.admits(id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].id) {
             // Intern only once the stop stands admitted,
             // so an overlay paint collecting nothing and
             // a duplicate id allocate nothing, and a
@@ -3362,7 +3402,7 @@ fn register_interned_stop(
         let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if index.admits(&id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+        if index.admits_at(&id, stops.len(), |seat| &*stops[seat].id) {
             let label = if label.trim().is_empty() { id.clone() } else { label };
             stops.push(FocusStop { id: id.clone(), label, action });
         }
@@ -3669,11 +3709,8 @@ fn replay_viewer_strip_stops(stops: &[FocusStop]) {
         };
         standing.reserve(stops.len());
         for stop in stops {
-            let admits = index.admits(
-                &stop.id,
-                standing.len(),
-                standing.iter().map(|held| &*held.id),
-            );
+            let admits =
+                index.admits_at(&stop.id, standing.len(), |seat| &*standing[seat].id);
             if admits {
                 let label =
                     if stop.label.trim().is_empty() { stop.id.clone() } else { stop.label.clone() };
@@ -13250,7 +13287,7 @@ mod tests {
             &recent.text,
             &staged_tile_id(1, "staged-remove-", 9_650_001).text
         ));
-        let standing_ids = STAGED_TILE_IDS.with(|standing| standing.borrow().0.len());
+        let standing_ids = STAGED_TILE_IDS.with(|standing| standing.borrow().len());
         assert!(standing_ids <= 96, "the tile id map stands at its bound");
         // A hit stands most recent whole: the id
         // the paint keeps naming survives a fill
@@ -13545,9 +13582,9 @@ mod tests {
         ));
         assert_eq!(&*send.label, "Send 7");
         // The probe keeps the first registration
-        // under one id past its index line, with no
-        // hash set standing under the short tray
-        // the earlier legs collected.
+        // under one id past its index line, the
+        // short tray the earlier legs collected
+        // answering off the inline table alone.
         let long: Vec<StagedItem> = (0..24)
             .map(|at| item(9_660_100 + at as u64, StagedKind::Photo))
             .collect();
@@ -13565,6 +13602,93 @@ mod tests {
             &collected[collected.len() - 1].id,
             &standing[standing.len() - 1].id
         ));
+    }
+
+    /// The bounded caches answer a hit and a miss
+    /// direct: an album word, a drift Send stop and
+    /// a caption hit stand most recent whole and
+    /// survive the fill past the bound that evicts
+    /// the entry behind each, with no row scan on
+    /// the hit and no stamp scan on the eviction,
+    /// and the probe keeps the first stop under one
+    /// id on a short tray and registers no blank id.
+    #[test]
+    fn staged_caches_evict_the_head_and_answer_hits_direct() {
+        // An album hit stands most recent whole.
+        let mut album_words = Vec::new();
+        for count in 510..518 {
+            album_words.push(staged_send_word(count, Locale::En));
+        }
+        let _ = staged_send_word(510, Locale::En);
+        let _ = staged_send_word(518, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &album_words[0].text,
+            &staged_send_word(510, Locale::En).text
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &album_words[1].text,
+            &staged_send_word(511, Locale::En).text
+        ));
+        // A drift Send hit stands most recent whole
+        // the same way.
+        let mut send_stops = Vec::new();
+        for count in 410..418 {
+            send_stops.push(staged_drift_send_stop(count, Locale::En));
+        }
+        let _ = staged_drift_send_stop(410, Locale::En);
+        let _ = staged_drift_send_stop(418, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &send_stops[0],
+            &staged_drift_send_stop(410, Locale::En)
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &send_stops[1],
+            &staged_drift_send_stop(411, Locale::En)
+        ));
+        // A caption hit stands most recent whole,
+        // same-length captions answering apart.
+        let captions: Vec<SharedString> = [
+            "caption kilo standing direct",
+            "caption lima standing direct",
+            "caption mike standing direct",
+            "caption november standing x",
+        ]
+        .into_iter()
+        .map(staged_caption_value)
+        .collect();
+        let _ = staged_caption_value("caption kilo standing direct");
+        let _ = staged_caption_value("caption oscar standing direct");
+        assert!(std::ptr::eq(
+            captions[0].as_ptr(),
+            staged_caption_value("caption kilo standing direct").as_ptr()
+        ));
+        assert!(!std::ptr::eq(
+            captions[1].as_ptr(),
+            staged_caption_value("caption lima standing direct").as_ptr()
+        ));
+        // The probe on a short tray keeps the first
+        // stop under one id and registers no blank.
+        let item = StagedItem {
+            id: 9_670_001,
+            name: "file".into(),
+            kind: StagedKind::Photo,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let standing = staged_focus_stops(&[item], Locale::En, false);
+        let mut blank = standing[0].clone();
+        blank.id = " ".into();
+        let (_, collected) = collect_staged_focus_stops(|| {
+            register_staged_stop(&standing[0]);
+            register_staged_stop(&standing[0]);
+            register_staged_stop(&blank);
+            register_staged_stop(&standing[1]);
+        });
+        assert_eq!(collected.len(), 2);
+        assert!(std::rc::Rc::ptr_eq(&collected[0].id, &standing[0].id));
+        assert!(std::rc::Rc::ptr_eq(&collected[1].id, &standing[1].id));
     }
 
     #[test]

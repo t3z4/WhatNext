@@ -1474,7 +1474,7 @@ fn register_focus_stop(id: &str, label: &str, action: ConnectAction) -> Option<C
     FOCUS_COLLECT.with(|slot| {
         let mut slot = slot.borrow_mut();
         let (focused, ring, stops, index) = slot.as_mut()?;
-        if index.admits(id, stops.len(), stops.iter().map(|stop| &*stop.entry.id)) {
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].entry.id) {
             let label = if label.trim().is_empty() { id } else { label };
             focus_stop(stops, a11y::FocusGroup::Dialog, id, label, action);
         }

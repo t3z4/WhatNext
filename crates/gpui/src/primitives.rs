@@ -31,7 +31,6 @@
 //! UNVERIFIED against a native snackbar capture.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
@@ -46,82 +45,155 @@ use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
 /// The standing count past which a focus collection
-/// answers its one-id rule through a hash index
-/// instead of walking every standing id again for
-/// each registration: a virtual harvest replay and a
-/// long direct sub-page list register hundreds of
-/// stops into one collection, so the walk stood
-/// quadratic in front of every harvest cache hit,
-/// while a short list keeps the plain walk and pays
-/// no hashing at all.
+/// answers its one-id rule through a hash map instead
+/// of the inline hash table it carries: a virtual
+/// harvest replay and a long direct sub-page list
+/// register hundreds of stops into one collection, so
+/// the table stands inline, allocating nothing, while
+/// the collection stands short, and only a long one
+/// pays the map.
 pub(crate) const FOCUS_ID_INDEX_ABOVE: usize = 64;
 
+/// The inline table's slots, twice the standing count
+/// it carries, so a probe sequence stands short.
+const FOCUS_ID_INLINE_SLOTS: usize = FOCUS_ID_INDEX_ABOVE * 2;
+
 /// The one-id index a focus collection carries beside
-/// its stops. Below [`FOCUS_ID_INDEX_ABOVE`] it holds
-/// nothing and the standing ids answer whole; past
-/// it, it holds the hash of every standing id, so a
-/// fresh id whose hash stands nowhere is admitted
-/// with no walk (a duplicate would carry the same
-/// hash), and only a hash hit walks the standing ids
-/// whole, so a hash collision between two different
-/// ids still admits the second exactly as the plain
-/// walk did. The index never decides equality alone.
-#[derive(Debug, Default)]
+/// its stops. While the collection stands short it
+/// holds the hash and seat of every standing id in an
+/// inline open-addressing table, allocating nothing
+/// and cloning no id refcount into it; past
+/// [`FOCUS_ID_INDEX_ABOVE`] the same hashes and seats
+/// stand in a hash map, the seats behind one hash
+/// standing by that hash where two different
+/// ids share it. A fresh id answers off its hash
+/// alone, a duplicate would carry the same hash, and
+/// only a hash hit reads a standing id, the one seat
+/// the hash names, so a hash collision between two
+/// different ids still admits the second exactly as
+/// the plain walk did and no registration walks the
+/// standing ids whole, short tray or long. The index
+/// never decides equality alone.
+#[derive(Debug)]
 pub(crate) struct FocusIdIndex {
-    hashes: Option<HashSet<u64>>,
+    /// Inline hash and seat per slot, a seat of
+    /// `u32::MAX` naming an empty slot, standing
+    /// until the collection crosses the line.
+    inline: Option<([u64; FOCUS_ID_INLINE_SLOTS], [u32; FOCUS_ID_INLINE_SLOTS])>,
+    /// Standing entries the inline table holds.
+    entries: usize,
+    /// Past the line, the first seat behind each
+    /// standing hash.
+    seats: Option<std::collections::HashMap<u64, u32>>,
+    /// Past the line, the further seats behind a
+    /// hash two different ids share, by that hash,
+    /// standing empty while no hash is shared.
+    overflow: std::collections::HashMap<u64, Vec<u32>>,
+}
+
+impl Default for FocusIdIndex {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl FocusIdIndex {
     /// An empty index, the collection opening shape.
     pub(crate) fn new() -> Self {
-        Self::default()
+        Self {
+            inline: Some(([0; FOCUS_ID_INLINE_SLOTS], [u32::MAX; FOCUS_ID_INLINE_SLOTS])),
+            entries: 0,
+            seats: None,
+            overflow: std::collections::HashMap::new(),
+        }
     }
 
     /// Whether `id` may register beside the
-    /// `standing_count` stops whose ids `standing`
-    /// walks, recording it when it may. A blank id
-    /// never registers, the registry rule whole.
-    pub(crate) fn admits<'a>(
+    /// `standing_count` stops, the standing id at a
+    /// seat reading through `id_at`, recording it at
+    /// the seat it will stand in when it may. A blank
+    /// id never registers, the registry rule whole.
+    /// The caller pushes an admitted stop at that
+    /// seat and never removes one, so a recorded seat
+    /// names its id for the collection's whole life.
+    pub(crate) fn admits_at<'a>(
         &mut self,
         id: &str,
         standing_count: usize,
-        standing: impl Iterator<Item = &'a str>,
+        id_at: impl Fn(usize) -> &'a str,
     ) -> bool {
         if id.trim().is_empty() {
             return false;
         }
         let hash = focus_id_hash(id);
-        match &mut self.hashes {
-            Some(hashes) => {
-                if hashes.contains(&hash) {
-                    // A duplicate or a collision: only
-                    // the whole ids can tell them apart.
-                    !standing.into_iter().any(|standing| standing == id)
+        let seat = standing_count as u32;
+        if self.inline.is_some() && self.entries >= FOCUS_ID_INDEX_ABOVE {
+            self.promote();
+        }
+        if let Some((hashes, seats)) = &mut self.inline {
+            // Probe from the hash's slot to the first
+            // empty one, reading a standing id only
+            // where its hash stands equal.
+            let mut slot = hash as usize & (FOCUS_ID_INLINE_SLOTS - 1);
+            loop {
+                if seats[slot] == u32::MAX {
+                    hashes[slot] = hash;
+                    seats[slot] = seat;
+                    self.entries += 1;
+                    return true;
+                }
+                if hashes[slot] == hash && id_at(seats[slot] as usize) == id {
+                    return false;
+                }
+                slot = (slot + 1) & (FOCUS_ID_INLINE_SLOTS - 1);
+            }
+        }
+        let seats = self.seats.as_mut().expect("the map stands past the line");
+        match seats.get(&hash) {
+            Some(&first) => {
+                let shared = self.overflow.get(&hash);
+                if id_at(first as usize) == id
+                    || shared.is_some_and(|seats| {
+                        seats.iter().any(|&at| id_at(at as usize) == id)
+                    })
+                {
+                    false
                 } else {
-                    hashes.insert(hash);
+                    self.overflow.entry(hash).or_default().push(seat);
                     true
                 }
             }
-            None if standing_count < FOCUS_ID_INDEX_ABOVE => {
-                !standing.into_iter().any(|standing| standing == id)
-            }
             None => {
-                // The collection just crossed the line:
-                // index every standing id in the one
-                // walk that also answers this id whole.
-                let mut hashes = HashSet::with_capacity(standing_count + 1);
-                let mut duplicate = false;
-                for standing in standing {
-                    duplicate |= standing == id;
-                    hashes.insert(focus_id_hash(standing));
-                }
-                if !duplicate {
-                    hashes.insert(hash);
-                }
-                self.hashes = Some(hashes);
-                !duplicate
+                seats.insert(hash, seat);
+                true
             }
         }
+    }
+
+    /// Stand the inline table's hashes and seats in
+    /// the map whole, the collection having crossed
+    /// the line: the first seat behind a hash in the
+    /// map, a further seat behind the same hash
+    /// beside it by that hash.
+    fn promote(&mut self) {
+        let Some((hashes, seats)) = self.inline.take() else {
+            return;
+        };
+        let mut map = std::collections::HashMap::with_capacity(self.entries + 1);
+        for (hash, seat) in hashes.into_iter().zip(seats) {
+            if seat == u32::MAX {
+                continue;
+            }
+            match map.entry(hash) {
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(seat);
+                }
+                std::collections::hash_map::Entry::Occupied(_) => {
+                    self.overflow.entry(hash).or_default().push(seat);
+                }
+            }
+        }
+        self.seats = Some(map);
     }
 }
 
@@ -2894,25 +2966,38 @@ mod focus_id_index_tests {
 
     #[test]
     fn focus_id_index_admits_each_id_once_below_and_past_the_line() {
-        // The plain walk answers a short collection,
-        // the hash index a long one, and both keep the
-        // first registration: a duplicate never admits
-        // twice and a blank id never admits at all.
+        // The inline table answers a short collection
+        // and the map a long one, neither walking the
+        // standing ids: a duplicate never admits twice
+        // on either side of the line and a blank id
+        // never admits at all.
         let mut index = FocusIdIndex::new();
         let mut standing: Vec<String> = Vec::new();
         for n in 0..(FOCUS_ID_INDEX_ABOVE + 40) {
             let id = format!("stop-{n}");
-            assert!(index.admits(&id, standing.len(), standing.iter().map(String::as_str)));
+            assert!(index.admits_at(&id, standing.len(), |seat| standing[seat].as_str()));
             standing.push(id);
         }
-        assert!(!index.admits("stop-0", standing.len(), standing.iter().map(String::as_str)));
-        assert!(!index.admits(
+        assert!(!index.admits_at("stop-0", standing.len(), |seat| standing[seat].as_str()));
+        assert!(!index.admits_at(
             &format!("stop-{}", FOCUS_ID_INDEX_ABOVE + 39),
             standing.len(),
-            standing.iter().map(String::as_str)
+            |seat| standing[seat].as_str()
         ));
-        assert!(index.admits("stop-fresh", standing.len(), standing.iter().map(String::as_str)));
-        assert!(!index.admits("  ", standing.len(), standing.iter().map(String::as_str)));
-        assert!(!index.admits("", 0, std::iter::empty()));
+        assert!(index.admits_at("stop-fresh", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!index.admits_at("  ", standing.len(), |seat| standing[seat].as_str()));
+        assert!(!index.admits_at("", 0, |seat| standing[seat].as_str()));
+        // A short collection answers the same way
+        // before any map stands: the first id keeps
+        // its seat and the next id admits beside it.
+        let mut short = FocusIdIndex::new();
+        let standing = ["stop-a".to_owned(), "stop-b".to_owned()];
+        assert!(short.admits_at("stop-a", 0, |seat| standing[seat].as_str()));
+        assert!(!short.admits_at("stop-a", 1, |seat| standing[seat].as_str()));
+        assert!(short.admits_at("stop-b", 1, |seat| standing[seat].as_str()));
+        assert!(short.inline.is_some(), "a short collection allocates no map");
+    }
     }
 }
