@@ -29098,3 +29098,44 @@ shares moves the ring to the first stop with that
 action in sheet, stage and panel order.
 Still UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 52 row piece reveal lane
+
+Tab landing now reveals the row piece the ring
+stands on, closing the batch 51 standing reveal
+bounds. The drawer identity head and its Audio /
+Video / Search circles row stand as their own
+pieces in the standing drawer scroll and as their
+own flattened items past the virtualization line,
+the head a no-stop shape and the circles item
+carrying the circle stops in the harvest key, so a
+landing on a circle reveals the circles row alone
+instead of the whole identity block above it, the
+head column gap folding into the row top pad and
+the drawer inset centring it at the offsets the
+one block painted. The calls history detail discs,
+the empty-state start, link and dial tiles, the
+waiting room Admit and Deny pills and each dialpad
+key row already stood as their own row pieces
+apart from the identity, empty-state and waiting
+blocks above them, and a member request row stands
+as its own piece carrying its Approve and Reject
+pills; source tests now pin each of those row
+pieces in both files, and the latch identity lane's
+rule names the stop inside the row, so moving
+between circles, discs, tiles, pills or keys in
+one row queues the reveal again under the stop the
+ring moved to while the row scrolls into view
+whole. No copy, layout, stop or scroll changes
+beyond the identity split and the tests, and the
+i18n pins stand at 3211 and 8166 with no i18n file
+touched. Bounds: a horizontal row reveals whole,
+its stops sharing the row's vertical seat, so the
+reveal answers per row piece and per stop identity
+together, never per stop bounds; the stage
+reaction and control discs stand outside a scroll
+and clear the landing as before; a name or action
+leg moving under a standing ring queues the least
+scroll again, the latch identity lane's bound
+whole. Still UNVERIFIED: no build, test, clippy,
+check or capture ran.

@@ -9718,6 +9718,53 @@ mod tests {
     }
 
     #[test]
+    fn row_pieces_reveal_per_disc_tile_pill_and_key() {
+        // The detail discs, the empty-state tiles, the
+        // waiting Admit / Deny pills and each dialpad
+        // key row stand as their own standing pieces,
+        // apart from the identity, empty-state and
+        // waiting blocks above them, so a Tab landing
+        // on a disc, tile, pill or key reveals that
+        // row alone, the latch naming the stop inside
+        // it per landing.
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .unwrap_or_else(|| panic!("{start} stands in this file"))
+        };
+        let detail = slice("fn history_detail<", "fn detail_clear_row<");
+        assert!(
+            detail.contains(
+                "push_standing_piece(&mut children, &mut focused_child, || {\n        detail_actions(props, peer_id, &name, cx, on_action).into_any_element()\n    });"
+            ),
+            "the detail discs row is its own piece under the identity"
+        );
+        let empty = slice("fn empty_state<", "fn action_tile<");
+        assert!(empty.contains("\"calls-tile-start\""));
+        assert!(empty.contains("\"calls-tile-link\""));
+        assert!(empty.contains("\"calls-tile-dial\""));
+        assert!(
+            empty.matches("push_standing_piece(children, focused_child").count() >= 8,
+            "the empty column stands as pieces, tiles apart from its lines"
+        );
+        let waiting = slice("fn waiting_room<", "fn stage_reactions<");
+        assert!(waiting.contains("calls-waiting-deny-{i}"));
+        assert!(waiting.contains("calls-waiting-admit-{i}"));
+        assert!(
+            waiting.contains("for (i, user) in waiting.users.iter().enumerate() {\n            push_standing_piece(children, focused_child, || {"),
+            "each waiting row is its own piece"
+        );
+        let keys = slice("fn dialpad_keys<", "fn dial_key<");
+        assert!(
+            keys.contains("for (row_i, keys) in DIAL_KEYS.chunks(3).enumerate() {\n        push_standing_piece(&mut children, &mut focused_child, || {"),
+            "each dialpad key row is its own piece"
+        );
+    }
+
+    #[test]
     fn sheet_piece_names_the_first_ringed_piece() {
         // A sheet piece builds in its own collection
         // and appends direct in the sheet scroll: the

@@ -1524,7 +1524,7 @@ fn identity_circles(locale: Locale) -> [(&'static str, &'static str, InfoAction)
 /// Harvest the identity circles' stops in
 /// painted order and answer whether the ring
 /// stands on any of them, so a Tab landing on
-/// a circle reveals the identity item past the
+/// a circle reveals the circles item past the
 /// virtualization line. Registration is data
 /// only, no element builds off-screen.
 fn register_identity_circle_stops(locale: Locale) -> bool {
@@ -1834,14 +1834,15 @@ fn register_root_item_stops(locale: Locale, chrome: &RootChrome, item: &RootItem
                 })
         }
         RootItem::SeeAll(_, label) => register_see_all_stop(label),
-        RootItem::Identity => register_identity_circle_stops(locale),
+        RootItem::IdentityCircles => register_identity_circle_stops(locale),
         RootItem::MemberLabelEditor => register_member_label_editor_stops(
             locale,
             &chrome.member_label_draft,
             chrome.own_label.as_deref(),
             chrome.member_label_pending,
         ),
-        RootItem::Label(_)
+        RootItem::IdentityHead
+        | RootItem::Label(_)
         | RootItem::Prose(_)
         | RootItem::Separator
         | RootItem::EmptyMembers => false,
@@ -1860,9 +1861,10 @@ fn register_root_item_stops(locale: Locale, chrome: &RootChrome, item: &RootItem
 /// subtitle, admin and self flags under the locale
 /// and the own-admin gate; the See all tail reads
 /// its label, the count already spelled inside it.
-/// The identity item stands as its own shape, its
-/// circles reading the locale alone, and the member
-/// label editor as its own shape carrying the one
+/// The identity circles item stands as its own
+/// shape, its circles reading the locale alone,
+/// the identity head above it a no-stop shape, and
+/// the member label editor as its own shape carrying the one
 /// leg its stops read past the locale: whether its
 /// Save stands armed, derived from the chrome draft,
 /// own label and pending flag through the standing
@@ -1898,7 +1900,7 @@ struct RootHarvestKey {
 #[derive(Debug, Clone, PartialEq)]
 enum RootHarvestItem {
     NoStop,
-    Identity,
+    IdentityCircles,
     MemberLabelEditor {
         save_stands: bool,
     },
@@ -1953,7 +1955,7 @@ fn root_harvest_item(chrome: &RootChrome, item: &RootItem) -> RootHarvestItem {
             is_self: member.is_self,
         },
         RootItem::SeeAll(_, label) => RootHarvestItem::SeeAll { label: label.clone() },
-        RootItem::Identity => RootHarvestItem::Identity,
+        RootItem::IdentityCircles => RootHarvestItem::IdentityCircles,
         RootItem::MemberLabelEditor => RootHarvestItem::MemberLabelEditor {
             save_stands: member_label_save_stands(
                 &chrome.member_label_draft,
@@ -1961,7 +1963,8 @@ fn root_harvest_item(chrome: &RootChrome, item: &RootItem) -> RootHarvestItem {
                 chrome.member_label_pending,
             ),
         },
-        RootItem::Label(_)
+        RootItem::IdentityHead
+        | RootItem::Label(_)
         | RootItem::Prose(_)
         | RootItem::Separator
         | RootItem::EmptyMembers => RootHarvestItem::NoStop,
@@ -1990,12 +1993,13 @@ fn root_harvest_item_cheap(
     match (cached, item) {
         (
             RootHarvestItem::NoStop,
-            RootItem::Label(_)
+            RootItem::IdentityHead
+            | RootItem::Label(_)
             | RootItem::Prose(_)
             | RootItem::Separator
             | RootItem::EmptyMembers,
         ) => true,
-        (RootHarvestItem::Identity, RootItem::Identity) => true,
+        (RootHarvestItem::IdentityCircles, RootItem::IdentityCircles) => true,
         (
             RootHarvestItem::MemberLabelEditor { save_stands },
             RootItem::MemberLabelEditor,
@@ -2414,7 +2418,8 @@ impl RootChrome {
 /// visible window builds, however many members stand
 /// behind it.
 enum RootItem {
-    Identity,
+    IdentityHead,
+    IdentityCircles,
     Label(String),
     Prose(String),
     Row(RowSpec),
@@ -2443,7 +2448,8 @@ fn members_empty_stands(props: &InfoDockProps<'_>) -> bool {
 
 fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
     let mut items = vec![
-        RootItem::Identity,
+        RootItem::IdentityHead,
+        RootItem::IdentityCircles,
         RootItem::Label(tr(props, "profile.description").to_owned()),
         RootItem::Prose(
             props.description.unwrap_or(tr(props, "profile.no_description")).to_owned(),
@@ -2617,16 +2623,17 @@ fn root_item_paint<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> AnyElement {
     match item {
-        RootItem::Identity => identity_weak(
+        RootItem::IdentityHead => identity_weak(
             theme,
             locale,
             &chrome.chat,
             &chrome.avatar_photo(),
             &chrome.own_profile_name,
-            weak,
-            on_action,
         )
         .into_any_element(),
+        RootItem::IdentityCircles => {
+            identity_circles_weak(theme, locale, weak, on_action).into_any_element()
+        }
         RootItem::Label(label) => section_label(theme, label).into_any_element(),
         RootItem::Prose(text) => prose(theme, text).into_any_element(),
         RootItem::Row(spec) => row_weak(theme, spec.clone(), weak, on_action),
@@ -2828,8 +2835,15 @@ fn root_body<T: 'static>(
     }
     let mut sections: Vec<AnyElement> = Vec::new();
     let mut focused_child = None;
+    // The identity head and its circles row stand
+    // as their own pieces, so a Tab landing on a
+    // circle reveals the circles row alone, not the
+    // whole identity block above it.
     push_standing_piece(&mut sections, &mut focused_child, || {
-        identity(props, cx, on_action).into_any_element()
+        identity(props).into_any_element()
+    });
+    push_standing_piece(&mut sections, &mut focused_child, || {
+        identity_circles_row(props, cx, on_action).into_any_element()
     });
     match props.chat.kind {
         // Channel and broadcast docks are not sliced yet;
@@ -2868,32 +2882,38 @@ fn identity_badge_stands(chat: &Chat) -> bool {
     chat.verified
 }
 
-/// Centred identity block: avatar, name, subtitle, then the
-/// Audio / Video / Search action circles.
-fn identity<T: 'static>(
-    props: &InfoDockProps<'_>,
-    cx: &mut Context<T>,
-    on_action: InfoHandler<T>,
-) -> Div {
+/// Centred identity head: avatar, name and subtitle,
+/// standing as its own piece above the circles row
+/// piece, so a Tab landing on a circle reveals that
+/// row alone and never scrolls the whole head into
+/// view with it.
+fn identity(props: &InfoDockProps<'_>) -> Div {
     identity_weak(
         props.theme,
         props.locale,
         props.chat,
         &props.avatar_photo(),
         props.own_profile_name,
-        &cx.entity().downgrade(),
-        on_action,
     )
 }
 
-fn identity_weak<T: 'static>(
+/// The Audio / Video / Search circles row under the
+/// identity head, its own standing piece and its own
+/// flattened root item past the virtualization line.
+fn identity_circles_row<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    identity_circles_weak(props.theme, props.locale, &cx.entity().downgrade(), on_action)
+}
+
+fn identity_weak(
     theme: Theme,
     locale: Locale,
     chat: &Chat,
     avatar_photo: &crate::avatar::AvatarPhotoBytes,
     own_profile_name: &str,
-    weak: &gpui::WeakEntity<T>,
-    on_action: InfoHandler<T>,
 ) -> Div {
     let title = crate::chat_list::display_title(chat, own_profile_name, locale);
     div()
@@ -2976,45 +2996,56 @@ fn identity_weak<T: 'static>(
                     .child(line),
             )
         })
-        .child({
-            // The circles paint from the one
-            // derivation the virtual root harvest
-            // registers, in painted order, each
-            // glyph beside its circle.
-            let circles = identity_circles(locale);
-            div()
-                .flex()
-                .gap(px(theme.spacing.s6))
-                .pt(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s2))
-                .child(action_circle_weak(
-                    theme,
-                    circles[0].0,
-                    Icon::Phone,
-                    circles[0].1,
-                    circles[0].2.clone(),
-                    weak,
-                    on_action,
-                ))
-                .child(action_circle_weak(
-                    theme,
-                    circles[1].0,
-                    Icon::Videocam,
-                    circles[1].1,
-                    circles[1].2.clone(),
-                    weak,
-                    on_action,
-                ))
-                .child(action_circle_weak(
-                    theme,
-                    circles[2].0,
-                    Icon::Search,
-                    circles[2].1,
-                    circles[2].2.clone(),
-                    weak,
-                    on_action,
-                ))
-        })
+}
+
+/// The identity circles row alone: the head's column
+/// gap and the row's own top pad fold into its top
+/// pad and the drawer inset centres it, so the split
+/// paints at the offsets the one identity block
+/// painted. The circles paint from the one derivation
+/// the virtual root harvest registers, in painted
+/// order, each glyph beside its circle.
+fn identity_circles_weak<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let circles = identity_circles(locale);
+    div()
+        .flex()
+        .justify_center()
+        .gap(px(theme.spacing.s6))
+        .px(px(theme.layout.drawer_inset_x))
+        .pt(px(theme.spacing.s2 + theme.spacing.s4))
+        .pb(px(theme.spacing.s2))
+        .child(action_circle_weak(
+            theme,
+            circles[0].0,
+            Icon::Phone,
+            circles[0].1,
+            circles[0].2.clone(),
+            weak,
+            on_action,
+        ))
+        .child(action_circle_weak(
+            theme,
+            circles[1].0,
+            Icon::Videocam,
+            circles[1].1,
+            circles[1].2.clone(),
+            weak,
+            on_action,
+        ))
+        .child(action_circle_weak(
+            theme,
+            circles[2].0,
+            Icon::Search,
+            circles[2].1,
+            circles[2].2.clone(),
+            weak,
+            on_action,
+        ))
 }
 
 /// One action circle: accent icon on the chip rung, label
@@ -6664,7 +6695,7 @@ mod tests {
         // carries the one-line ellipsis pattern whole.
         let source = include_str!(concat!("info_dock", ".rs"));
         let identity = source
-            .split("fn identity_weak<")
+            .split("fn identity_weak(")
             .nth(1)
             .and_then(|rest| rest.split("fn action_circle_weak").next())
             .expect("the identity block stands in this file");
@@ -6687,7 +6718,7 @@ mod tests {
         // at the drawer width.
         let source = include_str!(concat!("info_dock", ".rs"));
         let identity = source
-            .split("fn identity_weak<")
+            .split("fn identity_weak(")
             .nth(1)
             .and_then(|rest| rest.split("fn action_circle_weak").next())
             .expect("the identity block stands in this file");
@@ -6952,7 +6983,8 @@ mod tests {
         );
         media.trailing = Trailing::ValueChevron("12".to_owned());
         let mut items = vec![
-            RootItem::Identity,
+            RootItem::IdentityHead,
+            RootItem::IdentityCircles,
             RootItem::Row(media),
             RootItem::MembersHeader("Members".to_owned()),
             RootItem::MemberSearch,
@@ -6982,7 +7014,12 @@ mod tests {
             .1
         };
         let first = harvest(&chrome, &items, Locale::En);
-        assert_eq!(builds.get(), 8, "one build per root item on a miss");
+        assert_eq!(builds.get(), 9, "one build per root item on a miss");
+        // The circles tag the circles item, not the
+        // identity head above it, so their Tab
+        // landing reveals the row alone.
+        assert!(first[..3].iter().all(|(_, item)| *item == 1));
+        assert_eq!(first[3].1, 2);
         let ids: Vec<&str> = first.iter().map(|stop| stop.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -7001,33 +7038,34 @@ mod tests {
             ]
         );
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
-        assert_eq!(builds.get(), 8);
+        assert_eq!(builds.get(), 9);
         // Paint-only legs move no stop: a separator
         // swapping for a section label, the row
         // subtitle and trailing value, the header
         // count wording and the See all count behind
         // its standing label all replay.
-        items[7] = RootItem::Label("Description".to_owned());
-        if let RootItem::Row(spec) = &mut items[1] {
+        items[8] = RootItem::Label("Description".to_owned());
+        if let RootItem::Row(spec) = &mut items[2] {
             spec.subtitle = Some("Photos and videos".to_owned());
             spec.trailing = Trailing::ValueChevron("13".to_owned());
         }
-        items[2] = RootItem::MembersHeader("Members (9)".to_owned());
-        items[5] = RootItem::SeeAll(13, "See all (12 more)".to_owned());
+        items[3] = RootItem::MembersHeader("Members (9)".to_owned());
+        items[6] = RootItem::SeeAll(13, "See all (12 more)".to_owned());
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
-        assert_eq!(builds.get(), 8);
-        // The identity stands as its own shape:
-        // swapping a no-stop label in for it misses
+        assert_eq!(builds.get(), 9);
+        // The identity circles stand as their own
+        // shape beside the no-stop head: swapping a
+        // no-stop label in for them misses
         // and the circles leave, and swapping it
         // back rebuilds to the standing stops.
-        items[0] = RootItem::Label("Description".to_owned());
+        items[1] = RootItem::Label("Description".to_owned());
         let swapped = harvest(&chrome, &items, Locale::En);
-        assert_eq!(builds.get(), 16);
+        assert_eq!(builds.get(), 18);
         assert_eq!(swapped.len(), first.len() - 3, "the circles leave");
         assert_eq!(swapped[0].id, "info-media");
-        items[0] = RootItem::Identity;
+        items[1] = RootItem::IdentityCircles;
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
-        assert_eq!(builds.get(), 24);
+        assert_eq!(builds.get(), 27);
         // The editor leg is whether its Save stands
         // armed, from the draft, own label and
         // pending flag: a changed draft arms it and
@@ -7037,21 +7075,21 @@ mod tests {
         // leaves the leg standing, so it replays.
         chrome.member_label_draft = "Captain".to_owned();
         let armed = harvest(&chrome, &items, Locale::En);
-        assert_eq!(builds.get(), 32);
+        assert_eq!(builds.get(), 36);
         assert_eq!(armed.len(), first.len() + 1, "the Save stop stands");
         assert_eq!(armed[armed.len() - 1].id, "info-member-label-save");
         chrome.member_label_pending = true;
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
-        assert_eq!(builds.get(), 40);
+        assert_eq!(builds.get(), 45);
         chrome.member_label_draft = String::new();
         chrome.member_label_pending = false;
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
-        assert_eq!(builds.get(), 40);
-        if let RootItem::Member(member) = &mut items[4] {
+        assert_eq!(builds.get(), 45);
+        if let RootItem::Member(member) = &mut items[5] {
             member.name = "Sofie".to_owned();
         }
         let moved = harvest(&chrome, &items, Locale::En);
-        assert_eq!(builds.get(), 48);
+        assert_eq!(builds.get(), 54);
         assert_ne!(moved[6].label, first[6].label);
         let (_, deduped) = collect_focus_stops(None, || {
             let _ = register_focus_stop("info-media", "Chrome first", InfoAction::Close);
@@ -7062,36 +7100,36 @@ mod tests {
                 |_| builds.set(builds.get() + 1),
             );
         });
-        assert_eq!(builds.get(), 48);
+        assert_eq!(builds.get(), 54);
         assert_eq!(deduped.len(), moved.len());
         assert_eq!(deduped[0].label, "Chrome first");
         chrome.own_admin = false;
         let gated = harvest(&chrome, &items, Locale::En);
-        assert_eq!(builds.get(), 56);
+        assert_eq!(builds.get(), 63);
         assert_eq!(gated.len(), moved.len() - 2, "the trailing controls leave");
         chrome.has_group = false;
         let ungated = harvest(&chrome, &items, Locale::En);
-        assert_eq!(builds.get(), 64);
+        assert_eq!(builds.get(), 72);
         assert_eq!(ungated.len(), gated.len() - 1, "the search toggle leaves");
         let _ = harvest(&chrome, &items, Locale::Id);
-        assert_eq!(builds.get(), 72);
+        assert_eq!(builds.get(), 81);
         // The key answers its own legs whole: the row
         // action, the member subtitle and the search
         // label each miss at the standing shape.
         let key = root_harvest_key(Locale::En, &chrome, &items);
         assert!(root_harvest_matches(&key, Locale::En, &chrome, &items));
-        if let RootItem::Row(spec) = &mut items[1] {
+        if let RootItem::Row(spec) = &mut items[2] {
             spec.action = InfoAction::OpenSubpage(InfoSubpage::Starred);
         }
         assert!(!root_harvest_matches(&key, Locale::En, &chrome, &items));
-        if let RootItem::Row(spec) = &mut items[1] {
+        if let RootItem::Row(spec) = &mut items[2] {
             spec.action = InfoAction::OpenSubpage(InfoSubpage::Media(MediaTab::Media));
         }
-        if let RootItem::Member(member) = &mut items[4] {
+        if let RootItem::Member(member) = &mut items[5] {
             member.subtitle = "Captain".to_owned();
         }
         assert!(!root_harvest_matches(&key, Locale::En, &chrome, &items));
-        if let RootItem::Member(member) = &mut items[4] {
+        if let RootItem::Member(member) = &mut items[5] {
             member.subtitle = String::new();
         }
         chrome.member_search_label = "Search member".to_owned();
@@ -8205,6 +8243,47 @@ mod tests {
             nodes[16].label.as_deref(),
             Some("Example, https://example.com/a/long/path")
         );
+    }
+
+    #[test]
+    fn row_pieces_reveal_per_circle_and_request_pill() {
+        // The identity head and circles row stand as
+        // separate pieces in both paints, and a member
+        // request row stands as its own piece, so a Tab
+        // landing on a circle or an Approve / Reject
+        // pill reveals that row alone, the latch naming
+        // the stop inside it per landing.
+        let source = include_str!(concat!("info_dock", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .unwrap_or_else(|| panic!("{start} stands in this file"))
+        };
+        let root = slice("fn root_body<", "fn username_line(");
+        let head_at = root.find("identity(props)").expect("the head piece stands");
+        let circles_at = root
+            .find("identity_circles_row(props, cx, on_action)")
+            .expect("the circles piece stands");
+        assert!(head_at < circles_at, "the head paints above its circles");
+        assert_eq!(
+            root.matches("push_standing_piece(&mut sections").count(),
+            2,
+            "head and circles are two pieces, not one block"
+        );
+        let items = slice("fn root_items(", "fn root_item_paint<");
+        assert!(
+            items.contains("RootItem::IdentityHead,\n        RootItem::IdentityCircles,"),
+            "the flattened root splits head and circles the same way"
+        );
+        let requests = slice("fn group_requests_body<", "fn request_button<");
+        assert!(
+            requests.contains("push_standing_piece(&mut children, &mut focused_child, || {"),
+            "each request row is its own piece"
+        );
+        assert!(requests.contains("\"info-request-approve\""));
+        assert!(requests.contains("\"info-request-reject\""));
     }
 
     #[test]
