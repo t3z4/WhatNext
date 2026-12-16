@@ -244,16 +244,21 @@ fn next_stops_version() -> u64 {
 /// fresh sequence, a clear and a same-length
 /// replace, and each of those stamps a fresh
 /// version no earlier sequence on the thread
-/// carries: a cache entry stamped with the
-/// standing version therefore seats exactly the
-/// stops standing now, however the buffer was
-/// reused since, and a literal standing nowhere
-/// answers none off that entry with no walk over
-/// the standing seats, while a replace naming
-/// that same literal restamps the registry and
-/// the next call validates and refreshes behind
-/// the stale seat instead of answering the
-/// nowhere the earlier version stood under.
+/// carries and maintains the cache entry standing
+/// for the buffer behind it, a replace reseating
+/// the one index it names where the standing
+/// seats name no duplicate: a cache entry stamped
+/// with the standing version therefore seats
+/// exactly the stops standing now, however the
+/// buffer was reused since, a hit under the stamp
+/// a replace just seated leaves the entry stamped
+/// with that sequence whole, and a literal
+/// standing nowhere behind that hit answers none
+/// off the probe alone with no walk over the
+/// standing seats whole, while a replace naming
+/// that same literal answers its standing
+/// allocation direct instead of the nowhere the
+/// earlier version stood under.
 #[derive(Debug)]
 pub struct SettingsFocusStops {
     stops: Vec<SettingsFocusStop>,
@@ -263,33 +268,59 @@ pub struct SettingsFocusStops {
 impl SettingsFocusStops {
     /// One registry over `stops` whole, stamped
     /// fresh: a sequence built outside the
-    /// collector answers its first read behind the
-    /// pointer validation or refresh its buffer
-    /// and stamp call for, never a seat another
-    /// sequence left in that buffer.
+    /// collector refreshes any cache entry a
+    /// dropped sequence left standing for its
+    /// buffer and takes the fresh stamp there, so
+    /// its first read answers off seats naming
+    /// these stops, never a seat another sequence
+    /// left in that buffer.
     #[must_use]
     pub fn new(stops: Vec<SettingsFocusStop>) -> Self {
-        Self { stops, version: next_stops_version() }
+        let version = next_stops_version();
+        if !stops.is_empty() {
+            maintain_focus_cache(&stops, stops.as_ptr() as usize, version, None);
+        }
+        Self { stops, version }
     }
 
     /// Drop every standing stop, restamping the
-    /// emptied registry so no cache entry seated
-    /// over the dropped stops answers for it.
+    /// emptied registry and clearing the cache
+    /// entry standing for its buffer behind it,
+    /// so no seat over the dropped stops answers
+    /// for it.
     pub fn clear(&mut self) {
+        let buffer = self.stops.as_ptr() as usize;
+        let stood = !self.stops.is_empty();
         self.stops.clear();
         self.version = next_stops_version();
+        if stood {
+            maintain_focus_cache(&self.stops, buffer, self.version, None);
+        }
     }
 
     /// Seat `stop` at `index` in place of the
     /// stop standing there, the registry length
     /// standing whole and its version restamped,
-    /// so a literal the replaced-in stop names
-    /// answers behind a validation and refresh
-    /// instead of the nowhere its predecessor
-    /// stood under.
+    /// reseating that one index in the cache entry
+    /// standing for the buffer where its seats
+    /// name no duplicate, so a literal the
+    /// replaced-in stop names answers its standing
+    /// allocation direct, a hit on another literal
+    /// first leaves the entry stamped with this
+    /// sequence whole, and a nowhere behind that
+    /// hit probes alone instead of validating the
+    /// standing seats whole by pointer.
     pub fn replace(&mut self, index: usize, stop: SettingsFocusStop) {
+        let buffer = self.stops.as_ptr() as usize;
+        let replaced_version = self.version;
         self.stops[index] = stop;
         self.version = next_stops_version();
+        maintain_focus_cache(
+            &self.stops,
+            buffer,
+            self.version,
+            Some((index, replaced_version)),
+        );
     }
 
     /// The standing buffer capacity, the spare
@@ -355,14 +386,17 @@ struct FocusCollect {
     standing: Vec<SettingsFocusStop>,
     index: StopIndex,
     ring: Option<std::rc::Rc<str>>,
-    /// Whether the index seats have been validated
-    /// against the standing stops this collection:
-    /// a replay of standing hits pays no validation,
-    /// and the first stop standing nowhere, or a
-    /// seat naming another stop, validates the
-    /// standing seats by pointer once, refreshing
-    /// the index whole only where a same-length
-    /// replace or a reorder left it stale.
+    /// Whether the index seats stand validated
+    /// against the standing stops this collection,
+    /// settled, maintained behind a replace or
+    /// refreshed whole: a replay of standing hits
+    /// pays no validation, and only seats left
+    /// under another stamp behind a cache standing
+    /// borrowed while the sequence changed validate
+    /// by pointer once at the first stop standing
+    /// nowhere, or a seat naming another stop,
+    /// refreshing the index whole only where they
+    /// stand stale.
     validated: bool,
 }
 
@@ -460,6 +494,17 @@ struct StopIndex {
     version: u64,
     standing_slots: Vec<usize>,
     admitted_slots: Vec<usize>,
+    /// Whether two standing stops name one id and
+    /// share its seat, read where a refresh seats
+    /// the standing stops whole and where a
+    /// reseat lands a duplicate, and cleared
+    /// where a settle seats the deduplicated
+    /// fresh stops as the standing ones: a
+    /// standing seat names its stop alone only
+    /// while no duplicate stands, which is what
+    /// lets a replace retire that seat and reseat
+    /// its one index with no walk over the rest.
+    standing_duplicates: bool,
 }
 
 impl StopIndex {
@@ -743,6 +788,11 @@ impl StopIndex {
         self.version = self.version.wrapping_add(1);
         std::mem::swap(&mut self.standing_slots, &mut self.admitted_slots);
         self.admitted_slots.clear();
+        // The fresh stops stand deduplicated by
+        // the guard that admitted them, so no two
+        // standing stops share a seat behind the
+        // settle.
+        self.standing_duplicates = false;
     }
 
     /// One index built over `standing` whole, for
@@ -796,11 +846,16 @@ impl StopIndex {
         self.version = self.version.wrapping_add(1);
         self.standing_slots.clear();
         self.admitted_slots.clear();
+        self.standing_duplicates = false;
         self.ensure_capacity(standing.len() + fresh.len());
         for (index, stop) in standing.iter().enumerate() {
             let hash = hash_id(&stop.id);
             let probe = self.probe(hash, |seated| seated == &*stop.id);
             if let Some(at) = probe.slot {
+                // A second standing stop naming a
+                // seated id shares its seat, which
+                // then names no stop alone.
+                self.standing_duplicates = true;
                 self.standing_slots.push(at);
                 continue;
             }
@@ -837,6 +892,152 @@ impl StopIndex {
             self.admitted_slots.push(at);
         }
     }
+
+    /// Reseat the one standing index a replace
+    /// named over the stops standing now, retiring
+    /// the seat its predecessor held alone and
+    /// seating the replaced-in id under its one
+    /// hash, a stale seat naming it or standing
+    /// first on its probe reused whole, and a
+    /// duplicate the replace lands sharing the
+    /// seat the stop it names already holds, the
+    /// first of the pair naming that seat as a
+    /// refresh seats it. Answers whether the
+    /// reseat stood: standing duplicates already
+    /// sharing a seat, fresh stops admitted beside
+    /// the standing ones, or a seat list naming
+    /// another length leave the index for the
+    /// caller to refresh whole instead, so no
+    /// seat another stop still names retires
+    /// under it.
+    fn reseat_standing(&mut self, index: usize, standing: &[SettingsFocusStop]) -> bool {
+        if self.standing_duplicates
+            || !self.admitted_slots.is_empty()
+            || self.standing_slots.len() != standing.len()
+        {
+            return false;
+        }
+        let Some(stop) = standing.get(index) else {
+            return false;
+        };
+        let old_at = self.standing_slots[index];
+        let old_stands = self
+            .slots
+            .get(old_at)
+            .and_then(|slot| slot.as_ref())
+            .is_some_and(|slot| slot.generation == self.generation && slot.index == index);
+        if !old_stands {
+            return false;
+        }
+        let hash = hash_id(&stop.id);
+        let probe = self.probe(hash, |seated| seated == &*stop.id);
+        if let Some(at) = probe.slot {
+            let Some(seat) = self
+                .slots
+                .get(at)
+                .and_then(|slot| slot.as_ref())
+                .map(|slot| self.classify(slot))
+            else {
+                return false;
+            };
+            match seat {
+                Some(Seat::Standing(other)) => {
+                    if at == old_at {
+                        // The replace names the id
+                        // standing there under a fresh
+                        // allocation: the seat takes
+                        // that allocation whole.
+                        if let Some(slot) = &mut self.slots[at] {
+                            slot.id = stop.id.clone();
+                        }
+                    } else {
+                        if let Some(old) = &mut self.slots[old_at] {
+                            old.generation = self.generation.wrapping_sub(1);
+                        }
+                        self.standing_slots[index] = at;
+                        self.standing_duplicates = true;
+                        if index < other {
+                            if let Some(slot) = &mut self.slots[at] {
+                                slot.index = index;
+                                slot.id = stop.id.clone();
+                            }
+                        }
+                    }
+                    true
+                }
+                Some(Seat::Fresh(_)) => false,
+                None => {
+                    // A stale seat names the
+                    // replaced-in id already: it
+                    // stands again at this index
+                    // behind the retired seat.
+                    if let Some(old) = &mut self.slots[old_at] {
+                        old.generation = self.generation.wrapping_sub(1);
+                    }
+                    if let Some(slot) = &mut self.slots[at] {
+                        slot.id = stop.id.clone();
+                        slot.index = index;
+                        slot.generation = self.generation;
+                    }
+                    self.standing_slots[index] = at;
+                    true
+                }
+            }
+        } else {
+            if let Some(old) = &mut self.slots[old_at] {
+                old.generation = self.generation.wrapping_sub(1);
+            }
+            let mut probe = probe;
+            if self
+                .slots
+                .get(probe.insert_at)
+                .is_none_or(|slot| slot.is_none())
+                && (self.occupied + 1).saturating_mul(4) > self.slots.len().saturating_mul(3)
+            {
+                // The retired seat and the stale
+                // seats beside it compact away at
+                // the standing capacity before the
+                // table grows, the same settle the
+                // record behind a paint pays.
+                self.compact();
+                probe = self.probe(hash, |seated| seated == &*stop.id);
+                if probe.slot.is_none()
+                    && self
+                        .slots
+                        .get(probe.insert_at)
+                        .is_none_or(|slot| slot.is_none())
+                    && (self.occupied + 1).saturating_mul(4)
+                        > self.slots.len().saturating_mul(3)
+                {
+                    self.ensure_capacity(self.occupied + 1);
+                    probe = self.probe(hash, |seated| seated == &*stop.id);
+                }
+            }
+            if probe.slot.is_some() || probe.insert_at >= self.slots.len() {
+                return false;
+            }
+            let at = probe.insert_at;
+            match &mut self.slots[at] {
+                Some(slot) => {
+                    slot.hash = hash;
+                    slot.id = stop.id.clone();
+                    slot.index = index;
+                    slot.generation = self.generation;
+                }
+                None => {
+                    self.slots[at] = Some(StopSlot {
+                        hash,
+                        id: stop.id.clone(),
+                        index,
+                        generation: self.generation,
+                    });
+                    self.occupied += 1;
+                }
+            }
+            self.standing_slots[index] = at;
+            true
+        }
+    }
 }
 
 /// One surface's standing cache between
@@ -863,11 +1064,13 @@ struct FocusCache {
     buffer: usize,
     len: usize,
     /// The registry version the index seats stand
-    /// validated or settled over: a standing
-    /// registry carrying this stamp seats exactly
-    /// these stops, and one carrying any other
-    /// stamp validates by pointer or refreshes
-    /// before a nowhere answers behind it.
+    /// validated, settled or maintained over: a
+    /// standing registry carrying this stamp seats
+    /// exactly these stops, and one carrying any
+    /// other stamp, left behind a cache standing
+    /// borrowed while its sequence changed,
+    /// validates by pointer or refreshes before a
+    /// nowhere answers behind it.
     version: u64,
     spare: Option<Vec<SettingsFocusStop>>,
     index: StopIndex,
@@ -917,6 +1120,50 @@ fn stand_focus_cache(entry: FocusCache) {
     });
 }
 
+/// Maintain the cache entry standing for `buffer`
+/// behind a registry built, cleared or replaced
+/// over the stops standing now, seating it under
+/// `version` whole: a replace whose entry stands
+/// stamped with the version it replaced reseats
+/// its one index alone where the standing seats
+/// name no duplicate, and every other entry
+/// standing for that buffer refreshes over these
+/// stops, so a hit under the fresh stamp leaves
+/// the entry stamped with this sequence and a
+/// nowhere behind that hit probes alone. No
+/// entry standing for the buffer builds nothing
+/// here, the first read over the registry
+/// seating its index then, and a cache standing
+/// borrowed behind a read already running leaves
+/// its entry under the earlier stamp for that
+/// read's validation to settle instead of
+/// borrowing against it.
+fn maintain_focus_cache(
+    stops: &[SettingsFocusStop],
+    buffer: usize,
+    version: u64,
+    replaced: Option<(usize, u64)>,
+) {
+    FOCUS_CACHE.with(|cell| {
+        let Ok(mut cache) = cell.try_borrow_mut() else {
+            return;
+        };
+        let Some(entry) = cache.iter_mut().find(|entry| entry.buffer == buffer) else {
+            return;
+        };
+        let reseated = replaced.is_some_and(|(index, replaced_version)| {
+            entry.version == replaced_version
+                && entry.len == stops.len()
+                && entry.index.reseat_standing(index, stops)
+        });
+        if !reseated {
+            entry.index.refresh(stops, &[]);
+        }
+        entry.len = stops.len();
+        entry.version = version;
+    });
+}
+
 /// The standing stop id `id` names among `stops`,
 /// shared by refcount off that surface's index
 /// direct under its one hash, with no walk over
@@ -932,23 +1179,26 @@ fn stand_focus_cache(entry: FocusCache) {
 /// now: an entry stamped with the standing
 /// version seats exactly this sequence, since
 /// the stops change only through the collector,
-/// a clear or a replace and each restamps, so a
-/// literal standing nowhere answers none off the
-/// index probe alone with no walk over the
-/// standing seats whole. A registry under any
-/// other stamp, a same-length replace naming
-/// that same literal between two calls among
-/// them, validates the standing seats by pointer
-/// once on the miss, refreshing in place only
-/// where the replace or a reorder left them
-/// stale, so the replaced-in stop answers its
-/// standing allocation direct behind the refresh
-/// instead of interning fresh, and the entry
-/// takes the standing stamp behind the
-/// validation or refresh either way, so the next
-/// nowhere on that sequence probes alone again.
-/// A length the entry did not seat refreshes the
-/// same way, its capacity and spare whole.
+/// a build, a clear or a replace and each
+/// restamps and maintains the entry standing for
+/// the buffer, a replace reseating its one index
+/// alone, so a hit naming another literal first
+/// leaves that stamp standing whole and a
+/// literal standing nowhere behind it answers
+/// none off the index probe alone with no walk
+/// over the standing seats whole, and a replace
+/// naming that same literal answers its standing
+/// allocation direct. A registry under any other
+/// stamp, left behind a cache standing borrowed
+/// while its sequence changed, validates the
+/// standing seats by pointer once on the miss,
+/// refreshing in place only where they stand
+/// stale, and the entry takes the standing stamp
+/// behind the validation or refresh either way,
+/// so the next nowhere on that sequence probes
+/// alone again. A length the entry did not seat
+/// refreshes the same way, its capacity and
+/// spare whole.
 #[must_use]
 pub fn standing_stop_id(stops: &SettingsFocusStops, id: &str) -> Option<std::rc::Rc<str>> {
     if stops.is_empty() {
@@ -1041,13 +1291,18 @@ pub fn collect_focus_stops<R>(
                 // seats exactly these stops, so the
                 // collection validates nothing whole
                 // behind it, a literal standing
-                // nowhere included. At the seated
-                // length under any other stamp the
-                // seats stand unvalidated until the
-                // first stop standing nowhere reads
-                // them by pointer, so a replay pays
-                // no validation and a same-length
-                // replace still shares its pair.
+                // nowhere included, a same-length
+                // replace reseating its one index in
+                // the entry behind it the same way.
+                // At the seated length under any
+                // other stamp, left behind a cache
+                // standing borrowed while the
+                // sequence changed, the seats stand
+                // unvalidated until the first stop
+                // standing nowhere reads them by
+                // pointer, so a replay pays no
+                // validation and that replace still
+                // shares its pair.
                 let mut validated =
                     entry.version == standing_version && entry.len == standing.len();
                 if !validated && entry.len != standing.len() {
@@ -1186,14 +1441,25 @@ impl StopId<'_> {
     }
 }
 
+/// The widest label scratch a thread retains
+/// between wide spellings: a spelling past the
+/// cap joins exact and drops its buffer behind
+/// the copy, so the scratch stands capped and
+/// empty between labels instead of retained at
+/// its widest width for the thread's whole life
+/// holding its last joined words beside every
+/// later label.
+const LABEL_SCRATCH_CAP: usize = 1024;
+
 thread_local! {
     /// The scratch a spelling wider than the
-    /// stack joins in before its one registry
-    /// copy, standing per thread at the widest
-    /// such spelling it has joined, so a wide
-    /// label, dial template or indexed spelling
-    /// at a width the thread already joined pays
-    /// the one exact registry allocation alone
+    /// stack joins in before its one registry or
+    /// wording copy, standing per thread capped
+    /// and empty between spellings, so a wide
+    /// label, dial template, indexed spelling or
+    /// joined wording at a width the thread
+    /// already joined under the cap pays the one
+    /// exact allocation it answers with alone
     /// and no intermediate string allocation
     /// ahead of that copy.
     static LABEL_SCRATCH: std::cell::RefCell<String> =
@@ -1201,25 +1467,30 @@ thread_local! {
 }
 
 /// The wide spelling `fill` joins, `total` bytes
-/// whole, interned in the one exact registry
-/// allocation: the parts land in the standing
-/// scratch, grown to the spelling exact only
-/// where it stands wider than every spelling
-/// the thread joined before, and copy once into
-/// that allocation, so no intermediate string
-/// allocates or drops behind the copy at a
-/// width already joined. The scratch stands
-/// retained at its widest width per thread for
-/// its whole life and never shrinks, its last
-/// joined words standing beside every later
-/// label, and its borrow stands held across
-/// the join and the copy, so no build may
-/// re-enter this leg while one stands, which
-/// the part and template fills never do, and a
-/// panic growing or filling it leaves it
-/// cleared or part joined for the next build
-/// to clear whole.
-fn wide_label(total: usize, fill: impl FnOnce(&mut String)) -> std::rc::Rc<str> {
+/// whole, read into the one exact allocation
+/// `read` answers with: the parts land in the
+/// standing scratch, grown to the spelling exact
+/// only where it stands wider than the scratch
+/// retained, and copy once into that allocation,
+/// so no intermediate string allocates or drops
+/// behind the copy at a width already joined
+/// under the cap. The scratch clears behind the
+/// copy and drops its buffer whole where the
+/// spelling grew it past the cap, standing
+/// capped and empty beside every later label
+/// instead of retained at its widest width
+/// holding its last joined words, and its borrow
+/// stands held across the join and the copy, so
+/// no build may re-enter this leg while one
+/// stands, which the part and template fills
+/// never do, and a panic growing, filling or
+/// copying it leaves it cleared, part joined or
+/// whole for the next build to clear.
+fn with_label_scratch<T>(
+    total: usize,
+    fill: impl FnOnce(&mut String),
+    read: impl FnOnce(&str) -> T,
+) -> T {
     LABEL_SCRATCH.with(|cell| {
         let mut scratch = cell.borrow_mut();
         scratch.clear();
@@ -1228,26 +1499,53 @@ fn wide_label(total: usize, fill: impl FnOnce(&mut String)) -> std::rc::Rc<str> 
         }
         fill(&mut scratch);
         debug_assert_eq!(scratch.len(), total);
-        std::rc::Rc::from(&*scratch)
+        let built = read(&scratch);
+        scratch.clear();
+        if scratch.capacity() > LABEL_SCRATCH_CAP {
+            *scratch = String::new();
+        }
+        built
     })
 }
 
-/// The parts joined into one intermediate
-/// string at exact capacity, sized whole to
-/// their spelling ahead of the first part
-/// landing in it, so the join grows and
-/// reallocates nothing; the shared wording a
-/// duplicate naming other words and a paint
-/// collecting nothing answer still builds
-/// through it, that string standing as the
-/// wording allocation itself behind them.
-fn joined_string(parts: &[&str]) -> String {
+/// The wide spelling `fill` joins interned in
+/// the one exact registry allocation, through
+/// the capped standing scratch.
+fn wide_label(total: usize, fill: impl FnOnce(&mut String)) -> std::rc::Rc<str> {
+    with_label_scratch(total, fill, std::rc::Rc::from)
+}
+
+/// The parts joined straight into the shared
+/// wording a duplicate naming other words and a
+/// paint collecting nothing answer: the wording
+/// stands on the stack at or under 512 bytes and
+/// in the capped standing scratch past it, and
+/// copies once into the one wording allocation
+/// itself, no intermediate exact joined string
+/// allocating ahead of that copy and standing
+/// as the wording allocation behind it.
+fn joined_word(parts: &[&str]) -> SharedString {
     let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
-    let mut spelling = String::with_capacity(total);
-    for part in parts {
-        spelling.push_str(part);
+    if total > 512 {
+        return with_label_scratch(
+            total,
+            |scratch| {
+                for part in parts {
+                    scratch.push_str(part);
+                }
+            },
+            SharedString::from,
+        );
     }
-    spelling
+    let mut spelling = [0u8; 512];
+    let mut at = 0;
+    for part in parts {
+        spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
+        at += part.len();
+    }
+    SharedString::from(
+        std::str::from_utf8(&spelling[..total]).expect("label parts stand utf8"),
+    )
 }
 
 /// A formatted registry label joined from its
@@ -1266,7 +1564,9 @@ fn joined_string(parts: &[&str]) -> String {
 /// once into the one exact registry allocation,
 /// no intermediate string allocating ahead of
 /// that copy at a width the thread already
-/// joined; a replay and a duplicate naming the
+/// joined under the scratch cap, the scratch
+/// standing capped and empty behind it; a
+/// replay and a duplicate naming the
 /// same words share the standing label and join
 /// nothing at all.
 fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
@@ -1303,7 +1603,8 @@ fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
 /// one exact registry allocation past 512
 /// bytes, no intermediate string allocating
 /// ahead of that copy at a width the thread
-/// already joined, the 193 to 512 byte spelling
+/// already joined under the scratch cap, the
+/// 193 to 512 byte spelling
 /// alone standing on the stack where the 192
 /// byte spelling joined through a string whole.
 fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
@@ -1471,15 +1772,18 @@ fn shared_at(collect: &FocusCollect, probe: Probe, id: StopId<'_>, stamp: bool) 
 /// collision between two different ids still
 /// admits the second exactly as the plain walk
 /// did, the index never deciding equality alone.
-/// The first stop standing nowhere, or a seat
-/// naming another stop, validates the standing
-/// seats by pointer once and refreshes the index
-/// whole only where a same-length replace or a
-/// reorder left it stale, preserving the stops
-/// already admitted, so the replaced-in stop
-/// shares its standing pair instead of interning
-/// fresh and a replay of standing hits pays no
-/// validation at all. The label read behind the
+/// A same-length replace reseats its one index
+/// in the entry behind it, so the replaced-in
+/// stop shares its standing pair instead of
+/// interning fresh and a replay of standing hits
+/// pays no validation at all; only seats left
+/// under another stamp behind a cache standing
+/// borrowed while the sequence changed validate
+/// by pointer once at the first stop standing
+/// nowhere, or a seat naming another stop,
+/// refreshing the index whole only where they
+/// stand stale, preserving the stops already
+/// admitted. The label read behind the
 /// guard is a pure wording read that registers
 /// nothing, so no second dedup read stands
 /// behind it. Only a stop standing nowhere, or
@@ -1603,12 +1907,14 @@ fn register_button_stop(id: &str, label: impl FnOnce() -> &str, action: Settings
 /// the admitted words sharing that wording the
 /// same way and a duplicate naming other words,
 /// or a paint collecting nothing, joining its own
-/// parts through an intermediate exact string
-/// as the formatted wording did past the stack.
+/// parts straight into the wording allocation
+/// itself, on the stack or through the capped
+/// scratch past it, no intermediate exact joined
+/// string standing as that allocation.
 fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) -> SharedString {
     match register_stop(StopId::Text(id), || StopLabel::Parts(parts), action, || None, true) {
         RegisterOutcome::Admitted(Some(word)) | RegisterOutcome::Duplicate(Some(word)) => word,
-        _ => joined_string(parts).into(),
+        _ => joined_word(parts),
     }
 }
 
@@ -1637,7 +1943,9 @@ fn register_indexed_button_stop(
 /// audience row whose label joins its name to its
 /// action word, answering the accessible button
 /// wording shared from that joined label the same
-/// way.
+/// way, a duplicate naming other words and a
+/// paint collecting nothing joining straight into
+/// the wording allocation the same way.
 fn register_indexed_joined_button_stop(
     prefix: &str,
     index: usize,
@@ -1652,7 +1960,7 @@ fn register_indexed_joined_button_stop(
         true,
     ) {
         RegisterOutcome::Admitted(Some(word)) | RegisterOutcome::Duplicate(Some(word)) => word,
-        _ => joined_string(parts).into(),
+        _ => joined_word(parts),
     }
 }
 
@@ -11556,8 +11864,10 @@ mod tests {
         // of that copy, and still read back exact
         // whole at a width the thread joined
         // before and a narrower width past the
-        // stack alike, the scratch standing at its
-        // widest width behind them.
+        // stack alike, the scratch standing capped
+        // and empty behind them instead of retained
+        // at its widest width holding its last
+        // joined words.
         let wider_name = "n".repeat(600);
         assert_eq!(
             &*joined_label(&[&wider_name, ": ", "Unblock"]),
@@ -11575,6 +11885,10 @@ mod tests {
         );
         let scratch_capacity = LABEL_SCRATCH.with(|cell| cell.borrow().capacity());
         assert!(scratch_capacity >= 609, "the scratch stands at its widest spelling");
+        assert!(
+            LABEL_SCRATCH.with(|cell| cell.borrow().is_empty()),
+            "the joined words cleared behind the copy"
+        );
         let wide_again = "n".repeat(520);
         assert_eq!(
             &*joined_label(&[&wide_again, ": ", "Unblock"]),
@@ -11584,6 +11898,30 @@ mod tests {
             LABEL_SCRATCH.with(|cell| cell.borrow().capacity()),
             scratch_capacity,
             "a wide spelling under the widest joins in the standing scratch"
+        );
+        // A spelling past the scratch cap joins
+        // exact whole and drops its buffer behind
+        // the copy, the scratch standing capped
+        // and empty instead of retained at that
+        // widest width, and the next wide spelling
+        // under the cap joins exact whole behind
+        // the drop.
+        let huge_name = "n".repeat(1500);
+        assert_eq!(
+            &*joined_label(&[&huge_name, ": ", "Unblock"]),
+            format!("{huge_name}: Unblock")
+        );
+        LABEL_SCRATCH.with(|cell| {
+            let scratch = cell.borrow();
+            assert!(scratch.is_empty(), "the huge joined words cleared");
+            assert!(
+                scratch.capacity() <= LABEL_SCRATCH_CAP,
+                "the scratch stands capped behind the huge spelling"
+            );
+        });
+        assert_eq!(
+            &*joined_label(&[&wide_again, ": ", "Unblock"]),
+            format!("{wide_again}: Unblock")
         );
         // A replayed page shares each admitted stop's
         // standing interned id and label pair whole,
@@ -11730,6 +12068,53 @@ mod tests {
             "Ana: Block",
             "a paint collecting nothing joins its own parts"
         );
+        // A duplicate naming other wide words and
+        // a paint collecting nothing join their
+        // parts straight into the wording
+        // allocation itself, past the stack through
+        // the capped scratch and past the cap
+        // alike, no intermediate exact joined
+        // string standing as that allocation, and
+        // the scratch stands capped and empty
+        // behind each wording.
+        let wide_word_name = "w".repeat(600);
+        let (wide_duplicate, wide_duplicate_stops) =
+            collect_focus_stops(SettingsFocusStops::default(), None, || {
+                register_joined_button_stop(
+                    "person-wide",
+                    &["Ana", ": ", "Block"],
+                    SettingsAction::Back,
+                );
+                register_joined_button_stop(
+                    "person-wide",
+                    &[wide_word_name.as_str(), ": ", "Unblock"],
+                    SettingsAction::Back,
+                )
+            });
+        assert_eq!(wide_duplicate_stops.len(), 1, "the wide duplicate admits once");
+        assert_eq!(&*wide_duplicate, format!("{wide_word_name}: Unblock"));
+        assert!(
+            LABEL_SCRATCH.with(|cell| cell.borrow().is_empty()),
+            "the duplicate wording cleared the scratch"
+        );
+        let huge_word_name = "w".repeat(1500);
+        assert_eq!(
+            &*register_joined_button_stop(
+                "person-wide",
+                &[huge_word_name.as_str(), ": ", "Block"],
+                SettingsAction::Back
+            ),
+            format!("{huge_word_name}: Block"),
+            "a paint collecting nothing joins its huge parts whole"
+        );
+        LABEL_SCRATCH.with(|cell| {
+            let scratch = cell.borrow();
+            assert!(scratch.is_empty(), "the huge wording cleared the scratch");
+            assert!(
+                scratch.capacity() <= LABEL_SCRATCH_CAP,
+                "the scratch stands capped behind the huge wording"
+            );
+        });
         // A literal landing ahead of its first paint
         // hands the collector its ring allocation,
         // and the stop it names shares that allocation
@@ -11754,12 +12139,10 @@ mod tests {
         assert!(std::rc::Rc::ptr_eq(&landed_id, &ring));
         assert!(standing_stop_id(&landed_ring, "settings-deep-nowhere").is_none());
         // A stop replaced in the standing buffer
-        // leaves its old seat naming another stop:
-        // the seat validation refreshes the index
-        // over the stops standing now, the dropped
-        // literal answers none, and the literal
-        // standing there hits its allocation direct
-        // behind the refresh.
+        // reseats its one index behind the replace:
+        // the dropped literal answers none off the
+        // probe, and the literal standing there
+        // hits its allocation direct.
         landed_ring.replace(
             0,
             SettingsFocusStop::new(
@@ -11771,13 +12154,11 @@ mod tests {
         );
         assert!(standing_stop_id(&landed_ring, "settings-deep-back").is_none());
         let other_id = standing_stop_id(&landed_ring, "settings-deep-other")
-            .expect("the refreshed index seats the standing stop");
+            .expect("the reseated index seats the standing stop");
         assert!(std::rc::Rc::ptr_eq(&other_id, &landed_ring[0].id));
-        // A second same-length replace answers the
-        // replaced-in literal first, with no seat
-        // naming it yet: the miss validates the
-        // standing seats by pointer, refreshes
-        // behind the stale seat, and shares the
+        // A second same-length replace reseats its
+        // one index the same way and answers the
+        // replaced-in literal first, sharing the
         // standing allocation instead of interning
         // fresh, and the next collection shares
         // both replaced pairs whole.
@@ -11817,26 +12198,34 @@ mod tests {
         // stamped with, validating no standing
         // seat whole, and a same-length replace
         // naming that same literal between two
-        // calls restamps the registry, so the next
-        // call naming it, no other literal named
-        // first, validates and refreshes behind
-        // the stale seat and answers its standing
-        // allocation direct instead of the nowhere
-        // the earlier version stood under.
+        // calls restamps the registry and reseats
+        // its one index behind the replace, so the
+        // entry stands stamped with the fresh
+        // sequence before any read names it: a hit
+        // naming another literal first leaves that
+        // stamp standing whole, a nowhere behind
+        // that hit probes alone with no whole
+        // validation by pointer, and the replaced-in
+        // literal answers its standing allocation
+        // direct instead of the nowhere the earlier
+        // version stood under.
         let ((), mut nowhere_ring) = collect_focus_stops(SettingsFocusStops::default(), None, || {
             register_button_stop("settings-deep-back", || "Back", SettingsAction::Back);
             register_button_stop("settings-deep-search", || "Search", SettingsAction::Back);
         });
         assert!(standing_stop_id(&nowhere_ring, "settings-deep-nowhere").is_none());
         assert!(standing_stop_id(&nowhere_ring, "settings-deep-nowhere").is_none());
-        let stamped = FOCUS_CACHE.with(|cache| {
-            cache
-                .borrow()
-                .iter()
-                .find(|entry| entry.buffer == nowhere_ring.as_ptr() as usize)
-                .map(|entry| entry.version)
-                .expect("the nowhere cache stands")
-        });
+        let entry_stamp = |stops: &SettingsFocusStops| {
+            FOCUS_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|entry| entry.buffer == stops.as_ptr() as usize)
+                    .map(|entry| entry.version)
+                    .expect("the nowhere cache stands")
+            })
+        };
+        let stamped = entry_stamp(&nowhere_ring);
         assert_eq!(stamped, nowhere_ring.version, "the entry seats the standing version");
         nowhere_ring.replace(
             0,
@@ -11848,9 +12237,60 @@ mod tests {
             ),
         );
         assert_ne!(stamped, nowhere_ring.version, "the replace restamps the registry");
+        assert_eq!(
+            entry_stamp(&nowhere_ring),
+            nowhere_ring.version,
+            "the replace reseats and restamps the entry behind it"
+        );
+        let hit_id = standing_stop_id(&nowhere_ring, "settings-deep-search")
+            .expect("another literal hits under the fresh stamp");
+        assert!(std::rc::Rc::ptr_eq(&hit_id, &nowhere_ring[1].id));
+        assert_eq!(
+            entry_stamp(&nowhere_ring),
+            nowhere_ring.version,
+            "the hit leaves the entry stamped whole"
+        );
+        assert!(
+            standing_stop_id(&nowhere_ring, "settings-deep-back").is_none(),
+            "a nowhere behind the hit probes alone"
+        );
         let nowhere_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
-            .expect("the replaced-in literal answers direct behind the validation");
+            .expect("the replaced-in literal answers direct behind the reseat");
         assert!(std::rc::Rc::ptr_eq(&nowhere_id, &nowhere_ring[0].id));
+        // A replace landing a duplicate shares the
+        // seat the stop it names already holds, the
+        // first of the pair answering its allocation,
+        // and a replace behind that duplicate
+        // refreshes whole and still answers the
+        // stop standing there and the duplicate
+        // left standing alike.
+        nowhere_ring.replace(
+            1,
+            SettingsFocusStop::new(
+                "settings-deep-nowhere".into(),
+                "Nowhere again".into(),
+                SettingsAction::Back,
+                None,
+            ),
+        );
+        let duplicate_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
+            .expect("the duplicate shares its seat");
+        assert!(std::rc::Rc::ptr_eq(&duplicate_id, &nowhere_ring[0].id));
+        nowhere_ring.replace(
+            0,
+            SettingsFocusStop::new(
+                "settings-deep-back".into(),
+                "Back".into(),
+                SettingsAction::Back,
+                None,
+            ),
+        );
+        let back_id = standing_stop_id(&nowhere_ring, "settings-deep-back")
+            .expect("the stop behind the duplicate answers");
+        assert!(std::rc::ptr_eq(&back_id, &nowhere_ring[0].id));
+        let left_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
+            .expect("the duplicate left standing answers");
+        assert!(std::rc::Rc::ptr_eq(&left_id, &nowhere_ring[1].id));
         // One hash answers the read and the record
         // behind it: each id seats whole under its
         // own spelling, an id standing nowhere
