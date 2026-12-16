@@ -2878,6 +2878,124 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+/// The business harvest cache key: every input the
+/// virtualized list pages' focus stops read, one variant
+/// per page, in painted order. A row stop reads its
+/// position (the order here), its action legs (ids,
+/// quantities, availability) and its label legs (names,
+/// counts, amounts) under the locale; the chrome stops
+/// read their own legs (the search query behind the clear
+/// control, the load and failure flags behind the retry
+/// and load-more rows, the saving and placement legs
+/// behind the place-order pill). Paint-only legs (theme,
+/// photos, prices, subtitles, status words) never
+/// invalidate. The key stands whole and compares whole,
+/// never hashed, so a hit replays exactly the stops the
+/// standing items would register. Each body builds its
+/// key lazily, only past the virtualization line inside
+/// a collection, so a short list or an overlay paint
+/// clones nothing.
+#[derive(Debug, PartialEq)]
+enum BusinessHarvestKey {
+    Catalog {
+        locale: Locale,
+        own: bool,
+        query: String,
+        loading: bool,
+        collections_loading: bool,
+        landed: bool,
+        failed: bool,
+        collections_failed: bool,
+        has_next_page: bool,
+        /// Flat products as (id, name, hidden, purchasable,
+        /// answers the search), catalog order.
+        products: Vec<(String, Option<String>, bool, bool, bool)>,
+        /// Collection products in the same legs, collection
+        /// order; `None` until the collections leg lands.
+        collections: Option<Vec<Vec<(String, Option<String>, bool, bool, bool)>>>,
+    },
+    Cart {
+        locale: Locale,
+        /// Lines as (product id, quantity), cart order.
+        lines: Vec<(String, u32)>,
+        placement_available: bool,
+        saving: bool,
+    },
+    Orders {
+        locale: Locale,
+        query: String,
+        /// Orders as (id, peer name, item count, total,
+        /// currency), list order; the query leg decides
+        /// which rows paint and at which index.
+        orders: Vec<(String, String, u32, i64, String)>,
+    },
+    QuickReplies {
+        locale: Locale,
+        /// Replies as (id, shortcut, message), list order.
+        replies: Vec<(String, String, String)>,
+    },
+    Labels {
+        locale: Locale,
+        /// Labels as (id, name, chat count) in caller
+        /// order; the name sort the list paints is a
+        /// function of these legs alone.
+        labels: Vec<(String, String, usize)>,
+    },
+    Payments {
+        locale: Locale,
+        available: bool,
+        /// Methods as (id, name, detail), list order.
+        methods: Vec<(String, String, Option<String>)>,
+        /// History as (id, title, amount label), list
+        /// order.
+        records: Vec<(String, String, String)>,
+    },
+}
+
+thread_local! {
+    /// The last business harvest: one list page's key and
+    /// its stops, so a frame that repaints the standing
+    /// page (scroll, hover, ring move) replays the stops
+    /// instead of building every item element again. One
+    /// entry bounds it; another page or a moved key leg
+    /// evicts and rebuilds once.
+    static BUSINESS_HARVEST: std::cell::RefCell<
+        Option<(BusinessHarvestKey, std::rc::Rc<[FocusStop]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// Harvest one list page's stops into the standing
+/// collection, building every item through `build` only
+/// when the cache key moved. A miss harvests inside a
+/// nested collection and replays, so the standing
+/// collection sees the same sequence either way: the
+/// replay registers through the one registry rule, and
+/// a stop the chrome already registered keeps its first
+/// place exactly as a direct harvest would leave it.
+fn harvest_business_stops(key: BusinessHarvestKey, build: impl FnOnce()) {
+    let cached = BUSINESS_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((standing, stops)) if *standing == key => Some(stops.clone()),
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let (_, harvested) = collect_focus_stops(None, build);
+            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            BUSINESS_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((key, stops.clone()));
+            });
+            stops
+        }
+    };
+    for stop in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -4095,8 +4213,11 @@ fn item<T: 'static>(
 /// scroll (the browsed business and search query where
 /// they can change under the state, the page alone where
 /// reopening keeps its scroll) and `revision` the
-/// same-length content changes. The bool tells the shell
-/// whether the list owns the scroll.
+/// same-length content changes. `harvest_key` names every
+/// input the items' focus stops read and stands lazy, so
+/// only a virtualized paint inside a collection builds
+/// it. The bool tells the shell whether the list owns
+/// the scroll.
 fn finish<T: 'static>(
     scroll: &crate::r#virtual::VariableScroll,
     items: Items<T>,
@@ -4104,19 +4225,23 @@ fn finish<T: 'static>(
     rows: usize,
     identity: impl std::hash::Hash,
     revision: impl std::hash::Hash,
+    harvest_key: impl FnOnce() -> BusinessHarvestKey,
 ) -> (AnyElement, bool) {
     let virtualized = crate::r#virtual::virtualizes(rows);
     let items = if virtualized {
         // The list closure runs after the shell
         // collection closes, so harvest every item's
         // focus stops here in painted order, off-screen
-        // items included, building each item once and
-        // dropping the element; the window paint then
-        // only answers the captured ring.
+        // items included, and the window paint then only
+        // answers the captured ring. The harvest cache
+        // builds each item once per standing key; a
+        // repaint of the same page replays the stops.
         if focus_collection_active() {
-            for build in &items {
-                let _ = build(weak);
-            }
+            harvest_business_stops(harvest_key(), || {
+                for build in &items {
+                    let _ = build(weak);
+                }
+            });
         }
         let focused_stop = collecting_focused_stop();
         items
@@ -4449,6 +4574,43 @@ fn catalog_revision(catalog: &CatalogData, business_name: &str) -> u64 {
     ))
 }
 
+/// The catalog harvest key: the search and load legs
+/// behind the chrome stops, and every product leg a row
+/// stop or the painted row set reads. The description
+/// stands only as whether the product answers the
+/// search, the one way it can move a stop.
+fn catalog_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
+    let catalog = props.catalog;
+    let query = props.state.catalog_query.trim().to_lowercase();
+    let product = |product: &Product| {
+        (
+            product.id.clone(),
+            product.name.clone(),
+            product.hidden,
+            product.purchasable(),
+            matches_catalog_query(product, &query),
+        )
+    };
+    BusinessHarvestKey::Catalog {
+        locale: props.locale,
+        own: props.own,
+        query: props.state.catalog_query.clone(),
+        loading: catalog.loading,
+        collections_loading: catalog.collections_loading,
+        landed: catalog.landed,
+        failed: catalog.failed.is_some(),
+        collections_failed: catalog.collections_failed.is_some(),
+        has_next_page: catalog.has_next_page,
+        products: catalog.products.iter().map(product).collect(),
+        collections: catalog.collections.as_ref().map(|collections| {
+            collections
+                .iter()
+                .map(|collection| collection.products.iter().map(product).collect())
+                .collect()
+        }),
+    }
+}
+
 /// The cart list identity, the catalog's without the
 /// query: one cart per browsed business chat.
 fn cart_identity(own: bool, business_chat: Option<ChatId>) -> (bool, Option<ChatId>) {
@@ -4550,7 +4712,15 @@ fn catalog_body<T: 'static>(
     match view {
         CatalogView::Loading => {
             items.push(item(move |_weak| loading_rows(theme, 4).into_any_element()));
-            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision);
+            return finish(
+                &props.state.catalog_scroll,
+                items,
+                weak,
+                0,
+                identity,
+                revision,
+                || catalog_harvest_key(props),
+            );
         }
         CatalogView::Failed => {
             items.push(item(move |weak| {
@@ -4565,7 +4735,15 @@ fn catalog_body<T: 'static>(
                 )
                 .into_any_element()
             }));
-            return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision);
+            return finish(
+                &props.state.catalog_scroll,
+                items,
+                weak,
+                0,
+                identity,
+                revision,
+                || catalog_harvest_key(props),
+            );
         }
         CatalogView::Empty => {
             items.push(item(move |_weak| {
@@ -4590,7 +4768,15 @@ fn catalog_body<T: 'static>(
                 .into_any_element()
             }));
             if !catalog.offers_next_page() {
-                return finish(&props.state.catalog_scroll, items, weak, 0, identity, revision);
+                return finish(
+                    &props.state.catalog_scroll,
+                    items,
+                    weak,
+                    0,
+                    identity,
+                    revision,
+                    || catalog_harvest_key(props),
+                );
             }
         }
         CatalogView::Content => {
@@ -4760,7 +4946,15 @@ fn catalog_body<T: 'static>(
                 .into_any_element()
         }));
     }
-    finish(&props.state.catalog_scroll, items, weak, index, identity, revision)
+    finish(
+        &props.state.catalog_scroll,
+        items,
+        weak,
+        index,
+        identity,
+        revision,
+        || catalog_harvest_key(props),
+    )
 }
 
 /// The product detail page: the large image first, then the
@@ -5198,6 +5392,24 @@ fn cart_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, u32)> {
     props.state.cart.items.iter().map(|line| (line.product.id.as_str(), line.quantity)).collect()
 }
 
+/// The cart harvest key: line identities and quantities
+/// behind the stepper and remove stops, and the legs
+/// behind the place-order pill's enabled state.
+fn cart_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
+    BusinessHarvestKey::Cart {
+        locale: props.locale,
+        lines: props
+            .state
+            .cart
+            .items
+            .iter()
+            .map(|line| (line.product.id.clone(), line.quantity))
+            .collect(),
+        placement_available: props.order_placement.is_available(),
+        saving: props.state.saving,
+    }
+}
+
 fn cart_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -5228,6 +5440,7 @@ fn cart_body<T: 'static>(
             0,
             cart_identity(props.own, props.business_chat),
             cart_revision(props),
+            || cart_harvest_key(props),
         );
     }
     if !props.business_name.trim().is_empty() {
@@ -5311,6 +5524,7 @@ fn cart_body<T: 'static>(
         rows,
         cart_identity(props.own, props.business_chat),
         cart_revision(props),
+        || cart_harvest_key(props),
     )
 }
 
@@ -5485,6 +5699,29 @@ fn orders_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, u32, i64)> {
         .collect()
 }
 
+/// The orders harvest key: the search query behind the
+/// clear control and the row filter, and every order leg
+/// a row stop reads.
+fn orders_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
+    BusinessHarvestKey::Orders {
+        locale: props.locale,
+        query: props.state.orders_query.clone(),
+        orders: props
+            .orders
+            .iter()
+            .map(|order| {
+                (
+                    order.id.clone(),
+                    order.peer_name.clone(),
+                    order.item_count,
+                    order.total_amount_1000,
+                    order.currency.clone(),
+                )
+            })
+            .collect(),
+    }
+}
+
 fn orders_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -5533,6 +5770,7 @@ fn orders_body<T: 'static>(
             0,
             props.state.orders_query.as_str(),
             orders_revision(props),
+            || orders_harvest_key(props),
         );
     }
     let mut rows = 0usize;
@@ -5564,6 +5802,7 @@ fn orders_body<T: 'static>(
         rows,
         props.state.orders_query.as_str(),
         orders_revision(props),
+        || orders_harvest_key(props),
     )
 }
 
@@ -7053,6 +7292,19 @@ fn quick_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, usize)> {
     props.quick_replies.iter().map(|reply| (reply.id.as_str(), reply.message.len())).collect()
 }
 
+/// The quick replies harvest key: every reply leg a row
+/// stop reads, the message whole, never its length.
+fn quick_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
+    BusinessHarvestKey::QuickReplies {
+        locale: props.locale,
+        replies: props
+            .quick_replies
+            .iter()
+            .map(|reply| (reply.id.clone(), reply.shortcut.clone(), reply.message.clone()))
+            .collect(),
+    }
+}
+
 fn quick_replies_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -7096,6 +7348,7 @@ fn quick_replies_body<T: 'static>(
             0,
             "business-quick-replies",
             quick_revision(props),
+            || quick_harvest_key(props),
         );
     }
     for (index, reply) in props.quick_replies.iter().enumerate() {
@@ -7111,6 +7364,7 @@ fn quick_replies_body<T: 'static>(
         props.quick_replies.len(),
         "business-quick-replies",
         quick_revision(props),
+        || quick_harvest_key(props),
     )
 }
 
@@ -7390,6 +7644,20 @@ fn labels_revision<'a>(props: &BusinessProps<'a>) -> Vec<(&'a str, &'a str, usiz
         .collect()
 }
 
+/// The labels harvest key: every label leg a row stop
+/// reads, in caller order; the painted name order is a
+/// function of the name legs.
+fn labels_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
+    BusinessHarvestKey::Labels {
+        locale: props.locale,
+        labels: props
+            .labels
+            .iter()
+            .map(|label| (label.id.clone(), label.name.clone(), label.chat_count))
+            .collect(),
+    }
+}
+
 fn labels_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -7433,6 +7701,7 @@ fn labels_body<T: 'static>(
             0,
             "business-labels",
             labels_revision(props),
+            || labels_harvest_key(props),
         );
     }
     let mut labels: Vec<Label> = props.labels.to_vec();
@@ -7443,7 +7712,15 @@ fn labels_body<T: 'static>(
             label_row(theme, locale, index, &label, weak, on_action).into_any_element()
         }));
     }
-    finish(&props.state.labels_scroll, items, weak, rows, "business-labels", labels_revision(props))
+    finish(
+        &props.state.labels_scroll,
+        items,
+        weak,
+        rows,
+        "business-labels",
+        labels_revision(props),
+        || labels_harvest_key(props),
+    )
 }
 
 /// The label editor: name, the palette as a swatch grid
@@ -7974,6 +8251,26 @@ fn payments_revision<'a>(props: &BusinessProps<'a>) -> (Vec<&'a str>, Vec<&'a st
     )
 }
 
+/// The payments harvest key: the availability leg behind
+/// the sections, and every method and history leg a row
+/// stop reads.
+fn payments_harvest_key(props: &BusinessProps<'_>) -> BusinessHarvestKey {
+    BusinessHarvestKey::Payments {
+        locale: props.locale,
+        available: props.payments.shows_sections(),
+        methods: props
+            .payment_methods
+            .iter()
+            .map(|method| (method.id.clone(), method.name.clone(), method.detail.clone()))
+            .collect(),
+        records: props
+            .payment_history
+            .iter()
+            .map(|record| (record.id.clone(), record.title.clone(), record.amount_label.clone()))
+            .collect(),
+    }
+}
+
 fn payments_body<T: 'static>(
     props: &BusinessProps<'_>,
     weak: &gpui::WeakEntity<T>,
@@ -8001,6 +8298,7 @@ fn payments_body<T: 'static>(
             0,
             "business-payments",
             payments_revision(props),
+            || payments_harvest_key(props),
         );
     }
     items.push(item(move |_weak| {
@@ -8078,6 +8376,7 @@ fn payments_body<T: 'static>(
             rows,
             "business-payments",
             payments_revision(props),
+            || payments_harvest_key(props),
         );
     }
     for (index, record) in props.payment_history.iter().enumerate() {
@@ -8093,6 +8392,7 @@ fn payments_body<T: 'static>(
         rows,
         "business-payments",
         payments_revision(props),
+        || payments_harvest_key(props),
     )
 }
 
@@ -9292,5 +9592,67 @@ mod batch11_product_image_tests {
         assert!(!collect_closure_ring(None, || {
             register_focus_stop("business-product-41", "Row 41", BusinessAction::Back)
         }));
+    }
+
+    #[test]
+    fn business_harvest_cache_replays_until_the_key_moves() {
+        // The standing page replays its harvested stops
+        // frame after frame; a moved label leg (the reply
+        // message here, whole, never its length) or
+        // another page rebuilds once, and a replay into a
+        // collection that already holds a row id keeps
+        // the first stop, the direct harvest's rule. One
+        // entry bounds the cache, so coming back to the
+        // first page after another page rebuilds again.
+        let builds = std::cell::Cell::new(0usize);
+        let quick_key = |message: &str| BusinessHarvestKey::QuickReplies {
+            locale: Locale::En,
+            replies: vec![(
+                "cache-reply".to_owned(),
+                "hello".to_owned(),
+                message.to_owned(),
+            )],
+        };
+        let harvest = |key: BusinessHarvestKey, label: &str| {
+            collect_focus_stops(None, || {
+                harvest_business_stops(key, || {
+                    builds.set(builds.get() + 1);
+                    let _ = register_focus_stop(
+                        "business-quick-reply-0",
+                        label,
+                        BusinessAction::EditQuickReply(Some("cache-reply".to_owned())),
+                    );
+                });
+            })
+            .1
+        };
+        let first = harvest(quick_key("Hello there"), "/hello: Hello there");
+        assert_eq!(builds.get(), 1);
+        assert_eq!(harvest(quick_key("Hello there"), "unbuilt"), first);
+        assert_eq!(builds.get(), 1);
+        let moved = harvest(quick_key("Hello again"), "/hello: Hello again");
+        assert_eq!(builds.get(), 2);
+        assert_ne!(moved[0].label, first[0].label);
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop(
+                "business-quick-reply-0",
+                "Chrome first",
+                BusinessAction::Back,
+            );
+            harvest_business_stops(quick_key("Hello again"), || {
+                builds.set(builds.get() + 1);
+            });
+        });
+        assert_eq!(builds.get(), 2);
+        assert_eq!(deduped.len(), moved.len());
+        assert_eq!(deduped[0].label, "Chrome first");
+        let labels_key = BusinessHarvestKey::Labels {
+            locale: Locale::En,
+            labels: vec![("cache-label".to_owned(), "Cache".to_owned(), 2)],
+        };
+        let _ = harvest(labels_key, "Cache, 2 chats");
+        assert_eq!(builds.get(), 3);
+        let _ = harvest(quick_key("Hello again"), "/hello: Hello again");
+        assert_eq!(builds.get(), 4);
     }
 }
