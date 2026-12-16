@@ -1984,21 +1984,23 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// run always marks its lowest free seat,
 /// so the seats taken in it stand as its
 /// prefix and the next seat it names stands
-/// one past the last mark: the sixteen
-/// duplicate runs named most recently
-/// stand beside the walk with that next
-/// seat each, and a duplicate row naming
-/// one of them again marks that seat
-/// direct, no search over the sorted
-/// seats and no scan over the taken
-/// words from the run's first word
-/// again, however wide the run stands
-/// and however many other seats stand
-/// between its rows, while no more than
-/// fifteen other duplicate runs stand
-/// named between them. A seat standing
-/// once never takes a place beside the
-/// walk, so a roster of single seats
+/// one past the last mark: the
+/// thirty-two duplicate runs named
+/// most recently stand beside the
+/// walk with that next seat each, and
+/// a duplicate row naming one of them
+/// again marks that seat direct, no
+/// search over the sorted seats and
+/// no scan over the taken words from
+/// the run's first word again,
+/// however wide the run stands and
+/// however many other seats stand
+/// between its rows, while no more
+/// than thirty-one other duplicate
+/// runs stand named between them. A
+/// seat standing once never takes a
+/// place beside the walk, so a roster
+/// of single seats
 /// pays no run read at all, and a row
 /// naming a seat no standing run names
 /// binary searches the sorted seats for
@@ -2016,11 +2018,12 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// the roster's, and then searches the
 /// taken words over that run for its
 /// lowest free seat, the run standing
-/// at the head of the sixteen behind it
-/// and the run named least recently
-/// leaving whole behind a seventeenth.
-/// The taken seats in a run stand as
-/// its prefix, so the taken words over it
+/// at the head of the thirty-two
+/// behind it and the run named least
+/// recently leaving whole behind a
+/// thirty-third. The taken seats in a
+/// run stand as its prefix, so the
+/// taken words over it
 /// stand full within the run ahead of the
 /// word holding its next seat and stand
 /// short of full within it from that word
@@ -2059,25 +2062,26 @@ fn tally_seats_stand_reordered(
         heap = vec![0u64; words];
         &mut heap
     };
-    // The sixteen duplicate runs named
-    // most recently and the next seat
-    // each names: its seat, the run's end
-    // and the seat one past its last
-    // mark, the lowest free seat in the
-    // run while one stands, the run named
-    // last standing first.
+    // The thirty-two duplicate runs
+    // named most recently and the next
+    // seat each names: its seat, the
+    // run's end and the seat one past
+    // its last mark, the lowest free
+    // seat in the run while one stands,
+    // the run named last standing
+    // first.
     // Runs naming other seats mark seats
     // outside this run whole, so that next
     // seat still stands free however many
     // rows stand between its own, and a hit
     // stands the run first again. A run
-    // leaving behind a seventeenth
+    // leaving behind a thirty-third
     // duplicate run names its lowest
     // free seat by the word search below
     // when it stands named again, the
     // taken prefix standing whole behind
     // it either way.
-    let mut runs: [Option<((ChatId, bool, bool), usize, usize)>; 16] = [None; 16];
+    let mut runs: [Option<((ChatId, bool, bool), usize, usize)>; 32] = [None; 32];
     let mut run_count = 0usize;
     for (row, chat) in model.chats().iter().enumerate() {
         let seat = tally_seat(chat);
@@ -2118,9 +2122,10 @@ fn tally_seats_stand_reordered(
         // free seat. The bit standing taken
         // misses the same way the word search
         // over its one word missed, and the
-        // seat leaves the sixteen standing
-        // runs whole, so a roster of single
-        // seats keeps the read above empty.
+        // seat leaves the thirty-two
+        // standing runs whole, so a roster
+        // of single seats keeps the read
+        // above empty.
         if lo + 1 == sorted_seats.len() || sorted_seats[lo + 1] != seat {
             let bit = 1u64 << (lo % 64);
             if taken[lo / 64] & bit != 0 {
@@ -6458,8 +6463,8 @@ mod tests {
         // taken word interleaved row for row
         // leave every run named behind five
         // other duplicate runs, within the
-        // sixteen standing beside the walk,
-        // so while the six stand
+        // thirty-two standing beside the
+        // walk, so while the six stand
         // interleaved each row behind the
         // first round marks its next seat
         // direct from the cache. The runs
@@ -6561,25 +6566,27 @@ mod tests {
     }
 
     #[test]
-    fn reordered_seats_resume_sixteen_runs_and_search_past_a_seventeenth() {
-        // Sixteen duplicate runs interleaved
-        // row for row name their seats one
-        // for one, each run resuming past
-        // its last mark behind the other
-        // fifteen, the eight and nine run
-        // cases standing within the sixteen
-        // the same way, and a seventeenth
+    fn reordered_seats_resume_thirty_two_runs_and_search_past_a_thirty_third() {
+        // Thirty-two duplicate runs
+        // interleaved row for row name
+        // their seats one for one, each run
+        // resuming past its last mark
+        // behind the other thirty-one, the
+        // sixteen and seventeen run cases
+        // standing within the thirty-two
+        // the same way, and a thirty-third
         // run interleaved the same way
         // leaves the run named least
         // recently to name its lowest free
         // seat by the word search over its
         // run and still names every seat.
         // One row past the shortest run's
-        // end, named while the other sixteen
-        // still stand interleaved and its
-        // run stands evicted behind them,
-        // misses by the word search over its
-        // taken whole run. Runs standing two
+        // end, named while the other
+        // thirty-two still stand
+        // interleaved and its run stands
+        // evicted behind them, misses by
+        // the word search over its taken
+        // whole run. Runs standing two
         // to sixty five wide name their ends
         // by the gallop over the run whole,
         // at the sorted seats' head and tail
@@ -6687,7 +6694,7 @@ mod tests {
                 None,
                 &assemble(roster(&seventeen))
             ),
-            "the seventeen wide runs interleaved name their seats past the evicted runs"
+            "the seventeen wide runs interleaved name their seats within the thirty-two"
         );
         let mut past_seventeen = seventeen.clone();
         past_seventeen[0].2 += 1;
@@ -6699,6 +6706,38 @@ mod tests {
                 &assemble(roster(&past_seventeen))
             ),
             "one row past its run misses behind the other sixteen"
+        );
+        let thirty_two: Vec<(u32, bool, usize)> = (0..32)
+            .map(|run| (100 + run, run % 2 == 0, 65 + run as usize * 10))
+            .collect();
+        assert!(
+            tally_seats_stand_reordered(
+                &sorted(&thirty_two),
+                None,
+                &assemble(roster(&thirty_two))
+            ),
+            "the thirty-two wide runs interleaved name their seats behind the other thirty-one"
+        );
+        let mut thirty_three = thirty_two.clone();
+        thirty_three.push((132, true, 385));
+        assert!(
+            tally_seats_stand_reordered(
+                &sorted(&thirty_three),
+                None,
+                &assemble(roster(&thirty_three))
+            ),
+            "the thirty-three wide runs interleaved name their seats past the evicted runs"
+        );
+        let mut past_thirty_three = thirty_three.clone();
+        past_thirty_three[0].2 += 1;
+        past_thirty_three[32].2 -= 1;
+        assert!(
+            !tally_seats_stand_reordered(
+                &sorted(&thirty_three),
+                None,
+                &assemble(roster(&past_thirty_three))
+            ),
+            "one row past its run misses behind the other thirty-two"
         );
         let widths: Vec<(u32, bool, usize)> = [2usize, 3, 4, 5, 8, 9, 16, 17, 64, 65]
             .iter()
