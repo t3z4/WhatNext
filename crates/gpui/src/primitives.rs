@@ -408,15 +408,16 @@ impl MenuState {
         }
     }
 
-    /// One keyboard step, the egui `menus_nav` rule whole:
-    /// Down and Right enter at the first pickable row and
-    /// Up at the last while no highlight stands (a pointer
-    /// open), Home, End, Tab and Shift+Tab move only a
-    /// highlight already inside so those keys keep their
-    /// surface meaning behind a mouse-opened menu, Tab
-    /// and Shift+Tab cycle once inside, Escape closes and
-    /// Activate picks the highlight. Right on a standing
-    /// highlight is the caller's submenu key, not a move.
+    /// One keyboard step inside the menu trap, the modal
+    /// rule the popovers share: Down, Right, Home and Tab
+    /// enter at the first pickable row and Up, End and
+    /// Shift+Tab at the last while no highlight stands (a
+    /// pointer open), Tab and Shift+Tab cycle the rows
+    /// and never walk the surface behind the menu,
+    /// Escape closes and Activate picks the highlight.
+    /// Right on a standing highlight is the caller's
+    /// submenu key, not a move. A menu with no pickable
+    /// row answers `None` and the caller holds the press.
     pub fn handle_key(&mut self, items: &[MenuItem], key: NavKey) -> MenuOutcome {
         if !self.open {
             return MenuOutcome::None;
@@ -430,13 +431,21 @@ impl MenuState {
                 self.move_highlight(items, -1);
                 MenuOutcome::Highlighted
             }
-            NavKey::Home if self.highlighted.is_some() => {
+            NavKey::Home => {
                 self.highlighted = items.iter().position(MenuItem::pickable);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
-            NavKey::End if self.highlighted.is_some() => {
+            NavKey::End => {
                 self.highlighted = items.iter().rposition(MenuItem::pickable);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
             NavKey::Right if self.highlighted.is_none() => {
                 self.highlighted = items.iter().position(MenuItem::pickable);
@@ -453,13 +462,21 @@ impl MenuState {
                 },
                 None => MenuOutcome::None,
             },
-            NavKey::Tab if self.highlighted.is_some() => {
+            NavKey::Tab => {
                 self.move_highlight(items, 1);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
-            NavKey::BackTab if self.highlighted.is_some() => {
+            NavKey::BackTab => {
                 self.move_highlight(items, -1);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
             NavKey::Escape => {
                 self.close();
@@ -469,14 +486,9 @@ impl MenuState {
                 self.typeahead(items, ch);
                 MenuOutcome::Highlighted
             }
-            NavKey::Left
-            | NavKey::Right
-            | NavKey::Home
-            | NavKey::End
-            | NavKey::Tab
-            | NavKey::BackTab
-            | NavKey::PageUp
-            | NavKey::PageDown => MenuOutcome::None,
+            NavKey::Left | NavKey::Right | NavKey::PageUp | NavKey::PageDown => {
+                MenuOutcome::None
+            }
         }
     }
 }
@@ -2461,19 +2473,37 @@ mod tests {
     }
 
     #[test]
-    fn menu_keys_from_outside_enter_only_on_arrows() {
-        // A pointer open stands with no highlight: Home,
-        // End, Tab and Shift+Tab keep their surface
-        // meaning and move nothing, the egui menus_nav
-        // rule, so a caret key behind the menu is never
-        // stolen by a menu the keyboard has not entered.
+    fn menu_trap_keys_enter_from_a_pointer_open() {
+        // A pointer open stands with no highlight: Tab
+        // and Home enter at the first pickable row and
+        // Shift+Tab and End at the last, the modal trap
+        // rule, so no key walks the surface behind the
+        // standing menu.
         let items = items();
         let mut menu = MenuState::new();
-        menu.open_pointer();
-        for key in [NavKey::Home, NavKey::End, NavKey::Tab, NavKey::BackTab] {
-            assert_eq!(menu.handle_key(&items, key), MenuOutcome::None, "{key:?}");
-            assert_eq!(menu.highlighted, None, "{key:?} enters nothing");
+        for (key, row) in [
+            (NavKey::Tab, 0),
+            (NavKey::Home, 0),
+            (NavKey::BackTab, 4),
+            (NavKey::End, 4),
+        ] {
+            menu.open_pointer();
+            assert_eq!(menu.handle_key(&items, key), MenuOutcome::Highlighted, "{key:?}");
+            assert_eq!(menu.highlighted, Some(row), "{key:?} enters the trap");
             assert!(menu.open, "{key:?} never closes the menu");
+        }
+        // Enter then dispatches the row Tab landed on.
+        menu.open_pointer();
+        menu.handle_key(&items, NavKey::Tab);
+        assert_eq!(menu.handle_key(&items, NavKey::Activate), MenuOutcome::Picked(0));
+        // A menu with no pickable row traps nothing and
+        // answers None for the caller to hold.
+        let mut menu = MenuState::new();
+        menu.open_pointer();
+        let empty = [MenuItem::separator()];
+        for key in [NavKey::Tab, NavKey::BackTab, NavKey::Home, NavKey::End] {
+            assert_eq!(menu.handle_key(&empty, key), MenuOutcome::None, "{key:?}");
+            assert_eq!(menu.highlighted, None, "{key:?} lands nowhere");
         }
         // Right enters at the first pickable row, the
         // submenu anchor rule; once inside it is the

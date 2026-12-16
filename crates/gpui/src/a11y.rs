@@ -1111,7 +1111,11 @@ pub enum FocusGroup {
     /// Standing toast action and close, after the
     /// drawer they float over and before any menu.
     Toast,
-    /// Open menu or popover.
+    /// Open menu or popover. Trapped while present,
+    /// under the account switcher and a dialog: Tab
+    /// cycles the standing popover's stops and never
+    /// walks the surface behind it, the modal rule
+    /// the popovers now share.
     Menu,
     /// Open account switcher. Trapped while present,
     /// under a dialog: the switcher stands over the
@@ -1257,10 +1261,11 @@ impl FocusRegistry {
 
     /// The group trapping traversal, when one stands: a
     /// modal dialog first, then the account switcher
-    /// under it. Either makes the rest of the window
+    /// under it, then an open menu or popover under
+    /// both. Any of them makes the rest of the window
     /// inert for Tab while it stands open.
     fn trap_group(&self) -> Option<FocusGroup> {
-        [FocusGroup::Dialog, FocusGroup::AccountSwitcher]
+        [FocusGroup::Dialog, FocusGroup::AccountSwitcher, FocusGroup::Menu]
             .into_iter()
             .find(|group| self.entries.iter().any(|e| e.group == *group && e.is_reachable()))
     }
@@ -2325,6 +2330,33 @@ mod tests {
             .register(FocusEntry::new("crash-close", "Close", FocusGroup::Dialog, 0))
             .expect("valid entry");
         assert_eq!(registry.ordered_ids(), vec!["crash-close"], "the dialog trap wins");
+
+        // An open popover traps under both: its stops
+        // alone walk while it stands, Tab wraps inside
+        // it, and the account switcher over it wins.
+        let mut registry = registry();
+        for entry in [
+            FocusEntry::new("media-picker-tab-0", "Emoji", FocusGroup::Menu, 0),
+            FocusEntry::new("media-picker-search", "Search emoji", FocusGroup::Menu, 1),
+        ] {
+            registry.register(entry).expect("valid entry");
+        }
+        assert!(registry.is_trapped());
+        assert_eq!(registry.ordered_ids(), vec!["media-picker-tab-0", "media-picker-search"]);
+        assert_eq!(
+            registry.next(Some("media-picker-search")).map(|e| e.id.as_str()),
+            Some("media-picker-tab-0"),
+            "trap wraps inside the popover"
+        );
+        assert_eq!(
+            registry.previous(Some("media-picker-tab-0")).map(|e| e.id.as_str()),
+            Some("media-picker-search"),
+            "Shift+Tab wraps back inside the popover"
+        );
+        registry
+            .register(FocusEntry::new("account-quit", "Quit", FocusGroup::AccountSwitcher, 0))
+            .expect("valid entry");
+        assert_eq!(registry.ordered_ids(), vec!["account-quit"], "the switcher trap wins");
     }
 
     #[test]

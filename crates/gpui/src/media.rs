@@ -1532,15 +1532,28 @@ impl AttachState {
         self.highlighted = None;
     }
 
-    /// Keyboard for the menu. Activate returns the picked
-    /// kind and closes; Escape closes with no pick.
+    /// Keyboard for the menu trap, the modal rule the
+    /// popovers share: Down and Tab cycle forward, Up
+    /// and Shift+Tab cycle back, Home and End land on
+    /// the first and last enabled rows, and no key
+    /// walks the surface behind the menu. Activate
+    /// returns the picked kind and closes; Escape
+    /// closes with no pick.
     pub fn handle_key(&mut self, key: NavKey, disabled: &[AttachKind]) -> Option<AttachKind> {
         if !self.open {
             return None;
         }
         match key {
-            NavKey::Down => self.step(disabled, 1),
-            NavKey::Up => self.step(disabled, -1),
+            NavKey::Down | NavKey::Tab => self.step(disabled, 1),
+            NavKey::Up | NavKey::BackTab => self.step(disabled, -1),
+            NavKey::Home => {
+                self.highlighted =
+                    AttachKind::ALL.iter().position(|kind| !disabled.contains(kind));
+            }
+            NavKey::End => {
+                self.highlighted =
+                    AttachKind::ALL.iter().rposition(|kind| !disabled.contains(kind));
+            }
             NavKey::Activate => {
                 let picked = self
                     .highlighted
@@ -1805,13 +1818,15 @@ fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
     });
 }
 
-/// One keyboard focus stop on a modal picker or the
-/// camera dialog: the painted control's stable id, its
-/// accessible name, and the action Enter and Space
-/// dispatch, the same action its click fires. The
-/// shell collects these while the modal paints and
-/// registers them in its dialog group, trapping Tab
-/// inside the modal, the channels sheet pattern.
+/// One keyboard focus stop on a modal picker, the
+/// camera dialog or the emoji picker popover: the
+/// painted control's stable id, its accessible name,
+/// and the action Enter and Space dispatch, the same
+/// action its click fires. The shell collects these
+/// while the surface paints and registers them in its
+/// trapping group, dialog for a modal and menu for
+/// the popover, so Tab cycles inside the standing
+/// surface, the channels sheet pattern.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FocusStop {
     /// Stable control id, the element id it paints with.
@@ -1832,8 +1847,8 @@ thread_local! {
 /// `focused_stop` naming the shell's standing ring so
 /// the focused control paints its ring. Outside a
 /// collection registration is a no-op and no ring
-/// paints, so the gallery, viewer, attach menu, picker
-/// and screenshot paints that stand outside the shell
+/// paints, so the gallery, viewer, attach menu and
+/// screenshot paints that stand outside the shell
 /// registry stay exact.
 pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
@@ -6440,6 +6455,10 @@ pub fn render_staged<T: 'static>(
 /// grid. The caller anchors it above the composer. Sticker
 /// and GIF thumbnails scope one `image_cache(retain_all(..))`;
 /// the GIF tab is local only and says so in its empty state.
+/// Every painted control registers a focus stop in painted
+/// order while the shell collects, so Tab traps inside the
+/// popover and Enter dispatches the standing stop, the
+/// modal pattern; outside a collection no ring paints.
 pub fn render_picker<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
@@ -6454,11 +6473,18 @@ pub fn render_picker<T: 'static>(
         .map(|(index, tab)| {
             let tab = *tab;
             let active = state.tab == tab;
+            let stop_id = format!("media-picker-tab-{index}");
+            let focused = register_focus_stop(
+                &stop_id,
+                tab.label(props.locale),
+                MediaAction::SelectPickerTab(tab),
+            );
             div()
-                .id(("media-picker-tab", index))
+                .id(stop_id)
                 .role(Role::Button)
                 .aria_label(tab.label(props.locale))
                 .aria_selected(active)
+                .when(focused, |tab| tab.border_2().border_color(colors.focus_ring.gpui()))
                 .flex_1()
                 .h(px(TAB_H))
                 .flex()
@@ -6490,6 +6516,20 @@ pub fn render_picker<T: 'static>(
                 .into_any_element()
         })
         .collect();
+    // The search field builds before the body so its
+    // stop registers in painted order, tabs then
+    // search then the open tab's controls.
+    let search = search_field(
+        theme,
+        "media-picker-search",
+        &state.query,
+        state.tab.search_hint(props.locale),
+        FieldId::PickerSearch,
+        SearchTarget::Picker,
+        props.locale,
+        cx,
+        on_action,
+    );
     let body: AnyElement = match state.tab {
         PickerTab::Emoji => emoji_body(props, cx, on_action).into_any_element(),
         PickerTab::Stickers => sticker_body(props, cx, on_action).into_any_element(),
@@ -6500,17 +6540,7 @@ pub fn render_picker<T: 'static>(
         .flex()
         .flex_col()
         .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).flex().children(tabs))
-        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "media-picker-search",
-            &state.query,
-            state.tab.search_hint(props.locale),
-            FieldId::PickerSearch,
-            SearchTarget::Picker,
-            props.locale,
-            cx,
-            on_action,
-        )))
+        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(search))
         .child(
             div()
                 .id("media-picker-scroll")
@@ -6537,14 +6567,21 @@ fn emoji_body<T: 'static>(
         .map(|(index, category)| {
             let category = *category;
             let active = state.category == category && state.query.trim().is_empty();
+            let stop_id = format!("media-emoji-category-{index}");
+            let focused = register_focus_stop(
+                &stop_id,
+                category.label(props.locale),
+                MediaAction::SelectEmojiCategory(category),
+            );
             div()
-                .id(("media-emoji-category", index))
+                .id(stop_id)
                 .role(Role::Button)
                 .aria_label(category.label(props.locale))
                 .aria_selected(active)
                 .size(px(theme.layout.hit_target_min))
                 .flex_none()
                 .rounded_full()
+                .when(focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -6559,34 +6596,6 @@ fn emoji_body<T: 'static>(
                 ))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::SelectEmojiCategory(category), cx);
-                }))
-                .into_any_element()
-        })
-        .collect();
-    let tones: Vec<AnyElement> = SkinTone::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, tone)| {
-            let tone = *tone;
-            let active = state.skin_tone == tone;
-            div()
-                .id(("media-skin-tone", index))
-                .role(Role::Button)
-                .aria_label(tone.label(props.locale))
-                .aria_selected(active)
-                .size(px(theme.layout.hit_target_min))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(theme.type_scale.body))
-                .when(active, |disc| disc.bg(colors.chip_active.gpui()))
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child(format!("\u{270b}{}", tone.modifier()))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, MediaAction::SetSkinTone(tone), cx);
                 }))
                 .into_any_element()
         })
@@ -6629,13 +6638,25 @@ fn emoji_body<T: 'static>(
                         // The cell paints and inserts the
                         // toned glyph, the egui picker rule.
                         let glyph = apply_skin_tone(&entry.glyph, state.skin_tone);
+                        let stop_id = format!(
+                            "media-emoji-cell-{}",
+                            row_index.saturating_mul(EMOJI_COLS).saturating_add(col_index)
+                        );
+                        let focused = register_focus_stop(
+                            &stop_id,
+                            &entry.name,
+                            MediaAction::PickEmoji(glyph.clone()),
+                        );
                         div()
-                            .id(("media-emoji-cell", row_index.saturating_mul(EMOJI_COLS).saturating_add(col_index)))
+                            .id(stop_id)
                             .role(Role::Button)
                             .aria_label(entry.name.clone())
                             .size(px(cell))
                             .flex_none()
                             .rounded(px(theme.radius.small))
+                            .when(focused, |cell| {
+                                cell.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .flex()
                             .items_center()
                             .justify_center()
@@ -6654,6 +6675,44 @@ fn emoji_body<T: 'static>(
             .collect();
         div().px(px(theme.spacing.s4)).flex().flex_col().children(rows).into_any_element()
     };
+    // The tone row paints under the grid, so it
+    // builds after the cells and its stops register
+    // last, in painted order.
+    let tones: Vec<AnyElement> = SkinTone::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, tone)| {
+            let tone = *tone;
+            let active = state.skin_tone == tone;
+            let stop_id = format!("media-skin-tone-{index}");
+            let focused = register_focus_stop(
+                &stop_id,
+                tone.label(props.locale),
+                MediaAction::SetSkinTone(tone),
+            );
+            div()
+                .id(stop_id)
+                .role(Role::Button)
+                .aria_label(tone.label(props.locale))
+                .aria_selected(active)
+                .size(px(theme.layout.hit_target_min))
+                .flex_none()
+                .rounded_full()
+                .when(focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(theme.type_scale.body))
+                .when(active, |disc| disc.bg(colors.chip_active.gpui()))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(format!("\u{270b}{}", tone.modifier()))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::SetSkinTone(tone), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
     div()
         .flex()
         .flex_col()
@@ -6781,17 +6840,40 @@ fn sticker_body<T: 'static>(
                                 .into_any_element(),
                         };
                         let id = sticker.id;
+                        let stop_id = format!("media-sticker-cell-{index}");
+                        let focused = register_focus_stop(
+                            &stop_id,
+                            &sticker.label,
+                            MediaAction::PickSticker(id),
+                        );
+                        let favorite_label = i18n::t(
+                            if sticker.favorite {
+                                "profile.remove_favorite"
+                            } else {
+                                "profile.add_favorite"
+                            },
+                            props.locale,
+                        );
+                        let favorite_id = format!("media-sticker-favorite-{index}");
+                        let favorite_focused = register_focus_stop(
+                            &favorite_id,
+                            favorite_label,
+                            MediaAction::ToggleStickerFavorite(id),
+                        );
                         div()
                             .relative()
                             .size(px(cell))
                             .flex_none()
                             .child(
                                 div()
-                                    .id(("media-sticker-cell", index))
+                                    .id(stop_id)
                                     .role(Role::Button)
                                     .aria_label(sticker.label.clone())
                                     .size(px(cell))
                                     .rounded(px(theme.radius.small))
+                                    .when(focused, |cell| {
+                                        cell.border_2().border_color(colors.focus_ring.gpui())
+                                    })
                                     .overflow_hidden()
                                     .cursor_pointer()
                                     .hover(|style| style.bg(colors.bg_search.gpui()))
@@ -6806,21 +6888,17 @@ fn sticker_body<T: 'static>(
                             // the favorites grid and a pack.
                             .child(
                                 div()
-                                    .id(("media-sticker-favorite", index))
+                                    .id(favorite_id)
                                     .role(Role::Button)
-                                    .aria_label(i18n::t(
-                                        if sticker.favorite {
-                                            "profile.remove_favorite"
-                                        } else {
-                                            "profile.add_favorite"
-                                        },
-                                        props.locale,
-                                    ))
+                                    .aria_label(favorite_label)
                                     .absolute()
                                     .top(px(theme.spacing.s1))
                                     .right(px(theme.spacing.s1))
                                     .size(px(24.0))
                                     .rounded_full()
+                                    .when(favorite_focused, |disc| {
+                                        disc.border_2().border_color(colors.focus_ring.gpui())
+                                    })
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -6902,14 +6980,17 @@ fn pack_chip<T: 'static>(
     on_action: MediaHandler<T>,
 ) -> AnyElement {
     let colors = theme.colors;
+    let stop_id = format!("media-sticker-pack-{index}");
+    let focused = register_focus_stop(&stop_id, &label, MediaAction::SelectStickerPack(pack));
     div()
-        .id(("media-sticker-pack", index))
+        .id(stop_id)
         .role(Role::Button)
         .aria_label(label)
         .aria_selected(active)
         .size(px(40.0))
         .flex_none()
         .rounded(px(theme.radius.small))
+        .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
         .flex()
         .items_center()
         .justify_center()
@@ -6995,8 +7076,11 @@ fn gif_body<T: 'static>(
                             .into_any_element(),
                     };
                     let id = gif.id;
+                    let stop_id = format!("media-gif-cell-{index}");
+                    let focused =
+                        register_focus_stop(&stop_id, &gif.label, MediaAction::PickGif(id));
                     div()
-                        .id(("media-gif-cell", index))
+                        .id(stop_id)
                         .role(Role::Button)
                         .aria_label(gif.label.clone())
                         .relative()
@@ -7004,6 +7088,9 @@ fn gif_body<T: 'static>(
                         .h(px(cell_h))
                         .flex_none()
                         .rounded(px(theme.radius.small))
+                        .when(focused, |cell| {
+                            cell.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .overflow_hidden()
                         .bg(colors.bg_tile.gpui())
                         .cursor_pointer()
@@ -8919,6 +9006,35 @@ mod tests {
         assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::Audio);
         assert_eq!(attach.handle_key(NavKey::Activate, &disabled), Some(AttachKind::Audio));
         assert!(!attach.open, "picking closes");
+        // Tab cycles the trap like Down, Shift+Tab like
+        // Up, wrapping at both ends and skipping the
+        // disabled rows; Home and End land on the first
+        // and last enabled rows. Enter then dispatches
+        // the row Tab landed on, and Escape closes with
+        // no pick.
+        let mut attach = AttachState::default();
+        attach.open_first(&disabled);
+        attach.handle_key(NavKey::End, &disabled);
+        assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::Event);
+        attach.handle_key(NavKey::Tab, &disabled);
+        assert_eq!(
+            AttachKind::ALL[attach.highlighted.unwrap()],
+            AttachKind::PhotoVideo,
+            "Tab wraps inside the trap"
+        );
+        attach.handle_key(NavKey::BackTab, &disabled);
+        assert_eq!(
+            AttachKind::ALL[attach.highlighted.unwrap()],
+            AttachKind::Event,
+            "Shift+Tab wraps back inside the trap"
+        );
+        attach.handle_key(NavKey::Home, &disabled);
+        assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::PhotoVideo);
+        attach.handle_key(NavKey::Tab, &disabled);
+        assert_eq!(attach.handle_key(NavKey::Activate, &disabled), Some(AttachKind::Document));
+        attach.open_first(&disabled);
+        assert_eq!(attach.handle_key(NavKey::Escape, &disabled), None);
+        assert!(!attach.open, "Escape closes with no pick");
     }
 
     #[test]

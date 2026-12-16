@@ -28129,3 +28129,51 @@ modal return chains; a click on a control whose action
 another stop shares moves the ring to the first stop
 with that action. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 46 popover focus trap lane
+
+The menu, attach and emoji popovers now share the
+modal focus trap rule, superseding the batch 45 bound
+that left them on their own keyboard walks. A menu
+traps Tab and Shift-Tab on its pickable rows from a
+pointer open too, Home and End enter the first and
+last pickable rows, the trap keys leave a standing
+reaction strip highlight for the rows, the mute flyout
+cycles its own rows, Enter dispatches the washed row,
+and Escape hands focus back to the opener. The attach
+menu cycles its enabled rows on Tab and Shift-Tab the
+same way, Home and End land on the first and last
+enabled rows, Enter picks the washed row, and Escape
+or the toggle hands focus back to the opener, a pick
+that opens a modal picker or the camera keeping that
+opener as the modal return. The emoji picker collects
+its painted controls as menu-group stops in painted
+order while it stands on top of the deferred stack,
+tabs, search, categories, cells, skin tones, sticker
+packs, stickers, favorite discs and GIFs alike, so
+Tab and Shift-Tab cycle inside the popover, the ring
+paints on the standing stop, Enter and Space dispatch
+the same action the click fires, the search stop keeps
+text routing while it edits, and a click moves the
+ring to the control used. Opening lands the ring on
+the first tab and captures the opener; Escape, the
+toggle and a channel or list create pick close back
+to that opener, real focus following it to the composer
+when the return names the composer. The registry menu
+group traps traversal under the account switcher and
+dialog groups, and a covering layer keeps a covered
+popover's trap and activation out whole. Bounds: the
+menu and attach ring is the row highlight wash over
+one generic registry stop, not per-row registry stops;
+a glyph, sticker or GIF click leaves real focus where
+it stands so the composer keeps typing beside the
+standing picker, while a navigation click takes shell
+focus for the trap; picker cell stops are index based,
+so a ring stranded by a tab, category or query change
+resolves into the trap on the next Tab; tabbing does
+not scroll an off-screen picker cell into view; the
+single focus return slot bounds nested popover and
+modal return chains; the status emoji sheet and about
+dialog picker keep their own standing traps. Still
+UNVERIFIED: no build, test, clippy, check or capture
+ran.
