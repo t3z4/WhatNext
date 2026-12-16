@@ -27057,6 +27057,27 @@ impl Shell {
             }
         }
 
+        // The status author menu answers the Menu key
+        // and Shift+F10 on an author row or card focus
+        // stop, the chat list row menu's keyboard door:
+        // the mute menu is never right-click only. A
+        // deferred layer over the panel holds the press,
+        // and a stop that menus nothing keeps it.
+        if top_layer.is_none()
+            && self.destination == Destination::Surface(Surface::Status)
+            && media::is_item_menu_key(
+                key,
+                event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.control,
+                event.keystroke.modifiers.alt,
+                event.keystroke.modifiers.platform,
+            )
+            && self.open_status_author_menu_from_focus(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // A surface panel button stop dispatches Enter
         // and Space ahead of any standing field edit,
         // the settings rule: the stop under the ring
@@ -31698,6 +31719,30 @@ impl Shell {
         let (_, _, fingerprint) = self.crash.take()?;
         restore_crash_focus(&mut self.focus_stop, &mut self.focus_return);
         Some(fingerprint)
+    }
+
+    /// Opens (or, on the same author, closes) the
+    /// status author context menu for the standing
+    /// focus stop, the keyboard twin of the feed row
+    /// and portrait card right-clicks. Returns whether
+    /// a stop claimed the key: only an author stop on
+    /// the painted Status panel menus, so the press
+    /// never menus a row behind another surface.
+    fn open_status_author_menu_from_focus(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.panel_is(Destination::Surface(Surface::Status)) {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let Some(action) = self
+            .status_focus_stops
+            .iter()
+            .find(|candidate| candidate.id == stop)
+            .and_then(|found| status::author_context_action(&found.action))
+        else {
+            return false;
+        };
+        self.on_status_action(action, cx);
+        true
     }
 
     /// Fires the standing surface panel stop's action,
