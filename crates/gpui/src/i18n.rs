@@ -4634,13 +4634,13 @@ mod tests {
                 let mut end = at + 2;
                 while end < bytes.len() && depth > 0 {
                     if source[end..].starts_with("/*") {
-                        depth += 1;
-                        end += 2;
+                        depth = depth.saturating_add(1);
+                        end = end.saturating_add(2);
                     } else if source[end..].starts_with("*/") {
                         depth -= 1;
-                        end += 2;
+                        end = end.saturating_add(2);
                     } else {
-                        end += 1;
+                        end = end.saturating_add(1);
                     }
                 }
                 for byte in &mut out[at..end] {
@@ -4650,7 +4650,7 @@ mod tests {
                 }
                 at = end;
             } else if bytes[at] == b'\'' && char_width(source, at).is_some() {
-                at += char_width(source, at).expect("checked above");
+                at = at.saturating_add(char_width(source, at).expect("checked above"));
             } else if bytes[at] == b'"' {
                 at = literal_value_at(source, at).map_or(bytes.len(), |(_, next)| next);
             } else if bytes[at] == b'r'
@@ -4661,7 +4661,7 @@ mod tests {
             {
                 at = literal_value_at(source, at).expect("checked above").1;
             } else {
-                at += source[at..].chars().next().map_or(1, char::len_utf8);
+                at = at.saturating_add(source[at..].chars().next().map_or(1, char::len_utf8));
             }
         }
         String::from_utf8(out).expect("blanking keeps utf8")
@@ -4776,11 +4776,11 @@ mod tests {
                     rest.chars().next().map(char::len_utf8)
                 };
                 match width {
-                    Some(width) if rest[width..].starts_with('\'') => at += width + 2,
-                    _ => at += 1,
+                    Some(width) if rest[width..].starts_with('\'') => at = at.saturating_add(width).saturating_add(2),
+                    _ => at = at.saturating_add(1),
                 }
             } else {
-                at += 1;
+                at = at.saturating_add(1);
             }
         }
         found
@@ -4976,7 +4976,7 @@ mod tests {
         // enumerated here asserts, with no allowance.
         let mut checked = 0;
         for (file, owner, key) in &keys {
-            checked += 1;
+            checked = checked.saturating_add(1);
             if owner == "central" {
                 for locale in Locale::ALL {
                     assert!(
@@ -7603,7 +7603,7 @@ mod tests {
                             bindings.insert(name.clone(), vec![args[back].clone()]);
                         } else {
                             bindings.insert(name.clone(), vec![args[front].clone()]);
-                            front += 1;
+                            front = front.saturating_add(1);
                         }
                     }
                     PatternSlot::Repeat(names, _) => {
@@ -7654,7 +7654,7 @@ mod tests {
         while at < trees.len() {
             if let proc_macro2::TokenTree::Group(group) = &trees[at] {
                 found.extend(token_calls(&group.stream()));
-                at += 1;
+                at = at.saturating_add(1);
                 continue;
             }
             // Read a path starting here.
@@ -7662,7 +7662,7 @@ mod tests {
             let mut cursor = at;
             while let Some(proc_macro2::TokenTree::Ident(ident)) = trees.get(cursor) {
                 segments.push(ident_name(ident));
-                cursor += 1;
+                cursor = cursor.saturating_add(1);
                 let colon = matches!(
                     trees.get(cursor),
                     Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == ':'
@@ -7671,7 +7671,7 @@ mod tests {
                     Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == ':'
                 );
                 if colon {
-                    cursor += 2;
+                    cursor = cursor.saturating_add(2);
                 } else {
                     break;
                 }
@@ -7686,7 +7686,7 @@ mod tests {
                     }
                 }
             }
-            at += 1;
+            at = at.saturating_add(1);
         }
         found
     }
@@ -7718,7 +7718,7 @@ mod tests {
         let mut at = 0;
         while at < trees.len() {
             let Some(proc_macro2::TokenTree::Group(pattern)) = trees.get(at) else {
-                at += 1;
+                at = at.saturating_add(1);
                 continue;
             };
             let mut rule_metavars: Vec<String> = Vec::new();
@@ -7733,12 +7733,12 @@ mod tests {
                                 pattern_trees.get(cursor + 1)
                             {
                                 rule_metavars.push(ident_name(name));
-                                cursor += 2;
+                                cursor = cursor.saturating_add(2);
                                 continue;
                             }
                         }
                     }
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
             }
             // The pattern shape: a bare $name:fragment
@@ -7754,14 +7754,14 @@ mod tests {
                                 match trees.get(at + 1) {
                                     Some(proc_macro2::TokenTree::Ident(name)) => {
                                         out.push(ident_name(name));
-                                        at += 2;
+                                        at = at.saturating_add(2);
                                         continue;
                                     }
                                     Some(proc_macro2::TokenTree::Group(group)) => {
                                         let inner: Vec<proc_macro2::TokenTree> =
                                             group.stream().into_iter().collect();
                                         metavars_in(&inner, out);
-                                        at += 2;
+                                        at = at.saturating_add(2);
                                         continue;
                                     }
                                     _ => {}
@@ -7773,7 +7773,7 @@ mod tests {
                                 group.stream().into_iter().collect();
                             metavars_in(&inner, out);
                         }
-                        at += 1;
+                        at = at.saturating_add(1);
                     }
                 }
                 let pattern_trees: Vec<proc_macro2::TokenTree> =
@@ -7815,18 +7815,18 @@ mod tests {
                                 if !names.is_empty() {
                                     slots.push(PatternSlot::Repeat(names, separator));
                                 }
-                                cursor += step;
+                                cursor = cursor.saturating_add(step);
                                 continue;
                             }
                             Some(proc_macro2::TokenTree::Ident(name)) => {
                                 slots.push(PatternSlot::Fixed(ident_name(name)));
-                                cursor += 2;
+                                cursor = cursor.saturating_add(2);
                                 continue;
                             }
                             _ => {}
                         }
                     }
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
                 patterns.push(slots);
             }
@@ -7841,20 +7841,20 @@ mod tests {
                                 pattern_trees.get(cursor + 1)
                             {
                                 metavars.push(ident_name(name));
-                                cursor += 2;
+                                cursor = cursor.saturating_add(2);
                                 continue;
                             }
                         }
                         _ => {}
                     }
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
             }
             // Skip => to the body group.
             let mut cursor = at + 1;
             while cursor < trees.len() && !matches!(trees[cursor], proc_macro2::TokenTree::Group(_))
             {
-                cursor += 1;
+                cursor = cursor.saturating_add(1);
             }
             if let Some(proc_macro2::TokenTree::Group(body)) = trees.get(cursor) {
                 rules.push((rule_metavars, body.stream().to_string().into()));
@@ -9343,7 +9343,7 @@ mod tests {
             if self.depth > 64 {
                 return None;
             }
-            self.depth += 1;
+            self.depth = self.depth.saturating_add(1);
             let result = self.callees_for_expr_inner(func, arg_count);
             self.depth -= 1;
             result
@@ -9826,16 +9826,16 @@ mod tests {
                             if let Some(proc_macro2::TokenTree::Group(group)) = trees.get(at + 2) {
                                 out.push((ident_name(ident), group.stream()));
                                 invocations(&group.stream(), out);
-                                at += 3;
+                                at = at.saturating_add(3);
                                 continue;
                             }
-                            at += 1;
+                            at = at.saturating_add(1);
                         }
                         proc_macro2::TokenTree::Group(group) => {
                             invocations(&group.stream(), out);
-                            at += 1;
+                            at = at.saturating_add(1);
                         }
-                        _ => at += 1,
+                        _ => at = at.saturating_add(1),
                     }
                 }
             }
@@ -9970,7 +9970,7 @@ mod tests {
                     return result.clone();
                 }
             }
-            self.depth += 1;
+            self.depth = self.depth.saturating_add(1);
             let result = self.eval_key_inner(expr);
             self.depth -= 1;
             if let Some(key) = cache_key {
@@ -11482,7 +11482,7 @@ mod tests {
                         .get(arg_index)
                         .cloned()
                         .unwrap_or(Bound { keys: Some(KeyEval::Runtime), ..Bound::default() });
-                    arg_index += 1;
+                    arg_index = arg_index.saturating_add(1);
                     bound
                 };
                 self.bind_pattern(&parse_pat_text(param), bound);
@@ -11633,7 +11633,7 @@ mod tests {
                                         }
                                     }
                                 }
-                                at += 2;
+                                at = at.saturating_add(2);
                                 continue;
                             }
                             Some(proc_macro2::TokenTree::Group(group)) => {
@@ -11707,7 +11707,7 @@ mod tests {
                                         }
                                         out.extend(substitute(&inner, bindings, Some(index)));
                                     }
-                                    at += step;
+                                    at = at.saturating_add(step);
                                     continue;
                                 }
                             }
@@ -11724,7 +11724,7 @@ mod tests {
                         }
                         tree => out.extend([tree.clone()]),
                     }
-                    at += 1;
+                    at = at.saturating_add(1);
                 }
                 out
             }
@@ -13220,7 +13220,7 @@ mod tests {
                     return bound.clone();
                 }
             }
-            self.depth += 1;
+            self.depth = self.depth.saturating_add(1);
             let bound = self.classify_inner(expr);
             self.depth -= 1;
             if let Some(key) = cache_key {
@@ -15942,7 +15942,7 @@ mod tests {
             };
             let value = if hole.is_empty() {
                 let value = positional.get(sequential).cloned().flatten();
-                sequential += 1;
+                sequential = sequential.saturating_add(1);
                 value
             } else if let Ok(index) = hole.parse::<usize>() {
                 positional.get(index).cloned().flatten()
@@ -17547,7 +17547,7 @@ mod tests {
             };
             for literal in string_literals(source).into_iter().filter(|literal| key_shaped(literal))
             {
-                checked += 1;
+                checked = checked.saturating_add(1);
                 if catalog.contains(&literal.as_str()) {
                     continue;
                 }
@@ -18107,7 +18107,7 @@ mod tests {
                             };
                             let value = if selector.is_empty() {
                                 let value = positional.get(next)?;
-                                next += 1;
+                                next = next.saturating_add(1);
                                 value
                             } else if let Ok(index) = selector.parse::<usize>() {
                                 positional.get(index)?
@@ -18184,7 +18184,7 @@ mod tests {
                                 }
                                 proc_macro2::TokenTree::Punct(_) => {}
                             }
-                            at += 1;
+                            at = at.saturating_add(1);
                         }
                     }
                 }
@@ -18392,7 +18392,7 @@ mod tests {
                     if !key_shaped(&literal) {
                         continue;
                     }
-                    checked += 1;
+                    checked = checked.saturating_add(1);
                     if let Some((_, _, _, left)) = allowance.iter_mut().find(
                         |(probe_crate, probe_file, probe_literal, left)| {
                             *probe_crate == crate_name
@@ -18404,7 +18404,7 @@ mod tests {
                         *left -= 1;
                         continue;
                     }
-                    central += 1;
+                    central = central.saturating_add(1);
                     if try_t(&literal, Locale::En).is_none()
                         || try_t(&literal, Locale::Id).is_none()
                     {
