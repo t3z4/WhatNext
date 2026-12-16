@@ -31,7 +31,6 @@
 //! UNVERIFIED against a native snackbar capture.
 
 use std::cell::RefCell;
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -45,13 +44,14 @@ use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
 /// The standing count under which a focus collection
-/// answers its one-id rule on length first over the
-/// standing seats alone, hashing nothing and carrying
-/// no table: a tray, a menu and a short page register
-/// a handful of stops, and the walk over at most this
-/// many seats, each answering on length before any
-/// byte reads, costs less than hashing every id whole
-/// or initializing a table the collection may never
+/// answers its one-id rule on the lengths standing
+/// beside its seats alone, hashing nothing and
+/// carrying no table: a tray, a menu and a short
+/// page register a handful of stops, and the walk
+/// over at most this many standing lengths, each
+/// answering before any standing id reads, costs
+/// less than hashing every id whole or
+/// initializing a table the collection may never
 /// fill. The first fresh id past it opens the table
 /// and drains the standing seats into it in steps,
 /// hashing a few standing ids per admission behind
@@ -101,8 +101,8 @@ const FOCUS_ID_MIGRATE_SLOTS_PER_ADMIT: usize = 8;
 /// The one-id index a focus collection carries beside
 /// its stops, in two shapes by standing count.
 /// While the collection stands short it holds only
-/// the seat of every standing id and answers on
-/// length first over those seats, hashing nothing,
+/// the seat and length of every standing id and
+/// answers on those lengths alone, hashing nothing,
 /// allocating nothing and carrying no table whole.
 /// Past that the hash and seat of every standing id
 /// stand in one open-addressing table opened behind
@@ -141,6 +141,15 @@ pub(crate) struct FocusIdIndex {
     /// and the seats not yet drained into the table
     /// behind the short line.
     short: [u32; FOCUS_ID_SHORT_BELOW],
+    /// The length of the id each short seat names,
+    /// standing beside the seat in the index
+    /// itself, saturated where an id outgrows the
+    /// word, so the short walk and the undrained
+    /// walk behind the crossing answer on these
+    /// lengths alone and read a standing id only
+    /// where its length names the registering
+    /// id's length, or stands saturated beside it.
+    short_lengths: [u32; FOCUS_ID_SHORT_BELOW],
     /// Standing entries the index holds.
     entries: usize,
     /// Hash and seat per slot, a seat of `u32::MAX`
@@ -176,6 +185,7 @@ impl FocusIdIndex {
     pub(crate) fn new() -> Self {
         Self {
             short: [u32::MAX; FOCUS_ID_SHORT_BELOW],
+            short_lengths: [0; FOCUS_ID_SHORT_BELOW],
             entries: 0,
             table: None,
             old: None,
@@ -210,21 +220,27 @@ impl FocusIdIndex {
         let seat = standing_count as u32;
         let mut checked = false;
         if self.table.is_none() {
-            // Short: length first over the standing
-            // seats, no hash and no table. Only a
-            // fresh id past the seats opens one, and
+            // Short: the standing lengths alone, no
+            // hash and no table, a standing id
+            // reading only where its length names
+            // this id's. Only a fresh id past the
+            // seats opens one, and
             // that id stands checked against every
             // standing seat here, so it answers
             // behind the opening without probing the
             // seats not yet drained again.
-            for &standing in &self.short[..self.entries] {
-                let standing = id_at(standing as usize);
-                if standing.len() == id.len() && standing == id {
+            for at in 0..self.entries {
+                let length = self.short_lengths[at];
+                if (length as usize == id.len() || length == u32::MAX)
+                    && id_at(self.short[at] as usize) == id
+                {
                     return false;
                 }
             }
             if self.entries < FOCUS_ID_SHORT_BELOW {
                 self.short[self.entries] = seat;
+                self.short_lengths[self.entries] =
+                    u32::try_from(id.len()).unwrap_or(u32::MAX);
                 self.entries += 1;
                 return true;
             }
@@ -262,15 +278,18 @@ impl FocusIdIndex {
             // old table whole while it drains, its
             // drained slots standing as they stood,
             // and the short seats not yet drained on
-            // length first behind the short line.
+            // their standing lengths behind the
+            // short line.
             if let Some(old) = self.old.as_deref() {
                 if focus_id_probe(old, hash, id, &id_at).is_none() {
                     return false;
                 }
             } else if self.migrate < FOCUS_ID_SHORT_BELOW {
-                for &standing in &self.short[self.migrate..FOCUS_ID_SHORT_BELOW] {
-                    let standing = id_at(standing as usize);
-                    if standing.len() == id.len() && standing == id {
+                for at in self.migrate..FOCUS_ID_SHORT_BELOW {
+                    let length = self.short_lengths[at];
+                    if (length as usize == id.len() || length == u32::MAX)
+                        && id_at(self.short[at] as usize) == id
+                    {
                         return false;
                     }
                 }
@@ -438,13 +457,40 @@ fn focus_id_probe<'a>(
     }
 }
 
-/// One focus id's index hash. The value never leaves
-/// the collection, so the hasher needs no keying
-/// beyond the standard one.
+/// One focus id's index hash: the id's length and
+/// its bytes in eight byte chunks, a four, two and
+/// one byte tail behind them, each chunk folding
+/// by one rotate, xor and multiply instead of the
+/// standard hasher's keyed rounds over the same
+/// bytes whole. The value never leaves the
+/// collection and equality never rests on it
+/// alone, a hash hit reading the standing id
+/// whole before a duplicate answers, so the fold
+/// needs no keying; a set of ids crafted onto one
+/// folded home and stride, a full hash shared
+/// included, still probes that one sequence.
 fn focus_id_hash(id: &str) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    id.hash(&mut hasher);
-    hasher.finish()
+    fn add(hash: u64, value: u64) -> u64 {
+        (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
+    }
+    let mut hash = add(0, id.len() as u64);
+    let mut rest = id.as_bytes();
+    while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+        hash = add(hash, u64::from_le_bytes(*chunk));
+        rest = tail;
+    }
+    if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
+        hash = add(hash, u64::from(u32::from_le_bytes(*chunk)));
+        rest = tail;
+    }
+    if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
+        hash = add(hash, u64::from(u16::from_le_bytes(*chunk)));
+        rest = tail;
+    }
+    if let Some((&byte, _)) = rest.split_first() {
+        hash = add(hash, u64::from(byte));
+    }
+    hash
 }
 
 /// Whether `haystack` contains `needle`, where `needle`
@@ -3208,9 +3254,9 @@ mod focus_id_index_tests {
     #[test]
     fn focus_id_index_admits_each_id_once_below_and_past_the_line() {
         // The short seats answer a short collection
-        // on length first and the one table every
-        // longer stretch, doubling as it grows: a
-        // duplicate never admits twice in any shape
+        // on their standing lengths and the one table
+        // every longer stretch, doubling as it grows:
+        // a duplicate never admits twice in any shape
         // and a blank id never admits at all.
         let mut index = FocusIdIndex::new();
         let mut standing: Vec<String> = Vec::new();
@@ -3239,7 +3285,8 @@ mod focus_id_index_tests {
         // A short collection answers the same way
         // before any table stands: the first id keeps
         // its seat and the next id admits beside it,
-        // on length first over the standing seats.
+        // on the standing lengths beside the seats,
+        // the two ids sharing one length there.
         let mut short = FocusIdIndex::new();
         let standing = ["stop-a".to_owned(), "stop-b".to_owned()];
         assert!(short.admits_at("stop-a", 0, |seat| standing[seat].as_str()));
@@ -3368,5 +3415,19 @@ mod focus_id_index_tests {
         assert_ne!(first_step, second_step);
         assert_eq!(first_step & 1, 1);
         assert_eq!(second_step & 1, 1);
+        // The chunk fold tells ids apart on their
+        // last byte alone, short or past one chunk,
+        // and stands still on the same id whole, so
+        // a duplicate hashes to its standing seat
+        // and a neighbour never answers for it.
+        assert_ne!(focus_id_hash("stop-0"), focus_id_hash("stop-1"));
+        assert_ne!(
+            focus_id_hash("media-staged-tile-6401"),
+            focus_id_hash("media-staged-tile-6402")
+        );
+        assert_eq!(
+            focus_id_hash("media-staged-caption"),
+            focus_id_hash("media-staged-caption")
+        );
     }
 }

@@ -1846,6 +1846,70 @@ impl StagedWord {
     }
 }
 
+/// The hasher the tray caches answer their keys
+/// with: every key is a count, a control, a locale
+/// seat or a staging id, small integers and tuples
+/// of them standing inside this thread alone, so
+/// the key folds by one rotate, xor and multiply
+/// per integer instead of the standard hasher's
+/// keyed rounds over the same few bytes. A crafted
+/// set of keys sharing one folded bucket still
+/// probes that bucket's sequence in the map, the
+/// bound the cache already stands under.
+#[derive(Default)]
+struct StagedKeyHasher(u64);
+
+impl StagedKeyHasher {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for StagedKeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut rest = bytes;
+        while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+            self.add(u64::from_le_bytes(*chunk));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
+            self.add(u64::from(u32::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
+            self.add(u64::from(u16::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((&byte, _)) = rest.split_first() {
+            self.add(u64::from(byte));
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.add(u64::from(value));
+    }
+
+    fn write_u16(&mut self, value: u16) {
+        self.add(u64::from(value));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.add(u64::from(value));
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.add(value);
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.add(value as u64);
+    }
+}
+
 /// One bounded least-recent cache the tray words and
 /// drift stops stand in: a hash map from each key to
 /// its slot beside the slots linked least to most
@@ -1859,7 +1923,7 @@ impl StagedWord {
 /// beside the one a miss evicts from.
 struct StagedLru<K, V> {
     /// Each standing key's slot.
-    map: std::collections::HashMap<K, usize>,
+    map: std::collections::HashMap<K, usize, std::hash::BuildHasherDefault<StagedKeyHasher>>,
     /// The slots, an evicted one standing empty for
     /// the next miss to take.
     slots: Vec<Option<StagedLruEntry<K, V>>>,
@@ -1887,7 +1951,7 @@ struct StagedLruEntry<K, V> {
 impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
     fn new(bound: usize) -> Self {
         Self {
-            map: std::collections::HashMap::new(),
+            map: std::collections::HashMap::default(),
             slots: Vec::new(),
             free: Vec::new(),
             head: None,
@@ -2156,11 +2220,12 @@ thread_local! {
     /// into both per paint, and a caption standing
     /// again behind a tray shape move or another
     /// caption shares its allocation whole while it
-    /// stands in the row. A paint answers on the
-    /// most recent seat direct, then on the
-    /// standing lengths the row carries beside its
-    /// seats, reading no seat and no caption bytes
-    /// where no standing length shares the
+    /// stands in the row. A paint answers off the
+    /// one mask byte its length residue names, on
+    /// the most recent seat direct where it stands
+    /// among that mask's seats and then on those
+    /// seats alone, reading no seat and no caption
+    /// bytes where no standing length shares the
     /// caption's length residue and hashing nothing
     /// on any paint, and captions of one length
     /// stand in seats of their own, so no shared
@@ -2291,75 +2356,90 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
 /// The bounded caption row: eight fixed seats,
 /// each caption standing in a seat of its own
 /// whatever length another caption shares with
-/// it, its length and its recency rank standing
-/// beside the seat in the row itself, rank zero
-/// the least recent seat and the highest rank
-/// the most recent. A read answers on the most
-/// recent seat direct first, so the caption the
-/// paint keeps naming answers off that one seat
-/// alone, and a caption whose length residue no
-/// standing length shares answers off the row's
-/// length mask alone, reading no seat and no
-/// standing bytes at all; past those a read
-/// answers on the standing lengths, and only a
-/// seat of the same length reads its bytes
-/// against the caption, that compare answering
-/// at the first byte that differs. Nothing
-/// hashes on any paint and no seat ever moves:
-/// a hit rewrites the ranks alone, at most eight
-/// rank bytes, where the row once rotated the
-/// seats and lengths behind the hit whole, and a
-/// miss past the bound replaces the least recent
-/// seat direct in its own place, where the row
-/// once rotated every seat and length whole. A
-/// caption standing again behind up to seven
-/// others still shares whole, and the eviction
+/// it, its length standing beside the seat in
+/// the row itself and its seat named in the mask
+/// its length residue carries, one mask byte per
+/// residue with one bit per seat. A read answers
+/// off that one mask byte alone where no standing
+/// seat shares the caption's length residue,
+/// reading no seat and no standing bytes at all,
+/// and past the mask on the most recent seat
+/// direct first where it stands among the mask's
+/// seats, so the caption the paint keeps naming
+/// answers off that one seat alone, then on the
+/// mask's other seats alone, only a seat of the
+/// same length reading its bytes against the
+/// caption, that compare answering at the first
+/// byte that differs. Nothing hashes on any
+/// paint and no seat ever moves: the seats stand
+/// linked least to most recent beside the row, a
+/// hit behind the most recent seat standing most
+/// recent by relinking its seat alone, where the
+/// row once rewrote every rank behind the hit,
+/// and a miss past the bound replaces the head
+/// seat direct in its own place and relinks it
+/// most recent, where the row once scanned the
+/// ranks for that seat, stepped every rank down
+/// and rebuilt its length mask over the standing
+/// lengths, the miss now clearing and setting
+/// one mask bit each beside the seat it takes.
+/// A caption standing again behind up to seven
+/// others still shares whole, captions whose
+/// lengths share a residue stand in seats of
+/// their own beside each other, and the eviction
 /// order stands exact least recent first, a hit
 /// standing most recent behind it.
 struct StagedCaptionValues {
     entries: [Option<SharedString>; 8],
     lengths: [u32; 8],
-    ranks: [u8; 8],
-    length_mask: u64,
-    last: usize,
+    residue_seats: [u8; 64],
+    prev: [u8; 8],
+    next: [u8; 8],
+    head: u8,
+    tail: u8,
     len: usize,
 }
+
+/// The seat link naming no seat.
+const STAGED_CAPTION_NO_SEAT: u8 = 8;
 
 impl StagedCaptionValues {
     const fn new() -> Self {
         Self {
             entries: [None, None, None, None, None, None, None, None],
             lengths: [0; 8],
-            ranks: [0; 8],
-            length_mask: 0,
-            last: 0,
+            residue_seats: [0; 64],
+            prev: [STAGED_CAPTION_NO_SEAT; 8],
+            next: [STAGED_CAPTION_NO_SEAT; 8],
+            head: STAGED_CAPTION_NO_SEAT,
+            tail: STAGED_CAPTION_NO_SEAT,
             len: 0,
         }
     }
 
     fn value(&mut self, caption: &str) -> SharedString {
-        if self.len > 0 && (self.length_mask >> (caption.len() & 63)) & 1 == 1 {
-            // The most recent seat direct first,
-            // then the other standing seats in seat
-            // order: at most one seat names the
-            // caption, so the order past the direct
-            // seat settles nothing.
-            for step in 0..self.len {
-                let at = if step == 0 {
-                    self.last
-                } else if step <= self.last {
-                    step - 1
-                } else {
-                    step
-                };
-                if self.lengths[at] as usize == caption.len()
-                    && &**self.entries[at].as_ref().expect("the seat stands") == caption
-                {
-                    let value = self.entries[at]
-                        .as_ref()
-                        .expect("the seat stands")
-                        .clone();
-                    self.touch(at);
+        // The seats whose length shares the
+        // caption's length residue, off the one
+        // mask byte that residue names: the most
+        // recent seat direct first where it stands
+        // among them, then the mask's other seats,
+        // at most one seat naming the caption, so
+        // the order past the direct seat settles
+        // nothing.
+        let mut seats = self.residue_seats[caption.len() & 63];
+        if seats != 0 {
+            if seats & (1u8 << self.tail) != 0 {
+                seats &= !(1u8 << self.tail);
+                if let Some(value) = self.seat_value(self.tail as usize, caption) {
+                    return value.clone();
+                }
+            }
+            while seats != 0 {
+                let at = seats.trailing_zeros() as usize;
+                seats &= seats - 1;
+                if let Some(value) = self.seat_value(at, caption) {
+                    let value = value.clone();
+                    self.stand_most_recent(at);
                     return value;
                 }
             }
@@ -2368,54 +2448,65 @@ impl StagedCaptionValues {
         let length = u32::try_from(caption.len()).unwrap_or(u32::MAX);
         let at = if self.len < self.entries.len() {
             let at = self.len;
-            self.ranks[at] = self.len as u8;
+            self.prev[at] = self.tail;
+            self.next[at] = STAGED_CAPTION_NO_SEAT;
+            if self.tail == STAGED_CAPTION_NO_SEAT {
+                self.head = at as u8;
+            } else {
+                self.next[self.tail as usize] = at as u8;
+            }
+            self.tail = at as u8;
             self.len += 1;
             at
         } else {
             // The least recent seat, replaced direct
-            // in its own place: every other rank
-            // steps down one and the fresh caption
-            // stands most recent in that seat.
-            let mut at = 0;
-            for seat in 1..self.len {
-                if self.ranks[seat] == 0 {
-                    at = seat;
-                    break;
-                }
-            }
-            for seat in 0..self.len {
-                self.ranks[seat] = self.ranks[seat].saturating_sub(1);
-            }
-            self.ranks[at] = (self.len - 1) as u8;
+            // in its own place: its mask bit leaves
+            // the residue its length named and the
+            // seat relinks most recent behind the
+            // tail.
+            let at = self.head as usize;
+            self.residue_seats[(self.lengths[at] & 63) as usize] &= !(1u8 << at);
+            self.stand_most_recent(at);
             at
         };
         self.entries[at] = Some(value.clone());
         self.lengths[at] = length;
-        self.last = at;
-        self.length_mask = 0;
-        for seat in 0..self.len {
-            self.length_mask |= 1u64 << (self.lengths[seat] & 63);
-        }
+        self.residue_seats[(length & 63) as usize] |= 1u8 << at;
         value
     }
 
+    /// The value the seat at `at` names where it
+    /// stands for `caption` whole, its length
+    /// answering before its bytes and that compare
+    /// answering at the first byte that differs.
+    fn seat_value(&self, at: usize, caption: &str) -> Option<&SharedString> {
+        let value = self.entries[at].as_ref().expect("the seat stands");
+        (self.lengths[at] as usize == caption.len() && &**value == caption).then_some(value)
+    }
+
     /// Stand the seat at `at` most recent behind a
-    /// hit, rewriting ranks alone: every seat more
-    /// recent than it steps down one rank and it
-    /// takes the highest, no seat or length
-    /// moving.
-    fn touch(&mut self, at: usize) {
-        if at == self.last {
+    /// hit or a miss past the bound, relinking it
+    /// alone behind the tail, no seat, length or
+    /// mask byte moving beside its own links.
+    fn stand_most_recent(&mut self, at: usize) {
+        if at as u8 == self.tail {
             return;
         }
-        let rank = self.ranks[at];
-        for seat in 0..self.len {
-            if self.ranks[seat] > rank {
-                self.ranks[seat] -= 1;
-            }
+        let prev = self.prev[at];
+        let next = self.next[at];
+        if prev == STAGED_CAPTION_NO_SEAT {
+            self.head = next;
+        } else {
+            self.next[prev as usize] = next;
         }
-        self.ranks[at] = (self.len - 1) as u8;
-        self.last = at;
+        // The seat stands behind the tail's place
+        // in the link, so a next seat always stands
+        // where it does not stand most recent.
+        self.prev[next as usize] = prev;
+        self.prev[at] = self.tail;
+        self.next[at] = STAGED_CAPTION_NO_SEAT;
+        self.next[self.tail as usize] = at as u8;
+        self.tail = at as u8;
     }
 }
 
@@ -2427,13 +2518,15 @@ impl StagedCaptionValues {
 /// either per paint, and a caption standing
 /// again behind another caption or a tray shape
 /// move shares its allocation whole. The row
-/// answers on its most recent seat direct and
-/// the lengths standing beside its eight fixed
-/// seats and hashes nothing, so no paint reads
-/// the caption's bytes whole for a hash, no hit
-/// or eviction rotates a seat, and captions of
-/// one length stand beside each other instead of
-/// evicting each other in turn.
+/// answers off the mask byte its length residue
+/// names, on its most recent seat direct and
+/// then on that mask's seats alone beside its
+/// eight fixed seats, and hashes nothing, so no
+/// paint reads the caption's bytes whole for a
+/// hash, no hit or eviction rotates a seat or
+/// rewrites a rank, and captions of one length
+/// stand beside each other instead of evicting
+/// each other in turn.
 fn staged_caption_value(caption: &str) -> SharedString {
     STAGED_CAPTION_VALUES.with(|standing| standing.borrow_mut().value(caption))
 }
@@ -3288,7 +3381,7 @@ thread_local! {
     /// order, while a probe collects them, beside
     /// the one-id index the other focus collections
     /// carry: a registration answers its one-id rule
-    /// on length first over the standing seats while
+    /// on the lengths standing beside the seats while
     /// the tray stands short, hashing nothing and
     /// carrying no table, off its id's hash in the
     /// lazily built inline table past that, and off
@@ -3336,10 +3429,10 @@ pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<Stag
 /// stand (Send while a send stands) recording
 /// nothing. A second registration under one id
 /// keeps the first, answered off the one-id index
-/// on length first while the tray stands short and
-/// by hash past that, with no table or hash set
-/// allocating under a short tray and no id
-/// refcount cloning into the index, and a blank
+/// on its standing lengths while the tray stands
+/// short and by hash past that, with no table or
+/// hash set allocating under a short tray and no
+/// id refcount cloning into the index, and a blank
 /// id never registers at all,
 /// the registry rule the index carries whole: no
 /// painted tray stop names one, its ids standing
@@ -13372,8 +13465,9 @@ mod tests {
             staged_caption_value("Weekend plans with the whole album attached").as_ptr()
         ));
         // The seats stand fixed and a hit stands
-        // most recent by rank alone: eight fresh
-        // captions fill the row, a hit on the first
+        // most recent by relinking its seat alone:
+        // eight fresh captions fill the row, a hit
+        // on the first
         // behind the other seven refreshes it, seven
         // newer captions evict the other seven
         // around it while it still shares whole, and
@@ -13425,6 +13519,25 @@ mod tests {
             apart.as_ptr(),
             staged_caption_value("Seat direct length mask caption standing apart from the row")
                 .as_ptr()
+        ));
+        // Captions whose lengths differ by the
+        // whole residue cycle share one mask byte
+        // and stand in seats of their own beside
+        // each other, each sharing whole behind the
+        // other where the mask names both seats and
+        // the length alone tells them apart.
+        let mask_short = format!("Seat direct mask {}", "x".repeat(10));
+        let mask_long = format!("Seat direct mask {}", "x".repeat(74));
+        assert_eq!(mask_long.len(), mask_short.len() + 64);
+        let short_value = staged_caption_value(&mask_short);
+        let long_value = staged_caption_value(&mask_long);
+        assert!(std::ptr::eq(
+            short_value.as_ptr(),
+            staged_caption_value(&mask_short).as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            long_value.as_ptr(),
+            staged_caption_value(&mask_long).as_ptr()
         ));
     }
 
