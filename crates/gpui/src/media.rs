@@ -2865,19 +2865,83 @@ pub fn staged_focus_stops(
 
 /// One standing tray shape whole: its interned
 /// stops beside the direct key the caller names
-/// before any key reads, the locale its labels
-/// read, the tile count its stops name and
-/// whether a send stood over it, so a shape a
-/// moved count or sending leg already settles
+/// before any key walk, the locale its labels
+/// read, the tile count its stops name, whether
+/// a send stood over it, and the first tile leg
+/// the one peeked key names, its staging id,
+/// whether its kind is a photo and whether the
+/// view-once toggle stands offered for it, so a
+/// shape a moved count, sending, first tile,
+/// first photo or view-once leg already settles
 /// answers apart with no walk over the keys and
-/// no stop reading. The stops themselves carry
-/// every other leg the hit walk reads.
+/// no stop reading. The first kind stands by
+/// those two legs alone, never whole, so a kind
+/// move no stop reads, a document standing where
+/// a video stood behind the first tile or an
+/// audio file where a GIF stood alone, still
+/// replays the standing buffer whole. The stops
+/// themselves carry every other leg the hit
+/// walk reads.
 #[derive(Clone)]
 struct StagedShape {
     locale: Locale,
     stops: std::rc::Rc<[StagedFocusStop]>,
     tiles: usize,
     sending: bool,
+    first_id: Option<u64>,
+    first_photo: bool,
+    view_once: bool,
+}
+
+/// One standing shape whole off its stops and
+/// the first key its walk named, the direct key
+/// legs settling beside the stops in the one
+/// place every build and resolve stands them.
+fn staged_shape(
+    locale: Locale,
+    stops: std::rc::Rc<[StagedFocusStop]>,
+    tiles: usize,
+    sending: bool,
+    first: Option<(u64, StagedKind)>,
+) -> StagedShape {
+    StagedShape {
+        locale,
+        stops,
+        tiles,
+        sending,
+        first_id: first.map(|(id, _)| id),
+        first_photo: matches!(first, Some((_, StagedKind::Photo))),
+        view_once: view_once_offered_for(tiles, first.map(|(_, kind)| kind)),
+    }
+}
+
+/// The keys walk a resolve or build stands on:
+/// the peeked first key chained ahead of the
+/// walk it was peeked from where no shapes walk
+/// consumed that walk, so the peek reads no key
+/// twice, or a fresh walk where the shapes walk
+/// stood and missed beside it. No list collects
+/// and no box stands beside either leg.
+enum StagedKeysWalk<I> {
+    Peeked {
+        first: Option<(u64, StagedKind)>,
+        rest: I,
+    },
+    Fresh(I),
+}
+
+impl<I> Iterator for StagedKeysWalk<I>
+where
+    I: Iterator<Item = (u64, StagedKind)>,
+{
+    type Item = (u64, StagedKind);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Peeked { first, rest } => first.take().or_else(|| rest.next()),
+            Self::Fresh(walk) => walk.next(),
+        }
+    }
 }
 
 /// The tray stops from the staging keys alone, for a
@@ -2894,8 +2958,10 @@ struct StagedShape {
 /// and first kind give, and Send while no send
 /// stands, so the cache holds the direct key the
 /// caller already names, the locale, the tile
-/// count and the sending leg, beside the stops
-/// alone and no key list collects. A kind move
+/// count, the sending leg and the first tile,
+/// first photo and view-once legs the one
+/// peeked key names, beside the stops alone
+/// and no key list collects. A kind move
 /// no stop reads, a document standing where a video
 /// stood behind the first tile or an audio file
 /// where a GIF stood alone, replays the standing
@@ -2914,23 +2980,27 @@ struct StagedShape {
 /// album behind a single, a settled Send behind
 /// a sending tray, replays its buffer whole
 /// instead of rebuilding it. The direct key
-/// answers first, with no key reading at all: a
-/// shape whose locale, tile count or sending leg
-/// moves from the tray standing now cannot name
-/// it whole, so it leaves the shapes walk before
-/// that walk stands, and where no shape's direct
-/// key stands, or the one standing shape is the
-/// recent shape the resolve walk answers whole,
-/// no shapes walk stands at all and a count or
-/// sending move pays the resolve walk alone
-/// instead of both walks over the keys. The
-/// shapes the direct key leaves standing answer
-/// in the one walk over the keys with no walk
-/// again for each standing shape, a miss there
-/// paying that walk beside the resolve walk
-/// alone, the matched prefix and standing words
-/// sharing into a rebuild only where no standing
-/// shape names the tray.
+/// answers first, off the one peeked first key
+/// alone: a shape whose locale, tile count,
+/// sending leg, first tile id, first photo leg
+/// or view-once leg moves from the tray standing
+/// now cannot name it whole, so it leaves the
+/// shapes walk before that walk stands, and
+/// where no shape's direct key stands, or the
+/// one standing shape is the recent shape the
+/// resolve walk answers whole, no shapes walk
+/// stands at all and a count, sending, first
+/// tile or view-once move pays the resolve walk
+/// alone instead of both walks over the keys,
+/// the peeked key chaining into that walk so
+/// it reads no key twice. The shapes the direct
+/// key leaves standing answer in the one walk
+/// over the keys with no walk again for each
+/// standing shape, a miss there paying that
+/// walk beside the resolve walk alone, the
+/// matched prefix and standing words sharing
+/// into a rebuild only where no standing shape
+/// names the tray.
 #[must_use]
 pub fn staged_focus_stops_by<I>(
     keys: impl Fn() -> I,
@@ -2954,11 +3024,27 @@ where
     let recent_at = (0..retained.len()).rev().find(|&seat| {
         matches!(&retained[seat], Some(shape) if shape.locale == locale)
     });
+    // The one peeked first key, chained back
+    // into whichever walk stands behind it below
+    // so no key reads twice: its id, photo leg
+    // and view-once leg stand beside the locale,
+    // tile count and sending leg in the direct
+    // key each standing shape answers by.
+    let mut peeked = keys();
+    let first = peeked.next();
+    let first_photo = matches!(first, Some((_, StagedKind::Photo)));
+    let view_once = view_once_offered_for(count, first.map(|(_, kind)| kind));
+    let mut peeked = Some(peeked);
     // The shapes whose direct key stands for the
     // tray naming now: a shape the locale, the
-    // tile count or the sending leg already
-    // settles cannot name the tray whole, whatever
-    // its tiles read, so it stands in no walk.
+    // tile count, the sending leg, the first
+    // tile id, the first photo leg or the
+    // view-once leg already settles cannot name
+    // the tray whole, whatever its later tiles
+    // read, so it stands in no walk. The first
+    // kind itself stands in no leg whole, so a
+    // kind move no stop reads leaves the shape
+    // standing candidate whole.
     let mut candidates = [false; 4];
     for (seat, standing) in retained.iter().enumerate() {
         candidates[seat] = matches!(
@@ -2967,17 +3053,22 @@ where
                 if shape.locale == locale
                     && shape.tiles == count
                     && shape.sending == sending
+                    && shape.first_id == first.map(|(id, _)| id)
+                    && shape.first_photo == first_photo
+                    && shape.view_once == view_once
         );
     }
     let candidate_count = candidates.iter().filter(|standing| **standing).count();
     // The standing shapes answer whole before any
     // build only where a shape past the recent
     // one could name the tray: where no direct
-    // key stands, a count or sending move among
-    // them, and where the one candidate is the
-    // recent shape the resolve walk answers hit
-    // and miss whole, no shapes walk stands and
-    // the keys walk the resolve leg alone. Past
+    // key stands, a count, sending, first tile
+    // or view-once move among them, and where
+    // the one candidate is the recent shape the
+    // resolve walk answers hit and miss whole,
+    // no shapes walk stands and the keys walk
+    // the resolve leg alone, the peeked first
+    // key chaining into that walk. Past
     // that the candidate shapes answer in the one
     // walk over the keys, each beside the others
     // instead of the keys walking again for each
@@ -2990,9 +3081,16 @@ where
         || (candidate_count == 1
             && !recent_at.is_some_and(|seat| candidates[seat]))
     {
-        if let Some(at) =
-            staged_shapes_match(&retained, candidates, keys(), count, sending)
-        {
+        if let Some(at) = staged_shapes_match(
+            &retained,
+            candidates,
+            StagedKeysWalk::Peeked {
+                first,
+                rest: peeked.take().expect("the peeked walk stands"),
+            },
+            count,
+            sending,
+        ) {
             let shape = retained[at]
                 .clone()
                 .expect("the matched seat stands");
@@ -3001,18 +3099,28 @@ where
             return stops;
         }
     }
+    // Where the shapes walk stood and missed, it
+    // consumed the peeked walk whole and the
+    // resolve leg walks the keys fresh beside
+    // it; where no shapes walk stood, the peeked
+    // first key chains into the resolve or build
+    // walk and the keys walk that leg alone.
+    let walk = match peeked {
+        Some(rest) => StagedKeysWalk::Peeked { first, rest },
+        None => StagedKeysWalk::Fresh(keys()),
+    };
     let shape = match recent_at {
         Some(seat) => resolve_staged_stops(
             &retained[seat]
                 .as_ref()
                 .expect("the recent seat stands")
                 .stops,
-            keys(),
+            walk,
             count,
             locale,
             sending,
         ),
-        None => build_staged_focus_stops(keys(), locale, sending),
+        None => build_staged_focus_stops(walk, locale, sending),
     };
     let stops = shape.stops.clone();
     staged_remember_shape(shape);
@@ -3279,12 +3387,12 @@ fn resolve_staged_stops(
 ) -> StagedShape {
     let mut pos = 0usize;
     let mut seen = 0usize;
-    let mut first_kind = None;
+    let mut first = None;
     let mut built: Option<Vec<StagedFocusStop>> = None;
     let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
     for (id, kind) in keys {
         if seen == 0 {
-            first_kind = Some(kind);
+            first = Some((id, kind));
         }
         seen += 1;
         if built.is_none() {
@@ -3312,25 +3420,16 @@ fn resolve_staged_stops(
         let words = words.get_or_insert_with(|| staged_locale_words(locale));
         push_staged_tile(stops, id, kind, &**words);
     }
+    let first_kind = first.map(|(_, kind)| kind);
     if seen == 0 {
-        return StagedShape {
-            locale,
-            stops: Vec::new().into(),
-            tiles: 0,
-            sending,
-        };
+        return staged_shape(locale, Vec::new().into(), 0, sending, first);
     }
     let mut stops = match built {
         Some(stops) => stops,
         None if seen == count
             && staged_tail_matches(&standing[pos..], seen, first_kind, sending) =>
         {
-            return StagedShape {
-                locale,
-                stops: standing.clone(),
-                tiles: seen,
-                sending,
-            };
+            return staged_shape(locale, standing.clone(), seen, sending, first);
         }
         None => standing[..pos].to_vec(),
     };
@@ -3351,12 +3450,7 @@ fn resolve_staged_stops(
         Some(&tail),
         &**words,
     );
-    StagedShape {
-        locale,
-        stops: stops.into(),
-        tiles: seen,
-        sending,
-    }
+    staged_shape(locale, stops.into(), seen, sending, first)
 }
 
 /// Whether the standing tail is the tail the walk
@@ -3390,15 +3484,18 @@ thread_local! {
     /// The standing staged trays' shapes in a
     /// bounded row of four fixed seats, oldest to
     /// recent: the direct key each shape stands
-    /// by beside its interned stops, so a frame
+    /// by, the locale, tile count, sending leg
+    /// and first tile, first photo and view-once
+    /// legs, beside its interned stops, so a frame
     /// that repaints the standing tray, and a tray
     /// shape standing again behind another shape
     /// or a locale move, replays its buffer
     /// instead of deriving every tile id and label
-    /// again, and a shape a moved count or
-    /// sending leg settles answers apart before
-    /// any key reads. The stops themselves carry
-    /// every other leg the hit walk reads, so no
+    /// again, and a shape a moved count, sending,
+    /// first tile or view-once leg settles
+    /// answers apart before any key walk. The
+    /// stops themselves carry every other leg
+    /// the hit walk reads, so no
     /// key list stands beside them and no list
     /// allocation stands beside the seats. The
     /// row bounds it; past the bound the oldest
@@ -3426,11 +3523,11 @@ fn build_staged_focus_stops(
 ) -> StagedShape {
     let mut stops = Vec::new();
     let mut seen = 0usize;
-    let mut first_kind = None;
+    let mut first = None;
     let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
     for (id, kind) in keys {
         if seen == 0 {
-            first_kind = Some(kind);
+            first = Some((id, kind));
         }
         seen += 1;
         let words = words.get_or_insert_with(|| staged_locale_words(locale));
@@ -3438,14 +3535,17 @@ fn build_staged_focus_stops(
     }
     if seen > 0 {
         let words = words.get_or_insert_with(|| staged_locale_words(locale));
-        push_staged_tail(&mut stops, seen, first_kind, locale, sending, None, &**words);
+        push_staged_tail(
+            &mut stops,
+            seen,
+            first.map(|(_, kind)| kind),
+            locale,
+            sending,
+            None,
+            &**words,
+        );
     }
-    StagedShape {
-        locale,
-        stops: stops.into(),
-        tiles: seen,
-        sending,
-    }
+    staged_shape(locale, stops.into(), seen, sending, first)
 }
 
 /// Push one tile's stops in painted order, the edit
@@ -13997,18 +14097,118 @@ mod tests {
         ));
     }
 
+    /// The direct key names the first tile, its
+    /// photo leg and the view-once leg beside the
+    /// locale, count and sending legs: a miss a
+    /// moved first tile, first photo or view-once
+    /// leg settles walks the keys the resolve leg
+    /// alone behind another standing shape, a
+    /// kind move no stop reads still replays the
+    /// standing buffer whole in the shapes walk,
+    /// and a later tile move under a standing
+    /// first tile still pays both walks.
+    #[test]
+    fn staged_direct_key_first_tile_and_view_once_legs_settle_the_miss() {
+        let walks = std::cell::Cell::new(0usize);
+        let call = |standing: &[(u64, StagedKind)]| {
+            walks.set(0);
+            let stops = staged_focus_stops_by(
+                || {
+                    walks.set(walks.get() + 1);
+                    standing.iter().copied()
+                },
+                standing.len(),
+                Locale::En,
+                false,
+            );
+            (stops, walks.get())
+        };
+        // A single video stands behind an album,
+        // then the same tile as a GIF: the
+        // view-once leg alone settles the standing
+        // shape apart, so the miss walks the
+        // resolve leg alone and builds no toggle.
+        let (video, _) = call(&[(9_730_101, StagedKind::Video)]);
+        assert_eq!(video.len(), 4, "the single video offers view once");
+        let (album, _) = call(&[
+            (9_730_201, StagedKind::Photo),
+            (9_730_202, StagedKind::Photo),
+        ]);
+        let (gif, walked) = call(&[(9_730_101, StagedKind::Gif)]);
+        assert_eq!(walked, 1, "a view-once move walks the resolve leg alone");
+        assert_eq!(gif.len(), 3, "the single GIF offers no view once");
+        assert!(
+            gif.iter()
+                .all(|stop| stop.action != MediaAction::ToggleStagedViewOnce),
+            "no view-once stop stands for the GIF"
+        );
+        // The same tile as a photo behind those
+        // shapes: the first photo leg settles both
+        // single shapes apart the same way.
+        let (photo, walked) = call(&[(9_730_101, StagedKind::Photo)]);
+        assert_eq!(walked, 1, "a first photo move walks the resolve leg alone");
+        assert_eq!(photo.len(), 6, "the single photo names its editor stops");
+        assert_eq!(&*photo[0].id, "staged-edit-9730101");
+        // A kind move no stop reads replays whole:
+        // an audio tile standing again as a GIF
+        // behind the album replays its buffer in
+        // the one shapes walk.
+        let (audio, _) = call(&[(9_730_301, StagedKind::Audio)]);
+        let (replay, walked) = call(&[
+            (9_730_201, StagedKind::Photo),
+            (9_730_202, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "the album hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&album, &replay));
+        let (replay, walked) = call(&[(9_730_301, StagedKind::Gif)]);
+        assert_eq!(walked, 1, "the kind move hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&audio, &replay),
+            "a kind move no stop reads replays the standing buffer"
+        );
+        // A later tile move under the standing
+        // first tile settles on no direct leg: the
+        // shapes walk misses beside the resolve
+        // walk, both walks standing whole.
+        let (moved, walked) = call(&[
+            (9_730_201, StagedKind::Photo),
+            (9_730_299, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 2, "a later tile move still pays both walks");
+        assert_eq!(&*moved[3].id, "staged-edit-9730299");
+        // An album first kind move no stop reads
+        // replays whole the same way: a document
+        // standing where a video stood first, the
+        // photo behind it standing whole.
+        let (video_first, _) = call(&[
+            (9_730_401, StagedKind::Video),
+            (9_730_402, StagedKind::Photo),
+        ]);
+        let (_, _) = call(&[(9_730_501, StagedKind::Audio)]);
+        let (replay, walked) = call(&[
+            (9_730_401, StagedKind::Document),
+            (9_730_402, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "the album kind move hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&video_first, &replay),
+            "an album first kind move no stop reads replays whole"
+        );
+    }
+
     /// The drift stops share whole and a shape
-    /// miss walks the keys once for every standing
-    /// shape: a drifted HD control builds its stop
-    /// once, shares its label from the locale
-    /// words and shares both behind every paint,
+    /// miss the direct key settles walks the keys
+    /// the resolve leg alone: a drifted HD
+    /// control builds its stop once, shares its
+    /// label from the locale words and shares
+    /// both behind every paint,
     /// the drift tail stops share the same
     /// way, the probe keeps the first stop under
-    /// one id past its index line, and a miss
-    /// behind two standing shapes pays the one
-    /// shapes walk beside the resolve walk alone
-    /// while a shape standing again behind another
-    /// replays in that one walk.
+    /// one id past its index line, and a first
+    /// tile miss behind two standing shapes pays
+    /// the resolve walk alone while a shape
+    /// standing again behind another replays in
+    /// the one shapes walk.
     #[test]
     fn staged_drift_stops_share_and_shape_miss_walks_keys_once_per_leg() {
         let item = |id, kind| StagedItem {
@@ -14021,11 +14221,11 @@ mod tests {
             hd: false,
         };
         // Two shapes stand in the locale, then a
-        // miss under the single shape's direct key
-        // walks the keys once for that candidate
-        // shape, the album shape standing apart on
-        // its tile count alone, and once for the
-        // resolve build.
+        // miss on a moved first tile settles on
+        // the direct key whole, the single shape
+        // apart on its first tile leg and the
+        // album shape on its tile count, and walks
+        // the keys the resolve build alone.
         let single = [item(9_660_201, StagedKind::Photo)];
         let single_stops = staged_focus_stops(&single, Locale::En, false);
         let album = [
@@ -14043,7 +14243,7 @@ mod tests {
             Locale::En,
             false,
         );
-        assert_eq!(walks.get(), 2, "a candidate miss walks once per leg");
+        assert_eq!(walks.get(), 1, "a first tile miss walks the resolve leg alone");
         assert_eq!(&*missed[0].id, "staged-edit-9660203");
         // A shape standing again behind another
         // replays its buffer in the one shapes walk.

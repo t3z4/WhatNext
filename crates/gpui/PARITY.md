@@ -34364,3 +34364,139 @@ entries its callers read, and the ordered find
 still walks the settlement walk to its match.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 73 tray direct key legs lane
+
+The tray shape direct key names the first
+tile, its photo leg and the view-once leg
+beside the locale, tile count and sending
+legs it already carried, closing the bound
+the batch 72 tray shape key direct lane left
+standing there. Each standing shape carries
+its first staging id, whether its first kind
+is a photo and whether the view-once toggle
+stands offered for its count and first kind
+beside its stops in the four fixed seats, the
+legs settling in the one shape constructor
+every build and resolve stands them through.
+The caller walk peeks its one first key
+before any shapes walk stands and chains that
+key back into whichever walk stands behind
+it, the shapes walk where a candidate stands
+past the recent shape and the resolve or
+build walk where none does, so the peek reads
+no key twice and no key list collects beside
+it. A shape whose first tile id, first photo
+leg or view-once leg moves from the tray
+standing now leaves the shapes walk before
+that walk stands, whatever its later tiles
+read: a single tile standing again under a
+moved id, a photo standing where a video
+stood on the same tile, and a GIF standing
+where a video stood on the same tile, the
+view-once leg alone settling that shape
+apart, each pay the resolve walk alone
+behind another standing shape instead of
+both walks over the keys. The first kind
+itself stands in no leg whole, so a kind
+move no stop reads still replays the
+standing buffer whole in the shapes walk, an
+audio file standing where a GIF stood alone
+and a document standing where a video stood
+first in an album alike, their stops
+unchanged whole.
+
+Tests lock a view-once move and a first photo
+move on one tile each walking the resolve
+leg alone behind another standing shape with
+the rebuilt tail and editor stops standing
+whole, an audio tile standing again as a GIF
+and an album document standing where a video
+stood first each replaying their buffer whole
+in the one shapes walk, a later tile move
+under a standing first tile still paying both
+walks with the moved tile stops standing
+whole, and a first tile miss behind two
+standing shapes walking the resolve leg
+alone where it once walked both legs. No
+copy, layout or painted stop changes, and
+the i18n pins stand at 3214 and 8173 with no
+i18n file touched and the dotted key
+literals in the diff standing at net zero.
+
+Bounds: a caption still builds once where it
+first stands and again behind its eviction
+past the bound of eight, the row retaining
+up to eight caption allocations per thread
+beside their lengths, head and tail sample
+words, the 64 mask bytes and the seat links,
+a paint whose length residue standing seats
+share still reading those seats lengths and
+samples, up to eight where every standing
+length shares the residue, a same-length
+seat sharing its samples still reading its
+bytes against a longer caption to the first
+byte that differs, a hit behind the most
+recent seat still relinking its seat behind
+the tail, and a miss past the bound still
+paying the one caption allocation and its
+copy beside the sample words and mask bits
+it writes; a drift stop, tile id, album word
+and drift Send stop still build once where
+they first stand and again behind their
+eviction past each bound, the wider caches
+still hashing each key they answer by the
+fold and final mix, a crafted set of keys
+sharing one mixed bucket still probing that
+bucket sequence in the map, the narrow
+caches still reading up to their eight
+standing slots and the empty seat beside
+them on a read, and their slots standing at
+the bound beside the one a miss evicts from;
+the collector still walks the standing
+lengths and end samples under sixteen, a
+same-length seat sharing its sample still
+reading a longer standing id whole against
+the registering id there, the first fresh id
+past the seats still pays the one 32 slot
+allocation whole beside hashing four
+standing ids and its own, each admission
+behind it hashing four standing ids more
+until the seats drain whole, a duplicate
+behind that drain still paying its drain
+step and walking the lengths and samples of
+the seats not yet drained beside its table
+probe, every registration past the seats
+still hashes an id of three chunks at most
+whole in chunks and a longer id at its
+sampled chunks behind the final mix, a fresh
+id at a growth line still pays the grown
+allocation whole with its slots standing
+zeroed beside the old table until the drain
+leaves it, each admission behind the line
+still scanning eight old slots and
+reinserting the standing hashes among them
+and a duplicate behind the growth still
+probing either table to its answer, a set of
+hashes crafted onto one folded home and
+stride alike still probing that one sequence
+to the first empty slot bounded by the three
+quarters full table the growth line keeps,
+and a hash two ids share still reading each
+standing id behind that hash to tell a
+duplicate from a collision, the index leaving
+whole when the render returns; a tray shape
+still rebuilds once where no standing shape
+names it, a later tile move under a standing
+first tile, first photo and view-once leg
+still paying the shapes walk beside the
+resolve walk over the keys where a candidate
+stands past the recent shape, the direct key
+naming no later tile leg past the first, and
+a shape standing again behind four newer
+shapes rebuilds once; and the locale words
+still build once where a locale first
+stands, a drift control no locale word names
+still building its fallback label where its
+stop first stands. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
