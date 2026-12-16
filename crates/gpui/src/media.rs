@@ -2149,21 +2149,22 @@ thread_local! {
 
     /// The caption values the paint last owned, in
     /// the shared form, in their bounded row of
-    /// four seats least to most recent: a repaint
+    /// eight seats least to most recent: a repaint
     /// while the caption stands clones it for the
     /// accessibility value and the painted child
     /// alike instead of copying the caller string
     /// into both per paint, and a caption standing
     /// again behind a tray shape move or another
     /// caption shares its allocation whole while it
-    /// stands in the row. A paint answers on length
-    /// first over the four seats, most recent
-    /// first, reading no caption bytes where every
-    /// standing length differs and hashing nothing
-    /// on any paint, and captions of one length
-    /// stand in seats of their own, so no shared
-    /// hash and length evicts the earlier caption
-    /// behind the later one's insert.
+    /// stands in the row. A paint answers on the
+    /// standing lengths the row carries beside its
+    /// seats, most recent first, reading no seat
+    /// and no caption bytes where every standing
+    /// length differs and hashing nothing on any
+    /// paint, and captions of one length stand in
+    /// seats of their own, so no shared length
+    /// evicts the earlier caption behind the later
+    /// one's insert.
     static STAGED_CAPTION_VALUES: std::cell::RefCell<StagedCaptionValues> =
         const { std::cell::RefCell::new(StagedCaptionValues::new()) };
 }
@@ -2286,49 +2287,65 @@ fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
     })
 }
 
-/// The bounded caption row: four seats least to
+/// The bounded caption row: eight seats least to
 /// most recent, each caption standing in a seat
-/// of its own whatever length or hash another
-/// caption shares with it. A read answers on
-/// length first, most recent seat first, so the
-/// caption the paint keeps naming answers off
-/// the last seat alone and a caption whose
-/// length no standing seat names reads no
-/// standing bytes at all; only a seat of the
-/// same length reads its bytes against the
+/// of its own whatever length another caption
+/// shares with it, its length standing beside the
+/// seat in the row itself. A read answers on
+/// those lengths first, most recent seat first,
+/// so the caption the paint keeps naming answers
+/// off the last length alone and a caption whose
+/// length no standing seat names reads no seat
+/// and no standing bytes at all; only a seat of
+/// the same length reads its bytes against the
 /// caption, and that compare answers at the
 /// first byte that differs. Nothing hashes on
 /// any paint. A hit stands most recent and a
 /// miss past the bound evicts the least recent
-/// seat alone, the bound the row always kept.
+/// seat alone, the row holding twice the captions
+/// it held so a caption standing again behind up
+/// to seven others shares whole instead of
+/// rebuilding behind the fourth.
 struct StagedCaptionValues {
-    entries: [Option<SharedString>; 4],
+    entries: [Option<SharedString>; 8],
+    lengths: [u32; 8],
     len: usize,
 }
 
 impl StagedCaptionValues {
     const fn new() -> Self {
-        Self { entries: [None, None, None, None], len: 0 }
+        Self {
+            entries: [None, None, None, None, None, None, None, None],
+            lengths: [0; 8],
+            len: 0,
+        }
     }
 
     fn value(&mut self, caption: &str) -> SharedString {
         for at in (0..self.len).rev() {
-            let standing = self.entries[at].as_ref().expect("the seat stands");
-            if (**standing).len() == caption.len() && &**standing == caption {
-                self.entries[at..self.len].rotate_left(1);
-                return self.entries[self.len - 1]
-                    .as_ref()
-                    .expect("the seat stands")
-                    .clone();
+            if self.lengths[at] as usize == caption.len() {
+                let standing = self.entries[at].as_ref().expect("the seat stands");
+                if &**standing == caption {
+                    self.entries[at..self.len].rotate_left(1);
+                    self.lengths[at..self.len].rotate_left(1);
+                    return self.entries[self.len - 1]
+                        .as_ref()
+                        .expect("the seat stands")
+                        .clone();
+                }
             }
         }
         let value = SharedString::from(caption);
+        let length = u32::try_from(caption.len()).unwrap_or(u32::MAX);
         if self.len < self.entries.len() {
             self.entries[self.len] = Some(value.clone());
+            self.lengths[self.len] = length;
             self.len += 1;
         } else {
             self.entries.rotate_left(1);
+            self.lengths.rotate_left(1);
             self.entries[self.len - 1] = Some(value.clone());
+            self.lengths[self.len - 1] = length;
         }
         value
     }
@@ -2342,11 +2359,11 @@ impl StagedCaptionValues {
 /// either per paint, and a caption standing
 /// again behind another caption or a tray shape
 /// move shares its allocation whole. The row
-/// answers on length first over its four seats
-/// and hashes nothing, so no paint reads the
-/// caption's bytes whole for a hash and captions
-/// of one length stand beside each other instead
-/// of evicting each other in turn.
+/// answers on the lengths standing beside its
+/// eight seats and hashes nothing, so no paint
+/// reads the caption's bytes whole for a hash
+/// and captions of one length stand beside each
+/// other instead of evicting each other in turn.
 fn staged_caption_value(caption: &str) -> SharedString {
     STAGED_CAPTION_VALUES.with(|standing| standing.borrow_mut().value(caption))
 }
@@ -13262,6 +13279,25 @@ mod tests {
         // other caption, sharing its allocation
         // whole from the bounded row.
         assert!(std::ptr::eq(
+            value.as_ptr(),
+            staged_caption_value("Weekend plans with the whole album attached").as_ptr()
+        ));
+        // The row holds eight captions: six further
+        // captions beside the two standing leave the
+        // first sharing whole, and eight newer
+        // captions behind it evict it, so it rebuilds
+        // in a fresh allocation.
+        for n in 0..6 {
+            staged_caption_value(&format!("Filler caption {n} for the row"));
+        }
+        assert!(std::ptr::eq(
+            value.as_ptr(),
+            staged_caption_value("Weekend plans with the whole album attached").as_ptr()
+        ));
+        for n in 0..8 {
+            staged_caption_value(&format!("Newer caption {n} for the row"));
+        }
+        assert!(!std::ptr::eq(
             value.as_ptr(),
             staged_caption_value("Weekend plans with the whole album attached").as_ptr()
         ));
