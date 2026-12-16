@@ -31909,3 +31909,80 @@ and a duplicate naming other words and a paint
 collecting nothing still join their own parts
 whole. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 67 staged tray eviction direct lane
+
+A drift, tile, album and caption miss no longer
+reads the standing stamps to evict, a Send and
+caption hit no longer scans its row, and the
+probe no longer walks the standing ids under a
+short tray or on a hash hit, closing the bounds
+the batch 66 staged tray drift share lane left.
+The drift tile stops, the tile id words, the
+album Send words, the drift Send stops and the
+caption values stand in one bounded
+least-recent cache shape, a hash map from each
+key to its slot beside the slots linked least
+to most recent, so a hit answers off the map
+and stands most recent by relinking its slot
+alone and a miss past the bound evicts the head
+slot alone, its slot standing again for the
+next miss, neither reading a stamp, walking a
+row nor scanning the standing entries at the
+96, eight and four bounds alike. The caption
+cache stands by the caption's hash and length,
+its standing value read back against the
+caption whole before it shares, so a hash two
+captions share answers nothing for the one
+standing nowhere and stands the later caption
+in the earlier one's seat. The one-id index the
+probe collector and the other focus collections
+carry holds each standing id's hash and seat in
+an inline open-addressing table while the
+collection stands short, allocating nothing and
+cloning no id refcount into it, and stands the
+same hashes and seats in a hash map past its
+line of 64, the further seats behind a shared
+hash standing by that hash, so a fresh id
+answers off its hash alone short or long and a
+hash hit reads the one standing id its seat
+names, a collision between two different ids
+still admitting the second and a blank id never
+registering at all. Tests lock an album word, a
+drift Send stop and a caption hit standing most
+recent whole past their bounds with the entry
+behind each evicted, the probe keeping the
+first stop under one id on a short tray and
+registering no blank id, and the one-id index
+admitting each id once below and past its line
+with a short collection allocating no map. No
+copy, layout or painted stop changes, and the
+i18n pins stand at 3214 and 8173 with no i18n
+file touched and the dotted key literals in
+the diff standing at net zero. Bounds: a drift
+stop, tile id, album word, drift Send stop and
+caption still build once where they first stand
+and again behind their eviction past each
+bound, the cache map still hashing each key it
+answers, the caption hash reading the caption's
+bytes once per paint beside the whole read back
+on a hit, and each cache's slots standing at
+its bound beside the one a miss evicts from;
+the collector still hashes each id it registers
+while a probe collects, a short collection
+probing its inline table to the first empty
+slot and carrying that table whole beside its
+stops, a collection past the line allocating
+its map and standing its hashes and seats in
+it whole in the one promotion, and a hash two
+ids share still reading each standing id behind
+that hash to tell a duplicate from a collision,
+both leaving whole when the render returns; a
+tray shape still rebuilds once where no
+standing shape names it, the shapes walk and
+the resolve walk both reading the keys on that
+miss, and a shape standing again behind four
+newer shapes rebuilds once; and the locale
+words still build once where a locale first
+stands. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

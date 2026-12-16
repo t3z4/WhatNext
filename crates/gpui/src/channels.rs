@@ -2381,7 +2381,7 @@ fn register_focus_stop(id: &str, label: &str, action: ChannelsAction) -> bool {
         let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if index.admits(id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].id) {
             // Intern only once the stop stands admitted,
             // so an overlay paint collecting nothing and
             // a duplicate id allocate nothing, and a
@@ -2411,7 +2411,7 @@ fn register_interned_stop(
         let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if index.admits(&id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+        if index.admits_at(&id, stops.len(), |seat| &*stops[seat].id) {
             let label = if label.trim().is_empty() { id.clone() } else { label };
             stops.push(FocusStop { id: id.clone(), label, action });
         }
