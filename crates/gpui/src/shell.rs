@@ -726,16 +726,19 @@ fn tray_ring_after_stop_change(
     items: &[media::StagedItem],
     locale: Locale,
     sending: bool,
-) -> Option<String> {
+) -> Option<Rc<str>> {
     let stop = ring?;
     if !stop.starts_with("staged-") && !stop.starts_with("media-staged-") {
-        return Some(stop.to_owned());
+        return Some(stop.into());
     }
     let stops = media::staged_focus_stops(items, locale, sending);
     if stops.iter().any(|standing| standing.id == stop) {
-        return Some(stop.to_owned());
+        return Some(stop.into());
     }
-    stops.first().map(|standing| standing.id.clone()).or_else(|| Some("composer".to_owned()))
+    stops
+        .first()
+        .map(|standing| standing.id.as_str().into())
+        .or_else(|| Some("composer".into()))
 }
 
 /// How one staged send settled: how many files went
@@ -3558,7 +3561,13 @@ pub struct Shell {
     bug_query: String,
     bug_expanded: Option<usize>,
     focus_registry: FocusRegistry,
-    focus_stop: Option<String>,
+    /// The ring: the stop Tab last landed on or a
+    /// click claimed, interned so a landing or a
+    /// click on a harvested stop shares the
+    /// registry allocation instead of cloning the
+    /// id string, and every capture or read of the
+    /// standing ring is a refcount, never a copy.
+    focus_stop: Option<Rc<str>>,
     /// Settings rows, segment groups, person rows and
     /// fields the last settings render painted, in
     /// order: the registry's settings stops.
@@ -3681,7 +3690,10 @@ pub struct Shell {
     /// while the picker stands on top of the deferred
     /// stack, trapping Tab inside the popover.
     picker_focus_stops: Vec<media::FocusStop>,
-    focus_return: Option<String>,
+    /// The stop a closing layer hands the ring
+    /// back to, interned with the ring it was
+    /// captured from.
+    focus_return: Option<Rc<str>>,
     drawer_subpage: InfoSubpage,
     /// Persistent scroll for the virtualized drawer root
     /// member window.
@@ -4303,7 +4315,7 @@ impl Shell {
             bug_query: String::new(),
             bug_expanded: None,
             focus_registry: FocusRegistry::new(),
-            focus_stop: Some("nav-chats".to_owned()),
+            focus_stop: Some("nav-chats".into()),
             settings_focus_stops: Vec::new(),
             about_focus_stops: Vec::new(),
             editor_focus_stops: Vec::new(),
@@ -4640,7 +4652,7 @@ impl Shell {
             self.focus_return = self.focus_stop.clone();
         }
         self.message_info = Some((chat_id, id));
-        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.to_owned());
+        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.into());
         self.text_target = TextTarget::None;
         self.pending_focus = PendingFocus::Shell;
     }
@@ -5113,7 +5125,7 @@ impl Shell {
         self.start_error = None;
         self.account_open = false;
         self.focus_registry = FocusRegistry::new();
-        self.focus_stop = Some("nav-chats".to_owned());
+        self.focus_stop = Some("nav-chats".into());
         self.focus_return = None;
         self.drawer_subpage = InfoSubpage::Root;
         self.group_subject_draft.clear();
@@ -5587,7 +5599,7 @@ impl Shell {
                         // closes it, focus returning to
                         // where it stood.
                         self.focus_return = self.focus_stop.clone();
-                        self.focus_stop = Some("crash-close".to_owned());
+                        self.focus_stop = Some("crash-close".into());
                     }
                     self.crash = Some((summary, restarted, fingerprint));
                     if self.mode == ShellMode::Live && !self.platform.connect.phase.is_linked() {
@@ -7793,8 +7805,8 @@ impl Shell {
         // takes the landing on the root page, the header
         // back stop (a real registered stop) on a drilled
         // page or a door page.
-        self.focus_stop = nav_id(destination).map(str::to_owned).or_else(|| {
-            settings_landing_stop(destination, self.settings_state.page).map(str::to_owned)
+        self.focus_stop = nav_id(destination).map(|stop| stop.into()).or_else(|| {
+            settings_landing_stop(destination, self.settings_state.page).map(|stop| stop.into())
         });
         self.pending_focus = PendingFocus::Shell;
         // The theme door stands on the Chats page its
@@ -9768,7 +9780,7 @@ impl Shell {
             // Focus lands on the bar's close, the first
             // painted stop, so Tab walks the bar and the
             // bubble picks in painted order from there.
-            self.focus_stop = Some(conversation::FOCUS_SELECTION_CLOSE.to_owned());
+            self.focus_stop = Some(conversation::FOCUS_SELECTION_CLOSE.into());
             self.text_target = TextTarget::None;
             self.pending_focus = PendingFocus::Shell;
             // The checkboxes stand on the bubbles: the
@@ -9808,12 +9820,12 @@ impl Shell {
         match action {
             ConversationAction::SelectClose => {
                 self.message_selection = None;
-                self.focus_stop = Some("conversation".to_owned());
+                self.focus_stop = Some("conversation".into());
                 self.refresh_rows(RowsRefresh::Remeasure);
             }
             ConversationAction::SelectCopy => {
                 let text = msginfo::selected_copy_text(&messages, &selection);
-                self.focus_stop = Some(conversation::FOCUS_SELECTION_COPY.to_owned());
+                self.focus_stop = Some(conversation::FOCUS_SELECTION_COPY.into());
                 if !text.is_empty() {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                     self.toast(
@@ -9832,7 +9844,7 @@ impl Shell {
                 }
                 self.drain_backend_events();
                 self.message_selection = None;
-                self.focus_stop = Some("conversation".to_owned());
+                self.focus_stop = Some("conversation".into());
                 self.refresh_rows(RowsRefresh::Remeasure);
             }
             ConversationAction::SelectDelete => {
@@ -9840,7 +9852,7 @@ impl Shell {
                     // The ring stays on Delete, whose label
                     // now names the confirmation the next
                     // Enter or tap fires.
-                    self.focus_stop = Some(conversation::FOCUS_SELECTION_DELETE.to_owned());
+                    self.focus_stop = Some(conversation::FOCUS_SELECTION_DELETE.into());
                     if let Some(standing) = &mut self.message_selection {
                         standing.delete_armed = true;
                     }
@@ -9852,7 +9864,7 @@ impl Shell {
                     }
                     self.drain_backend_events();
                     self.message_selection = None;
-                    self.focus_stop = Some("conversation".to_owned());
+                    self.focus_stop = Some("conversation".into());
                     self.refresh_rows(RowsRefresh::Reset);
                 }
             }
@@ -10077,7 +10089,7 @@ impl Shell {
         if !self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("media-event-")) {
             self.focus_return = self.focus_stop.clone();
         }
-        self.focus_stop = Some("media-panel-close".to_owned());
+        self.focus_stop = Some("media-panel-close".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -10293,7 +10305,7 @@ impl Shell {
         }
         self.menu_scroll.reset_top();
         self.capture_popover_return();
-        self.focus_stop = Some("shell-menu".to_owned());
+        self.focus_stop = Some("shell-menu".into());
         self.menu = Some(kind);
         self.menu_snapshot = Some((kind, items, rows, row_rows, label_ids));
         self.mute_flyout = None;
@@ -10532,7 +10544,7 @@ impl Shell {
                         // Focus lands on the row list, so
                         // the keyboard walk toggles rows
                         // with Enter at once.
-                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                         cx.notify();
                     }
                     Some(KebabRow::LogOut) => self.confirm_log_out(cx),
@@ -10866,7 +10878,7 @@ impl Shell {
                 2
             };
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("shell-dialog".to_owned());
+        self.focus_stop = Some("shell-dialog".into());
         self.dialog = Some(kind);
         self.dialog_state.open();
         self.pending_focus = PendingFocus::Shell;
@@ -11634,7 +11646,7 @@ impl Shell {
                 self.focus_stop.as_deref(),
                 Some(chat_list::FOCUS_SEARCH | chat_list::FOCUS_SEARCH_CLEAR)
             ) {
-                self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_LIST.into());
             }
         }
         // The empty-state link leaves with its cause, so
@@ -11643,12 +11655,12 @@ impl Shell {
         if self.focus_stop.as_deref() == Some(chat_list::FOCUS_EMPTY_LINK)
             && matches!(action, ChatListAction::SelectFilter(_) | ChatListAction::ClearLabelFilter)
         {
-            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_LIST.into());
         }
         match action {
             ChatListAction::OpenChat(id) => {
                 self.chat_list_state.focused = Some(id);
-                self.focus_stop = Some("chat-list".to_owned());
+                self.focus_stop = Some("chat-list".into());
                 self.activate_chat(id, cx);
             }
             ChatListAction::SelectFilter(filter) => {
@@ -11675,13 +11687,13 @@ impl Shell {
             ChatListAction::OpenMenu => {
                 // Focus records the kebab itself, so the
                 // menu close hands focus back to it.
-                self.focus_stop = Some(chat_list::FOCUS_KEBAB.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_KEBAB.into());
                 self.open_menu(MenuKind::ListKebab, cx);
             }
             ChatListAction::FocusSearch => {
                 self.search_text = self.search_query.clone();
                 self.text_target = TextTarget::ChatSearch;
-                self.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_SEARCH.into());
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
@@ -11694,7 +11706,7 @@ impl Shell {
                 // both leave with the query, so the ring
                 // and the edit land back on the pill, the
                 // egui clear disc's focus return.
-                self.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_SEARCH.into());
                 self.text_target = TextTarget::ChatSearch;
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
@@ -11714,7 +11726,7 @@ impl Shell {
                     return;
                 }
                 self.chat_list_state.focused = Some(id);
-                self.focus_stop = Some("chat-list".to_owned());
+                self.focus_stop = Some("chat-list".into());
                 if let Some(selection) = &mut self.chat_selection {
                     selection.toggle(id);
                     cx.notify();
@@ -11722,11 +11734,11 @@ impl Shell {
             }
             ChatListAction::SelectionClose => {
                 self.chat_selection = None;
-                self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                 cx.notify();
             }
             ChatListAction::SelectionBulk(action) => {
-                self.focus_stop = Some(chat_list::bulk_focus_stop(action).to_owned());
+                self.focus_stop = Some(chat_list::bulk_focus_stop(action).into());
                 self.run_bulk(action, cx);
             }
         }
@@ -11749,7 +11761,7 @@ impl Shell {
             // The bulk buttons leave with the last pick;
             // focus stands on the bar's close, never a
             // button that no longer paints.
-            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.into());
             cx.notify();
             return;
         }
@@ -11806,7 +11818,7 @@ impl Shell {
             }
         }
         self.chat_selection = None;
-        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
         if action == BulkAction::Delete {
             self.pending_busy.arm_deletes(accepted_ids.iter().copied());
             // The busy notice stands until the deleting
@@ -11915,7 +11927,7 @@ impl Shell {
                     .is_some_and(|action| matches!(action, ChatListAction::SelectionBulk(_)))
             })
         {
-            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.into());
         }
     }
 
@@ -12032,7 +12044,7 @@ impl Shell {
                         // Pointer and keyboard picks land
                         // the ring on the same bubble stop.
                         self.text_target = TextTarget::None;
-                        self.focus_stop = Some(conversation::selection_pick_focus_stop(id));
+                        self.focus_stop = Some(conversation::selection_pick_focus_stop(id).into());
                         self.refresh_rows(RowsRefresh::Remeasure);
                         cx.notify();
                     }
@@ -12310,7 +12322,7 @@ impl Shell {
             "info-drawer"
         });
         if let Some(stop) = self.drawer_focus_stops.iter().find(|stop| stop.action == action) {
-            self.focus_stop = Some(stop.id.clone());
+            self.focus_stop = Some(stop.id.as_str().into());
         }
         match action {
             InfoAction::Close => {
@@ -12896,7 +12908,7 @@ impl Shell {
         let from = editor.from;
         self.gradient_editor = None;
         self.text_target = TextTarget::None;
-        self.focus_stop = Some(gradient_row_stop(from).to_owned());
+        self.focus_stop = Some(gradient_row_stop(from).into());
         if let Err(error) = self.sync_settings(cx) {
             self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
@@ -13409,10 +13421,10 @@ impl Shell {
         };
         self.focus_stop = match field {
             Some(settings_deep::ProfileField::Name) => {
-                Some("settings-profile-name-field".to_owned())
+                Some("settings-profile-name-field".into())
             }
             Some(settings_deep::ProfileField::About) => {
-                Some("settings-about-dialog-field".to_owned())
+                Some("settings-about-dialog-field".into())
             }
             None => self.focus_stop.clone(),
         };
@@ -13488,7 +13500,7 @@ impl Shell {
             self.profile_editor.editing.map(profile_row_stop)
         };
         if let Some(stop) = return_stop {
-            self.focus_stop = Some(stop.to_owned());
+            self.focus_stop = Some(stop.into());
         }
         let settings = self.backend.settings();
         self.profile_editor.seed(&settings.profile_name, &settings.about);
@@ -13521,7 +13533,7 @@ impl Shell {
         // discard the typed draft whole.
         if self.profile_editor.about_dialog.is_some() {
             self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
-            self.focus_stop = Some("settings-about-dialog-field".to_owned());
+            self.focus_stop = Some("settings-about-dialog-field".into());
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
@@ -13534,7 +13546,7 @@ impl Shell {
         self.profile_editor.editing = None;
         self.profile_editor.open_about_dialog();
         self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
-        self.focus_stop = Some("settings-about-dialog-field".to_owned());
+        self.focus_stop = Some("settings-about-dialog-field".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -13550,7 +13562,7 @@ impl Shell {
         };
         self.profile_editor.about_emoji = dialog.emoji.trim().to_owned();
         self.profile_editor.about_expiry_secs = dialog.expiry_secs;
-        self.focus_stop = Some(profile_row_stop(settings_deep::ProfileField::About).to_owned());
+        self.focus_stop = Some(profile_row_stop(settings_deep::ProfileField::About).into());
         self.save_profile_field(settings_deep::ProfileField::About, cx);
     }
 
@@ -13751,7 +13763,7 @@ impl Shell {
         // The setup prompt traps Tab on its own stops;
         // land on its header back stop, never on a rail
         // or composer stop the trap then has to rescue.
-        self.focus_stop = Some("settings-deep-back".to_owned());
+        self.focus_stop = Some("settings-deep-back".into());
         self.pending_focus = PendingFocus::Shell;
         if self.destination != Destination::Surface(Surface::Settings) {
             self.go(Destination::Surface(Surface::Settings), cx);
@@ -13941,7 +13953,7 @@ impl Shell {
                 true
             }
             SettingsAction::FocusPinPassword => {
-                self.focus_stop = Some("settings-app-lock-password".to_owned());
+                self.focus_stop = Some("settings-app-lock-password".into());
                 cx.notify();
                 true
             }
@@ -14045,7 +14057,7 @@ impl Shell {
         if let Some(stop) =
             settings_stop_for_action(action, &self.settings_focus_stops, &self.about_focus_stops)
         {
-            self.focus_stop = Some(stop.to_owned());
+            self.focus_stop = Some(stop.into());
         }
         if self.on_lock_settings_action(action, cx) {
             return;
@@ -14108,7 +14120,7 @@ impl Shell {
                     profile_back(&mut self.settings_state, self.destination)
                 {
                     self.text_target = target;
-                    self.focus_stop = Some(stop.to_owned());
+                    self.focus_stop = Some(stop.into());
                 }
                 cx.notify();
                 return;
@@ -14118,7 +14130,7 @@ impl Shell {
                 // The clear control leaves with the query,
                 // so focus returns to the search field.
                 self.text_target = TextTarget::SettingsSearch;
-                self.focus_stop = Some("settings-deep-search".to_owned());
+                self.focus_stop = Some("settings-deep-search".into());
                 cx.notify();
                 return;
             }
@@ -14257,7 +14269,7 @@ impl Shell {
                             settings_deep::ProfileField::Name => "settings-profile-name-field",
                             settings_deep::ProfileField::About => "settings-profile-about-field",
                         }
-                        .to_owned(),
+                        .into(),
                     );
                     self.pending_focus = PendingFocus::Shell;
                 }
@@ -14300,7 +14312,7 @@ impl Shell {
                 // back instead of the ring resolving onto
                 // the dialog close stop.
                 let (stop, target) = about_pick_landing();
-                self.focus_stop = Some(stop.to_owned());
+                self.focus_stop = Some(stop.into());
                 self.text_target = target;
                 cx.notify();
                 return;
@@ -14319,7 +14331,7 @@ impl Shell {
                     dialog.duration_open = false;
                 }
                 let (stop, target) = about_pick_landing();
-                self.focus_stop = Some(stop.to_owned());
+                self.focus_stop = Some(stop.into());
                 self.text_target = target;
                 cx.notify();
                 return;
@@ -14363,7 +14375,7 @@ impl Shell {
                         Some(settings_deep::GradientEditorState::open(from, hex));
                 }
                 self.text_target = TextTarget::GradientStop;
-                self.focus_stop = Some("settings-gradient-hex-field".to_owned());
+                self.focus_stop = Some("settings-gradient-hex-field".into());
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
                 return;
@@ -14374,7 +14386,7 @@ impl Shell {
             }
             SettingsAction::CancelGradientStop => {
                 if let Some(editor) = self.gradient_editor.take() {
-                    self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
+                    self.focus_stop = Some(gradient_row_stop(editor.from).into());
                 }
                 if self.text_target == TextTarget::GradientStop {
                     self.text_target = TextTarget::None;
@@ -14514,14 +14526,14 @@ impl Shell {
         }
         if action == SettingsAction::EditSpellPersonal {
             self.text_target = TextTarget::SpellPersonal;
-            self.focus_stop = Some("settings-chats-spell-personal".to_owned());
+            self.focus_stop = Some("settings-chats-spell-personal".into());
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
         }
         if action == SettingsAction::EditSettingsSearch {
             self.text_target = TextTarget::SettingsSearch;
-            self.focus_stop = Some("settings-deep-search".to_owned());
+            self.focus_stop = Some("settings-deep-search".into());
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
@@ -14534,13 +14546,13 @@ impl Shell {
                     settings_back_landing(self.destination, self.settings_state.page)
                 {
                     self.text_target = target;
-                    self.focus_stop = Some(stop.to_owned());
+                    self.focus_stop = Some(stop.into());
                 }
             }
             if matches!(action, SettingsAction::SetLanguage(_)) {
                 // The pick closed the menu under its
                 // row: the field takes the ring back.
-                self.focus_stop = Some("settings-advanced-language".to_owned());
+                self.focus_stop = Some("settings-advanced-language".into());
             }
             if let Err(error) = self.sync_settings(cx) {
                 // sync_settings already reseeded the
@@ -15128,7 +15140,7 @@ impl Shell {
         if let Some(stop) =
             self.business_focus_stops.iter().find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.clone());
+            self.focus_stop = Some(stop.id.as_str().into());
         }
         match &action {
             BusinessAction::Back
@@ -15579,7 +15591,7 @@ impl Shell {
                     // the composer picker rule.
                     picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
                     self.capture_popover_return();
-                    self.focus_stop = Some("media-picker-tab-0".to_owned());
+                    self.focus_stop = Some("media-picker-tab-0".into());
                     self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
@@ -16507,7 +16519,7 @@ impl Shell {
             .chain(self.status_focus_stops.iter())
             .find(|stop| status_stop_claims(&stop.action, &action))
         {
-            self.focus_stop = Some(stop.id.clone());
+            self.focus_stop = Some(stop.id.as_str().into());
         }
         if let StatusAction::FocusField(field) = action {
             self.text_target = TextTarget::Status(field);
@@ -16781,7 +16793,7 @@ impl Shell {
                     self.forward_state = media::ForwardState::new_status(StatusId(raw));
                     self.media_overlay = Some(MediaOverlay::Forward);
                     self.focus_return = self.focus_stop.clone();
-                    self.focus_stop = Some("media-panel-close".to_owned());
+                    self.focus_stop = Some("media-panel-close".into());
                     self.pending_focus = PendingFocus::Shell;
                     cx.notify();
                 }
@@ -17208,7 +17220,7 @@ impl Shell {
             .chain(self.channels_focus_stops.iter())
             .find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.clone());
+            self.focus_stop = Some(stop.id.as_str().into());
         }
         if let ChannelsAction::FocusField(field) = action {
             // The create draft rests while its create is
@@ -17610,7 +17622,7 @@ impl Shell {
                     // the composer picker rule.
                     picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
                     self.capture_popover_return();
-                    self.focus_stop = Some("media-picker-tab-0".to_owned());
+                    self.focus_stop = Some("media-picker-tab-0".into());
                     self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
@@ -17868,7 +17880,7 @@ impl Shell {
             .chain(self.communities_focus_stops.iter())
             .find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.clone());
+            self.focus_stop = Some(stop.id.as_str().into());
         }
         if let CommunitiesAction::FocusField(field) = action {
             // A field whose submit is in flight rests
@@ -19601,7 +19613,7 @@ impl Shell {
             .chain(self.calls_focus_stops.iter())
             .find(|stop| stop.action == action)
         {
-            self.focus_stop = Some(stop.id.clone());
+            self.focus_stop = Some(stop.id.as_str().into());
         }
         if let CallsAction::FocusField(field) = action {
             self.calls_state.apply(CallsAction::FocusField(field));
@@ -20107,7 +20119,7 @@ impl Shell {
                 .chain(self.camera_focus_stops.iter())
                 .find(|stop| stop.action == action)
             {
-                self.focus_stop = Some(stop.id.to_string());
+                self.focus_stop = Some(stop.id.clone());
             }
         }
         // A click on a gallery control moves the ring
@@ -20142,7 +20154,7 @@ impl Shell {
                 .flat_map(|stops| stops.iter())
                 .find(|stop| media_stop_claims(&stop.action, &action))
             {
-                self.focus_stop = Some(stop.id.to_string());
+                self.focus_stop = Some(stop.id.clone());
             }
         }
         // A click on an emoji picker navigation control
@@ -20167,7 +20179,7 @@ impl Shell {
             if let Some(stop) =
                 self.picker_focus_stops.iter().find(|stop| stop.action == action)
             {
-                self.focus_stop = Some(stop.id.to_string());
+                self.focus_stop = Some(stop.id.clone());
                 if !matches!(action, MediaAction::FocusField(_)) {
                     self.pending_focus = PendingFocus::Shell;
                 }
@@ -20448,7 +20460,7 @@ impl Shell {
                                     .any(|candidate| candidate.id == stop)
                         })
                     {
-                        self.focus_stop = Some("media-viewer".to_owned());
+                        self.focus_stop = Some("media-viewer".into());
                     }
                 }
                 cx.notify();
@@ -20479,7 +20491,7 @@ impl Shell {
                                 .any(|candidate| candidate.id == stop)
                         })
                     {
-                        self.focus_stop = Some("media-viewer-overflow".to_owned());
+                        self.focus_stop = Some("media-viewer-overflow".into());
                     }
                 }
                 cx.notify();
@@ -20516,12 +20528,12 @@ impl Shell {
                 self.end_caption_edit();
                 // The pressed tile takes the ring, so the
                 // editor's focus return lands back on it.
-                self.focus_stop = Some(format!("staged-edit-{id}"));
+                self.focus_stop = Some(format!("staged-edit-{id}").into());
                 self.open_photo_editor(id, cx);
             }
             MediaAction::ToggleStagedHd(id) => {
                 self.end_caption_edit();
-                self.focus_stop = Some(format!("staged-hd-{id}"));
+                self.focus_stop = Some(format!("staged-hd-{id}").into());
                 if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == id) {
                     if media::staged_photo_editable(&entry.item) {
                         entry.item.hd = !entry.item.hd;
@@ -20551,7 +20563,7 @@ impl Shell {
                 if media::view_once_offered(&items) {
                     // The pressed toggle takes the ring,
                     // so the next Tab walks from it.
-                    self.focus_stop = Some("media-staged-view-once".to_owned());
+                    self.focus_stop = Some("media-staged-view-once".into());
                     self.staged[0].item.view_once = !self.staged[0].item.view_once;
                 }
                 cx.notify();
@@ -20574,7 +20586,7 @@ impl Shell {
                             } else {
                                 chat_list::FOCUS_LIST
                             }
-                            .to_owned(),
+                            .into(),
                         );
                     }
                     self.end_caption_edit();
@@ -20583,14 +20595,14 @@ impl Shell {
                     // rests disabled and is no stop: the
                     // ring lands on the caption instead
                     // of a dead Send stop.
-                    self.focus_stop = Some("media-staged-caption".to_owned());
+                    self.focus_stop = Some("media-staged-caption".into());
                 } else {
                     // A refused send leaves the tray
                     // standing with the ring on Send;
                     // the caption edit ends so Enter
                     // answers that ring.
                     self.end_caption_edit();
-                    self.focus_stop = Some("media-staged-send".to_owned());
+                    self.focus_stop = Some("media-staged-send".into());
                 }
             }
             MediaAction::SelectPickerTab(tab) => {
@@ -20873,7 +20885,7 @@ impl Shell {
             }
             MediaAction::FocusField(field) => {
                 if field == media::FieldId::Caption {
-                    self.focus_stop = Some("media-staged-caption".to_owned());
+                    self.focus_stop = Some("media-staged-caption".into());
                 }
                 self.media_focused = Some(field);
                 self.text_target = match field {
@@ -20937,7 +20949,7 @@ impl Shell {
     /// item, the item menu's focus return: the stop
     /// whose tap action names the item, however the
     /// menu was opened.
-    fn gallery_item_opener_stop(&self, id: media::MediaId) -> Option<String> {
+    fn gallery_item_opener_stop(&self, id: media::MediaId) -> Option<Rc<str>> {
         self.gallery_focus_stops
             .iter()
             .find(|stop| {
@@ -20947,7 +20959,7 @@ impl Shell {
                         if open == id
                 )
             })
-            .map(|stop| stop.id.to_string())
+            .map(|stop| stop.id.clone())
     }
 
     /// Hand the ring back to the stop that opened the
@@ -21321,7 +21333,7 @@ impl Shell {
             }
         }
         self.capture_popover_return();
-        self.focus_stop = Some("media-panel-close".to_owned());
+        self.focus_stop = Some("media-panel-close".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -21515,7 +21527,7 @@ impl Shell {
     fn leave_caption_edit(&mut self, ring_home: &str) {
         self.end_caption_edit();
         if self.focus_stop.as_deref().is_some_and(is_tray_stop) {
-            self.focus_stop = Some(ring_home.to_owned());
+            self.focus_stop = Some(ring_home.into());
         }
     }
 
@@ -21530,7 +21542,7 @@ impl Shell {
     fn leave_conversation_stops(&mut self, ring_home: &str) {
         self.end_caption_edit();
         if self.focus_stop.as_deref().is_some_and(is_conversation_stop) {
-            self.focus_stop = Some(ring_home.to_owned());
+            self.focus_stop = Some(ring_home.into());
         }
     }
 
@@ -21541,7 +21553,7 @@ impl Shell {
     /// layer closes, the dead-ring jump one layer up.
     fn repark_tray_focus_return(&mut self, ring_home: &str) {
         if self.focus_return.as_deref().is_some_and(is_tray_stop) {
-            self.focus_return = Some(ring_home.to_owned());
+            self.focus_return = Some(ring_home.into());
         }
     }
 
@@ -21552,7 +21564,7 @@ impl Shell {
     /// layer up.
     fn repark_conversation_focus_return(&mut self, ring_home: &str) {
         if self.focus_return.as_deref().is_some_and(is_conversation_stop) {
-            self.focus_return = Some(ring_home.to_owned());
+            self.focus_return = Some(ring_home.into());
         }
     }
 
@@ -21632,7 +21644,7 @@ impl Shell {
         if self.focus_stop.as_deref().is_some_and(|stop| {
             is_tray_stop(stop) || (next.is_none() && (stop == "composer" || stop == "conversation"))
         }) {
-            self.focus_stop = Some(ring_home.to_owned());
+            self.focus_stop = Some(ring_home.into());
         }
         if next.is_none() {
             self.repark_conversation_focus_return(ring_home);
@@ -22098,7 +22110,7 @@ impl Shell {
                 {
                     self.focus_return = self.focus_stop.clone();
                 }
-                self.focus_stop = Some("photo-editor-close".to_owned());
+                self.focus_stop = Some("photo-editor-close".into());
                 cx.notify();
             }
             Err(_) => {
@@ -22213,7 +22225,7 @@ impl Shell {
         // Tab walks from the control the pointer used.
         if !matches!(action, EditorAction::Cancel | EditorAction::Apply) {
             if let Some(stop) = photo_editor::stop_id_for_action(action) {
-                self.focus_stop = Some(stop);
+                self.focus_stop = Some(stop.into());
             }
         }
         match action {
@@ -22930,7 +22942,7 @@ impl Shell {
             media::OpenRoute::Viewer => {
                 if self.gallery_state.open_viewer(&item) {
                     self.focus_return = self.focus_stop.clone();
-                    self.focus_stop = Some("media-viewer".to_owned());
+                    self.focus_stop = Some("media-viewer".into());
                     self.end_gallery_search_edit();
                     self.pending_focus = PendingFocus::Shell;
                     self.sync_conv_video(cx);
@@ -23093,7 +23105,7 @@ impl Shell {
             last_frame: None,
         });
         self.capture_popover_return();
-        self.focus_stop = Some("media-panel-close".to_owned());
+        self.focus_stop = Some("media-panel-close".into());
         self.start_camera_timer(cx);
         cx.notify();
     }
@@ -23360,7 +23372,7 @@ impl Shell {
         self.forward_state = media::ForwardState::new(messages);
         self.media_overlay = Some(MediaOverlay::Forward);
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-panel-close".to_owned());
+        self.focus_stop = Some("media-panel-close".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -23439,7 +23451,7 @@ impl Shell {
         self.bug_open = true;
         self.settle_connect_text_target();
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("bug-close".to_owned());
+        self.focus_stop = Some("bug-close".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -24500,14 +24512,14 @@ impl Shell {
                 if let Some(stop) =
                     self.bug_focus_stops.iter().find(|stop| stop.action == action)
                 {
-                    self.focus_stop = Some(stop.entry.id.to_string());
+                    self.focus_stop = Some(stop.entry.id.clone());
                 }
             }
             Some(EscapeLayer::UpdateDialog) => {
                 if let Some(stop) =
                     self.update_focus_stops.iter().find(|stop| stop.action == action)
                 {
-                    self.focus_stop = Some(stop.entry.id.to_string());
+                    self.focus_stop = Some(stop.entry.id.clone());
                 }
             }
             _ => {}
@@ -24562,7 +24574,7 @@ impl Shell {
                     // search field, the egui combobox
                     // rule, so typing filters at once.
                     self.text_target = TextTarget::CountrySearch;
-                    self.focus_stop = Some("connect-country-search".to_owned());
+                    self.focus_stop = Some("connect-country-search".into());
                     self.pending_focus = PendingFocus::Shell;
                 } else {
                     // Closing the picker under its search
@@ -24571,7 +24583,7 @@ impl Shell {
                     // never walks from a stop that left.
                     self.settle_connect_text_target();
                     if self.focus_stop.as_deref() == Some("connect-country-search") {
-                        self.focus_stop = Some("connect-phone".to_owned());
+                        self.focus_stop = Some("connect-phone".into());
                     }
                 }
                 cx.notify();
@@ -24602,7 +24614,7 @@ impl Shell {
                 self.phone_form.picker_query.clear();
                 self.phone_form.countries = country_options("");
                 self.text_target = TextTarget::PhoneNumber;
-                self.focus_stop = Some("connect-phone".to_owned());
+                self.focus_stop = Some("connect-phone".into());
                 cx.notify();
             }
             ConnectAction::RequestPairCode => {
@@ -25146,7 +25158,7 @@ impl Shell {
         if self.media_focused == Some(media::FieldId::PickerSearch) {
             self.media_focused = None;
         }
-        self.focus_stop = Some("composer".to_owned());
+        self.focus_stop = Some("composer".into());
         self.pending_focus = PendingFocus::Composer;
     }
 
@@ -25210,7 +25222,7 @@ impl Shell {
         }
         self.attach_state.open_first(self.attach_disabled());
         self.capture_popover_return();
-        self.focus_stop = Some("media-attach".to_owned());
+        self.focus_stop = Some("media-attach".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -25260,7 +25272,7 @@ impl Shell {
             // keeps its captured return through the
             // capture guard.
             self.capture_popover_return();
-            self.focus_stop = Some("media-picker-tab-0".to_owned());
+            self.focus_stop = Some("media-picker-tab-0".into());
             self.pending_focus = PendingFocus::Shell;
         }
         self.emoji_open = true;
@@ -26292,7 +26304,7 @@ impl Shell {
                     .iter()
                     .any(|candidate| candidate.id == stop)
             }) {
-                self.focus_stop = Some("media-viewer-overflow".to_owned());
+                self.focus_stop = Some("media-viewer-overflow".into());
                 self.pending_focus = PendingFocus::Shell;
             }
         } else if peeled && menu_was_open && self.gallery_state.menu_for.is_none() {
@@ -26558,7 +26570,7 @@ impl Shell {
         );
         if self.settings_painted() && self.gradient_editor.is_some() {
             let editor = self.gradient_editor.take().expect("checked standing");
-            self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
+            self.focus_stop = Some(gradient_row_stop(editor.from).into());
             if self.text_target == TextTarget::GradientStop {
                 self.text_target = TextTarget::None;
             }
@@ -26585,7 +26597,7 @@ impl Shell {
             self.phone_form.picker_open = false;
             self.settle_connect_text_target();
             if self.focus_stop.as_deref() == Some("connect-country-search") {
-                self.focus_stop = Some("connect-phone".to_owned());
+                self.focus_stop = Some("connect-phone".into());
             }
         } else if matches!(
             self.destination,
@@ -26625,7 +26637,7 @@ impl Shell {
                 conversation::selection_control_action(stop).is_some()
                     || conversation::selection_pick_id(stop).is_some()
             }) {
-                self.focus_stop = Some("conversation".to_owned());
+                self.focus_stop = Some("conversation".into());
             }
             self.refresh_rows(RowsRefresh::Remeasure);
         } else if self.panel_is(Destination::Chats)
@@ -26642,7 +26654,7 @@ impl Shell {
             // holds the picks instead of dropping them
             // behind it.
             self.chat_selection = None;
-            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_LIST.into());
         } else if self.panel_is(Destination::Chats) && search_step.is_some() {
             // The egui two-step way out of search: a live
             // query clears first and the press goes no
@@ -26668,7 +26680,7 @@ impl Shell {
                         self.focus_stop.as_deref(),
                         Some(chat_list::FOCUS_SEARCH_CLEAR | chat_list::FOCUS_EMPTY_LINK)
                     ) {
-                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                     }
                 }
                 Some(chat_list::SearchEscape::SurrenderEdit) => {
@@ -26677,7 +26689,7 @@ impl Shell {
                         self.focus_stop.as_deref(),
                         Some(chat_list::FOCUS_SEARCH | chat_list::FOCUS_SEARCH_CLEAR)
                     ) {
-                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                     }
                 }
                 None => {}
@@ -27151,7 +27163,7 @@ impl Shell {
                         cx.notify();
                     }
                     MessageInfoKey::FocusClose => {
-                        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.to_owned());
+                        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.into());
                         self.pending_focus = PendingFocus::Shell;
                         cx.notify();
                     }
@@ -27632,7 +27644,7 @@ impl Shell {
                 if let Some(target) = rowmenu::focus_target(current, visible.len(), delta, page) {
                     self.chat_list_state.focused = Some(visible[target]);
                     self.chat_list_state.reveal(target);
-                    self.focus_stop = Some("chat-list".to_owned());
+                    self.focus_stop = Some("chat-list".into());
                     if self.text_target == TextTarget::ChatSearch {
                         self.text_target = TextTarget::None;
                     }
@@ -27645,7 +27657,7 @@ impl Shell {
                 let target = if key == "home" { 0 } else { visible.len() - 1 };
                 self.chat_list_state.focused = Some(visible[target]);
                 self.chat_list_state.reveal(target);
-                self.focus_stop = Some("chat-list".to_owned());
+                self.focus_stop = Some("chat-list".into());
                 cx.notify();
                 cx.stop_propagation();
                 return;
@@ -28404,9 +28416,9 @@ impl Shell {
             self.focus_registry.next(current)
         };
         if let Some(entry) = next {
-            let id = entry.id.to_string();
+            let id = entry.id.clone();
             self.pending_focus =
-                if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
+                if &*id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
             // Landing anywhere but the caption stop ends
             // the caption edit, the composer included:
             // while an album send stands, Send leaves the
@@ -28414,7 +28426,7 @@ impl Shell {
             // straight on the composer, and the edit must
             // not stand behind that ring.
             let (text_target, media_focused) =
-                caption_edit_after_landing(self.text_target, self.media_focused, &id);
+                caption_edit_after_landing(self.text_target, self.media_focused, &*id);
             self.text_target = text_target;
             self.media_focused = media_focused;
             // Tabbing onto a settings text field edits
@@ -28425,7 +28437,7 @@ impl Shell {
             // the standing settings field edit, so the
             // stop's Enter and Space dispatch instead of
             // typing into the field behind the ring.
-            if id == "photo-editor-text-draft" {
+            if &*id == "photo-editor-text-draft" {
                 // Landing on the editor's draft field
                 // edits it, so typing works from the
                 // keyboard alone.
@@ -28437,7 +28449,7 @@ impl Shell {
                 if self.text_target == TextTarget::PhotoEditorText {
                     self.text_target = TextTarget::None;
                 }
-            } else if id == "media-staged-caption" {
+            } else if &*id == "media-staged-caption" {
                 // Landing on the caption stop edits it,
                 // the editor draft field's shape, so
                 // typing and its Enter work from the
@@ -28452,7 +28464,7 @@ impl Shell {
             } else if let Some(action) = self
                 .status_overlay_focus_stops
                 .iter()
-                .find(|stop| stop.id == id)
+                .find(|stop| &*stop.id == &*id)
                 .map(|stop| stop.action.clone())
             {
                 // Landing on a status overlay field edits
@@ -28474,7 +28486,7 @@ impl Shell {
                         self.status_state.set_reply_focused(false);
                     }
                 }
-            } else if self.channels_sheet_focus_stops.iter().any(|stop| stop.id == id) {
+            } else if self.channels_sheet_focus_stops.iter().any(|stop| &*stop.id == &*id) {
                 // Landing on a channels sheet stop ends a
                 // channels field edit behind the sheet, so
                 // typing never answers the panel search
@@ -28485,7 +28497,7 @@ impl Shell {
             } else if let Some(action) = self
                 .communities_sheet_focus_stops
                 .iter()
-                .find(|stop| stop.id == id)
+                .find(|stop| &*stop.id == &*id)
                 .map(|stop| stop.action.clone())
             {
                 // Landing on the join field edits it, so
@@ -28508,7 +28520,7 @@ impl Shell {
             } else if let Some(action) = self
                 .calls_sheet_focus_stops
                 .iter()
-                .find(|stop| stop.id == id)
+                .find(|stop| &*stop.id == &*id)
                 .map(|stop| stop.action.clone())
             {
                 // Landing on a sheet field edits it, the
@@ -28532,7 +28544,7 @@ impl Shell {
                 .iter()
                 .chain(self.gallery_viewer_focus_stops.iter())
                 .chain(self.gallery_viewer_overflow_focus_stops.iter())
-                .any(|stop| stop.id == id)
+                .any(|stop| &*stop.id == &*id)
             {
                 // Landing on a gallery menu, viewer or
                 // overflow stop ends the gallery search
@@ -28542,7 +28554,7 @@ impl Shell {
             } else if let Some(action) = self
                 .picker_focus_stops
                 .iter()
-                .find(|stop| stop.id == id)
+                .find(|stop| &*stop.id == &*id)
                 .map(|stop| stop.action.clone())
             {
                 // Landing on the picker search edits it,
@@ -28566,7 +28578,7 @@ impl Shell {
                 .media_overlay_focus_stops
                 .iter()
                 .chain(self.camera_focus_stops.iter())
-                .find(|stop| stop.id == id)
+                .find(|stop| &*stop.id == &*id)
                 .map(|stop| stop.action.clone())
             {
                 // Landing on a media picker field edits
@@ -28630,10 +28642,10 @@ impl Shell {
                     self.text_target = TextTarget::None;
                     self.media_focused = None;
                 }
-            } else if let Some(target) = settings_field_text_target(&id) {
+            } else if let Some(target) = settings_field_text_target(&*id) {
                 self.text_target = target;
             } else {
-                self.text_target = match id.as_str() {
+                self.text_target = match &*id {
                     "connect-phone" => TextTarget::PhoneNumber,
                     "connect-country-search" => TextTarget::CountrySearch,
                     "connect-passkey-pin" => TextTarget::PasskeyPin,
@@ -28644,10 +28656,10 @@ impl Shell {
                     // edit behind the ring, so its Enter
                     // and Space dispatch the stop.
                     _ if id.starts_with("message-selection-")
-                        || id == FOCUS_MESSAGE_INFO_CLOSE
+                        || &*id == FOCUS_MESSAGE_INFO_CLOSE
                         || id.starts_with("toast-")
                         || matches!(
-                            id.as_str(),
+                            &*id,
                             "pinned-banner"
                                 | "recording-pause"
                                 | "recording-cancel"
@@ -28662,7 +28674,7 @@ impl Shell {
                     // Landing on the search pill edits it,
                     // the egui editor's Tab stop, so typing
                     // works from the keyboard alone.
-                    _ if id == chat_list::FOCUS_SEARCH => TextTarget::ChatSearch,
+                    _ if &*id == chat_list::FOCUS_SEARCH => TextTarget::ChatSearch,
                     _ if matches!(
                         self.text_target,
                         TextTarget::PhoneNumber
@@ -28691,10 +28703,10 @@ impl Shell {
             // Enter would toggle it unseen. The egui
             // focused bubble scrolls into view; the
             // reveal is the same one the jump paths use.
-            if id == chat_list::FOCUS_SEARCH {
+            if &*id == chat_list::FOCUS_SEARCH {
                 self.search_text = self.search_query.clone();
             }
-            if let Some(row) = conversation::selection_pick_row(&self.rows, &id) {
+            if let Some(row) = conversation::selection_pick_row(&self.rows, &*id) {
                 self.list_state.scroll_to_reveal_item(row);
             }
             // Landing on an editor sticker tile scrolls
@@ -28704,7 +28716,7 @@ impl Shell {
             // away. The checklist scroll's shape; the
             // handle answers for the horizontal overflow
             // in prepaint.
-            if let Some(index) = photo_editor::sticker_stop_index(&id) {
+            if let Some(index) = photo_editor::sticker_stop_index(&*id) {
                 self.editor_sticker_scroll.scroll_to_item(index);
             }
             self.focus_stop = Some(id);
@@ -28748,7 +28760,7 @@ impl Shell {
                 if let Some(country) = self.phone_form.countries.first() {
                     let iso = country.iso.clone();
                     self.on_connect_action(ConnectAction::PickCountry(iso), cx);
-                    self.focus_stop = Some("connect-phone".to_owned());
+                    self.focus_stop = Some("connect-phone".into());
                 } else {
                     cx.notify();
                 }
@@ -29114,7 +29126,7 @@ impl Shell {
             NavTarget::BugCenter => {
                 if self.bug_open {
                     self.close_bug_center();
-                    self.focus_stop = Some("nav-bug-center".to_owned());
+                    self.focus_stop = Some("nav-bug-center".into());
                     self.pending_focus = PendingFocus::Shell;
                     cx.notify();
                 } else {
@@ -29135,7 +29147,7 @@ impl Shell {
             return false;
         };
         self.filter = ChatFilter::All;
-        self.focus_stop = Some("nav-meta-ai".to_owned());
+        self.focus_stop = Some("nav-meta-ai".into());
         self.activate_chat(id, cx);
         true
     }
@@ -29151,7 +29163,7 @@ impl Shell {
             self.focus_return = self.focus_stop.clone();
         }
         self.update_dialog_open = true;
-        self.focus_stop = Some("update-later".to_owned());
+        self.focus_stop = Some("update-later".into());
         self.pending_focus = PendingFocus::Shell;
         self.settle_connect_text_target();
     }
@@ -32967,7 +32979,7 @@ impl Shell {
         }
         self.account_open = true;
         self.settle_connect_text_target();
-        let first = self.account_focus_stops_now().first().map(|stop| stop.entry.id.to_string());
+        let first = self.account_focus_stops_now().first().map(|stop| stop.entry.id.clone());
         open_account_focus(&mut self.focus_stop, &mut self.focus_return, first);
     }
 
@@ -33011,7 +33023,7 @@ impl Shell {
         let Some(action) = self
             .status_focus_stops
             .iter()
-            .find(|candidate| candidate.id == stop)
+            .find(|candidate| &*candidate.id == &*stop)
             .and_then(|found| status::author_context_action(&found.action))
         else {
             return false;
@@ -33039,7 +33051,7 @@ impl Shell {
         match self.destination {
             Destination::Surface(Surface::Status) if self.panel_is(self.destination) => {
                 if let Some(found) =
-                    self.status_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.status_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                 {
                     if editing && matches!(found.action, StatusAction::FocusField(_)) {
                         return false;
@@ -33054,7 +33066,7 @@ impl Shell {
                     && self.status_state.page == status::Page::Feed
                 {
                     if let Some(found) =
-                        self.channels_focus_stops.iter().find(|candidate| candidate.id == stop)
+                        self.channels_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                     {
                         if editing && matches!(found.action, ChannelsAction::FocusField(_)) {
                             return false;
@@ -33068,7 +33080,7 @@ impl Shell {
             }
             Destination::Surface(Surface::Channels) if self.panel_is(self.destination) => {
                 let Some(found) =
-                    self.channels_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.channels_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33081,7 +33093,7 @@ impl Shell {
             }
             Destination::Surface(Surface::Communities) if self.panel_is(self.destination) => {
                 let Some(found) =
-                    self.communities_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.communities_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33094,7 +33106,7 @@ impl Shell {
             }
             Destination::Business if self.panel_is(self.destination) => {
                 let Some(found) =
-                    self.business_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.business_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33133,7 +33145,7 @@ impl Shell {
                 let Some(found) = layers
                     .iter()
                     .flat_map(|stops| stops.iter())
-                    .find(|candidate| candidate.id == stop)
+                    .find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33146,7 +33158,7 @@ impl Shell {
             }
             Destination::Surface(Surface::Calls) if self.panel_is(self.destination) => {
                 let Some(found) =
-                    self.calls_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.calls_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33176,7 +33188,7 @@ impl Shell {
             return false;
         }
         let Some(stop) = self.focus_stop.clone() else { return false };
-        let Some(found) = self.drawer_focus_stops.iter().find(|candidate| candidate.id == stop)
+        let Some(found) = self.drawer_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
         else {
             return false;
         };
@@ -33208,7 +33220,7 @@ impl Shell {
         let Some(id) = self
             .gallery_focus_stops
             .iter()
-            .find(|candidate| candidate.id == stop)
+            .find(|candidate| &*candidate.id == &*stop)
             .and_then(|found| match found.action {
                 MediaAction::OpenItem(id) | MediaAction::ToggleSelect(id) => Some(id),
                 _ => None,
@@ -33300,7 +33312,9 @@ impl Shell {
                     return false;
                 }
                 let Some(found) =
-                    self.status_overlay_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.status_overlay_focus_stops
+                        .iter()
+                        .find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33313,7 +33327,9 @@ impl Shell {
             }
             Some(EscapeLayer::ChannelsSheet) => {
                 let Some(found) =
-                    self.channels_sheet_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.channels_sheet_focus_stops
+                        .iter()
+                        .find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33326,7 +33342,7 @@ impl Shell {
             }
             Some(EscapeLayer::UpdateDialog) => {
                 let Some(found) =
-                    self.update_focus_stops.iter().find(|candidate| candidate.entry.id == stop)
+                    self.update_focus_stops.iter().find(|candidate| &*candidate.entry.id == &*stop)
                 else {
                     return false;
                 };
@@ -33336,7 +33352,7 @@ impl Shell {
             }
             Some(EscapeLayer::BugCenter) => {
                 let Some(found) =
-                    self.bug_focus_stops.iter().find(|candidate| candidate.entry.id == stop)
+                    self.bug_focus_stops.iter().find(|candidate| &*candidate.entry.id == &*stop)
                 else {
                     return false;
                 };
@@ -33349,7 +33365,7 @@ impl Shell {
             }
             Some(EscapeLayer::Camera) => {
                 let Some(found) =
-                    self.camera_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.camera_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33361,7 +33377,7 @@ impl Shell {
                 let Some(found) = self
                     .media_overlay_focus_stops
                     .iter()
-                    .find(|candidate| candidate.id == stop)
+                    .find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33374,7 +33390,7 @@ impl Shell {
             }
             Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji) => {
                 let Some(found) =
-                    self.picker_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    self.picker_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
                 else {
                     return false;
                 };
@@ -33395,7 +33411,7 @@ impl Shell {
                 } else {
                     &self.calls_stage_focus_stops
                 };
-                let Some(found) = stops.iter().find(|candidate| candidate.id == stop) else {
+                let Some(found) = stops.iter().find(|candidate| &*candidate.id == &*stop) else {
                     return false;
                 };
                 if editing && matches!(found.action, CallsAction::FocusField(_)) {
@@ -33410,7 +33426,7 @@ impl Shell {
                     let Some(found) = self
                         .communities_sheet_focus_stops
                         .iter()
-                        .find(|candidate| candidate.id == stop)
+                        .find(|candidate| &*candidate.id == &*stop)
                     else {
                         return false;
                     };
@@ -33423,7 +33439,9 @@ impl Shell {
                 }
                 Some(PanelSheetTrap::Calls) => {
                     let Some(found) =
-                        self.calls_sheet_focus_stops.iter().find(|candidate| candidate.id == stop)
+                        self.calls_sheet_focus_stops
+                            .iter()
+                            .find(|candidate| &*candidate.id == &*stop)
                     else {
                         return false;
                     };
@@ -33447,7 +33465,7 @@ impl Shell {
         let items: Vec<media::StagedItem> =
             self.staged.iter().map(|entry| entry.item.clone()).collect();
         let Some(action) =
-            media::staged_stop_action(&items, self.locale, self.staged_sending, &stop)
+            media::staged_stop_action(&items, self.locale, self.staged_sending, &*stop)
         else {
             return false;
         };
@@ -33464,7 +33482,7 @@ impl Shell {
     /// on the painted single-pane conversation page.
     fn activate_nav_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(stop) = self.focus_stop.clone() else { return false };
-        if stop == "shell-back" {
+        if &*stop == "shell-back" {
             if self.platform.mode.is_single_pane() && self.conversation_painted() {
                 self.back_to_chat_list();
                 cx.notify();
@@ -33472,7 +33490,7 @@ impl Shell {
             }
             return false;
         }
-        if stop == "nav-profile" {
+        if &*stop == "nav-profile" {
             if self.account_open {
                 self.close_account_switcher();
             } else {
@@ -33483,7 +33501,7 @@ impl Shell {
             return true;
         }
         let Some(item) =
-            NAV_ITEMS.iter().chain(RAIL_LOWER.iter()).find(|item| item.id == stop).copied()
+            NAV_ITEMS.iter().chain(RAIL_LOWER.iter()).find(|item| item.id == &*stop).copied()
         else {
             return false;
         };
@@ -33582,7 +33600,7 @@ impl Shell {
         } else {
             return false;
         };
-        let Some(found) = stops.into_iter().find(|candidate| candidate.entry.id == stop) else {
+        let Some(found) = stops.into_iter().find(|candidate| &*candidate.entry.id == &*stop) else {
             return false;
         };
         self.on_connect_action(found.action, cx);
@@ -33894,7 +33912,7 @@ impl Shell {
             // Escape, a prune, a chat switch): hand focus
             // back to the stop that opened it, never
             // strand it on the dead X.
-            self.focus_stop = self.focus_return.take().or_else(|| Some("conversation".to_owned()));
+            self.focus_stop = self.focus_return.take().or_else(|| Some("conversation".into()));
             ring_moved = true;
         }
         for entry in entries {
@@ -34339,7 +34357,7 @@ impl Shell {
         // the banner door that opened the screen, never
         // strands on a stop that just unpainted.
         if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("debug-log-")) {
-            self.focus_stop = Some("debug-banner-inspector".to_owned());
+            self.focus_stop = Some("debug-banner-inspector".into());
         }
     }
 
@@ -34348,7 +34366,7 @@ impl Shell {
     fn close_debug_export(&mut self) {
         self.debug_export_open = false;
         if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("debug-export-")) {
-            self.focus_stop = Some("debug-banner-export".to_owned());
+            self.focus_stop = Some("debug-banner-export".into());
         }
     }
 
@@ -34365,7 +34383,7 @@ impl Shell {
         }
         let Some(stop) = self.focus_stop.clone() else { return false };
         if self.debug_export_open {
-            return match stop.as_str() {
+            return match &*stop {
                 "debug-export-confirm" => {
                     self.close_debug_export();
                     self.export_debug_bundle(cx);
@@ -34380,7 +34398,7 @@ impl Shell {
                 _ => false,
             };
         }
-        match stop.as_str() {
+        match &*stop {
             "debug-banner-overlay" => {
                 self.toggle_debug_overlay();
                 cx.notify();
@@ -34407,7 +34425,7 @@ impl Shell {
             }
             _ if self.debug_inspector_open => {
                 let Some(severity) =
-                    diagnostics::LOG_SEVERITIES.iter().find(|severity| severity.id == stop)
+                    diagnostics::LOG_SEVERITIES.iter().find(|severity| severity.id == &*stop)
                 else {
                     return false;
                 };
@@ -36228,7 +36246,7 @@ fn swallow_menu_presses(mut element: Div, cx: &mut Context<Shell>) -> Div {
 /// stop that held focus when it opened, or the standing
 /// stop when nothing was recorded, never a dead overlay
 /// stop left behind.
-fn restored_focus(return_to: Option<String>, current: Option<String>) -> Option<String> {
+fn restored_focus(return_to: Option<Rc<str>>, current: Option<Rc<str>>) -> Option<Rc<str>> {
     return_to.or(current)
 }
 
@@ -36874,7 +36892,7 @@ fn status_play_intent_stands(intent: &mut Option<String>, shown: Option<&str>) -
 /// one, the viewer closed or a sheet standing over
 /// it, so the ring parks or rests as before instead
 /// of landing on a body stop at a borrowed slot.
-fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) -> Option<String> {
+fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) -> Option<Rc<str>> {
     let dead = ring?;
     if !viewer_stage_stop_stands(dead) || fresh.contains(&dead) {
         return None;
@@ -36889,7 +36907,7 @@ fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) ->
         .find_map(|id| fresh.iter().position(|standing| standing == id))
         .and_then(|survivor| fresh.get(survivor + 1))
         .or_else(|| fresh.first());
-    successor.map(|id| (*id).to_owned())
+    successor.map(|id| (*id).into())
 }
 
 /// Whether a media click claims one focus stop: the
@@ -36930,7 +36948,7 @@ fn gallery_menu_step(
     current: Option<&str>,
     stops: &[media::FocusStop],
     key: &str,
-) -> Option<String> {
+) -> Option<Rc<str>> {
     if stops.is_empty() {
         return None;
     }
@@ -36944,7 +36962,7 @@ fn gallery_menu_step(
         ("up", None) => stops.len() - 1,
         _ => return None,
     };
-    Some(stops[index].id.to_string())
+    Some(stops[index].id.clone())
 }
 
 /// The status overlay's own topmost sub-layer, in the
@@ -37398,7 +37416,7 @@ enum SelectionFocus {
     /// no selection stop at all.
     Keep,
     /// The ring moves to this registered stop.
-    Move(String),
+    Move(Rc<str>),
     /// No stop stands: the ring clears rather than
     /// naming a stop nothing paints, and the next Tab
     /// lands on the first stop that stands.
@@ -37429,11 +37447,11 @@ fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&str]) -> Select
     }
     for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
         if ordered.contains(&landing) {
-            return SelectionFocus::Move(landing.to_owned());
+            return SelectionFocus::Move(landing.into());
         }
     }
     match ordered.first() {
-        Some(first) => SelectionFocus::Move((*first).to_owned()),
+        Some(first) => SelectionFocus::Move((*first).into()),
         None => SelectionFocus::Clear,
     }
 }
@@ -37510,9 +37528,9 @@ fn humanized_notice(message: &str, locale: Locale) -> String {
 /// stands on a switcher row, whose stale id is no
 /// return address.
 fn open_account_focus(
-    focus_stop: &mut Option<String>,
-    focus_return: &mut Option<String>,
-    first: Option<String>,
+    focus_stop: &mut Option<Rc<str>>,
+    focus_return: &mut Option<Rc<str>>,
+    first: Option<Rc<str>>,
 ) {
     if !focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
         *focus_return = focus_stop.clone();
@@ -37527,7 +37545,7 @@ fn open_account_focus(
 /// stands on a switcher row. Focus that moved
 /// elsewhere while the switcher stood (a dialog over
 /// it) is never stolen back.
-fn close_account_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+fn close_account_focus(focus_stop: &mut Option<Rc<str>>, focus_return: &mut Option<Rc<str>>) {
     if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
         *focus_stop = focus_return.take();
     }
@@ -37539,7 +37557,7 @@ fn close_account_focus(focus_stop: &mut Option<String>, focus_return: &mut Optio
 /// crash stop, so no close strands focus on a dead
 /// crash row. With no return address focus clears and
 /// the next Tab lands on the first standing stop.
-fn restore_crash_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+fn restore_crash_focus(focus_stop: &mut Option<Rc<str>>, focus_return: &mut Option<Rc<str>>) {
     if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("crash-")) {
         *focus_stop = focus_return.take();
     }
@@ -37637,7 +37655,7 @@ fn editor_owns_focus_trap(
 fn editor_frame_entries(
     stops: &[photo_editor::EditorFocusStop],
     focus_stop: Option<&str>,
-) -> (Vec<FocusEntry>, Option<String>) {
+) -> (Vec<FocusEntry>, Option<Rc<str>>) {
     let entries: Vec<FocusEntry> = stops
         .iter()
         .enumerate()
@@ -37647,7 +37665,7 @@ fn editor_frame_entries(
         .collect();
     let resolved = match focus_stop {
         Some(id) if entries.iter().any(|entry| entry.id == id) => None,
-        _ => stops.first().map(|stop| stop.id.clone()),
+        _ => stops.first().map(|stop| stop.id.as_str().into()),
     };
     (entries, resolved)
 }
@@ -37677,7 +37695,7 @@ fn frame_focus_entries(
     setup_active: bool,
     focus_stop: Option<&str>,
     locale: Locale,
-) -> (Vec<FocusEntry>, Option<String>) {
+) -> (Vec<FocusEntry>, Option<Rc<str>>) {
     let mut entries =
         compose_focus_entries(base, settings_stops, settings_painted, setup_active, locale);
     entries.extend(about_stops.iter().enumerate().map(|(order, stop)| {
@@ -37685,7 +37703,7 @@ fn frame_focus_entries(
     }));
     let resolved = match focus_stop {
         Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| entry.id == id) => {
-            about_stops.first().map(|stop| stop.id.clone())
+            about_stops.first().map(|stop| stop.id.as_str().into())
         }
         _ => resolve_focus_stop(focus_stop, &entries, settings_painted, setup_active),
     };
@@ -37704,19 +37722,19 @@ fn resolve_focus_stop(
     entries: &[FocusEntry],
     settings_painted: bool,
     setup_active: bool,
-) -> Option<String> {
+) -> Option<Rc<str>> {
     let id = focus_stop?;
     if entries.iter().any(|entry| entry.id == id) {
         return None;
     }
     if setup_active && settings_painted {
-        return entries.first().map(|entry| entry.id.to_string());
+        return entries.first().map(|entry| entry.id.clone());
     }
     if settings_painted && id.starts_with("settings-") {
         return entries
             .iter()
             .find(|entry| entry.group == FocusGroup::Settings)
-            .map(|entry| entry.id.to_string());
+            .map(|entry| entry.id.clone());
     }
     None
 }
@@ -37769,7 +37787,7 @@ fn dead_ring_home(
     ring: Option<&str>,
     registry: &FocusRegistry,
     destination: Destination,
-) -> Option<Option<String>> {
+) -> Option<Option<Rc<str>>> {
     let dead = ring?;
     let ordered = registry.ordered();
     // Liveness reads every registered stop, not the
@@ -37789,21 +37807,21 @@ fn dead_ring_home(
     };
     let home = beside
         .filter(|id| live(id))
-        .map(str::to_owned)
+        .map(|id| id.into())
         .or_else(|| {
             let panel = panel_focus_stop(destination);
-            live(panel).then(|| panel.to_owned())
+            live(panel).then(|| panel.into())
         })
         .or_else(|| {
             ordered
                 .iter()
                 .find(|entry| entry.group == FocusGroup::Settings)
-                .map(|entry| entry.id.to_string())
+                .map(|entry| entry.id.clone())
         })
-        .or_else(|| live("conversation").then(|| "conversation".to_owned()))
-        .or_else(|| live("composer").then(|| "composer".to_owned()))
-        .or_else(|| nav_id(destination).filter(|id| live(id)).map(str::to_owned))
-        .or_else(|| ordered.first().map(|entry| entry.id.to_string()));
+        .or_else(|| live("conversation").then(|| "conversation".into()))
+        .or_else(|| live("composer").then(|| "composer".into()))
+        .or_else(|| nav_id(destination).filter(|id| live(id)).map(|id| id.into()))
+        .or_else(|| ordered.first().map(|entry| entry.id.clone()));
     Some(home)
 }
 
@@ -40095,17 +40113,17 @@ mod tests {
                 ],
                 "no body stop stands behind the inspector"
             );
-            shell.focus_stop = Some("debug-log-severity-warn".to_owned());
+            shell.focus_stop = Some("debug-log-severity-warn".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert_eq!(shell.debug_log_max_rank, Some(1));
             assert!(shell.activate_debug_focus_stop(cx), "the standing choice re-picks");
-            shell.focus_stop = Some("debug-banner-inspector".to_owned());
+            shell.focus_stop = Some("debug-banner-inspector".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert!(!shell.debug_inspector_open);
             // A ring left on a severity choice returns
             // to the door when the screen closes under it.
             shell.debug_inspector_open = true;
-            shell.focus_stop = Some("debug-log-filter".to_owned());
+            shell.focus_stop = Some("debug-log-filter".into());
             shell.text_target = TextTarget::DebugLogFilter;
             shell.close_debug_inspector();
             assert_eq!(shell.focus_stop.as_deref(), Some("debug-banner-inspector"));
@@ -40113,7 +40131,7 @@ mod tests {
             // The export dialog traps the walk and its
             // Cancel returns the ring to the banner door;
             // the doors behind it claim no key meanwhile.
-            shell.focus_stop = Some("debug-banner-export".to_owned());
+            shell.focus_stop = Some("debug-banner-export".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert!(shell.debug_export_open);
             shell.rebuild_focus_registry();
@@ -40122,7 +40140,7 @@ mod tests {
                 ["debug-export-confirm", "debug-export-cancel"]
             );
             assert!(!shell.activate_debug_focus_stop(cx), "the door behind the modal is inert");
-            shell.focus_stop = Some("debug-export-cancel".to_owned());
+            shell.focus_stop = Some("debug-export-cancel".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert!(!shell.debug_export_open);
             assert_eq!(shell.focus_stop.as_deref(), Some("debug-banner-export"));
@@ -40168,7 +40186,7 @@ mod tests {
                     .expect("tray stop registers");
             }
             shell.focus_registry = registry;
-            shell.focus_stop = Some("media-staged-caption".to_owned());
+            shell.focus_stop = Some("media-staged-caption".into());
             shell.text_target = TextTarget::Media(media::FieldId::Caption);
             shell.media_focused = Some(media::FieldId::Caption);
             shell.walk_focus(false, cx);
@@ -40195,7 +40213,7 @@ mod tests {
                 vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
             shell.staged_sending = false;
             shell.next_staged_id = 5;
-            shell.focus_stop = Some("media-staged-view-once".to_owned());
+            shell.focus_stop = Some("media-staged-view-once".into());
             shell.stage_selection(
                 platform::AttachSelection {
                     staged: vec![platform::StagedFile {
@@ -40222,7 +40240,7 @@ mod tests {
             shell.open_chat = Some(ChatId(1));
             shell.staged_chat = Some(ChatId(1));
             shell.staged_sending = true;
-            shell.focus_stop = Some("media-staged-view-once".to_owned());
+            shell.focus_stop = Some("media-staged-view-once".into());
             shell.finish_staged_send(
                 ChatId(1),
                 String::new(),
@@ -40247,7 +40265,7 @@ mod tests {
     /// and field click do, for the exit tests below.
     #[cfg(all(feature = "headless-shots", target_os = "linux"))]
     fn arm_caption_edit(shell: &mut Shell) {
-        shell.focus_stop = Some("media-staged-caption".to_owned());
+        shell.focus_stop = Some("media-staged-caption".into());
         shell.text_target = TextTarget::Media(media::FieldId::Caption);
         shell.media_focused = Some(media::FieldId::Caption);
     }
@@ -40290,7 +40308,7 @@ mod tests {
                 !shell.focus_registry.contains_reachable("toast-action"),
                 "no action, no action stop"
             );
-            shell.focus_stop = Some("toast-close".to_owned());
+            shell.focus_stop = Some("toast-close".into());
             assert!(shell.activate_toast_focus_stop(cx), "close stop claims the key");
             assert!(shell.toasts.current().is_none(), "close dismisses the busy card");
 
@@ -40301,7 +40319,7 @@ mod tests {
                 !shell.focus_registry.contains_reachable("toast-close"),
                 "info carries no close stop"
             );
-            shell.focus_stop = Some("toast-action".to_owned());
+            shell.focus_stop = Some("toast-action".into());
             assert!(shell.activate_toast_focus_stop(cx), "action stop claims the key");
             assert!(shell.toasts.current().is_none(), "action dismisses the card");
 
@@ -41001,7 +41019,7 @@ mod tests {
                 vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
             shell.staged_chat = Some(first);
             arm_caption_edit(shell);
-            shell.focus_return = Some("media-staged-caption".to_owned());
+            shell.focus_return = Some("media-staged-caption".into());
             shell.backend.delete_chat(first).expect("the demo chat deletes");
             shell.drain_backend_events();
             faces.push((
@@ -41294,7 +41312,7 @@ mod tests {
             let mut faces = Vec::new();
             for stop in ["composer", "conversation"] {
                 shell.mobile_page = MobilePage::Conversation;
-                shell.focus_stop = Some(stop.to_owned());
+                shell.focus_stop = Some(stop.into());
                 shell.escape(cx);
                 faces.push((
                     if stop == "composer" { "escape composer" } else { "escape conversation" },
@@ -41303,7 +41321,7 @@ mod tests {
                 ));
             }
             shell.mobile_page = MobilePage::Conversation;
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.back_to_chat_list();
             faces.push((
                 "back rail conversation",
@@ -41312,7 +41330,7 @@ mod tests {
             for stop in ["composer", "conversation"] {
                 shell.destination = Destination::Chats;
                 shell.mobile_page = MobilePage::Conversation;
-                shell.focus_stop = Some(stop.to_owned());
+                shell.focus_stop = Some(stop.into());
                 shell.apply_link_action(
                     platform::LinkAction::JoinGroup { code: "invite".to_owned() },
                     cx,
@@ -41325,8 +41343,8 @@ mod tests {
             shell.destination = Destination::Chats;
             shell.platform.mode = LayoutMode::TwoPane;
             shell.open_chat = Some(chat);
-            shell.focus_stop = Some("conversation".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("conversation".into());
+            shell.focus_return = Some("composer".into());
             shell.close_conversation(cx);
             faces.push((
                 "desktop close conversation",
@@ -41335,8 +41353,8 @@ mod tests {
                     && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
             ));
             shell.open_chat = Some(other);
-            shell.focus_stop = Some("conversation".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("conversation".into());
+            shell.focus_return = Some("composer".into());
             shell.toggle_archive_open(cx);
             faces.push((
                 "archive close conversation",
@@ -41347,7 +41365,7 @@ mod tests {
             // The bulk-archive close runs the same
             // switch funnel with no next chat.
             shell.open_chat = Some(chat);
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.switch_staged_chat(None, chat_list::FOCUS_LIST);
             shell.open_chat = None;
             faces.push((
@@ -41364,8 +41382,8 @@ mod tests {
                     PathBuf::from("b.png"),
                 )];
                 shell.staged_chat = Some(open);
-                shell.focus_stop = Some(ring.to_owned());
-                shell.focus_return = Some(captured.to_owned());
+                shell.focus_stop = Some(ring.into());
+                shell.focus_return = Some(captured.into());
                 shell.backend.delete_chat(open).expect("the demo chat deletes");
                 shell.drain_backend_events();
                 faces.push((
@@ -41375,8 +41393,8 @@ mod tests {
                         && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
                 ));
             }
-            shell.focus_stop = Some("conversation".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("conversation".into());
+            shell.focus_return = Some("composer".into());
             shell.exit_demo(cx);
             faces.push((
                 "demo exit conversation",
@@ -41431,13 +41449,13 @@ mod tests {
                 ("communities-panel", chat_list::FOCUS_LIST),
                 ("connect-phone", chat_list::FOCUS_LIST),
             ] {
-                shell.focus_stop = Some(dead.to_owned());
+                shell.focus_stop = Some(dead.into());
                 shell.focus_return = None;
                 shell.rebuild_focus_registry();
                 faces.push((dead, shell.focus_stop.as_deref() == Some(home)));
             }
-            shell.focus_stop = Some("composer".to_owned());
-            shell.focus_return = Some("conversation".to_owned());
+            shell.focus_stop = Some("composer".into());
+            shell.focus_return = Some("conversation".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "live ring and return stand",
@@ -41445,8 +41463,8 @@ mod tests {
                     && shell.focus_return.as_deref() == Some("conversation"),
             ));
             shell.open_chat = None;
-            shell.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_LIST.into());
+            shell.focus_return = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "dead focus return parks",
@@ -41455,7 +41473,7 @@ mod tests {
             shell.open_chat = Some(chat);
             shell.platform.mode = LayoutMode::SinglePane;
             shell.mobile_page = MobilePage::Panel;
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.focus_return = None;
             shell.rebuild_focus_registry();
             faces.push((
@@ -41463,7 +41481,7 @@ mod tests {
                 shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST),
             ));
             shell.mobile_page = MobilePage::Conversation;
-            shell.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_LIST.into());
             shell.rebuild_focus_registry();
             faces.push((
                 "narrow conversation panel",
@@ -41471,13 +41489,13 @@ mod tests {
             ));
             shell.platform.mode = LayoutMode::TwoPane;
             shell.destination = Destination::Surface(Surface::Status);
-            shell.focus_stop = Some("composer".to_owned());
+            shell.focus_stop = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push(("status composer", shell.focus_stop.as_deref() == Some("status-panel")));
             shell.destination = Destination::Connect;
             shell.platform.connect = platform::ConnectState::default();
-            shell.focus_stop = Some("nav-chats".to_owned());
-            shell.focus_return = Some("conversation".to_owned());
+            shell.focus_stop = Some("nav-chats".into());
+            shell.focus_return = Some("conversation".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "connect rail",
@@ -41490,8 +41508,8 @@ mod tests {
             ));
             shell.destination = Destination::Chats;
             shell.bug_open = true;
-            shell.focus_stop = Some("bug-center".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("bug-center".into());
+            shell.focus_return = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "ring rests under its layer",
@@ -41500,7 +41518,7 @@ mod tests {
             ));
             shell.bug_open = false;
             shell.gate = Some(GateState::new(GatePurpose::App));
-            shell.focus_stop = Some("settings-app-lock-password".to_owned());
+            shell.focus_stop = Some("settings-app-lock-password".into());
             shell.focus_return = None;
             shell.rebuild_focus_registry();
             faces.push((
@@ -41609,8 +41627,8 @@ mod tests {
             shell.open_chat = Some(chat);
             shell.platform.drawer_open = false;
             shell.staged.clear();
-            shell.focus_stop = Some("nav-chats".to_owned());
-            shell.focus_return = Some("nav-status".to_owned());
+            shell.focus_stop = Some("nav-chats".into());
+            shell.focus_return = Some("nav-status".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "portrait conversation ring homes on the conversation",
@@ -41618,8 +41636,8 @@ mod tests {
                     && shell.focus_return.as_deref() == Some("conversation"),
             ));
             shell.platform.drawer_open = true;
-            shell.focus_stop = Some("composer".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("composer".into());
+            shell.focus_return = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "portrait drawer ring homes on the drawer",
@@ -41630,8 +41648,8 @@ mod tests {
             shell.platform.mode = LayoutMode::TwoPane;
             shell.destination = Destination::Surface(Surface::Media);
             shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
-            shell.focus_stop = Some("media-viewer".to_owned());
-            shell.focus_return = Some("media-gallery".to_owned());
+            shell.focus_stop = Some("media-viewer".into());
+            shell.focus_return = Some("media-gallery".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "viewer open ring and return stand",
@@ -41666,8 +41684,8 @@ mod tests {
                 },
             )];
             shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
-            shell.focus_stop = Some("media-viewer".to_owned());
-            shell.focus_return = Some("media-gallery".to_owned());
+            shell.focus_stop = Some("media-viewer".into());
+            shell.focus_return = Some("media-gallery".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "viewer controls trap behind the whole stop",
@@ -41680,7 +41698,7 @@ mod tests {
                 .as_mut()
                 .expect("viewer stands")
                 .overflow_open = true;
-            shell.focus_stop = Some("media-viewer-overflow-row-0".to_owned());
+            shell.focus_stop = Some("media-viewer-overflow-row-0".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "overflow rows trap alone",
@@ -41701,7 +41719,7 @@ mod tests {
                 ),
             ];
             shell.gallery_state.menu_for = Some(media::MediaId(1));
-            shell.focus_stop = Some("media-item-menu-row-0".to_owned());
+            shell.focus_stop = Some("media-item-menu-row-0".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "item menu rows trap",
@@ -41816,8 +41834,8 @@ mod tests {
                 ("tray beside the new-chat panel", Destination::NewChat),
             ] {
                 shell.destination = destination;
-                shell.focus_stop = Some("media-staged-send".to_owned());
-                shell.focus_return = Some("media-staged-caption".to_owned());
+                shell.focus_stop = Some("media-staged-send".into());
+                shell.focus_return = Some("media-staged-caption".into());
                 shell.rebuild_focus_registry();
                 let ordered = shell.focus_registry.ordered_ids();
                 faces.push((
@@ -41837,8 +41855,8 @@ mod tests {
                 shell.destination = Destination::Surface(Surface::Status);
                 shell.platform.mode = mode;
                 shell.mobile_page = MobilePage::Conversation;
-                shell.focus_stop = Some("media-staged-send".to_owned());
-                shell.focus_return = Some("composer".to_owned());
+                shell.focus_stop = Some("media-staged-send".into());
+                shell.focus_return = Some("composer".into());
                 shell.rebuild_focus_registry();
                 let ordered = shell.focus_registry.ordered_ids();
                 faces.push((
@@ -41856,7 +41874,7 @@ mod tests {
             shell.destination = Destination::Surface(Surface::Status);
             shell.platform.mode = LayoutMode::TwoPane;
             shell.mobile_page = MobilePage::Panel;
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.focus_return = None;
             shell.rebuild_focus_registry();
             faces.push((
@@ -41868,7 +41886,7 @@ mod tests {
             shell.platform.mode = LayoutMode::Portrait;
             shell.mobile_page = MobilePage::Conversation;
             shell.platform.drawer_open = true;
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "tray behind the full-screen drawer",
@@ -41877,7 +41895,7 @@ mod tests {
             ));
             shell.platform.drawer_open = false;
             shell.mobile_page = MobilePage::Panel;
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "tray behind the single-pane panel page",
@@ -41887,7 +41905,7 @@ mod tests {
             shell.destination = Destination::Connect;
             shell.platform.mode = LayoutMode::TwoPane;
             shell.platform.connect = platform::ConnectState::default();
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "tray behind the connect screen",
@@ -43525,7 +43543,7 @@ mod tests {
             shell.search_text = "emma".to_owned();
             shell.search_query = "emma".to_owned();
             shell.text_target = TextTarget::ChatSearch;
-            shell.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_SEARCH.into());
             shell.escape(cx);
             assert!(shell.search_text.is_empty() && shell.search_query.is_empty());
             assert_eq!(shell.text_target, TextTarget::ChatSearch, "the edit stands");
@@ -43542,7 +43560,7 @@ mod tests {
             // stands for the next press.
             shell.search_text = "emma".to_owned();
             shell.search_query = "emma".to_owned();
-            shell.focus_stop = Some(chat_list::FOCUS_SEARCH_CLEAR.to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_SEARCH_CLEAR.into());
             shell.escape(cx);
             assert!(shell.search_text.is_empty() && shell.search_query.is_empty());
             assert_eq!(shell.text_target, TextTarget::None);
@@ -44901,7 +44919,7 @@ mod tests {
             shell.search_state.in_chat.open(other);
             shell.text_target = TextTarget::InChatSearch;
             shell.media_focused = None;
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.on_search_action(SearchAction::CloseInChatSearch, cx);
             faces.push((
                 "close mismatched search releases its own typing",
@@ -48336,9 +48354,9 @@ mod tests {
         // lands on the first switcher row, so the next
         // Enter fires that row, and closing returns to
         // the pill.
-        let mut stop = Some("connect-accounts".to_owned());
+        let mut stop = Some("connect-accounts".into());
         let mut back = None;
-        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".to_owned()));
+        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".into()));
         assert_eq!(stop.as_deref(), Some("account-switch-gpui-2"));
         assert_eq!(back.as_deref(), Some("connect-accounts"));
         close_account_focus(&mut stop, &mut back);
@@ -48346,25 +48364,25 @@ mod tests {
         assert_eq!(back, None);
         // Focus that moved elsewhere while the switcher
         // stood is not stolen on close.
-        let mut stop = Some("shell-dialog".to_owned());
-        let mut back = Some("nav-chats".to_owned());
+        let mut stop = Some("shell-dialog".into());
+        let mut back = Some("nav-chats".into());
         close_account_focus(&mut stop, &mut back);
         assert_eq!(stop.as_deref(), Some("shell-dialog"));
         // The crash helper restores from any crash stop
         // and clears with no return address, never
         // stranding on the dead crash row.
-        let mut stop = Some("crash-close".to_owned());
-        let mut back = Some("connect-help".to_owned());
+        let mut stop = Some("crash-close".into());
+        let mut back = Some("connect-help".into());
         restore_crash_focus(&mut stop, &mut back);
         assert_eq!(stop.as_deref(), Some("connect-help"));
-        let mut stop = Some("crash-report".to_owned());
+        let mut stop = Some("crash-report".into());
         let mut back = None;
         restore_crash_focus(&mut stop, &mut back);
         assert_eq!(stop, None);
         // Focus off the crash stops (the switcher opened
         // over it) survives the auto-dismiss.
-        let mut stop = Some("account-quit".to_owned());
-        let mut back = Some("nav-profile".to_owned());
+        let mut stop = Some("account-quit".into());
+        let mut back = Some("nav-profile".into());
         restore_crash_focus(&mut stop, &mut back);
         assert_eq!(stop.as_deref(), Some("account-quit"));
         assert_eq!(back.as_deref(), Some("nav-profile"));
@@ -48592,23 +48610,60 @@ mod tests {
         // dialog stop, on every close path that runs the
         // one helper.
         assert_eq!(
-            restored_focus(Some("chat-list".to_owned()), Some("shell-dialog".to_owned())),
-            Some("chat-list".to_owned())
+            restored_focus(Some("chat-list".into()), Some("shell-dialog".into())),
+            Some("chat-list".into())
         );
         assert_eq!(
             restored_focus(
-                Some(chat_list::FOCUS_KEBAB.to_owned()),
-                Some("shell-dialog".to_owned())
+                Some(chat_list::FOCUS_KEBAB.into()),
+                Some("shell-dialog".into())
             ),
-            Some(chat_list::FOCUS_KEBAB.to_owned())
+            Some(chat_list::FOCUS_KEBAB.into())
         );
         // Nothing recorded: the standing stop stands,
         // never nothing while a stop exists.
         assert_eq!(
-            restored_focus(None, Some("chat-list".to_owned())),
-            Some("chat-list".to_owned())
+            restored_focus(None, Some("chat-list".into())),
+            Some("chat-list".into())
         );
         assert_eq!(restored_focus(None, None), None);
+    }
+
+    #[test]
+    fn ring_landing_and_capture_share_the_interned_allocation() {
+        // A landing on a harvested stop, the capture
+        // an opening layer takes of the standing ring
+        // and the dead-ring home all name the stop by
+        // the allocation it registered with, never a
+        // fresh copy of its id.
+        let id: Rc<str> = "media-item-menu-row-0".into();
+        let stops = vec![media::FocusStop {
+            id: id.clone(),
+            label: id.clone(),
+            action: MediaAction::ViewerClose,
+        }];
+        let landed = gallery_menu_step(None, &stops, "down").expect("the first row lands");
+        assert!(Rc::ptr_eq(&landed, &id), "the landing shares the stop allocation");
+        let mut stop = Some(landed);
+        let mut back = None;
+        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".into()));
+        assert!(
+            Rc::ptr_eq(back.as_ref().expect("the ring is captured"), &id),
+            "the capture shares the ring allocation"
+        );
+        close_account_focus(&mut stop, &mut back);
+        assert!(
+            Rc::ptr_eq(stop.as_ref().expect("the ring returns"), &id),
+            "the return shares the captured allocation"
+        );
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(id.clone(), "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        let home = dead_ring_home(Some("dead-stop"), &registry, Destination::Chats)
+            .expect("a dead ring re-parks")
+            .expect("the first standing stop is the home");
+        assert!(Rc::ptr_eq(&home, &id), "the home shares the registry allocation");
     }
 
     #[test]
@@ -49654,8 +49709,8 @@ mod tests {
                     MediaAction::ViewerTransport(video_stage::TransportAction::Seek(12.5)),
                 ),
             ];
-            shell.focus_stop = Some("media-viewer-next".to_owned());
-            shell.focus_return = Some("media-gallery".to_owned());
+            shell.focus_stop = Some("media-viewer-next".into());
+            shell.focus_return = Some("media-gallery".into());
             shell.rebuild_focus_registry();
             assert_eq!(
                 shell.focus_stop.as_deref(),
@@ -49710,8 +49765,8 @@ mod tests {
                 shell.emoji_open = true;
                 shell.channels_emoji_open = false;
                 shell.lists_emoji_open = false;
-                shell.focus_return = Some("conversation".to_owned());
-                shell.focus_stop = Some("media-picker-search".to_owned());
+                shell.focus_return = Some("conversation".into());
+                shell.focus_stop = Some("media-picker-search".into());
                 shell.pending_focus = PendingFocus::Shell;
                 shell.text_target = TextTarget::PickerSearch;
                 shell.media_focused = Some(media::FieldId::PickerSearch);
@@ -49756,7 +49811,7 @@ mod tests {
             assert!(shell.focus_return.is_none(), "no stale return stands");
             assert!(landed(shell), "a send lands typing on the composer");
             arm(shell);
-            shell.focus_stop = Some("composer".to_owned());
+            shell.focus_stop = Some("composer".into());
             shell.pending_focus = PendingFocus::Composer;
             shell.text_target = TextTarget::None;
             shell.media_focused = None;
@@ -49776,8 +49831,8 @@ mod tests {
             shell.emoji_open = false;
             shell.channels_emoji_open = true;
             shell.channels_state.create.name.clear();
-            shell.focus_return = Some("channels-panel".to_owned());
-            shell.focus_stop = Some("media-emoji-cell-0".to_owned());
+            shell.focus_return = Some("channels-panel".into());
+            shell.focus_stop = Some("media-emoji-cell-0".into());
             shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
             assert_eq!(shell.channels_state.create.name, "x");
             assert!(!shell.channels_emoji_open, "a create pick closes its picker");
@@ -50298,7 +50353,7 @@ mod tests {
         let standing: Vec<&str> = standing.iter().map(String::as_str).collect();
         assert_eq!(
             resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &standing),
-            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.to_owned())
+            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.into())
         );
         // A pick that still stands keeps its ring.
         assert_eq!(
@@ -50328,7 +50383,7 @@ mod tests {
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
                 &gone
             ),
-            SelectionFocus::Move("conversation".to_owned())
+            SelectionFocus::Move("conversation".into())
         );
         assert_eq!(resolve_selection_focus(Some("composer"), &gone), SelectionFocus::Keep);
         assert_eq!(resolve_selection_focus(None, &gone), SelectionFocus::Keep);
@@ -50344,7 +50399,7 @@ mod tests {
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
                 &unpainted
             ),
-            SelectionFocus::Move("nav-chats".to_owned())
+            SelectionFocus::Move("nav-chats".into())
         );
         assert_eq!(
             resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &[]),
