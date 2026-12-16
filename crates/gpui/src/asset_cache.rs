@@ -15,9 +15,9 @@
 //! finishes, so the entry caps are the bound here. What
 //! does bound before a decode starts is the hand-off:
 //! byte and file-path sources alike stand inside the
-//! egui decode bound, and a GIF's frames together
-//! inside the animated frame cap, before either reaches
-//! the loader.
+//! egui decode bound and the encoded-size cap, and a
+//! GIF's frames together inside the animated frame
+//! cap, before either reaches the loader.
 //!
 //! Eviction takes both calls the locked crate source
 //! offers, in this order, because neither suffices alone:
@@ -40,14 +40,16 @@
 //! a paint finds finished data.
 //!
 //! A path source is built only after the file stands
-//! inside the same decode bound the byte sources pass
-//! ([`image_bytes_within_decode_bound`]), header first
-//! and, for a GIF, every frame scanned under the
-//! animated cap: GPUI's loader takes no limits, so a
-//! sticker or staged file past the bound, or one whose
-//! header no decoder reads, builds no source at all and
-//! the caller paints its fallback tile instead of
-//! handing the loader an unbounded bitmap.
+//! inside the same bound the byte sources pass
+//! ([`image_bytes_within_decode_bound`]): its encoded
+//! size inside the cap, its header inside the decode
+//! bound and, for a GIF, every frame scanned under
+//! the animated cap. GPUI's loader takes no limits,
+//! so a sticker or staged file past any of those, or
+//! one whose header no decoder reads, builds no
+//! source at all and the caller paints its fallback
+//! tile instead of handing the loader an unbounded
+//! bitmap or an unbounded read.
 //!
 //! Recency is stamped where a source is built
 //! ([`crate::avatar::photo_source`],
@@ -341,21 +343,33 @@ fn trim_capped(cache: &mut Vec<CappedEntry>, max_entries: usize, max_bytes: usiz
 /// 480x270 one keeps over 180.
 const MAX_ANIMATED_FRAME_BYTES: u64 = 96 * 1024 * 1024;
 
-/// How many encoded bytes a GIF file may carry into
-/// the frame scan below, the shell's GIF label cap:
-/// past it the file is not read whole for a bound
-/// check, and its preview paints the fallback while
-/// the file itself stays listed and sendable.
-const MAX_GIF_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// How many encoded bytes one image may carry into
+/// the hand-off at all, the shell's GIF label cap
+/// carried to every format and seat: the dimension
+/// bound does not bound the encoded size, since
+/// ancillary chunks, comment blocks and trailing
+/// padding can pad a small canvas to any file size,
+/// and each seat would otherwise pay for the whole
+/// of it, the avatar and media builders copying the
+/// bytes into their source and the loader reading a
+/// resource file whole. Past the cap no copy, scan
+/// or loader read starts: the caller paints its
+/// fallback, and a staged file itself stays listed
+/// and sendable exactly as before.
+const MAX_ENCODED_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Whether encoded image bytes may be handed to
-/// GPUI's asset loader at all: the header's
-/// dimensions stand inside the egui decode bound
+/// GPUI's asset loader at all: the encoded size
+/// stands inside [`MAX_ENCODED_IMAGE_BYTES`], the
+/// header's dimensions inside the egui decode bound
 /// (8192 px a side, 64 MiB of RGBA), the bound
 /// `decode_photo` set on its decoder and this loader
-/// cannot be set, and a GIF's frames together stand
-/// inside [`MAX_ANIMATED_FRAME_BYTES`]. Bytes whose
-/// header no decoder reads stand outside too, so a
+/// cannot be set, and a GIF's frames together inside
+/// [`MAX_ANIMATED_FRAME_BYTES`]. The size stands
+/// first, so a small canvas padded past the cap is
+/// refused before any header read, frame scan or
+/// caller copy walks the padding. Bytes whose header
+/// no decoder reads stand outside too, so a
 /// truncated or hostile header paints the caller's
 /// fallback instead of asking the loader for an
 /// unbounded bitmap. The reads allocate nothing past
@@ -364,6 +378,9 @@ const MAX_GIF_FILE_BYTES: u64 = 32 * 1024 * 1024;
 /// decoding a pixel.
 #[must_use]
 pub fn image_bytes_within_decode_bound(bytes: &[u8]) -> bool {
+    if bytes.len() as u64 > MAX_ENCODED_IMAGE_BYTES {
+        return false;
+    }
     let Some(dimensions) = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()
@@ -497,12 +514,19 @@ fn gif_frames_within_bound(bytes: &[u8]) -> bool {
 
 /// Whether an image file may be handed to GPUI's
 /// asset loader by path: the same bound the byte
-/// sources stand under, read from the file header,
-/// with a GIF's frames scanned whole under
-/// [`MAX_GIF_FILE_BYTES`]. A file no decoder header
-/// claims stands outside, the byte rule carried to
-/// paths.
+/// sources stand under. The encoded size is read
+/// from the file metadata first, before any header
+/// read, so a small canvas padded past
+/// [`MAX_ENCODED_IMAGE_BYTES`] never reaches the
+/// loader's whole-file read whatever its format; a
+/// GIF's frames are then scanned whole, which the
+/// size cap already bounds. A file no decoder header
+/// claims, and one whose metadata cannot be read,
+/// stand outside, the byte rule carried to paths.
 fn image_file_within_decode_bound(path: &Path) -> bool {
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_ENCODED_IMAGE_BYTES) {
+        return false;
+    }
     let Ok(reader) = image::ImageReader::open(path) else {
         return false;
     };
@@ -518,9 +542,6 @@ fn image_file_within_decode_bound(path: &Path) -> bool {
     }
     if format != Some(image::ImageFormat::Gif) {
         return true;
-    }
-    if !std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_GIF_FILE_BYTES) {
-        return false;
     }
     std::fs::read(path).is_ok_and(|bytes| gif_frames_within_bound(&bytes))
 }
@@ -548,7 +569,12 @@ fn byte_fingerprint(bytes: &[u8]) -> u64 {
 /// everything else as PNG so alpha survives.
 #[must_use]
 pub fn capped_media_bytes(bytes: &[u8], format: ImageFormat) -> Option<(ImageFormat, Vec<u8>)> {
-    if matches!(format, ImageFormat::Gif) {
+    if matches!(format, ImageFormat::Gif) || bytes.len() as u64 > MAX_ENCODED_IMAGE_BYTES {
+        // A GIF keeps its animation; bytes past the
+        // encoded cap are refused by the caller's
+        // decode-bound gate outright, and neither the
+        // fingerprint walk nor the decoder starts on
+        // the padding here.
         return None;
     }
     let cap = display_photo_cap();
@@ -629,9 +655,10 @@ pub(crate) fn registered_count(class: ImageClass) -> usize {
 /// the sticker and GIF pickers and the staged-attachment
 /// previews, whose paths decode through the same asset
 /// cache as the byte sources. `None` when the file
-/// stands past the decode bound, an oversize header or
-/// a GIF whose frames together pass the animated cap,
-/// or no decoder reads it, so the caller paints its
+/// stands past the encoded-size cap or the decode
+/// bound, an oversize header or a GIF whose frames
+/// together pass the animated cap, or no decoder
+/// reads it, so the caller paints its
 /// fallback tile, the path never reaches GPUI's
 /// unbounded loader, and the file itself stays listed,
 /// staged and sendable exactly as before. Callers
@@ -753,6 +780,17 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
             .unwrap();
         assert!(image_bytes_within_decode_bound(&png));
+        // A small canvas padded with trailing bytes
+        // stands inside at exactly the encoded cap and
+        // outside one byte past it: the dimensions
+        // never bound the encoded size, so the cap
+        // refuses the padding before any caller copy.
+        let mut padded = png.clone();
+        padded.resize(MAX_ENCODED_IMAGE_BYTES as usize, 0);
+        assert!(image_bytes_within_decode_bound(&padded));
+        padded.push(0);
+        assert!(!image_bytes_within_decode_bound(&padded));
+        assert!(capped_media_bytes(&padded, ImageFormat::Png).is_none());
         let mut wide: Vec<u8> = Vec::new();
         image::DynamicImage::new_rgb8(8193, 1)
             .write_to(&mut std::io::Cursor::new(&mut wide), image::ImageFormat::Png)
@@ -883,18 +921,44 @@ mod tests {
         std::fs::write(&wide, png_bytes(8193, 1)).unwrap();
         let garbage = dir.join("garbage.png");
         std::fs::write(&garbage, b"not an image").unwrap();
+        // A small canvas padded past the encoded cap,
+        // sparse so the test writes no padding: the
+        // header stands inside the decode bound, so
+        // only the size cap can refuse it, and it must,
+        // before the loader reads the file whole. The
+        // same file at exactly the cap builds.
+        let padded = dir.join("padded.png");
+        std::fs::write(&padded, png_bytes(8, 8)).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&padded)
+            .unwrap()
+            .set_len(MAX_ENCODED_IMAGE_BYTES + 1)
+            .unwrap();
+        let at_cap = dir.join("at-cap.png");
+        std::fs::write(&at_cap, png_bytes(8, 8)).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&at_cap)
+            .unwrap()
+            .set_len(MAX_ENCODED_IMAGE_BYTES)
+            .unwrap();
         let before = registered_count(ImageClass::Sticker);
         let sound_source = resource_source(sound, ImageClass::Sticker);
         let wide_source = resource_source(wide, ImageClass::Sticker);
         let garbage_source = resource_source(garbage, ImageClass::Sticker);
         let missing_source = resource_source(dir.join("missing.png"), ImageClass::Sticker);
+        let padded_source = resource_source(padded, ImageClass::Sticker);
+        let at_cap_source = resource_source(at_cap, ImageClass::Sticker);
         let registered = registered_count(ImageClass::Sticker) - before;
         let _ = std::fs::remove_dir_all(&dir);
         assert!(sound_source.is_some(), "inside the bound builds a source");
         assert!(wide_source.is_none(), "a side past the bound builds none");
         assert!(garbage_source.is_none(), "unreadable bytes build none");
         assert!(missing_source.is_none(), "a missing file builds none");
-        assert_eq!(registered, 1, "only the sound file registers");
+        assert!(padded_source.is_none(), "padding past the encoded cap builds none");
+        assert!(at_cap_source.is_some(), "exactly the encoded cap builds a source");
+        assert_eq!(registered, 2, "only the sound files register");
     }
 
     #[test]

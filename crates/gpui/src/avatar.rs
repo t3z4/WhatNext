@@ -311,13 +311,15 @@ fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
 /// bytes no known format claims return `None` and the
 /// caller paints the default form, the same honesty a
 /// failed decode gets from the facade's fallback. Bytes
-/// whose header stands past the egui decode bound, or
-/// whose GIF frames together stand past the animated
-/// frame cap, return `None` too: GPUI's loader takes no
-/// limits, so the bound the egui `decode_photo` set on
-/// its decoder lands here, before the bytes are copied
-/// and handed on, and a hostile profile picture cannot
-/// ask it for an unbounded bitmap.
+/// past the encoded-size cap, whose header stands past
+/// the egui decode bound, or whose GIF frames together
+/// stand past the animated frame cap, return `None`
+/// too: GPUI's loader takes no limits, so the bound
+/// the egui `decode_photo` set on its decoder lands
+/// here, before the bytes are copied and handed on,
+/// and a hostile profile picture, however small its
+/// canvas, cannot ask it for an unbounded bitmap or
+/// an unbounded copy.
 #[must_use]
 pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
     source_with_class(bytes, crate::asset_cache::ImageClass::Avatar)
@@ -875,6 +877,17 @@ mod tests {
         assert!(photo_source(&wide).is_none());
         assert!(media_source(&wide).is_none());
         assert!(media_source(crate::model::DEMO_PHOTO_PNG).is_some());
+        // A small canvas padded past the encoded cap
+        // claims no source on either seat either: the
+        // refusal lands before the copy into the
+        // source, so the padding is never duplicated
+        // per paint. The cap value itself is asserted
+        // at the bound in the asset cache tests; here
+        // one byte past the same 32 MiB stands.
+        let mut padded = crate::model::DEMO_PHOTO_PNG.to_vec();
+        padded.resize(32 * 1024 * 1024 + 1, 0);
+        assert!(photo_source(&padded).is_none());
+        assert!(media_source(&padded).is_none());
     }
 
     #[test]
