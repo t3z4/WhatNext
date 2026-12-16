@@ -845,7 +845,7 @@ fn repoint_staged_entry(
     let old_path = std::mem::replace(&mut entry.path, path.clone());
     entry.mime = "image/jpeg".to_owned();
     entry.item.thumb =
-        Some(crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media));
+        crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media);
     entry.item.size_label = format_bytes(size);
     photo_editor::discard_pasted_temp(&old_path, data_dir);
 }
@@ -2541,9 +2541,11 @@ fn scan_local_gifs(
         items.push(media::GifItem {
             id,
             label,
-            thumb: is_gif.then(|| {
+            thumb: if is_gif {
                 crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media)
-            }),
+            } else {
+                None
+            },
             duration_secs,
             recent: recents.contains(&id),
         });
@@ -16068,12 +16070,14 @@ impl Shell {
         let thumbnail = if video { Vec::new() } else { status_jpeg_thumbnail(&data) };
         let seconds = if video { status_video_seconds(&data) } else { 0 };
         let size_label = file.size_bytes.map_or_else(String::new, format_bytes);
-        let image = (!video).then(|| {
+        let image = if video {
+            None
+        } else {
             crate::asset_cache::resource_source(
                 file.path.clone(),
                 crate::asset_cache::ImageClass::Media,
             )
-        });
+        };
         self.status_staged =
             Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds });
         self.status_state.open_media_composer(status::StagedMedia {
@@ -20916,10 +20920,10 @@ impl Shell {
             };
             let thumb = match kind {
                 media::StagedKind::Photo | media::StagedKind::Gif => {
-                    Some(crate::asset_cache::resource_source(
+                    crate::asset_cache::resource_source(
                         file.path.clone(),
                         crate::asset_cache::ImageClass::Media,
-                    ))
+                    )
                 }
                 _ => None,
             };
@@ -21303,16 +21307,18 @@ impl Shell {
         match decoded {
             Ok(image) => {
                 let sticker_paths = self.editor_sticker_files();
+                // A sticker past the decode bound keeps
+                // its tile and its place in the session
+                // list; only its thumbnail source is
+                // withheld, and the tile paints empty.
                 self.photo_editor_sticker_thumbs = sticker_paths
                     .iter()
-                    .map(|path| {
-                        (
+                    .filter_map(|path| {
+                        crate::asset_cache::resource_source(
                             path.clone(),
-                            crate::asset_cache::resource_source(
-                                path.clone(),
-                                crate::asset_cache::ImageClass::Sticker,
-                            ),
+                            crate::asset_cache::ImageClass::Sticker,
                         )
+                        .map(|source| (path.clone(), source))
                     })
                     .collect();
                 // Each sticker's aspect rides into the
@@ -21611,10 +21617,10 @@ impl Shell {
                     items.push(media::StickerItem {
                         id,
                         label,
-                        thumb: Some(crate::asset_cache::resource_source(
+                        thumb: crate::asset_cache::resource_source(
                             path,
                             crate::asset_cache::ImageClass::Sticker,
-                        )),
+                        ),
                         favorite: self.backend.local_sticker_favorites().contains(&id),
                         recent: self.sticker_recents.contains(&id),
                     });
@@ -46947,7 +46953,10 @@ mod tests {
         let root = std::env::temp_dir().join(format!("whatnext-gpui-gifs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("saved")).unwrap();
-        std::fs::write(root.join("loop.gif"), b"GIF89a").unwrap();
+        // A whole GIF header with its logical screen
+        // descriptor: the thumbnail source stands only
+        // behind a header inside the decode bound.
+        std::fs::write(root.join("loop.gif"), b"GIF89a\x01\x00\x01\x00\x00\x00\x00;").unwrap();
         std::fs::write(root.join("clip.mp4"), b"clip").unwrap();
         std::fs::write(root.join("still.png"), b"still").unwrap();
         std::fs::write(root.join("saved").join("deep.webm"), b"deep").unwrap();
