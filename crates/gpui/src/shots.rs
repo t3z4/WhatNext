@@ -602,6 +602,16 @@ impl Canvas {
         pad: f32,
     ) -> Option<(u32, u32, u32, u32)> {
         let mask = bounds_array(mask.bounds, |value| value.0);
+        // A stray non-finite bound, mask or pad rests
+        // empty: max and min would otherwise drop the
+        // NaN side and paint across the mask or canvas
+        // edge the primitive never named.
+        if !pad.is_finite()
+            || !bounds.iter().all(|value| value.is_finite())
+            || !mask.iter().all(|value| value.is_finite())
+        {
+            return None;
+        }
         let x0 = (bounds[0] - pad).max(mask[0]).max(0.0).floor();
         let y0 = (bounds[1] - pad).max(mask[1]).max(0.0).floor();
         let x1 = (bounds[0] + bounds[2] + pad).min(mask[0] + mask[2]).min(self.width as f32).ceil();
@@ -919,7 +929,16 @@ fn texel(
     x: u32,
     y: u32,
 ) -> Option<usize> {
-    if tile_width == 0 || tile_height == 0 || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
+    // A stray non-finite bound rests empty instead of
+    // sampling the edge texel: NaN would survive the
+    // clamp and cast to zero, an infinite size would
+    // pin every pixel to the first row and column.
+    if tile_width == 0
+        || tile_height == 0
+        || !bounds.iter().all(|value| value.is_finite())
+        || bounds[2] <= 0.0
+        || bounds[3] <= 0.0
+    {
         return None;
     }
     let u = ((x as f32 + 0.5 - bounds[0]) / bounds[2] * tile_width as f32)
@@ -928,7 +947,10 @@ fn texel(
     let v = ((y as f32 + 0.5 - bounds[1]) / bounds[3] * tile_height as f32)
         .floor()
         .clamp(0.0, (tile_height - 1) as f32) as u32;
-    let index = (v * tile_width + u) as usize;
+    // Wide index math: a tile claiming huge edges
+    // beside short bytes overflowed the u32 product
+    // before the length check could rest it empty.
+    let index = v as usize * tile_width as usize + u as usize;
     (index < bytes.len()).then_some(index)
 }
 
@@ -990,6 +1012,47 @@ mod tests {
             GpuiBounds { origin: Point { x: px(1.0), y: px(2.0) }, size: size(px(3.0), px(4.0)) };
         let read = |value: Pixels| f32::from(value);
         assert_eq!(bounds_array(bounds, read), [1.0, 2.0, 3.0, 4.0]);
+    }
+
+    fn content_mask(width: f32, height: f32) -> ContentMask<gpui::ScaledPixels> {
+        ContentMask {
+            bounds: Bounds {
+                origin: Point { x: gpui::ScaledPixels(0.0), y: gpui::ScaledPixels(0.0) },
+                size: size(gpui::ScaledPixels(width), gpui::ScaledPixels(height)),
+            },
+        }
+    }
+
+    #[test]
+    fn span_rests_empty_on_non_finite_bounds_or_mask() {
+        let canvas = Canvas::new(200, 200);
+        assert_eq!(
+            canvas.span([10.0, 10.0, 50.0, 50.0], content_mask(200.0, 200.0), 0.0),
+            Some((10, 10, 60, 60))
+        );
+        // A negative origin still clips to the canvas.
+        assert_eq!(
+            canvas.span([-20.0, -20.0, 50.0, 50.0], content_mask(200.0, 200.0), 0.0),
+            Some((0, 0, 30, 30))
+        );
+        assert_eq!(
+            canvas.span([f32::NAN, 0.0, 50.0, 50.0], content_mask(200.0, 200.0), 0.0),
+            None
+        );
+        assert_eq!(canvas.span([0.0, 0.0, f32::INFINITY, 50.0], content_mask(200.0, 200.0), 0.0), None);
+        assert_eq!(canvas.span([0.0, 0.0, 50.0, 50.0], content_mask(f32::NAN, 200.0), 0.0), None);
+        assert_eq!(canvas.span([0.0, 0.0, 50.0, 50.0], content_mask(200.0, 200.0), f32::NAN), None);
+    }
+
+    #[test]
+    fn texel_rests_empty_on_non_finite_bounds_and_huge_tiles() {
+        assert_eq!(texel(&[7], 1, 1, [0.0, 0.0, 10.0, 10.0], 0, 0), Some(0));
+        assert_eq!(texel(&[7], 1, 1, [f32::NAN, 0.0, 10.0, 10.0], 0, 0), None);
+        assert_eq!(texel(&[7], 1, 1, [0.0, 0.0, f32::INFINITY, 10.0], 0, 0), None);
+        assert_eq!(texel(&[7], 1, 1, [0.0, 0.0, -10.0, 10.0], 0, 0), None);
+        // Huge claimed edges beside short bytes rest
+        // empty instead of overflowing the index.
+        assert_eq!(texel(&[7], u32::MAX, u32::MAX, [0.0, 0.0, 1.0, 1.0], 0, 0), None);
     }
 }
 
