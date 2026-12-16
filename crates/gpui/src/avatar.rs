@@ -336,9 +336,10 @@ pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
 pub fn media_source(bytes: &[u8]) -> Option<ImageSource> {
     let format = sniff_format(bytes)?;
     // The decode bound stands before the display cap:
-    // a GIF keeps its animation under that cap and a
-    // photo past the bound fails the capped re-encode,
-    // and neither may fall back to handing GPUI the
+    // a GIF or an animated WebP inside the frame bound
+    // keeps its animation under that cap and a photo
+    // past the bound fails the capped re-encode, and
+    // neither may fall back to handing GPUI the
     // original bytes unbounded.
     if !crate::asset_cache::image_bytes_within_decode_bound(bytes) {
         return None;
