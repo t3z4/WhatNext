@@ -1332,9 +1332,16 @@ impl GalleryState {
         self.viewer = None;
     }
 
-    /// Escape unwinds one layer at a time: menu, then viewer,
+    /// Escape unwinds one layer at a time: the viewer
+    /// overflow sheet, the item menu, then the viewer,
     /// then selection. Returns whether a layer closed.
     pub fn escape(&mut self) -> bool {
+        if let Some(viewer) = &mut self.viewer {
+            if viewer.overflow_open {
+                viewer.overflow_open = false;
+                return true;
+            }
+        }
         if self.menu_for.take().is_some() {
             return true;
         }
@@ -1819,14 +1826,20 @@ fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
 }
 
 /// One keyboard focus stop on a modal picker, the
-/// camera dialog or the emoji picker popover: the
+/// camera dialog, the emoji picker popover or the
+/// gallery panel and its item menu and viewer: the
 /// painted control's stable id, its accessible name,
 /// and the action Enter and Space dispatch, the same
 /// action its click fires. The shell collects these
 /// while the surface paints and registers them in its
-/// trapping group, dialog for a modal and menu for
-/// the popover, so Tab cycles inside the standing
-/// surface, the channels sheet pattern.
+/// trapping group, dialog for a modal and the viewer,
+/// menu for a popover and the gallery item menu, so
+/// Tab cycles inside the standing surface, the
+/// channels sheet pattern. The gallery menu, viewer
+/// and viewer overflow stops collect apart from the
+/// panel around them and park below, so the shell
+/// traps Tab on the layer standing over the gallery
+/// instead of walking the cells behind it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FocusStop {
     /// Stable control id, the element id it paints with.
@@ -1840,6 +1853,57 @@ pub struct FocusStop {
 thread_local! {
     static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
         const { std::cell::RefCell::new(None) };
+    static GALLERY_MENU_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static GALLERY_VIEWER_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static GALLERY_VIEWER_OVERFLOW_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Park the gallery item menu stops the last gallery
+/// render painted, so the shell can trap Tab on the
+/// menu standing over its panel. A render painting no
+/// menu parks none, so no stale stop stands for a
+/// menu already gone.
+fn store_gallery_menu_focus_stops(stops: Vec<FocusStop>) {
+    GALLERY_MENU_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the gallery item menu stops the last gallery
+/// render parked, draining them so a later frame that
+/// paints no menu reads none instead of the last
+/// menu's rows.
+pub fn take_gallery_menu_focus_stops() -> Vec<FocusStop> {
+    GALLERY_MENU_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+/// Park the gallery viewer stops the last gallery
+/// render painted, the item menu rule for the viewer
+/// standing over its panel.
+fn store_gallery_viewer_focus_stops(stops: Vec<FocusStop>) {
+    GALLERY_VIEWER_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the gallery viewer stops the last gallery
+/// render parked, draining them the item menu way.
+pub fn take_gallery_viewer_focus_stops() -> Vec<FocusStop> {
+    GALLERY_VIEWER_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+/// Park the viewer overflow sheet stops the last
+/// viewer render painted, apart from the viewer stops
+/// around them, so the shell traps Tab on the sheet
+/// while it stands over the viewer and on the viewer
+/// controls once it closes.
+fn store_gallery_viewer_overflow_focus_stops(stops: Vec<FocusStop>) {
+    GALLERY_VIEWER_OVERFLOW_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the viewer overflow stops the last viewer
+/// render parked, draining them the item menu way.
+pub fn take_gallery_viewer_overflow_focus_stops() -> Vec<FocusStop> {
+    GALLERY_VIEWER_OVERFLOW_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
 }
 
 /// Paint `render` while collecting the focus stops its
@@ -1847,9 +1911,13 @@ thread_local! {
 /// `focused_stop` naming the shell's standing ring so
 /// the focused control paints its ring. Outside a
 /// collection registration is a no-op and no ring
-/// paints, so the gallery, viewer, attach menu and
-/// screenshot paints that stand outside the shell
-/// registry stay exact.
+/// paints, so the attach menu and screenshot paints
+/// that stand outside the shell registry stay exact.
+/// A nested collection (the gallery item menu or
+/// viewer inside the panel render, the overflow sheet
+/// inside the viewer) carries the ring in through
+/// [`collecting_focused_stop`] and restores the outer
+/// collection whole.
 pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
     render: impl FnOnce() -> R,
@@ -2027,6 +2095,347 @@ fn register_gallery_tab_stop(
         &format!("{} ({})", tab.label(locale), count),
         MediaAction::SelectTab(tab),
     )
+}
+
+/// Register one gallery item menu row as a focus stop
+/// and answer whether the ring stands on it. The
+/// action is the row pick whole, the same action its
+/// click fires, and the label is the row's own words.
+fn register_item_menu_stop(
+    index: usize,
+    item: &MediaItem,
+    action: ItemAction,
+    locale: Locale,
+) -> bool {
+    register_focus_stop(
+        &format!("media-item-menu-row-{index}"),
+        action.label(item.starred, locale),
+        MediaAction::Item { id: item.id, action },
+    )
+}
+
+/// Register one viewer overflow sheet row as a focus
+/// stop and answer whether the ring stands on it, the
+/// item menu row's viewer twin.
+fn register_viewer_overflow_stop(
+    index: usize,
+    item: &MediaItem,
+    action: ViewerOverflow,
+    locale: Locale,
+) -> bool {
+    register_focus_stop(
+        &format!("media-viewer-overflow-row-{index}"),
+        action.label(locale),
+        MediaAction::ViewerOverflow { id: item.id, action },
+    )
+}
+
+/// Register one viewer thumbnail strip cell as a
+/// focus stop and answer whether the ring stands on
+/// it. The index is the item's place in the whole
+/// strip, not in the painted window, so the ring
+/// stays on the item it jumped to when the window
+/// recentres; the label is the gallery cell label
+/// whole.
+fn register_viewer_strip_stop(index: usize, entry: &MediaItem, locale: Locale) -> bool {
+    register_focus_stop(
+        &format!("media-viewer-strip-{index}"),
+        &gallery_cell_label(entry, locale),
+        MediaAction::ViewerJump(entry.id),
+    )
+}
+
+/// The gallery harvest cache key: every input a
+/// virtualized gallery item's stop reads, one variant
+/// per list shape, in painted order. A cell stop reads
+/// its position (the order here), the item id and the
+/// selecting flag (its action), and the cell label
+/// (the kind and the sender under the locale). A row
+/// stop reads the same action legs and the row heading
+/// title: the Links tab gate, whether a link payload
+/// stands and its url and title, the document name,
+/// and the kind under the locale. Paint-only legs
+/// (thumbnails, captions, dates, load state, sizes,
+/// durations) never invalidate. The key stands whole
+/// and compares whole, never hashed, so a hit replays
+/// exactly the stops the standing items would
+/// register. Each shape answers the standing key
+/// through a borrowed match, cheap legs first, and
+/// builds its owned key only on a miss, only past the
+/// virtualization line inside a collection, so a
+/// repaint clones no string and a short list or an
+/// overlay paint clones nothing.
+#[derive(Debug, Clone, PartialEq)]
+enum GalleryHarvestKey {
+    Cells {
+        locale: Locale,
+        selecting: bool,
+        items: Vec<GalleryHarvestItem>,
+    },
+    Rows {
+        locale: Locale,
+        selecting: bool,
+        links_tab: bool,
+        items: Vec<GalleryHarvestItem>,
+    },
+}
+
+/// One gallery item as the harvest cache keys read it.
+/// A cell key fills the sender leg and leaves the row
+/// legs empty; a row key fills the name and link legs
+/// and leaves the sender empty, so each shape clones
+/// only the strings its stops read.
+#[derive(Debug, Clone, PartialEq)]
+struct GalleryHarvestItem {
+    id: u64,
+    kind: u8,
+    sender: String,
+    name: String,
+    url: String,
+    title: String,
+    has_payload: bool,
+}
+
+thread_local! {
+    /// The last gallery harvest: one list shape's key
+    /// and its stops, so a frame that repaints the
+    /// standing list (scroll, hover, ring move) replays
+    /// the stops instead of deriving every item label
+    /// again beside the window paint. One entry bounds
+    /// it; another shape or a moved key leg evicts and
+    /// rebuilds once.
+    static GALLERY_HARVEST: std::cell::RefCell<
+        Option<(GalleryHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// The kind leg a harvest key compares: which kind
+/// stands, never its payload, the label reading the
+/// discriminant alone on both list shapes.
+fn gallery_kind_tag(kind: &MediaKind) -> u8 {
+    match kind {
+        MediaKind::Photo => 0,
+        MediaKind::Video { .. } => 1,
+        MediaKind::Gif { .. } => 2,
+        MediaKind::Sticker => 3,
+        MediaKind::Document { .. } => 4,
+        MediaKind::Link { .. } => 5,
+    }
+}
+
+/// The link legs a row heading reads: whether a link
+/// payload stands, and the url and title the heading
+/// title derives from, the kind's own pair on a link
+/// row (whose heading reads it even view-once, when
+/// no payload stands) and the payload pair elsewhere.
+fn gallery_row_link_legs(item: &MediaItem) -> (bool, &str, &str) {
+    let payload = item.link_payload();
+    match &item.kind {
+        MediaKind::Link { url, title } => (payload.is_some(), url, title),
+        _ => match payload {
+            Some((url, title)) => (true, url, title),
+            None => (false, "", ""),
+        },
+    }
+}
+
+/// The link legs the harvest key stands on: the
+/// heading reads the payload pair only on the Links
+/// tab and the kind pair only on a link row, so a
+/// payload landing on a document row off the Links
+/// tab never invalidates the standing stops.
+fn gallery_row_key_legs(item: &MediaItem, links_tab: bool) -> (bool, &str, &str) {
+    if links_tab || matches!(item.kind, MediaKind::Link { .. }) {
+        gallery_row_link_legs(item)
+    } else {
+        (false, "", "")
+    }
+}
+
+/// The document name leg a row heading reads, empty
+/// on every other kind and under a Links tab payload,
+/// whose title stands instead of the name.
+fn gallery_row_name(item: &MediaItem, links_tab: bool) -> &str {
+    if links_tab && item.link_payload().is_some() {
+        return "";
+    }
+    match &item.kind {
+        MediaKind::Document { name, .. } => name,
+        _ => "",
+    }
+}
+
+fn gallery_cells_harvest_key(
+    locale: Locale,
+    selecting: bool,
+    visible: &[&MediaItem],
+) -> GalleryHarvestKey {
+    GalleryHarvestKey::Cells {
+        locale,
+        selecting,
+        items: visible
+            .iter()
+            .map(|item| GalleryHarvestItem {
+                id: item.id.0,
+                kind: gallery_kind_tag(&item.kind),
+                sender: item.sender.clone(),
+                name: String::new(),
+                url: String::new(),
+                title: String::new(),
+                has_payload: false,
+            })
+            .collect(),
+    }
+}
+
+fn gallery_rows_harvest_key(
+    locale: Locale,
+    selecting: bool,
+    links_tab: bool,
+    visible: &[&MediaItem],
+) -> GalleryHarvestKey {
+    GalleryHarvestKey::Rows {
+        locale,
+        selecting,
+        links_tab,
+        items: visible
+            .iter()
+            .map(|item| {
+                let (has_payload, url, title) = gallery_row_key_legs(item, links_tab);
+                GalleryHarvestItem {
+                    id: item.id.0,
+                    kind: gallery_kind_tag(&item.kind),
+                    sender: String::new(),
+                    name: gallery_row_name(item, links_tab).to_owned(),
+                    url: url.to_owned(),
+                    title: title.to_owned(),
+                    has_payload,
+                }
+            })
+            .collect(),
+    }
+}
+
+fn gallery_cells_harvest_matches(
+    key: &GalleryHarvestKey,
+    locale: Locale,
+    selecting: bool,
+    visible: &[&MediaItem],
+) -> bool {
+    let GalleryHarvestKey::Cells { locale: key_locale, selecting: key_selecting, items } = key
+    else {
+        return false;
+    };
+    // Cheap legs first, whole list: locale, selecting,
+    // length, the scalar legs and the sender lengths
+    // answer before any sender content compares, so a
+    // moved id or kind misses without walking a name.
+    // The sender pass then compares whole, never
+    // hashed.
+    *key_locale == locale
+        && *key_selecting == selecting
+        && items.len() == visible.len()
+        && items.iter().zip(visible.iter()).all(|(cached, item)| {
+            cached.id == item.id.0
+                && cached.kind == gallery_kind_tag(&item.kind)
+                && cached.sender.len() == item.sender.len()
+        })
+        && items
+            .iter()
+            .zip(visible.iter())
+            .all(|(cached, item)| cached.sender == item.sender)
+}
+
+fn gallery_rows_harvest_matches(
+    key: &GalleryHarvestKey,
+    locale: Locale,
+    selecting: bool,
+    links_tab: bool,
+    visible: &[&MediaItem],
+) -> bool {
+    let GalleryHarvestKey::Rows {
+        locale: key_locale,
+        selecting: key_selecting,
+        links_tab: key_links_tab,
+        items,
+    } = key
+    else {
+        return false;
+    };
+    // Cheap legs first, whole list, the cell match's
+    // shape over the row legs: locale, selecting, the
+    // Links tab gate, length, the scalar legs and the
+    // string lengths before any string content.
+    *key_locale == locale
+        && *key_selecting == selecting
+        && *key_links_tab == links_tab
+        && items.len() == visible.len()
+        && items.iter().zip(visible.iter()).all(|(cached, item)| {
+            let (has_payload, url, title) = gallery_row_key_legs(item, links_tab);
+            cached.id == item.id.0
+                && cached.kind == gallery_kind_tag(&item.kind)
+                && cached.has_payload == has_payload
+                && cached.name.len() == gallery_row_name(item, links_tab).len()
+                && cached.url.len() == url.len()
+                && cached.title.len() == title.len()
+        })
+        && items.iter().zip(visible.iter()).all(|(cached, item)| {
+            let (_, url, title) = gallery_row_key_legs(item, links_tab);
+            cached.name == gallery_row_name(item, links_tab)
+                && cached.url == url
+                && cached.title == title
+        })
+}
+
+/// Harvest one virtualized gallery list's stops into
+/// the standing collection, building each of the
+/// `items` items through `build` only when the cache
+/// key moved. `matches` answers the standing key
+/// against the borrowed item legs, cheap legs first,
+/// so a repaint builds no owned key and clones no
+/// string; `key` builds the owned key only on a miss.
+/// A miss harvests inside a nested collection and
+/// replays, so the standing collection sees the same
+/// sequence either way: the replay registers through
+/// the one registry rule, and a stop the chrome
+/// already registered keeps its first place exactly
+/// as a direct harvest would leave it. Each stop
+/// carries its item index, so the caller reveals the
+/// item a Tab landing rings however far off-screen it
+/// stands.
+fn harvest_gallery_stops(
+    matches: impl Fn(&GalleryHarvestKey) -> bool,
+    key: impl FnOnce() -> GalleryHarvestKey,
+    items: usize,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = GALLERY_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((standing, stops)) if matches(standing) => Some(stops.clone()),
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            GALLERY_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((key(), stops.clone()));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+    stops
 }
 
 /// Whether the view-once toggle may show: a single staged
@@ -4579,11 +4988,28 @@ pub fn render_gallery<T: 'static>(
             .into_any_element()
     });
     let mut stack = div().size_full().relative().child(root);
+    // The item menu and the viewer paint over the
+    // panel, so their stops collect apart from the
+    // panel stops around them and park for the shell's
+    // menu and dialog traps, the calls sheet shape. A
+    // render painting neither parks none, so no stale
+    // stop stands for a layer already gone.
+    let mut menu_painted = false;
     if let Some(menu_id) = state.menu_for {
         if let Some(item) = props.items.iter().find(|item| item.id == menu_id) {
-            stack = stack.child(item_menu(props, item, cx, on_action));
+            let focused = collecting_focused_stop();
+            let (menu, menu_stops) = collect_focus_stops(focused.as_deref(), || {
+                item_menu(props, item, cx, on_action)
+            });
+            store_gallery_menu_focus_stops(menu_stops);
+            menu_painted = true;
+            stack = stack.child(menu);
         }
     }
+    if !menu_painted {
+        store_gallery_menu_focus_stops(Vec::new());
+    }
+    let mut viewer_painted = false;
     if let Some(viewer) = &state.viewer {
         if let Some(item) = props.items.iter().find(|item| item.id == viewer.current) {
             let strip: Vec<&MediaItem> = props
@@ -4601,14 +5027,26 @@ pub fn render_gallery<T: 'static>(
                 playback: props.playback,
                 locale: props.locale,
             };
+            let focused = collecting_focused_stop();
+            let (viewer_element, viewer_stops) =
+                collect_focus_stops(focused.as_deref(), || {
+                    render_viewer(&viewer_props, cx, on_action)
+                });
+            store_gallery_viewer_focus_stops(viewer_stops);
+            viewer_painted = true;
             stack = stack.child(
-                div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(render_viewer(
-                    &viewer_props,
-                    cx,
-                    on_action,
-                )),
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .child(viewer_element),
             );
         }
+    }
+    if !viewer_painted {
+        store_gallery_viewer_focus_stops(Vec::new());
+        store_gallery_viewer_overflow_focus_stops(Vec::new());
     }
     image_cache(retain_all(state.scope.cache_id())).child(stack).into_any_element()
 }
@@ -4849,15 +5287,27 @@ fn gallery_grid<T: 'static>(
         // stop here in painted order, off-screen cells
         // included, and reveal the grid row a Tab
         // landing rings. Registration is data only, no
-        // cell element builds off-screen.
+        // cell element builds off-screen. The harvest
+        // cache replays the standing cells' stops, so a
+        // repaint derives no label again.
         if focus_collection_active() {
-            let mut focused_item = None;
-            for (index, item) in visible.iter().enumerate() {
-                if register_gallery_cell_stop(index, item, props.locale, props.state.selecting)
-                {
-                    focused_item = Some(index);
-                }
-            }
+            let locale = props.locale;
+            let selecting = props.state.selecting;
+            let stops = harvest_gallery_stops(
+                |key| gallery_cells_harvest_matches(key, locale, selecting, visible),
+                || gallery_cells_harvest_key(locale, selecting, visible),
+                visible.len(),
+                |index| {
+                    let _ = register_gallery_cell_stop(index, visible[index], locale, selecting);
+                },
+            );
+            let focused = collecting_focused_stop();
+            let focused_item = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
             props
                 .state
                 .grid_scroll
@@ -5463,14 +5913,29 @@ fn gallery_rows<T: 'static>(
     if crate::r#virtual::virtualizes(visible.len()) {
         // Harvest every row's stop in painted order
         // before the list closure stands, off-screen
-        // rows included, the grid harvest's row twin.
+        // rows included, the grid harvest's row twin,
+        // cache replay included.
         let mut focused_item = None;
         if focus_collection_active() {
-            for (index, item) in visible.iter().enumerate() {
-                if register_gallery_row_stop(index, props.state, item, props.locale) {
-                    focused_item = Some(index);
-                }
-            }
+            let locale = props.locale;
+            let selecting = props.state.selecting;
+            let links_tab = props.state.tab == GalleryTab::Links;
+            let state = props.state;
+            let stops = harvest_gallery_stops(
+                |key| gallery_rows_harvest_matches(key, locale, selecting, links_tab, visible),
+                || gallery_rows_harvest_key(locale, selecting, links_tab, visible),
+                visible.len(),
+                |index| {
+                    let _ = register_gallery_row_stop(index, state, visible[index], locale);
+                },
+            );
+            let focused = collecting_focused_stop();
+            focused_item = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
         }
         let focused_stop = collecting_focused_stop();
         // Variable row heights over the flattened items:
@@ -5531,6 +5996,9 @@ fn gallery_rows<T: 'static>(
 /// The item context menu, anchored top-right of the gallery
 /// until the shell's anchored popover lands. Rows and gating
 /// are [`item_menu_rows`]; metrics are the context menu's.
+/// Every row registers a focus stop in painted order while
+/// the shell collects, so Tab traps inside the menu and the
+/// ring paints on the standing row.
 fn item_menu<T: 'static>(
     props: &GalleryProps<'_>,
     item: &MediaItem,
@@ -5546,10 +6014,14 @@ fn item_menu<T: 'static>(
             let action = *action;
             let id = item.id;
             let label = action.label(item.starred, props.locale);
+            let focused = register_item_menu_stop(index, item, action, props.locale);
             a11y::menu_item(label, false)
                 .apply(
                     div()
-                        .id(("media-item-menu-row", index))
+                        .id(format!("media-item-menu-row-{index}"))
+                        .when(focused, |row| {
+                            row.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .h(px(CONTEXT_ROW_H))
                         .px(px(theme.spacing.s4))
                         .flex()
@@ -5605,7 +6077,11 @@ fn item_menu<T: 'static>(
 /// and [`GalleryState::escape`]. Its images scope their own
 /// `image_cache(retain_all("media-viewer"))`, nested inside
 /// the gallery cache when embedded, so closing the viewer
-/// drops the full-size decode.
+/// drops the full-size decode. The header, zoom and strip
+/// controls register focus stops in painted order while the
+/// shell collects, so Tab traps inside the viewer; the
+/// overflow sheet collects apart and parks, so the shell
+/// traps Tab on the sheet while it stands.
 pub fn render_viewer<T: 'static>(
     props: &ViewerProps<'_>,
     cx: &mut Context<T>,
@@ -5657,10 +6133,26 @@ pub fn render_viewer<T: 'static>(
             // Last child so the sheet paints over the
             // stage it hangs above, anchored under the
             // header's right edge like the egui sheet.
-            if let Some(sheet) = viewer_overflow_menu(props, cx, on_action) {
+            // Its stops collect apart from the viewer
+            // stops around them and park for the shell's
+            // sheet trap.
+            let focused = collecting_focused_stop();
+            let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
+                viewer_overflow_menu(props, cx, on_action)
+            });
+            store_gallery_viewer_overflow_focus_stops(if sheet.is_some() {
+                sheet_stops
+            } else {
+                Vec::new()
+            });
+            if let Some(sheet) = sheet {
                 root = root.child(sheet);
             }
+        } else {
+            store_gallery_viewer_overflow_focus_stops(Vec::new());
         }
+    } else {
+        store_gallery_viewer_overflow_focus_stops(Vec::new());
     }
     image_cache(retain_all("media-viewer")).child(root).into_any_element()
 }
@@ -5821,10 +6313,14 @@ fn viewer_overflow_menu<T: 'static>(
         .map(|(index, action)| {
             let action = *action;
             let label = action.label(props.locale);
+            let focused = register_viewer_overflow_stop(index, props.item, action, props.locale);
             a11y::menu_item(label, false)
                 .apply(
                     div()
-                        .id(("media-viewer-overflow-row", index))
+                        .id(format!("media-viewer-overflow-row-{index}"))
+                        .when(focused, |row| {
+                            row.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .h(px(CONTEXT_ROW_H))
                         .px(px(theme.spacing.s4))
                         .flex()
@@ -6227,11 +6723,14 @@ fn viewer_strip<T: 'static>(
         .position(|entry| entry.id == props.state.current)
         .unwrap_or(0);
     let window = viewer_strip_window(props.strip.len(), current_index, capacity.max(1));
+    let window_start = window.start;
     let cells: Vec<AnyElement> = props.strip[window]
         .iter()
         .enumerate()
         .map(|(index, entry)| {
+            let index = window_start + index;
             let current = entry.id == props.state.current;
+            let focused = register_viewer_strip_stop(index, entry, props.locale);
             let content: AnyElement = match entry.tile_source() {
                 Some(source) => sized_image(
                     theme,
@@ -6245,13 +6744,18 @@ fn viewer_strip<T: 'static>(
             };
             let id = entry.id;
             div()
-                .id(("media-viewer-strip", index))
+                .id(format!("media-viewer-strip-{index}"))
+                .role(Role::Button)
+                .aria_label(gallery_cell_label(entry, props.locale))
                 .size(px(thumb))
                 .flex_none()
                 .rounded(px(theme.radius.micro))
                 .overflow_hidden()
                 .cursor_pointer()
                 .when(current, |cell| cell.border_2().border_color(colors.accent.gpui()))
+                .when(focused, |cell| {
+                    cell.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .child(content)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::ViewerJump(id), cx);
@@ -10185,6 +10689,167 @@ mod modal_focus_tests {
         // included.
         assert!(stops[0].label.ends_with(" (2)"), "{}", stops[0].label);
         assert!(!register_gallery_tab_stop(0, GalleryTab::Photos, 2, Locale::En));
+    }
+
+    #[test]
+    fn gallery_menu_viewer_and_overflow_stops_register_and_park() {
+        let items = sample();
+        let (rings, stops) = collect_focus_stops(Some("media-viewer-strip-7"), || {
+            let menu = register_item_menu_stop(1, &items[0], ItemAction::Forward, Locale::En);
+            let overflow = register_viewer_overflow_stop(
+                0,
+                &items[0],
+                ViewerOverflow::DeleteForMe,
+                Locale::En,
+            );
+            let strip = register_viewer_strip_stop(7, &items[1], Locale::En);
+            (menu, overflow, strip)
+        });
+        assert_eq!(rings, (false, false, true), "the ring answers its strip cell");
+        assert_eq!(stops.len(), 3);
+        assert_eq!(stops[0].id, "media-item-menu-row-1");
+        assert_eq!(
+            stops[0].action,
+            MediaAction::Item { id: MediaId(1), action: ItemAction::Forward }
+        );
+        assert_eq!(stops[1].id, "media-viewer-overflow-row-0");
+        assert_eq!(
+            stops[1].action,
+            MediaAction::ViewerOverflow { id: MediaId(1), action: ViewerOverflow::DeleteForMe }
+        );
+        assert_eq!(stops[2].id, "media-viewer-strip-7");
+        assert_eq!(stops[2].action, MediaAction::ViewerJump(MediaId(2)));
+        // The parked layer stops drain on take, so a
+        // frame painting no layer reads none instead of
+        // the last layer's rows.
+        let _ = take_gallery_menu_focus_stops();
+        let _ = take_gallery_viewer_focus_stops();
+        let _ = take_gallery_viewer_overflow_focus_stops();
+        store_gallery_menu_focus_stops(stops.clone());
+        store_gallery_viewer_focus_stops(stops.clone());
+        store_gallery_viewer_overflow_focus_stops(stops);
+        assert_eq!(take_gallery_menu_focus_stops().len(), 3);
+        assert!(take_gallery_menu_focus_stops().is_empty());
+        assert_eq!(take_gallery_viewer_focus_stops().len(), 3);
+        assert!(take_gallery_viewer_focus_stops().is_empty());
+        assert_eq!(take_gallery_viewer_overflow_focus_stops().len(), 3);
+        assert!(take_gallery_viewer_overflow_focus_stops().is_empty());
+    }
+
+    #[test]
+    fn gallery_escape_peels_the_viewer_overflow_first() {
+        let mut state = GalleryState::global();
+        state.viewer = Some(ViewerState::open(MediaId(1)));
+        state.viewer.as_mut().expect("viewer stands").overflow_open = true;
+        state.selecting = true;
+        assert!(state.escape(), "the overflow sheet peels");
+        assert!(state.viewer.is_some(), "the viewer stands under it");
+        assert!(state.selecting, "the selection stands under both");
+        assert!(state.escape(), "the viewer peels next");
+        assert!(state.viewer.is_none());
+        assert!(state.escape(), "the selection peels last");
+        assert!(!state.selecting);
+    }
+
+    #[test]
+    fn gallery_harvest_cache_replays_until_the_key_moves() {
+        // The standing cells replay their harvested
+        // stops frame after frame; a moved sender, kind,
+        // selecting flag or locale rebuilds once, and a
+        // replay into a collection that already holds a
+        // cell id keeps the first stop, the direct
+        // harvest's rule.
+        let builds = std::cell::Cell::new(0usize);
+        let mut items = sample();
+        let harvest = |items: &[MediaItem], selecting: bool, locale: Locale| {
+            let visible: Vec<&MediaItem> = items.iter().take(2).collect();
+            collect_focus_stops(None, || {
+                harvest_gallery_stops(
+                    |key| gallery_cells_harvest_matches(key, locale, selecting, &visible),
+                    || gallery_cells_harvest_key(locale, selecting, &visible),
+                    visible.len(),
+                    |index| {
+                        builds.set(builds.get() + 1);
+                        let _ = register_gallery_cell_stop(
+                            index,
+                            visible[index],
+                            locale,
+                            selecting,
+                        );
+                    },
+                )
+            })
+            .1
+        };
+        let first = harvest(&items, false, Locale::En);
+        assert_eq!(builds.get(), 2, "one build per cell on a miss");
+        assert_eq!(harvest(&items, false, Locale::En), first);
+        assert_eq!(builds.get(), 2);
+        items[0].sender = "Mallory".to_owned();
+        let moved = harvest(&items, false, Locale::En);
+        assert_eq!(builds.get(), 4);
+        assert_ne!(moved[0].label, first[0].label);
+        let visible: Vec<&MediaItem> = items.iter().take(2).collect();
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop("media-cell-0", "Chrome first", MediaAction::ClosePoll);
+            harvest_gallery_stops(
+                |key| gallery_cells_harvest_matches(key, Locale::En, false, &visible),
+                || gallery_cells_harvest_key(Locale::En, false, &visible),
+                visible.len(),
+                |_| builds.set(builds.get() + 1),
+            );
+        });
+        assert_eq!(builds.get(), 4);
+        assert_eq!(deduped.len(), moved.len());
+        assert_eq!(deduped[0].label, "Chrome first");
+        let _ = harvest(&items, true, Locale::En);
+        assert_eq!(builds.get(), 6);
+        let _ = harvest(&items, true, Locale::Id);
+        assert_eq!(builds.get(), 8);
+        // The row key answers its own legs whole: a
+        // same length document name move, a link title
+        // move and the Links tab gate each miss, the
+        // standing rows alone hit.
+        let mut rows = sample();
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        let key = gallery_rows_harvest_key(Locale::En, false, false, &visible);
+        assert!(gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible));
+        assert!(!gallery_rows_harvest_matches(&key, Locale::En, false, true, &visible));
+        if let MediaKind::Document { name, .. } = &mut rows[2].kind {
+            name.pop();
+            name.push('x');
+        }
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(!gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible));
+        if let MediaKind::Document { name, .. } = &mut rows[2].kind {
+            name.pop();
+            name.push('f');
+        }
+        rows[3].link = Some(MediaLink {
+            url: "https://example/a".to_owned(),
+            title: "Example".to_owned(),
+        });
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(
+            gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible),
+            "a carried link on a link row stands behind its kind pair"
+        );
+        rows[2].link = Some(MediaLink {
+            url: "https://example/b".to_owned(),
+            title: String::new(),
+        });
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(
+            gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible),
+            "a payload landing on a document row off the Links tab moves no heading leg"
+        );
+        let links_key = gallery_rows_harvest_key(Locale::En, false, true, &visible);
+        rows[2].link = None;
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(
+            !gallery_rows_harvest_matches(&links_key, Locale::En, false, true, &visible),
+            "the same payload leaving on the Links tab moves the heading leg"
+        );
     }
 }
 

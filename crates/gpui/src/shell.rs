@@ -3610,6 +3610,22 @@ pub struct Shell {
     /// stops while the panel paints, virtual grid
     /// cells and document or link rows included.
     gallery_focus_stops: Vec<media::FocusStop>,
+    /// Gallery item menu rows the last gallery render
+    /// painted, in order: the registry's menu stops
+    /// while the menu stands over its painted panel,
+    /// trapping Tab inside it.
+    gallery_menu_focus_stops: Vec<media::FocusStop>,
+    /// Gallery viewer controls the last gallery render
+    /// painted, in order: the registry's dialog stops
+    /// while the viewer stands over its painted panel,
+    /// trapping Tab inside it.
+    gallery_viewer_focus_stops: Vec<media::FocusStop>,
+    /// Viewer overflow sheet rows the last gallery
+    /// render painted, in order: the registry's dialog
+    /// stops while the sheet stands over the viewer,
+    /// trapping Tab inside it instead of the viewer
+    /// controls around it.
+    gallery_viewer_overflow_focus_stops: Vec<media::FocusStop>,
     /// Drawer controls the last drawer render
     /// painted, in order: the registry's drawer stops
     /// behind the whole drawer stop, the header and
@@ -4282,6 +4298,9 @@ impl Shell {
             calls_sheet_focus_stops: Vec::new(),
             calls_focus_stops: Vec::new(),
             gallery_focus_stops: Vec::new(),
+            gallery_menu_focus_stops: Vec::new(),
+            gallery_viewer_focus_stops: Vec::new(),
+            gallery_viewer_overflow_focus_stops: Vec::new(),
             drawer_focus_stops: Vec::new(),
             business_focus_stops: Vec::new(),
             bug_focus_stops: Vec::new(),
@@ -19980,10 +19999,34 @@ impl Shell {
         // A click on a gallery control moves the ring
         // to it while the gallery paints uncovered, the
         // surface panel rule, a virtual cell or row
-        // included.
+        // included. The standing layer's stops answer
+        // first, so a menu row pick rings the row over
+        // the header control sharing its action, and a
+        // viewer control rings itself over the panel
+        // behind the viewer, whose stops answer nothing
+        // while the viewer covers them.
         if self.gallery_painted() && !modal_standing {
-            if let Some(stop) =
-                self.gallery_focus_stops.iter().find(|stop| stop.action == action)
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            let layers: [&[media::FocusStop]; 2] = if overflow_open {
+                [
+                    &self.gallery_viewer_overflow_focus_stops,
+                    &self.gallery_viewer_focus_stops,
+                ]
+            } else if self.gallery_state.viewer.is_some() {
+                [&self.gallery_viewer_focus_stops, &[]]
+            } else if self.gallery_state.menu_for.is_some() {
+                [&self.gallery_menu_focus_stops, &self.gallery_focus_stops]
+            } else {
+                [&self.gallery_focus_stops, &[]]
+            };
+            if let Some(stop) = layers
+                .iter()
+                .flat_map(|stops| stops.iter())
+                .find(|stop| stop.action == action)
             {
                 self.focus_stop = Some(stop.id.clone());
             }
@@ -20019,6 +20062,12 @@ impl Shell {
         match action {
             MediaAction::CloseGallery => self.go(Destination::Chats, cx),
             MediaAction::SelectTab(tab) => {
+                // The tab switch closes the item menu
+                // with it, so its captured return clears
+                // instead of standing stale.
+                if self.gallery_state.menu_for.is_some() {
+                    self.restore_gallery_menu_focus();
+                }
                 self.gallery_state.set_tab(tab);
                 cx.notify();
             }
@@ -20131,11 +20180,31 @@ impl Shell {
                 }
             }
             MediaAction::OpenItemMenu(id) => {
+                // The trap captures the opener and ends
+                // the search edit behind it; the ring
+                // stands where it is, so Tab enters the
+                // menu at its first row and Shift+Tab at
+                // its last, the pointer-open menu rule.
+                // Reopening over another item from a
+                // standing menu row keeps the first
+                // opener as the return.
+                if !self.focus_stop.as_deref().is_some_and(|stop| {
+                    self.gallery_menu_focus_stops
+                        .iter()
+                        .any(|candidate| candidate.id == stop)
+                }) {
+                    self.focus_return =
+                        self.gallery_item_opener_stop(id).or_else(|| self.focus_stop.clone());
+                }
                 self.gallery_state.menu_for = Some(id);
+                self.end_gallery_search_edit();
+                self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             MediaAction::CloseItemMenu => {
-                self.gallery_state.menu_for = None;
+                if self.gallery_state.menu_for.take().is_some() {
+                    self.restore_gallery_menu_focus();
+                }
                 cx.notify();
             }
             MediaAction::Item { id, action } => self.on_media_item(id, action, cx),
@@ -20236,6 +20305,20 @@ impl Shell {
                     // instead of resurrecting it with
                     // the header's return.
                     viewer.overflow_open = false;
+                    // Hiding the chrome unpaints every
+                    // viewer control stop, so a ring on
+                    // one parks on the whole-viewer stop
+                    // the trap then names.
+                    if !viewer.chrome
+                        && self.focus_stop.as_deref().is_some_and(|stop| {
+                            self.gallery_viewer_focus_stops
+                                .iter()
+                                .chain(self.gallery_viewer_overflow_focus_stops.iter())
+                                .any(|candidate| candidate.id == stop)
+                        })
+                    {
+                        self.focus_stop = Some("media-viewer".to_owned());
+                    }
                 }
                 cx.notify();
             }
@@ -20252,6 +20335,21 @@ impl Shell {
             MediaAction::ViewerToggleOverflow => {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.overflow_open = !viewer.overflow_open;
+                    // Closing the sheet unpaints its
+                    // rows, so a ring on one hands back
+                    // to the overflow button that opened
+                    // it; opening leaves the ring on that
+                    // button, so Tab enters the sheet at
+                    // its first row.
+                    if !viewer.overflow_open
+                        && self.focus_stop.as_deref().is_some_and(|stop| {
+                            self.gallery_viewer_overflow_focus_stops
+                                .iter()
+                                .any(|candidate| candidate.id == stop)
+                        })
+                    {
+                        self.focus_stop = Some("media-viewer-overflow".to_owned());
+                    }
                 }
                 cx.notify();
             }
@@ -20692,6 +20790,55 @@ impl Shell {
         }
     }
 
+    /// End the gallery search edit, so typing never
+    /// answers the search pill behind the item menu or
+    /// viewer trap standing over it.
+    fn end_gallery_search_edit(&mut self) {
+        if self.text_target == TextTarget::GallerySearch {
+            self.text_target = TextTarget::None;
+        }
+        if self.media_focused == Some(media::FieldId::GallerySearch) {
+            self.media_focused = None;
+        }
+    }
+
+    /// The gallery cell or row stop that opens one
+    /// item, the item menu's focus return: the stop
+    /// whose tap action names the item, however the
+    /// menu was opened.
+    fn gallery_item_opener_stop(&self, id: media::MediaId) -> Option<String> {
+        self.gallery_focus_stops
+            .iter()
+            .find(|stop| {
+                matches!(
+                    stop.action,
+                    MediaAction::OpenItem(open) | MediaAction::ToggleSelect(open)
+                        if open == id
+                )
+            })
+            .map(|stop| stop.id.clone())
+    }
+
+    /// Hand the ring back to the stop that opened the
+    /// gallery item menu when the ring stands on a menu
+    /// row, the popover close rule. A ring elsewhere
+    /// stands, and the captured return clears with the
+    /// menu either way so no later close restores a
+    /// stale opener. Callers answer only while the menu
+    /// stands: the shared return slot holds the viewer
+    /// opener while the viewer stands, and a viewer
+    /// header pick must never clear it here.
+    fn restore_gallery_menu_focus(&mut self) {
+        if self.focus_stop.as_deref().is_some_and(|stop| {
+            self.gallery_menu_focus_stops.iter().any(|candidate| candidate.id == stop)
+        }) {
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.pending_focus = PendingFocus::Shell;
+        } else {
+            self.focus_return = None;
+        }
+    }
+
     /// Close the gallery viewer whole: the player
     /// drops with it (playback pauses by removal and
     /// the worker stops), fullscreen leaves with the
@@ -20704,6 +20851,7 @@ impl Shell {
         self.conv_video_timer = None;
         self.exit_window_fullscreen(cx);
         self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        self.pending_focus = PendingFocus::Shell;
     }
 
     /// One viewer overflow row, revalidated against
@@ -20879,7 +21027,15 @@ impl Shell {
         action: media::ItemAction,
         cx: &mut Context<Self>,
     ) {
-        self.gallery_state.menu_for = None;
+        // A menu pick hands the ring back to the opener
+        // before the outcome runs, so a viewer or picker
+        // the pick opens captures the opener as its
+        // return, never the dead menu row. A viewer
+        // header pick stands with no menu open and keeps
+        // the viewer return whole.
+        if self.gallery_state.menu_for.take().is_some() {
+            self.restore_gallery_menu_focus();
+        }
         // The gated rows revalidate against the item
         // as it stands now, read against its own chat:
         // a pick after the item left, turned view-once
@@ -22644,6 +22800,8 @@ impl Shell {
                 if self.gallery_state.open_viewer(&item) {
                     self.focus_return = self.focus_stop.clone();
                     self.focus_stop = Some("media-viewer".to_owned());
+                    self.end_gallery_search_edit();
+                    self.pending_focus = PendingFocus::Shell;
                     self.sync_conv_video(cx);
                     cx.notify();
                 } else {
@@ -25987,10 +26145,34 @@ impl Shell {
     /// way leaves fullscreen with it, like the close
     /// button does. Returns whether a layer consumed it.
     fn gallery_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let overflow_was_open = self
+            .gallery_state
+            .viewer
+            .as_ref()
+            .is_some_and(|viewer| viewer.overflow_open);
+        let menu_was_open = self.gallery_state.menu_for.is_some();
         let viewer_was_open = self.gallery_state.viewer.is_some();
         let peeled = self.gallery_state.escape();
-        if peeled && viewer_was_open && self.gallery_state.viewer.is_none() {
+        if peeled && overflow_was_open && self.gallery_state.viewer.is_some() {
+            // The sheet peeled: a ring on its rows hands
+            // back to the overflow button that opened it.
+            if self.focus_stop.as_deref().is_some_and(|stop| {
+                self.gallery_viewer_overflow_focus_stops
+                    .iter()
+                    .any(|candidate| candidate.id == stop)
+            }) {
+                self.focus_stop = Some("media-viewer-overflow".to_owned());
+                self.pending_focus = PendingFocus::Shell;
+            }
+        } else if peeled && menu_was_open && self.gallery_state.menu_for.is_none() {
+            self.restore_gallery_menu_focus();
+        } else if peeled && viewer_was_open && self.gallery_state.viewer.is_none() {
             self.exit_window_fullscreen(cx);
+            // The viewer peeled: focus returns to the
+            // stop that opened it, the close button's
+            // rule, instead of parking on the gallery.
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.pending_focus = PendingFocus::Shell;
         }
         peeled
     }
@@ -26292,8 +26474,9 @@ impl Shell {
             // One deep layer peeled; see `escape_deep`.
             return;
         } else if self.gallery_painted() && self.gallery_escape(cx) {
-            // Menu, viewer, then selection unwind inside
-            // the gallery before the destination itself.
+            // Overflow sheet, menu, viewer, then
+            // selection unwind inside the gallery before
+            // the destination itself.
             // A viewer that just closed drops its player
             // and pump with it.
             if self.gallery_state.viewer.is_none() {
@@ -27413,6 +27596,42 @@ impl Shell {
             return;
         }
 
+        // The gallery item menu and the viewer overflow
+        // sheet walk their rows on the trap arrows, the
+        // standing menu rule: Up and Down cycle, Home
+        // and End land on the first and last row, and a
+        // ring on the opener enters at an end. Only
+        // while the gallery paints with no deferred
+        // layer over it, so a covering layer holds the
+        // press instead.
+        if top_layer.is_none()
+            && self.gallery_painted()
+            && matches!(key, "up" | "down" | "home" | "end")
+        {
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            let stops: &[media::FocusStop] = if overflow_open {
+                &self.gallery_viewer_overflow_focus_stops
+            } else if self.gallery_state.menu_for.is_some()
+                && self.gallery_state.viewer.is_none()
+            {
+                &self.gallery_menu_focus_stops
+            } else {
+                &[]
+            };
+            if let Some(next) = gallery_menu_step(self.focus_stop.as_deref(), stops, key) {
+                self.focus_stop = Some(next);
+                self.pending_focus = PendingFocus::Shell;
+                self.end_gallery_search_edit();
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+        }
+
         // The gallery viewer is a body layer: it takes
         // its keys only while no deferred overlay
         // stands over it.
@@ -27435,16 +27654,29 @@ impl Shell {
                         cx.stop_propagation();
                         return;
                     }
-                    ViewerKeyAction::TogglePlay => {
+                    ViewerKeyAction::TogglePlay
+                        if !self.focus_stop.as_deref().is_some_and(|stop| {
+                            self.gallery_viewer_focus_stops
+                                .iter()
+                                .chain(self.gallery_viewer_overflow_focus_stops.iter())
+                                .any(|candidate| candidate.id == stop)
+                        }) =>
+                    {
                         // Space and Enter toggle the real
                         // player, or fetch the shown video
                         // standing on its poster, and are
                         // consumed here so they never submit
-                        // a text field behind the viewer.
+                        // a text field behind the viewer. A
+                        // ring on a viewer control or an
+                        // overflow row falls through to the
+                        // surface activation below, so the
+                        // stop under the ring dispatches its
+                        // own action instead.
                         self.on_media_action(MediaAction::ViewerTogglePlay, cx);
                         cx.stop_propagation();
                         return;
                     }
+                    ViewerKeyAction::TogglePlay => {}
                     ViewerKeyAction::Escape => {
                         self.escape(cx);
                         cx.stop_propagation();
@@ -28100,6 +28332,18 @@ impl Shell {
                         }
                     }
                 }
+            } else if self
+                .gallery_menu_focus_stops
+                .iter()
+                .chain(self.gallery_viewer_focus_stops.iter())
+                .chain(self.gallery_viewer_overflow_focus_stops.iter())
+                .any(|stop| stop.id == id)
+            {
+                // Landing on a gallery menu, viewer or
+                // overflow stop ends the gallery search
+                // edit behind the trap, so typing never
+                // answers the pill under the layer.
+                self.end_gallery_search_edit();
             } else if let Some(action) = self
                 .picker_focus_stops
                 .iter()
@@ -29633,6 +29877,10 @@ impl Shell {
                         media::render_gallery(&props, cx, Self::on_media_action)
                     });
                 self.gallery_focus_stops = stops;
+                self.gallery_menu_focus_stops = media::take_gallery_menu_focus_stops();
+                self.gallery_viewer_focus_stops = media::take_gallery_viewer_focus_stops();
+                self.gallery_viewer_overflow_focus_stops =
+                    media::take_gallery_viewer_overflow_focus_stops();
                 element
             }
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
@@ -32641,8 +32889,34 @@ impl Shell {
                 true
             }
             Destination::Surface(Surface::Media) if self.panel_is(self.destination) => {
-                let Some(found) =
-                    self.gallery_focus_stops.iter().find(|candidate| candidate.id == stop)
+                // The standing layer's stops answer
+                // ahead of the panel behind it: the
+                // overflow rows while the sheet stands,
+                // the viewer controls while the viewer
+                // stands, the menu rows while the menu
+                // stands, so Enter never dispatches a
+                // cell the trap covers.
+                let overflow_open = self
+                    .gallery_state
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|viewer| viewer.overflow_open);
+                let layers: [&[media::FocusStop]; 2] = if overflow_open {
+                    [
+                        &self.gallery_viewer_overflow_focus_stops,
+                        &self.gallery_viewer_focus_stops,
+                    ]
+                } else if self.gallery_state.viewer.is_some() {
+                    [&self.gallery_viewer_focus_stops, &[]]
+                } else if self.gallery_state.menu_for.is_some() {
+                    [&self.gallery_menu_focus_stops, &[]]
+                } else {
+                    [&self.gallery_focus_stops, &[]]
+                };
+                let Some(found) = layers
+                    .iter()
+                    .flat_map(|stops| stops.iter())
+                    .find(|candidate| candidate.id == stop)
                 else {
                     return false;
                 };
@@ -33242,13 +33516,17 @@ impl Shell {
         }
         // The gallery viewer is a body layer over the
         // gallery panel, absent from the deferred stack:
-        // while it stands painted its own stop registers
-        // in dialog group, trapping Tab on the viewer the
-        // way the other modal overlays trap, so the
-        // invariant below reads its live ring as live
-        // instead of re-parking it on the gallery under
-        // it. Off the Media panel the viewer paints
-        // nowhere and registers nothing.
+        // while it stands painted its own controls
+        // register in dialog group, trapping Tab on the
+        // viewer the way the other modal overlays trap,
+        // so the invariant below reads its live ring as
+        // live instead of re-parking it on the gallery
+        // under it. The overflow sheet traps on its own
+        // rows while it stands over the viewer, and a
+        // viewer painting no control stop (chrome
+        // hidden) names one whole-viewer stop so the
+        // trap holds. Off the Media panel the viewer
+        // paints nowhere and registers nothing.
         if self.photo_editor.is_none()
             && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
             && !self.modal_focus_trap(top_layer)
@@ -33262,11 +33540,42 @@ impl Shell {
                 self.open_chat.is_some(),
             )
         {
-            entries.push(FocusEntry::new(
-                "media-viewer",
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            entries.extend(gallery_viewer_trap_entries(
+                &self.gallery_viewer_focus_stops,
+                &self.gallery_viewer_overflow_focus_stops,
+                overflow_open,
                 i18n::t("shell.focus_media_viewer", self.locale),
-                FocusGroup::Dialog,
-                -1,
+            ));
+        }
+        // The gallery item menu traps Tab on its rows
+        // in menu group while it stands over its painted
+        // panel with no deferred layer over it, the
+        // emoji popover shape: a covering layer keeps
+        // the trap out whole, so Tab always names the
+        // surface Escape peels, and the viewer standing
+        // over the panel holds its own dialog trap
+        // instead of the menu under it.
+        if top_layer.is_none()
+            && self.photo_editor.is_none()
+            && self.gallery_state.menu_for.is_some()
+            && self.gallery_state.viewer.is_none()
+            && self.destination == Destination::Surface(Surface::Media)
+            && chat_list_panel_painted(
+                self.platform.mode,
+                self.mobile_page,
+                self.platform.drawer_open,
+                self.open_chat.is_some(),
+            )
+        {
+            entries.extend(popover_focus_entries(
+                self.gallery_menu_focus_stops
+                    .iter()
+                    .map(|stop| (stop.id.as_str(), stop.label.as_str())),
             ));
         }
         let mut ring_moved = resolved.is_some();
@@ -36131,6 +36440,71 @@ fn popover_focus_entries<'a>(
             FocusEntry::new(id.to_owned(), label.to_owned(), FocusGroup::Menu, order as i32)
         })
         .collect()
+}
+
+/// The gallery viewer's trap entries: the overflow
+/// sheet's rows while the sheet stands open over the
+/// viewer, else the whole-viewer stop ahead of the
+/// viewer's own painted controls, all in dialog
+/// group in painted order. The whole-viewer stop is
+/// where opening lands and where Enter and Space
+/// keep toggling play, the stage arrows and play
+/// disc keeping their viewer keys beside it; a
+/// viewer painting no control stop (chrome hidden)
+/// traps on that stop alone instead of walking the
+/// gallery behind it.
+fn gallery_viewer_trap_entries(
+    viewer_stops: &[media::FocusStop],
+    overflow_stops: &[media::FocusStop],
+    overflow_open: bool,
+    whole_label: &str,
+) -> Vec<FocusEntry> {
+    if overflow_open && !overflow_stops.is_empty() {
+        modal_surface_focus_entries(
+            overflow_stops.iter().map(|stop| (stop.id.as_str(), stop.label.as_str())),
+        )
+    } else {
+        let mut entries = vec![FocusEntry::new(
+            "media-viewer",
+            whole_label.to_owned(),
+            FocusGroup::Dialog,
+            -1,
+        )];
+        entries.extend(modal_surface_focus_entries(
+            viewer_stops.iter().map(|stop| (stop.id.as_str(), stop.label.as_str())),
+        ));
+        entries
+    }
+}
+
+/// One arrow step inside a gallery menu trap, the
+/// item menu and the viewer overflow sheet sharing
+/// the rule: Down and Up cycle the rows from a ring
+/// standing on one, Home and End land on the first
+/// and last row, and a ring outside the rows (the
+/// opener the menu stands over) enters at the first
+/// row on Down and the last on Up, the Tab entry's
+/// arrow twin. `None` when no row stands or the key
+/// is no trap arrow.
+fn gallery_menu_step(
+    current: Option<&str>,
+    stops: &[media::FocusStop],
+    key: &str,
+) -> Option<String> {
+    if stops.is_empty() {
+        return None;
+    }
+    let standing = current.and_then(|id| stops.iter().position(|stop| stop.id == id));
+    let index = match (key, standing) {
+        ("home", _) => 0,
+        ("end", _) => stops.len() - 1,
+        ("down", Some(index)) => (index + 1) % stops.len(),
+        ("down", None) => 0,
+        ("up", Some(index)) => (index + stops.len() - 1) % stops.len(),
+        ("up", None) => stops.len() - 1,
+        _ => return None,
+    };
+    Some(stops[index].id.clone())
 }
 
 /// The status overlay's own topmost sub-layer, in the
@@ -40823,6 +41197,70 @@ mod tests {
             faces.push((
                 "viewer closed ring parks on the gallery",
                 shell.focus_stop.as_deref() == Some("media-gallery"),
+            ));
+            // The viewer controls trap behind the
+            // whole-viewer stop, the overflow rows trap
+            // alone while the sheet stands, and the item
+            // menu rows trap in the menu group once the
+            // viewer closes.
+            let stop = |id: &str, action: MediaAction| media::FocusStop {
+                id: id.to_owned(),
+                label: id.to_owned(),
+                action,
+            };
+            shell.gallery_viewer_focus_stops = vec![
+                stop("media-viewer-close", MediaAction::ViewerClose),
+                stop("media-viewer-strip-0", MediaAction::ViewerJump(media::MediaId(1))),
+            ];
+            shell.gallery_viewer_overflow_focus_stops = vec![stop(
+                "media-viewer-overflow-row-0",
+                MediaAction::ViewerOverflow {
+                    id: media::MediaId(1),
+                    action: media::ViewerOverflow::DeleteForMe,
+                },
+            )];
+            shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
+            shell.focus_stop = Some("media-viewer".to_owned());
+            shell.focus_return = Some("media-gallery".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "viewer controls trap behind the whole stop",
+                shell.focus_registry.ordered_ids()
+                    == ["media-viewer", "media-viewer-close", "media-viewer-strip-0"],
+            ));
+            shell
+                .gallery_state
+                .viewer
+                .as_mut()
+                .expect("viewer stands")
+                .overflow_open = true;
+            shell.focus_stop = Some("media-viewer-overflow-row-0".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "overflow rows trap alone",
+                shell.focus_registry.ordered_ids() == ["media-viewer-overflow-row-0"],
+            ));
+            shell.gallery_state.close_viewer();
+            shell.gallery_menu_focus_stops = vec![
+                stop(
+                    "media-item-menu-row-0",
+                    MediaAction::Item { id: media::MediaId(1), action: media::ItemAction::Open },
+                ),
+                stop(
+                    "media-item-menu-row-1",
+                    MediaAction::Item {
+                        id: media::MediaId(1),
+                        action: media::ItemAction::Forward,
+                    },
+                ),
+            ];
+            shell.gallery_state.menu_for = Some(media::MediaId(1));
+            shell.focus_stop = Some("media-item-menu-row-0".to_owned());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "item menu rows trap",
+                shell.focus_registry.ordered_ids()
+                    == ["media-item-menu-row-0", "media-item-menu-row-1"],
             ));
         });
         assert!(
@@ -48302,6 +48740,128 @@ mod tests {
             .expect("dialog stop");
         assert_eq!(registry.ordered_ids(), ["shell-dialog"], "the dialog trap wins");
         assert!(popover_focus_entries([]).is_empty());
+    }
+
+    #[test]
+    fn gallery_menu_and_viewer_stops_trap_tab_in_painted_order() {
+        // The gallery item menu rows register in the
+        // menu group and the viewer controls in the
+        // dialog group behind the whole-viewer stop, so
+        // Tab cycles inside the standing layer and never
+        // walks the cells behind it; the overflow sheet
+        // traps on its own rows while it stands.
+        let stop = |id: &str, action: MediaAction| media::FocusStop {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            action,
+        };
+        let menu_stops = vec![
+            stop(
+                "media-item-menu-row-0",
+                MediaAction::Item { id: media::MediaId(1), action: media::ItemAction::Open },
+            ),
+            stop(
+                "media-item-menu-row-1",
+                MediaAction::Item { id: media::MediaId(1), action: media::ItemAction::Forward },
+            ),
+        ];
+        let viewer_stops = vec![
+            stop("media-viewer-close", MediaAction::ViewerClose),
+            stop("media-viewer-strip-0", MediaAction::ViewerJump(media::MediaId(1))),
+        ];
+        let overflow_stops = vec![stop(
+            "media-viewer-overflow-row-0",
+            MediaAction::ViewerOverflow {
+                id: media::MediaId(1),
+                action: media::ViewerOverflow::DeleteForMe,
+            },
+        )];
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("media-gallery", "Gallery", FocusGroup::ChatList, 0),
+            FocusEntry::new("media-cell-0", "Photo", FocusGroup::ChatList, 1),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
+        ] {
+            registry.register(entry).expect("body stop");
+        }
+        for entry in popover_focus_entries(
+            menu_stops.iter().map(|stop| (stop.id.as_str(), stop.label.as_str())),
+        ) {
+            registry.register(entry).expect("menu stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["media-item-menu-row-0", "media-item-menu-row-1"],
+            "Tab traps inside the item menu"
+        );
+        assert_eq!(
+            registry.next(Some("media-cell-0")).map(|entry| entry.id.as_str()),
+            Some("media-item-menu-row-0"),
+            "Tab enters the menu from the opener cell"
+        );
+        assert_eq!(
+            registry.previous(Some("media-cell-0")).map(|entry| entry.id.as_str()),
+            Some("media-item-menu-row-1"),
+            "Shift+Tab enters the menu from below"
+        );
+        // The trap arrows cycle the rows and enter
+        // from the opener at either end.
+        assert_eq!(
+            gallery_menu_step(Some("media-cell-0"), &menu_stops, "down").as_deref(),
+            Some("media-item-menu-row-0")
+        );
+        assert_eq!(
+            gallery_menu_step(Some("media-cell-0"), &menu_stops, "up").as_deref(),
+            Some("media-item-menu-row-1")
+        );
+        assert_eq!(
+            gallery_menu_step(Some("media-item-menu-row-1"), &menu_stops, "down").as_deref(),
+            Some("media-item-menu-row-0")
+        );
+        assert_eq!(
+            gallery_menu_step(Some("media-item-menu-row-0"), &menu_stops, "end").as_deref(),
+            Some("media-item-menu-row-1")
+        );
+        assert_eq!(gallery_menu_step(Some("media-item-menu-row-0"), &menu_stops, "left"), None);
+        assert_eq!(gallery_menu_step(None, &[], "down"), None);
+        // The viewer trap stands whole stop first, so
+        // opening lands where Enter toggles play and
+        // Tab walks the controls after it.
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("media-gallery", "Gallery", FocusGroup::ChatList, 0),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
+        ] {
+            registry.register(entry).expect("body stop");
+        }
+        for entry in
+            gallery_viewer_trap_entries(&viewer_stops, &overflow_stops, false, "Media viewer")
+        {
+            registry.register(entry).expect("viewer stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["media-viewer", "media-viewer-close", "media-viewer-strip-0"]
+        );
+        assert_eq!(
+            registry.next(Some("media-viewer-strip-0")).map(|entry| entry.id.as_str()),
+            Some("media-viewer"),
+            "Tab wraps inside the viewer"
+        );
+        // The overflow sheet replaces the viewer trap
+        // whole while it stands, and a viewer painting
+        // no control traps on the whole stop alone.
+        let mut registry = FocusRegistry::new();
+        for entry in
+            gallery_viewer_trap_entries(&viewer_stops, &overflow_stops, true, "Media viewer")
+        {
+            registry.register(entry).expect("overflow stop");
+        }
+        assert_eq!(registry.ordered_ids(), ["media-viewer-overflow-row-0"]);
+        let entries = gallery_viewer_trap_entries(&[], &overflow_stops, false, "Media viewer");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, "media-viewer");
+        assert_eq!(entries[0].group, FocusGroup::Dialog);
     }
 
     /// A conversation picker pick hands typing and
