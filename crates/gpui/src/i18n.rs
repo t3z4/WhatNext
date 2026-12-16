@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1876 keys) and the module tables in
+//! this central catalog (1886 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (234
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 628 keys only
+//! keys resolves in both locales, plus 638 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -66,11 +66,17 @@
 //! the chat-list loading line joined the same way in the
 //! hardcoded-copy audit, eight GPUI-only keys whose
 //! English is the standing paint (the loading line's
-//! Indonesian is the standing paint too). The new-chat
-//! broadcast, picker, block and starred lines joined
-//! the same way in the settings-copy audit, 28 GPUI-only
-//! keys whose English and Indonesian are both the
-//! standing paint, beside the unstar line resolving
+//! Indonesian is the standing paint too). The connect
+//! session lines, the channel row unread count and the
+//! status row and viewer labels joined the same way in
+//! the surface-copy audit, ten GPUI-only keys whose
+//! English and Indonesian are the standing paint, the
+//! status and channel counts authored in the catalogs'
+//! style where the paint carried English only. The
+//! new-chat broadcast, picker, block and starred lines
+//! joined the same way in the settings-copy audit, 28
+//! GPUI-only keys whose English and Indonesian are both
+//! the standing paint, beside the unstar line resolving
 //! through the catalog key it already carried.
 //!
 //! Both tables are sorted by key and searched by binary
@@ -451,6 +457,7 @@ pub const EN: &[(&str, &str)] = &[
     ("account.log_out_body", "Do you want to log out?"),
     ("account.log_out_title", "Log out?"),
     ("account.manage_profiles", "Manage profiles"),
+    ("account.not_stored", "That account is not stored on this device."),
     ("account.quit", "Quit"),
     ("account.stored_account", "Stored account"),
     ("advanced_page.animations", "Animations"),
@@ -831,6 +838,7 @@ pub const EN: &[(&str, &str)] = &[
     ("channels.photo_unusable", "That image cannot be used: {error}"),
     ("channels.post_unavailable", "That post is no longer available."),
     ("channels.reaction_loading", "Loading this channel's updates. Try the reaction again in a moment."),
+    ("channels.row_unread", "{count} unread"),
     ("channels.search_hint", "Search"),
     ("channels.still_loading", "That channel is still loading. Try again in a moment."),
     ("channels.unfollow", "Unfollow"),
@@ -1033,6 +1041,7 @@ pub const EN: &[(&str, &str)] = &[
     ("composer.send_label", "Send message"),
     ("composer.voice_message", "Record voice message"),
     ("connect.code_expired", "That pairing code expired. Request a new one."),
+    ("connect.crash_restart", "Restart WhatNext"),
     ("connect.demo_body", "Pairing is not real in the demo, and there is no code to scan. Run WhatNext in live mode to link an account."),
     ("connect.demo_title", "Demo mode"),
     ("connect.disclaimer", "Unofficial client. Using it may be against WhatsApp's terms of service."),
@@ -1045,8 +1054,11 @@ pub const EN: &[(&str, &str)] = &[
     ("connect.link_with_number", "Log in with phone number"),
     ("connect.link_with_qr", "Log in with QR code"),
     ("connect.linked_devices", "Linked devices"),
+    ("connect.lock_now", "Lock now"),
     ("connect.need_help", "Need help?"),
     ("connect.no_account", "Don't have a WhatsApp account?"),
+    ("connect.offline_sub", "Check your internet connection."),
+    ("connect.offline_title", "No connection"),
     ("connect.passkey_confirm_body", "Check this code matches the one shown for this link, then confirm."),
     ("connect.passkey_confirm_button", "Confirm"),
     ("connect.passkey_phone_authenticating", "Waiting for the approval on your phone…"),
@@ -1069,6 +1081,7 @@ pub const EN: &[(&str, &str)] = &[
     ("connect.passkey_verifying", "Passkey accepted. Finishing the link…"),
     ("connect.passkey_waiting_body", "WhatsApp requires a passkey check for this account before this computer can link. Choose how to present the passkey saved for WhatsApp."),
     ("connect.phone_subtitle", "Select your country, then enter your phone number."),
+    ("connect.reconnecting", "Reconnecting\u{2026}"),
     ("connect.search_country", "Search country"),
     ("connect.start_fresh", "Start fresh"),
     ("connect.start_fresh_body", "Your saved chats cannot be opened. Starting fresh sets them aside in a backup folder and starts over. You will need to link your phone again."),
@@ -1086,6 +1099,7 @@ pub const EN: &[(&str, &str)] = &[
     ("connect.step_linked_devices", "Tap Menu or Settings and select Linked devices"),
     ("connect.step_open_phone", "Open WhatsApp on your phone"),
     ("connect.step_point_phone", "Point your phone to this screen to capture the code"),
+    ("connect.syncing", "Syncing\u{2026}"),
     ("connect.terms_privacy", "Terms & Privacy Policy"),
     ("connect.test_mode_line", "Test mode, {status}"),
     ("connect.title", "Scan to log in"),
@@ -2193,8 +2207,10 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.surface_title", "Updates"),
     ("updates.title", "Status"),
     ("updates.unmute", "Unmute status updates"),
+    ("updates.unviewed_count", "{count} unviewed"),
     ("updates.viewed", "Viewed updates"),
     ("updates.viewed_by", "Viewed by"),
+    ("updates.viewer_position", "{position} of {total}"),
     ("video.demo_unavailable", "Videos cannot be played in test mode."),
     ("video.view_once_not_loaded", "That video could not be loaded, so it has not been used up. You can try opening it again later."),
     ("view_once.label", "View once"),
@@ -2345,6 +2361,7 @@ pub const ID: &[(&str, &str)] = &[
     ("account.log_out_body", "Anda ingin keluar?"),
     ("account.log_out_title", "Keluar dari akun?"),
     ("account.manage_profiles", "Kelola profil"),
+    ("account.not_stored", "Akun itu tidak tersimpan di perangkat ini."),
     ("account.quit", "Keluar"),
     ("account.stored_account", "Akun tersimpan"),
     ("advanced_page.animations", "Animasi"),
@@ -2725,6 +2742,7 @@ pub const ID: &[(&str, &str)] = &[
     ("channels.photo_unusable", "Gambar tersebut tidak dapat digunakan: {error}"),
     ("channels.post_unavailable", "Postingan itu sudah tidak tersedia."),
     ("channels.reaction_loading", "Memuat pembaruan saluran ini. Coba beri reaksi lagi sebentar lagi."),
+    ("channels.row_unread", "{count} belum dibaca"),
     ("channels.search_hint", "Cari"),
     ("channels.still_loading", "Saluran itu masih dimuat. Coba lagi sebentar lagi."),
     ("channels.unfollow", "Berhenti mengikuti"),
@@ -2927,6 +2945,7 @@ pub const ID: &[(&str, &str)] = &[
     ("composer.send_label", "Kirim pesan"),
     ("composer.voice_message", "Rekam pesan suara"),
     ("connect.code_expired", "Kode penautan itu kedaluwarsa. Minta yang baru."),
+    ("connect.crash_restart", "Mulai ulang WhatNext"),
     ("connect.demo_body", "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. Jalankan WhatNext dalam mode live untuk menautkan akun."),
     ("connect.demo_title", "Mode demo"),
     ("connect.disclaimer", "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan layanan WhatsApp."),
@@ -2939,8 +2958,11 @@ pub const ID: &[(&str, &str)] = &[
     ("connect.link_with_number", "Masuk dengan nomor telepon"),
     ("connect.link_with_qr", "Masuk dengan kode QR"),
     ("connect.linked_devices", "Perangkat tertaut"),
+    ("connect.lock_now", "Kunci sekarang"),
     ("connect.need_help", "Butuh bantuan?"),
     ("connect.no_account", "Belum punya akun WhatsApp?"),
+    ("connect.offline_sub", "Periksa koneksi Anda; WhatNext akan menyambung lagi sendiri."),
+    ("connect.offline_title", "Tidak ada koneksi internet"),
     ("connect.passkey_confirm_body", "Periksa kode ini cocok dengan kode yang ditampilkan untuk penautan ini, lalu konfirmasikan."),
     ("connect.passkey_confirm_button", "Konfirmasi"),
     ("connect.passkey_phone_authenticating", "Menunggu persetujuan di telepon Anda…"),
@@ -2963,6 +2985,7 @@ pub const ID: &[(&str, &str)] = &[
     ("connect.passkey_verifying", "Passkey diterima. Menyelesaikan penautan…"),
     ("connect.passkey_waiting_body", "WhatsApp memerlukan pemeriksaan passkey untuk akun ini sebelum komputer ini dapat ditautkan. Pilih cara menampilkan passkey yang tersimpan untuk WhatsApp."),
     ("connect.phone_subtitle", "Pilih negara Anda, lalu masukkan nomor telepon Anda."),
+    ("connect.reconnecting", "Menyambung lagi\u{2026}"),
     ("connect.search_country", "Cari negara"),
     ("connect.start_fresh", "Mulai dari awal"),
     ("connect.start_fresh_body", "Chat tersimpan Anda tidak dapat dibuka. Memulai dari awal akan menyisihkannya ke folder cadangan dan memulai ulang. Anda perlu menautkan telepon Anda lagi."),
@@ -2980,6 +3003,7 @@ pub const ID: &[(&str, &str)] = &[
     ("connect.step_linked_devices", "Ketuk Menu atau Pengaturan dan pilih Perangkat tertaut"),
     ("connect.step_open_phone", "Buka WhatsApp di telepon Anda"),
     ("connect.step_point_phone", "Arahkan telepon Anda ke layar ini untuk menangkap kode"),
+    ("connect.syncing", "Menyinkronkan\u{2026}"),
     ("connect.terms_privacy", "Ketentuan & Kebijakan Privasi"),
     ("connect.test_mode_line", "Mode tes, {status}"),
     ("connect.title", "Pindai untuk masuk"),
@@ -4087,8 +4111,10 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.surface_title", "Pembaruan"),
     ("updates.title", "Status"),
     ("updates.unmute", "Bunyikan pembaruan status"),
+    ("updates.unviewed_count", "{count} belum dilihat"),
     ("updates.viewed", "Pembaruan yang telah dilihat"),
     ("updates.viewed_by", "Dilihat oleh"),
+    ("updates.viewer_position", "{position} dari {total}"),
     ("video.demo_unavailable", "Video tidak dapat diputar dalam mode uji."),
     ("video.view_once_not_loaded", "Video itu tidak dapat dimuat, jadi belum terpakai. Anda dapat mencoba membukanya lagi nanti."),
     ("view_once.label", "Sekali lihat"),
@@ -4159,7 +4185,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1876, "central catalog key count");
+            assert_eq!(table.len(), 1886, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4192,7 +4218,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (628), with no key in two tables: a duplicate would
+        // (638), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4212,7 +4238,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2110, "1482 egui keys plus 628 GPUI-only");
+        assert_eq!(seen.len(), 2120, "1482 egui keys plus 638 GPUI-only");
     }
 
     #[test]
@@ -5415,8 +5441,16 @@ mod tests {
         // new-chat strings table names its 29 keys at
         // their field sites (+29), 28 catalog rows added
         // and the unstar line over the key the catalog
+        // already carried. 3177 at the surface-copy
+        // integration: the connect strings table names
+        // its ten keys at their field sites, the channel
+        // row label names its unread count and muted
+        // keys, and the status row and viewer labels
+        // name their count and position keys (+14), ten
+        // catalog rows added and the loading, banned,
+        // crashed and muted lines over keys the catalog
         // already carried.
-        assert_eq!(checked, 3163, "statically named lookup keys scanned");
+        assert_eq!(checked, 3177, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -17936,8 +17970,13 @@ mod tests {
         // its 29 key literals and the 28 new catalog
         // rows stand in both tables (+85), and the
         // filename and fixture literals those lanes
-        // landed stand in the allowance above.
-        assert_eq!(checked, 7663, "key-shaped literal sites scanned");
+        // landed stand in the allowance above. 7707 at
+        // the surface-copy integration: the ten new
+        // catalog rows stand in both tables (+20), the
+        // connect strings table and its mapping rows
+        // name their ten keys (+20), and the channel and
+        // status labels name their four keys (+4).
+        assert_eq!(checked, 7707, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18551,7 +18590,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 600 GPUI-only keys have no file to lock
+        // keys; the 638 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18575,6 +18614,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x4831_8e1f_dc43_b8cb, "a table value changed; see the test note");
+        assert_eq!(hash, 0x81e5_f4ac_6b2d_57a7, "a table value changed; see the test note");
     }
 }

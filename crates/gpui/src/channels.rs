@@ -3139,10 +3139,17 @@ fn unread_badge(theme: Theme, count: u32, muted: bool) -> Div {
 pub fn channel_row_label(entry: &ChannelEntry, locale: Locale) -> String {
     let mut label = format!("{}, {}", entry.name, followers_text(entry.followers, locale));
     if entry.unread > 0 {
-        label.push_str(&format!(", {} unread", entry.unread));
+        label.push_str(", ");
+        label.push_str(&sf(
+            "channels.row_unread",
+            locale,
+            "count",
+            &entry.unread.to_string(),
+        ));
     }
     if entry.muted {
-        label.push_str(", muted");
+        label.push_str(", ");
+        label.push_str(s("chats.row_muted", locale));
     }
     label
 }

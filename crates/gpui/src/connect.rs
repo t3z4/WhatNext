@@ -68,11 +68,10 @@
 //! one animated value, the loading bar's phase, arrives as a
 //! plain fraction.
 //!
-//! Strings arrive in [`ConnectStrings::for_locale`]: fields
-//! with a catalog key resolve through [`crate::i18n`], the
-//! rest carry paired English and Indonesian wording in the
-//! constructor. Pre-formatted lines (account subtitles, bug
-//! meta) ride in the view values.
+//! Strings arrive in [`ConnectStrings::for_locale`]: every
+//! field resolves through [`crate::i18n`]. Pre-formatted
+//! lines (account subtitles, bug meta) ride in the view
+//! values.
 //!
 //! Honesty notes: icons paint through the vector
 //! [`crate::icons`] facade; the brand bar and the QR centre
@@ -427,7 +426,8 @@ pub struct ConnectStrings {
     /// with the server reason code (the catalog
     /// `connect.status_banned`), never a duration.
     pub status_banned: &'static str,
-    /// Status line prefix: the connection stopped.
+    /// Status line: the connection stopped, `{summary}`
+    /// filled (the catalog `connect.status_crashed`).
     pub status_crashed: &'static str,
     /// Loading screen title. UNVERIFIED wording, see module.
     pub loading_title: &'static str,
@@ -602,12 +602,9 @@ pub struct ConnectStrings {
 }
 
 impl ConnectStrings {
-    /// The table for a locale: fields with a catalog key
-    /// resolve through it, so the paint cannot drift from
-    /// the catalog the completion copied in; the rest pick
-    /// between the two wordings below, kept side by side so
-    /// the pair cannot drift apart. A field-to-key mapping
-    /// test below pins every catalog field.
+    /// The table for a locale: every field resolves through
+    /// the catalog, so the paint cannot drift from it. A
+    /// field-to-key mapping test below pins every field.
     #[must_use]
     pub fn for_locale(locale: Locale) -> Self {
         Self {
@@ -663,7 +660,7 @@ impl ConnectStrings {
             my_profile: i18n::t("profile.my_title", locale),
             manage_profiles: i18n::t("account.manage_profiles", locale),
             add_account: i18n::t("account.add_account", locale),
-            lock_now: pick(locale, "Lock now", "Kunci sekarang"),
+            lock_now: i18n::t("connect.lock_now", locale),
             exit_demo: i18n::t("account.exit_demo", locale),
             log_out: i18n::t("account.log_out", locale),
             quit: i18n::t("account.quit", locale),
@@ -676,23 +673,15 @@ impl ConnectStrings {
             status_linked: i18n::t("connect.status_linked", locale),
             status_logging_out: i18n::t("connect.status_logging_out", locale),
             status_logged_out: i18n::t("connect.status_logged_out", locale),
-            status_banned: pick(
-                locale,
-                "This account is temporarily banned (reason {code}).",
-                "Akun ini diblokir sementara (alasan {code}).",
-            ),
-            status_crashed: pick(locale, "The connection stopped", "Koneksi berhenti"),
-            loading_title: pick(locale, "Loading your chats", "Memuat chat Anda\u{2026}"),
-            syncing: pick(locale, "Syncing\u{2026}", "Menyinkronkan\u{2026}"),
+            status_banned: i18n::t("connect.status_banned", locale),
+            status_crashed: i18n::t("connect.status_crashed", locale),
+            loading_title: i18n::t("chats.loading", locale),
+            syncing: i18n::t("connect.syncing", locale),
             sync_paused: i18n::t("settings.sync_paused", locale),
             sync_paused_sub: i18n::t("settings.sync_paused_sub", locale),
-            offline_title: pick(locale, "No connection", "Tidak ada koneksi internet"),
-            offline_sub: pick(
-                locale,
-                "Check your internet connection.",
-                "Periksa koneksi Anda; WhatNext akan menyambung lagi sendiri.",
-            ),
-            reconnecting: pick(locale, "Reconnecting\u{2026}", "Menyambung lagi\u{2026}"),
+            offline_title: i18n::t("connect.offline_title", locale),
+            offline_sub: i18n::t("connect.offline_sub", locale),
+            reconnecting: i18n::t("connect.reconnecting", locale),
             connection_stopped: i18n::t("chats.connection_stopped", locale),
             account_banned: i18n::t("chats.account_banned", locale),
             retry: i18n::t("notice.retry", locale),
@@ -722,7 +711,7 @@ impl ConnectStrings {
             update_system_package_body: i18n::t("about_page.system_package_body", locale),
             update_release_page: i18n::t("about_page.release_page", locale),
             crash_title: i18n::t("bug_center.crash", locale),
-            crash_restart: pick(locale, "Restart WhatNext", "Mulai ulang WhatNext"),
+            crash_restart: i18n::t("connect.crash_restart", locale),
             report: i18n::t("error.report", locale),
             copy_details: i18n::t("error.copy_details", locale),
             bug_center: i18n::t("nav.bug_center", locale),
@@ -765,21 +754,8 @@ impl ConnectStrings {
             bug_severity_action: i18n::t("bug_center.severity_action", locale),
             enter_number_first: i18n::t("connect.enter_number_first", locale),
             code_expired: i18n::t("connect.code_expired", locale),
-            account_not_stored: pick(
-                locale,
-                "That account is not stored on this device.",
-                "Akun itu tidak tersimpan di perangkat ini.",
-            ),
+            account_not_stored: i18n::t("account.not_stored", locale),
         }
-    }
-}
-
-/// One line with no catalog key yet, in the locale asked
-/// for, kept side by side so the pair cannot drift apart.
-fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
-    match locale {
-        Locale::En => en,
-        Locale::Id => id,
     }
 }
 
@@ -1464,7 +1440,7 @@ pub fn phase_label(phase: &ConnectPhase, strings: &ConnectStrings) -> String {
         // status line names, not seconds remaining.
         ConnectPhase::Banned(code) => strings.status_banned.replace("{code}", &code.to_string()),
         ConnectPhase::Lost(message) | ConnectPhase::Failed(message) => message.clone(),
-        ConnectPhase::Crashed(summary) => format!("{}: {summary}", strings.status_crashed),
+        ConnectPhase::Crashed(summary) => strings.status_crashed.replace("{summary}", summary),
     }
 }
 
@@ -5642,6 +5618,7 @@ mod tests {
             ("my_profile", "profile.my_title", en.my_profile, id.my_profile),
             ("manage_profiles", "account.manage_profiles", en.manage_profiles, id.manage_profiles),
             ("add_account", "account.add_account", en.add_account, id.add_account),
+            ("lock_now", "connect.lock_now", en.lock_now, id.lock_now),
             ("exit_demo", "account.exit_demo", en.exit_demo, id.exit_demo),
             ("log_out", "account.log_out", en.log_out, id.log_out),
             ("quit", "account.quit", en.quit, id.quit),
@@ -5689,8 +5666,30 @@ mod tests {
                 en.status_logged_out,
                 id.status_logged_out,
             ),
+            ("status_banned", "connect.status_banned", en.status_banned, id.status_banned),
+            (
+                "status_crashed",
+                "connect.status_crashed",
+                en.status_crashed,
+                id.status_crashed,
+            ),
+            ("loading_title", "chats.loading", en.loading_title, id.loading_title),
+            ("syncing", "connect.syncing", en.syncing, id.syncing),
             ("sync_paused", "settings.sync_paused", en.sync_paused, id.sync_paused),
             ("sync_paused_sub", "settings.sync_paused_sub", en.sync_paused_sub, id.sync_paused_sub),
+            (
+                "offline_title",
+                "connect.offline_title",
+                en.offline_title,
+                id.offline_title,
+            ),
+            ("offline_sub", "connect.offline_sub", en.offline_sub, id.offline_sub),
+            (
+                "reconnecting",
+                "connect.reconnecting",
+                en.reconnecting,
+                id.reconnecting,
+            ),
             (
                 "connection_stopped",
                 "chats.connection_stopped",
@@ -5830,6 +5829,12 @@ mod tests {
                 id.update_release_page,
             ),
             ("crash_title", "bug_center.crash", en.crash_title, id.crash_title),
+            (
+                "crash_restart",
+                "connect.crash_restart",
+                en.crash_restart,
+                id.crash_restart,
+            ),
             ("report", "error.report", en.report, id.report),
             ("copy_details", "error.copy_details", en.copy_details, id.copy_details),
             ("bug_center", "nav.bug_center", en.bug_center, id.bug_center),
@@ -5957,6 +5962,12 @@ mod tests {
                 id.enter_number_first,
             ),
             ("code_expired", "connect.code_expired", en.code_expired, id.code_expired),
+            (
+                "account_not_stored",
+                "account.not_stored",
+                en.account_not_stored,
+                id.account_not_stored,
+            ),
         ];
         let mut checked = 0;
         for (field, key, en_value, id_value) in entries {
@@ -5981,7 +5992,7 @@ mod tests {
         // The count is pinned so a catalog field added to
         // the struct without a mapping row fails here
         // instead of standing outside the guard.
-        assert_eq!(checked, 134, "catalog field mapping rows");
+        assert_eq!(checked, 144, "catalog field mapping rows");
     }
 }
 
