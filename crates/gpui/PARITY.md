@@ -35471,3 +35471,118 @@ read, and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+
+## Batch 76 settings owed drain lane
+
+The owed take stages its notes as the notes
+themselves on the stack and copies them into
+the retained buffer as the one slice instead
+of staging each note behind an option and
+flattening it back out note by note, and the
+drain copies its notes out in their order
+and empties its buffer whole behind them
+instead of standing a drain iterator over
+the notes it already handed over, closing
+the owed drain staging bound the batch 75
+settings lane left.
+
+The take still names the first note owed to
+its buffer in the one compaction walk, so a
+take naming no standing note leaves every
+note put, allocates nothing and leaves the
+retained buffer standing put beside it, and
+a take naming standing notes stages them at
+the cap width as the same walk compacts the
+standing list in place behind the first note
+taken, the notes owed to other buffers
+keeping their order at its standing
+capacity, the places behind the taken count
+standing unread behind the slice copied out.
+The staged notes then land in their order in
+the buffer the last drain emptied and stood
+back, at its standing capacity where it
+covers the staged count and grown exact to
+that count only where it stands narrower,
+and the drain settles each note in that same
+order, a build or clear note naming the
+standing stamp and a note chained on no
+stamp the entry stands under dropping whole,
+then empties its buffer whole and stands it
+back beside the cache, the wider of it and
+any buffer a drain behind it stood there
+keeping its capacity, so a repeat drain at a
+width an earlier drain already paid for
+allocates nothing and the notes, their order
+and every settle behind them stand whole as
+before. No copy, layout or stop changes, and
+the i18n pins stand at 3214 and 8173 with no
+i18n file touched and the dotted key
+literals in the diff standing at net zero.
+
+Tests lock the drain itself standing its
+emptied buffer back beside the cache whole
+where the earlier tests stood the spare back
+by hand: a build note settling its entry and
+leaving the buffer empty at its paid
+capacity, an empty drain settling nothing
+and leaving that spare put at its standing
+pointer and capacity, three chained replace
+notes standing whole and settling in their
+order behind a wider buffer, a narrower
+drain behind it landing in that same wider
+buffer and standing it back at its standing
+pointer and capacity, and a note chained on
+no standing stamp and a note naming the
+standing stamp each dropping whole with the
+entry version and the spare standing put
+behind them, beside the folding, cap
+eviction, standing capacity, interleaved
+order and retained take the earlier tests
+lock whole.
+
+Bound: the settings spelling past the 1024
+byte stack width still pays its exact joined
+string ahead of the registry conversion on
+every repeat sharing nothing, no safe
+spelling filling the registry allocation
+direct from the parts, the stack zeroed at
+its tier width behind every build, a replace
+naming another id paying its hash, probe and
+reseat with a share landing between standing
+shares shifting the shorter side and a later
+share leaving by its place in the list,
+compacting stale seats whole past the load
+line and growing only where live seats
+outgrow the table, a seat list naming
+another length or a fresh stop already
+naming the seat refreshing the index whole,
+a build refreshing its entry whole and a
+clear clearing whole, owed notes capped at
+sixteen with the oldest leaving whole and
+the notes behind it shifting fifteen at
+most, unchained notes dropping whole, a
+build or clear note naming the standing
+stamp refreshing whole where it drains,
+unnamed buffers retaining their notes, every
+take, discard and build settle scanning the
+standing notes whole, sixteen at most, the
+taken notes staging on the stack at the cap
+width and copying as the one slice into the
+retained buffer, the first drain at a width
+paying its allocation or growth exact to
+that width and the emptied buffer standing
+retained beside the cache between drains
+with the wider buffer winning the stand back
+only behind a drain standing behind the
+first, a sequence under another stamp
+validating by pointer once on the miss,
+retired and stale seats standing for probing
+ids to reuse, version wrap, probe walks over
+collisions and stale seats, four cache
+surfaces, a nowhere interning its pair once
+that frame, and duplicate wording joining
+its own parts whole every call with the
+shared wording converting once. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
