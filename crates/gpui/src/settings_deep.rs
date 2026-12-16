@@ -241,8 +241,10 @@ impl SettingsFocusStop {
 /// the index buffer stand in a spare between
 /// collections, the standing buffer the last
 /// collection emptied answering as the next fresh
-/// buffer, so neither builds for the paint once
-/// a page has painted.
+/// buffer at that collection's capacity, so an
+/// About collection can leave a smaller pair the
+/// next settings collection grows once before the
+/// larger standing buffer settles in the spare.
 struct FocusCollect {
     fresh: Vec<SettingsFocusStop>,
     standing: Vec<SettingsFocusStop>,

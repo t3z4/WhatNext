@@ -2487,10 +2487,12 @@ fn push_staged_tile(
 /// while the count it names stands, so the moved
 /// tail interns no pair the standing tray already
 /// names; a partial tail gaining the view-once
-/// toggle or Send shares the literal id and the
-/// standing locale or Send word whole, the word
-/// the standing tail lacked standing in its cache
-/// all along, and a Send word the count moved
+/// toggle or Send shares the literal id whole and
+/// the standing locale or Send word whole where
+/// its cache already names it, a Send word no
+/// standing tail named building once on the gain
+/// that first names it, an album standing first
+/// included, and a Send word the count moved
 /// shares from that cache under the shared id.
 fn push_staged_tail(
     stops: &mut Vec<StagedFocusStop>,

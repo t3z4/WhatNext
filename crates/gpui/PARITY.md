@@ -30992,11 +30992,13 @@ duplicate and a collision between two different ids
 are told apart by the whole ids exactly as the plain
 walk did. The emptied standing buffer and the
 cleared index stand in a spare between collections,
-the settings panel and the About dialog alike, sized
-to the standing registry the next collection replays
-and growing only where a page outgrows the standing
-capacity, so neither buffer builds for the paint
-once a page has painted. Every stop carries its
+the settings panel and the About dialog alike, at
+the capacity of the standing registry the last
+collection emptied, so an About collection can
+leave a smaller buffer pair in the spare and the
+next settings collection grows that pair once to
+its standing size before the larger standing
+buffer settles in the spare again. Every stop carries its
 accessible wording in the shared form gpui owns
 beside the interned pair the registry shares, built
 once where the stop interns or its words move, so
@@ -31032,9 +31034,13 @@ that hash, a collision chain standing as long as
 the collisions that made it; the index and fresh
 buffers still build on the first collection and grow
 where a page outgrows the standing capacity, the
-spare holding one buffer pair at the largest
-standing capacity; the shared wording still converts
-once where a stop interns or its words move, every
+spare holding one buffer pair at the last
+collection's standing capacity rather than always
+the largest, an About collection leaving the
+smaller pair the next settings collection grows
+once before the largest settles again; the
+shared wording still converts once where a stop
+interns or its words move, every
 stop carrying it whether its row stamps it or not,
 and the strings the paint itself reads still build
 for the paint; a stop on its first frame, a page
@@ -31148,9 +31154,10 @@ The tray paint and rebuild no longer pay a pass
 over the standing stops where the standing tail
 already names the stops, the moved tile ids and
 the partial tail view-once and Send words share
-whole, and the caption value, the locale words
-and the props entry slice share instead of
-copying or rebuilding per paint, closing the
+whole where they already stand, and the caption
+value, the locale words and the props entry
+slice share instead of copying or rebuilding
+per paint, closing the
 bounds the batch 63 staged tray standing copies
 lane left. The paint walks a stop cursor beside
 the tiles in painted order, each tile reading
@@ -31181,11 +31188,13 @@ locale, so a locale move evicts nothing and
 moving back replays them whole; and the Send
 words in plain and album slots per locale, so a
 partial tail gaining the view-once toggle or
-Send shares the literal id and the standing
-word whole, the word the standing tail lacked
-standing in its cache all along, an album
-standing between two single trays evicting
-neither Send word. The caption value stands in
+Send shares the literal id whole and the standing
+word whole where its cache already names it, a
+Send word no standing tail named building once
+on the gain that first names it, an album
+standing first included, and an album standing
+between two single trays evicting neither Send
+word once both stand. The caption value stands in
 the shared form in a one-entry cache, cloned
 for the accessibility value and the painted
 child alike while the caption stands instead of
@@ -31217,12 +31226,15 @@ painted stops it collected to dedupe while a
 probe collects; the tile id map still formats
 an id once where it first stands and clears
 whole at its bound of 96 entries, the ids
-behind a clear formatting once again; an album
-Send word still rebuilds once where another
-album count took its slot, the plain word
-standing through it; the caption value still
-rebuilds once where the caption moves or
-another caption evicts it, the standing check
+behind a clear formatting once again; a Send
+word still builds once where no standing tail
+named it and the gain first names it, plain or
+album alike, and an album Send word still
+rebuilds once where another album count took
+its slot, the plain word standing through it;
+the caption value still rebuilds once where
+the caption moves or another caption evicts
+it, the standing check
 reading the caption bytes per paint; the locale
 words still build once where a locale first
 stands; and the one-entry stop cache still
