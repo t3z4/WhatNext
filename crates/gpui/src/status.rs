@@ -2668,6 +2668,157 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+/// One flattened feed item as the harvest cache key
+/// reads it: every input the item's stop reads, in
+/// painted order. A section registers nothing and
+/// stands as a marker so the sequence shape is part of
+/// the key; a row stop reads its position, the author
+/// id and open index (its action), and its label (name,
+/// the age subtitle under the locale, timezone and the
+/// standing local day, and the unviewed count); the
+/// Hidden stop reads the locale alone, its expanded
+/// state painting only the Show and Hide word. Photos,
+/// ring segments and the muted flag paint only, the
+/// muted rows' place already standing in the sequence.
+/// The key stands whole and compares whole, never
+/// hashed, so a hit replays exactly the stops the
+/// standing items would register.
+enum FeedHarvestItem {
+    Section,
+    Row {
+        author_id: String,
+        name: String,
+        latest: i64,
+        unviewed: usize,
+        open_index: usize,
+        position: usize,
+    },
+    Hidden,
+}
+
+struct FeedHarvestKey {
+    locale: Locale,
+    tz_offset_minutes: i32,
+    /// The standing local day, the only leg of the clock
+    /// the age subtitle reads, so the cache stands
+    /// through a day and turns at midnight.
+    local_day: i64,
+    items: Vec<FeedHarvestItem>,
+}
+
+thread_local! {
+    /// The last feed harvest: one list's key and its
+    /// stops, so a frame that repaints the standing feed
+    /// (scroll, hover, ring move) replays the stops
+    /// instead of building every row element again. One
+    /// entry bounds it; another list evicts and rebuilds
+    /// once.
+    static FEED_HARVEST: std::cell::RefCell<Option<(FeedHarvestKey, std::rc::Rc<[FocusStop]>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn feed_harvest_key(
+    locale: Locale,
+    tz_offset_minutes: i32,
+    now_unix: i64,
+    items: &[FeedItem],
+) -> FeedHarvestKey {
+    FeedHarvestKey {
+        locale,
+        tz_offset_minutes,
+        local_day: local_day(now_unix, tz_offset_minutes),
+        items: items
+            .iter()
+            .map(|item| match item {
+                FeedItem::Section(_) => FeedHarvestItem::Section,
+                FeedItem::Row { row, position, .. } => FeedHarvestItem::Row {
+                    author_id: row.author_id.clone(),
+                    name: row.name.clone(),
+                    latest: row.latest,
+                    unviewed: row.unviewed,
+                    open_index: row.open_index,
+                    position: *position,
+                },
+                FeedItem::Hidden => FeedHarvestItem::Hidden,
+            })
+            .collect(),
+    }
+}
+
+fn feed_harvest_matches(
+    key: &FeedHarvestKey,
+    locale: Locale,
+    tz_offset_minutes: i32,
+    now_unix: i64,
+    items: &[FeedItem],
+) -> bool {
+    key.locale == locale
+        && key.tz_offset_minutes == tz_offset_minutes
+        && key.local_day == local_day(now_unix, tz_offset_minutes)
+        && key.items.len() == items.len()
+        && key.items.iter().zip(items.iter()).all(|(cached, item)| match (cached, item) {
+            (FeedHarvestItem::Section, FeedItem::Section(_)) => true,
+            (
+                FeedHarvestItem::Row { author_id, name, latest, unviewed, open_index, position },
+                FeedItem::Row { row, position: standing, .. },
+            ) => {
+                author_id == &row.author_id
+                    && name == &row.name
+                    && *latest == row.latest
+                    && *unviewed == row.unviewed
+                    && *open_index == row.open_index
+                    && position == standing
+            }
+            (FeedHarvestItem::Hidden, FeedItem::Hidden) => true,
+            _ => false,
+        })
+}
+
+/// Harvest the feed items' stops into the standing
+/// collection, building every item through `build` only
+/// when the cache key moved. A miss harvests inside a
+/// nested collection and replays, so the standing
+/// collection sees the same sequence either way: the
+/// replay registers through the one registry rule, and
+/// a stop the chrome already registered keeps its first
+/// place exactly as a direct harvest would leave it.
+fn harvest_feed_stops(
+    locale: Locale,
+    tz_offset_minutes: i32,
+    now_unix: i64,
+    items: &[FeedItem],
+    build: impl FnOnce(),
+) {
+    let cached = FEED_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, stops))
+                if feed_harvest_matches(key, locale, tz_offset_minutes, now_unix, items) =>
+            {
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let (_, harvested) = collect_focus_stops(None, build);
+            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            FEED_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((
+                    feed_harvest_key(locale, tz_offset_minutes, now_unix, items),
+                    stops.clone(),
+                ));
+            });
+            stops
+        }
+    };
+    for stop in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -3564,23 +3715,28 @@ fn feed_list<T: 'static>(
     let weak = cx.entity().downgrade();
     // The list closure runs after the shell collection
     // closes, so harvest every row's focus stop here in
-    // painted order, off-screen rows included, building
-    // each row once and dropping the element; the window
-    // paint then only answers the captured ring.
+    // painted order, off-screen rows included. The
+    // harvest cache builds each item once per standing
+    // feed and replays its stops on later frames; the
+    // window paint then only answers the captured ring.
     if focus_collection_active() {
-        for item in items.iter() {
-            let _ = feed_list_item(
-                theme,
-                locale,
-                now_unix,
-                tz_offset_minutes,
-                muted_expanded,
-                Some(item),
-                total,
-                &weak,
-                on_action,
-            );
-        }
+        let harvest_items = items.clone();
+        let harvest_weak = weak.clone();
+        harvest_feed_stops(locale, tz_offset_minutes, now_unix, &items, move || {
+            for item in harvest_items.iter() {
+                let _ = feed_list_item(
+                    theme,
+                    locale,
+                    now_unix,
+                    tz_offset_minutes,
+                    muted_expanded,
+                    Some(item),
+                    total,
+                    &harvest_weak,
+                    on_action,
+                );
+            }
+        });
     }
     let focused_stop = collecting_focused_stop();
     div().flex_1().min_h(px(0.0)).child(
@@ -7905,6 +8061,60 @@ mod batch11_chip_tests {
         assert_eq!(staged_chip_max_w(400.0), 360.0);
         assert_eq!(staged_chip_max_w(20.0), 0.0);
     }
+    #[test]
+    fn feed_harvest_cache_replays_until_the_key_moves() {
+        // The standing feed replays its harvested stops
+        // frame after frame and through the local day;
+        // the unviewed count inside the row label, the
+        // next local day under the age subtitle, and the
+        // locale each rebuild once.
+        let builds = std::cell::Cell::new(0usize);
+        let now = 1_796_900_000;
+        let row = |unviewed: usize| FeedItem::Row {
+            row: FeedRow {
+                author_id: "cache-author".to_owned(),
+                name: "Cache Author".to_owned(),
+                segments: vec![false],
+                latest: now - 3_600,
+                count: 1,
+                unviewed,
+                open_index: 0,
+                muted: false,
+            },
+            photo: None,
+            position: 1,
+        };
+        let harvest = |locale: Locale, now_unix: i64, items: &[FeedItem]| {
+            collect_focus_stops(None, || {
+                harvest_feed_stops(locale, 480, now_unix, items, || {
+                    builds.set(builds.get() + 1);
+                    let _ = register_focus_stop(
+                        "status-feed-row-1",
+                        "Cache Author",
+                        StatusAction::RetryFeed,
+                    );
+                    let _ = register_focus_stop(
+                        "status-hidden-toggle",
+                        s("updates.hidden", locale),
+                        StatusAction::ToggleMutedSection,
+                    );
+                });
+            })
+            .1
+        };
+        let items = vec![FeedItem::Section("Recent".to_owned()), row(1), FeedItem::Hidden];
+        let first = harvest(Locale::En, now, &items);
+        assert_eq!(builds.get(), 1);
+        assert_eq!(harvest(Locale::En, now + 3_600, &items), first);
+        assert_eq!(builds.get(), 1);
+        let items = vec![FeedItem::Section("Recent".to_owned()), row(2), FeedItem::Hidden];
+        let _ = harvest(Locale::En, now, &items);
+        assert_eq!(builds.get(), 2);
+        let _ = harvest(Locale::En, now + 86_400, &items);
+        assert_eq!(builds.get(), 3);
+        let _ = harvest(Locale::Id, now + 86_400, &items);
+        assert_eq!(builds.get(), 4);
+    }
 }
 
 #[cfg(test)]
@@ -7973,4 +8183,5 @@ mod batch12_status_stage_tests {
             register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed)
         }));
     }
+
 }

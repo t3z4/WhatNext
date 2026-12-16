@@ -1726,6 +1726,452 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+/// One group row as the harvest cache keys read it:
+/// every field a group stop or its row builder reads,
+/// the photo alone left out because it paints the tile
+/// and never names or gates a stop. Standing whole, the
+/// key over-reads on purpose: a preview or time change
+/// rebuilds the harvest once rather than risking a stop
+/// the key forgot.
+struct GroupHarvestKey {
+    id: String,
+    title: String,
+    preview: Option<String>,
+    time: String,
+    unread: u32,
+    mentions: u32,
+    muted: bool,
+    pinned: bool,
+    archived: bool,
+    member_count: Option<u64>,
+}
+
+fn group_harvest_key(group: &GroupRow) -> GroupHarvestKey {
+    GroupHarvestKey {
+        id: group.id.clone(),
+        title: group.title.clone(),
+        preview: group.preview.clone(),
+        time: group.time.clone(),
+        unread: group.unread,
+        mentions: group.mentions,
+        muted: group.muted,
+        pinned: group.pinned,
+        archived: group.archived,
+        member_count: group.member_count,
+    }
+}
+
+fn group_harvest_matches(key: &GroupHarvestKey, group: &GroupRow) -> bool {
+    key.id == group.id
+        && key.title == group.title
+        && key.preview == group.preview
+        && key.time == group.time
+        && key.unread == group.unread
+        && key.mentions == group.mentions
+        && key.muted == group.muted
+        && key.pinned == group.pinned
+        && key.archived == group.archived
+        && key.member_count == group.member_count
+}
+
+/// One member row as the home harvest key reads it, the
+/// photo left out on the group key's rule.
+struct MemberHarvestKey {
+    address: String,
+    label: String,
+    detail: Option<String>,
+    admin: bool,
+    member_label: Option<String>,
+}
+
+fn member_harvest_key(member: &MemberRow) -> MemberHarvestKey {
+    MemberHarvestKey {
+        address: member.address.clone(),
+        label: member.label.clone(),
+        detail: member.detail.clone(),
+        admin: member.admin,
+        member_label: member.member_label.clone(),
+    }
+}
+
+fn member_harvest_matches(key: &MemberHarvestKey, member: &MemberRow) -> bool {
+    key.address == member.address
+        && key.label == member.label
+        && key.detail == member.detail
+        && key.admin == member.admin
+        && key.member_label == member.member_label
+}
+
+/// The overview harvest cache key: every input an
+/// overview block's stops read, in painted order. The
+/// header stop reads its index (the order here), the
+/// community name and id; each child row reads its
+/// group whole and the locale; See all reads the locale,
+/// the id, and whether more groups stand. Theme and
+/// photos paint only. The key stands whole and compares
+/// whole, never hashed, so a hit replays exactly the
+/// stops the standing blocks would register.
+struct OverviewHarvestKey {
+    locale: Locale,
+    blocks: Vec<OverviewBlockKey>,
+}
+
+struct OverviewBlockKey {
+    id: String,
+    name: String,
+    announcement: Option<GroupHarvestKey>,
+    preview: Vec<GroupHarvestKey>,
+    has_more: bool,
+}
+
+thread_local! {
+    /// The last overview harvest: one list's key and its
+    /// stops, so a frame that repaints the standing
+    /// overview (scroll, hover, ring move) replays the
+    /// stops instead of building every block element
+    /// again. One entry bounds it; another list evicts
+    /// and rebuilds once.
+    static OVERVIEW_HARVEST: std::cell::RefCell<
+        Option<(OverviewHarvestKey, std::rc::Rc<[FocusStop]>)>,
+    > = const { std::cell::RefCell::new(None) };
+
+    /// The last home harvest, the overview cache's twin
+    /// for the flattened home items.
+    static HOME_HARVEST: std::cell::RefCell<Option<(HomeHarvestKey, std::rc::Rc<[FocusStop]>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn overview_harvest_key(locale: Locale, communities: &[Community]) -> OverviewHarvestKey {
+    OverviewHarvestKey {
+        locale,
+        blocks: communities
+            .iter()
+            .map(|community| OverviewBlockKey {
+                id: community.id.clone(),
+                name: community.name.clone(),
+                announcement: community.announcement.as_ref().map(group_harvest_key),
+                preview: community
+                    .preview_groups()
+                    .iter()
+                    .map(|group| group_harvest_key(group))
+                    .collect(),
+                has_more: community.has_more_groups(),
+            })
+            .collect(),
+    }
+}
+
+fn overview_harvest_matches(
+    key: &OverviewHarvestKey,
+    locale: Locale,
+    communities: &[Community],
+) -> bool {
+    key.locale == locale
+        && key.blocks.len() == communities.len()
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            if cached.id != community.id
+                || cached.name != community.name
+                || cached.has_more != community.has_more_groups()
+            {
+                return false;
+            }
+            let announcement = match (&cached.announcement, &community.announcement) {
+                (None, None) => true,
+                (Some(cached), Some(group)) => group_harvest_matches(cached, group),
+                _ => false,
+            };
+            if !announcement {
+                return false;
+            }
+            let preview = community.preview_groups();
+            cached.preview.len() == preview.len()
+                && cached
+                    .preview
+                    .iter()
+                    .zip(preview.iter())
+                    .all(|(cached, group)| group_harvest_matches(cached, group))
+        })
+}
+
+/// Harvest the overview blocks' stops into the standing
+/// collection, building every block through `build`
+/// only when the cache key moved. A miss harvests
+/// inside a nested collection and replays, so the
+/// standing collection sees the same sequence either
+/// way: the replay registers through the one registry
+/// rule, and a stop the chrome already registered keeps
+/// its first place exactly as a direct harvest would
+/// leave it.
+fn harvest_overview_stops(locale: Locale, communities: &[Community], build: impl FnOnce()) {
+    let cached = OVERVIEW_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, stops)) if overview_harvest_matches(key, locale, communities) => {
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let (_, harvested) = collect_focus_stops(None, build);
+            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            OVERVIEW_HARVEST.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((overview_harvest_key(locale, communities), stops.clone()));
+            });
+            stops
+        }
+    };
+    for stop in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+}
+
+/// One flattened home item as the harvest cache key
+/// reads it: the item whole, photos aside, because the
+/// home builder reads the theme, the locale and the
+/// item alone, and the theme never names or gates a
+/// stop. Standing whole, the key over-reads on purpose:
+/// a caption or description change rebuilds the harvest
+/// once rather than risking a stop the key forgot. The
+/// key compares whole, never hashed, so a hit replays
+/// exactly the stops the standing items would register.
+enum HomeHarvestItem {
+    Description { shown: String, expanded: bool, needs_toggle: bool },
+    Section(String),
+    Caption(String),
+    Group {
+        id: (&'static str, usize),
+        group: GroupHarvestKey,
+        announcement: bool,
+        subtitle: Option<String>,
+        trailing: GroupTrailing,
+        action: CommunitiesAction,
+        position: usize,
+        total: usize,
+    },
+    ArchiveToggle { open: bool },
+    GroupsEmpty(LoadState),
+    Member {
+        member: MemberHarvestKey,
+        own_admin: bool,
+        is_self: bool,
+        position: usize,
+        total: usize,
+    },
+    AndMore(String),
+    Exit,
+    Invite { link: Option<String> },
+    Settings { permissions: Option<CommunityPermissions> },
+    ManageHead,
+    NoCandidates,
+    SubgroupForm { name: String, pending: bool, focused: Option<Field> },
+    Danger,
+}
+
+struct HomeHarvestKey {
+    locale: Locale,
+    items: Vec<HomeHarvestItem>,
+}
+
+fn home_harvest_key(locale: Locale, items: &[HomeItem]) -> HomeHarvestKey {
+    HomeHarvestKey {
+        locale,
+        items: items
+            .iter()
+            .map(|item| match item {
+                HomeItem::Description { shown, expanded, needs_toggle } => {
+                    HomeHarvestItem::Description {
+                        shown: shown.clone(),
+                        expanded: *expanded,
+                        needs_toggle: *needs_toggle,
+                    }
+                }
+                HomeItem::Section(text) => HomeHarvestItem::Section(text.clone()),
+                HomeItem::Caption(text) => HomeHarvestItem::Caption(text.clone()),
+                HomeItem::Group {
+                    id,
+                    group,
+                    announcement,
+                    subtitle,
+                    trailing,
+                    action,
+                    position,
+                    total,
+                } => HomeHarvestItem::Group {
+                    id: *id,
+                    group: group_harvest_key(group),
+                    announcement: *announcement,
+                    subtitle: subtitle.clone(),
+                    trailing: *trailing,
+                    action: action.clone(),
+                    position: *position,
+                    total: *total,
+                },
+                HomeItem::ArchiveToggle { open } => {
+                    HomeHarvestItem::ArchiveToggle { open: *open }
+                }
+                HomeItem::GroupsEmpty(load) => HomeHarvestItem::GroupsEmpty(load.clone()),
+                HomeItem::Member { member, own_admin, is_self, position, total } => {
+                    HomeHarvestItem::Member {
+                        member: member_harvest_key(member),
+                        own_admin: *own_admin,
+                        is_self: *is_self,
+                        position: *position,
+                        total: *total,
+                    }
+                }
+                HomeItem::AndMore(text) => HomeHarvestItem::AndMore(text.clone()),
+                HomeItem::Exit => HomeHarvestItem::Exit,
+                HomeItem::Invite { link } => HomeHarvestItem::Invite { link: link.clone() },
+                HomeItem::Settings { permissions } => {
+                    HomeHarvestItem::Settings { permissions: *permissions }
+                }
+                HomeItem::ManageHead => HomeHarvestItem::ManageHead,
+                HomeItem::NoCandidates => HomeHarvestItem::NoCandidates,
+                HomeItem::SubgroupForm { name, pending, focused } => {
+                    HomeHarvestItem::SubgroupForm {
+                        name: name.clone(),
+                        pending: *pending,
+                        focused: *focused,
+                    }
+                }
+                HomeItem::Danger => HomeHarvestItem::Danger,
+            })
+            .collect(),
+    }
+}
+
+fn home_harvest_matches(key: &HomeHarvestKey, locale: Locale, items: &[HomeItem]) -> bool {
+    key.locale == locale
+        && key.items.len() == items.len()
+        && key.items.iter().zip(items.iter()).all(|(cached, item)| match (cached, item) {
+            (
+                HomeHarvestItem::Description { shown, expanded, needs_toggle },
+                HomeItem::Description {
+                    shown: standing,
+                    expanded: standing_expanded,
+                    needs_toggle: standing_toggle,
+                },
+            ) => {
+                shown == standing
+                    && expanded == standing_expanded
+                    && needs_toggle == standing_toggle
+            }
+            (HomeHarvestItem::Section(text), HomeItem::Section(standing)) => text == standing,
+            (HomeHarvestItem::Caption(text), HomeItem::Caption(standing)) => text == standing,
+            (
+                HomeHarvestItem::Group {
+                    id,
+                    group,
+                    announcement,
+                    subtitle,
+                    trailing,
+                    action,
+                    position,
+                    total,
+                },
+                HomeItem::Group {
+                    id: standing_id,
+                    group: standing_group,
+                    announcement: standing_announcement,
+                    subtitle: standing_subtitle,
+                    trailing: standing_trailing,
+                    action: standing_action,
+                    position: standing_position,
+                    total: standing_total,
+                },
+            ) => {
+                id == standing_id
+                    && group_harvest_matches(group, standing_group)
+                    && announcement == standing_announcement
+                    && subtitle == standing_subtitle
+                    && trailing == standing_trailing
+                    && action == standing_action
+                    && position == standing_position
+                    && total == standing_total
+            }
+            (
+                HomeHarvestItem::ArchiveToggle { open },
+                HomeItem::ArchiveToggle { open: standing },
+            ) => open == standing,
+            (HomeHarvestItem::GroupsEmpty(load), HomeItem::GroupsEmpty(standing)) => {
+                load == standing
+            }
+            (
+                HomeHarvestItem::Member { member, own_admin, is_self, position, total },
+                HomeItem::Member {
+                    member: standing_member,
+                    own_admin: standing_admin,
+                    is_self: standing_self,
+                    position: standing_position,
+                    total: standing_total,
+                },
+            ) => {
+                member_harvest_matches(member, standing_member)
+                    && own_admin == standing_admin
+                    && is_self == standing_self
+                    && position == standing_position
+                    && total == standing_total
+            }
+            (HomeHarvestItem::AndMore(text), HomeItem::AndMore(standing)) => text == standing,
+            (HomeHarvestItem::Exit, HomeItem::Exit) => true,
+            (HomeHarvestItem::Invite { link }, HomeItem::Invite { link: standing }) => {
+                link == standing
+            }
+            (
+                HomeHarvestItem::Settings { permissions },
+                HomeItem::Settings { permissions: standing },
+            ) => permissions == standing,
+            (HomeHarvestItem::ManageHead, HomeItem::ManageHead) => true,
+            (HomeHarvestItem::NoCandidates, HomeItem::NoCandidates) => true,
+            (
+                HomeHarvestItem::SubgroupForm { name, pending, focused },
+                HomeItem::SubgroupForm {
+                    name: standing_name,
+                    pending: standing_pending,
+                    focused: standing_focused,
+                },
+            ) => {
+                name == standing_name && pending == standing_pending && focused == standing_focused
+            }
+            (HomeHarvestItem::Danger, HomeItem::Danger) => true,
+            _ => false,
+        })
+}
+
+/// Harvest the home items' stops into the standing
+/// collection, building every item through `build` only
+/// when the cache key moved, the overview harvest's
+/// rule whole.
+fn harvest_home_stops(locale: Locale, items: &[HomeItem], build: impl FnOnce()) {
+    let cached = HOME_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, stops)) if home_harvest_matches(key, locale, items) => {
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let (_, harvested) = collect_focus_stops(None, build);
+            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            HOME_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((home_harvest_key(locale, items), stops.clone()));
+            });
+            stops
+        }
+    };
+    for stop in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -2917,23 +3363,27 @@ fn overview_body<T: 'static>(
         // The list closure runs after the shell
         // collection closes, so harvest every block's
         // focus stops here in painted order, off-screen
-        // blocks included, building each block once and
-        // dropping the element; the window paint then
-        // only answers the captured ring. The New
+        // blocks included. The harvest cache builds each
+        // block once per standing overview and replays
+        // its stops on later frames; the window paint
+        // then only answers the captured ring. The New
         // community row above registered first, as it
         // paints.
         if focus_collection_active() {
-            for (index, community) in harvest.iter().enumerate() {
-                let _ = overview_community(
-                    theme,
-                    locale,
-                    community,
-                    index,
-                    total,
-                    &harvest_weak,
-                    on_action,
-                );
-            }
+            let build_snapshot = harvest.clone();
+            harvest_overview_stops(locale, &harvest, move || {
+                for (index, community) in build_snapshot.iter().enumerate() {
+                    let _ = overview_community(
+                        theme,
+                        locale,
+                        community,
+                        index,
+                        total,
+                        &harvest_weak,
+                        on_action,
+                    );
+                }
+            });
         }
         return (body, true);
     }
@@ -3896,13 +4346,17 @@ fn home_body<T: 'static>(
         // The list closure runs after the shell
         // collection closes, so harvest every item's
         // focus stops here in painted order, off-screen
-        // items included, building each item once and
-        // dropping the element; the window paint then
+        // items included. The harvest cache builds each
+        // item once per standing home and replays its
+        // stops on later frames; the window paint then
         // only answers the captured ring.
         if focus_collection_active() {
-            for item in harvest.iter() {
-                let _ = home_item(theme, locale, item, &harvest_weak, on_action);
-            }
+            let build_items = harvest.clone();
+            harvest_home_stops(locale, &harvest, move || {
+                for item in build_items.iter() {
+                    let _ = home_item(theme, locale, item, &harvest_weak, on_action);
+                }
+            });
         }
         return (body, true);
     }
@@ -5930,6 +6384,73 @@ mod tests {
         assert_eq!(nodes[2].position_in_set, Some(1));
         assert_eq!(nodes[2].size_of_set, Some(3));
     }
+    #[test]
+    fn overview_and_home_harvest_caches_replay_until_the_key_moves() {
+        // The standing overview and home replay their
+        // harvested stops frame after frame; a block name
+        // or preview unread, a home item standing
+        // differently, and the locale each rebuild once.
+        let builds = std::cell::Cell::new(0usize);
+        let mut block = community();
+        block.id = "cache-community".to_owned();
+        block.name = "Cache Weekend".to_owned();
+        let harvest_overview = |locale: Locale, blocks: &[Community]| {
+            collect_focus_stops(None, || {
+                harvest_overview_stops(locale, blocks, || {
+                    builds.set(builds.get() + 1);
+                    let _ = register_focus_stop(
+                        "communities-header-0",
+                        &blocks[0].name,
+                        CommunitiesAction::OpenHome(blocks[0].id.clone()),
+                    );
+                });
+            })
+            .1
+        };
+        let blocks = vec![block.clone()];
+        let first = harvest_overview(Locale::En, &blocks);
+        assert_eq!(builds.get(), 1);
+        assert_eq!(harvest_overview(Locale::En, &blocks), first);
+        assert_eq!(builds.get(), 1);
+        block.groups[0].unread = 9;
+        let blocks = vec![block];
+        let _ = harvest_overview(Locale::En, &blocks);
+        assert_eq!(builds.get(), 2);
+        let _ = harvest_overview(Locale::Id, &blocks);
+        assert_eq!(builds.get(), 3);
+
+        let harvest_home = |locale: Locale, items: &[HomeItem]| {
+            collect_focus_stops(None, || {
+                harvest_home_stops(locale, items, || {
+                    builds.set(builds.get() + 1);
+                    let _ = register_focus_stop(
+                        "communities-exit",
+                        s("profile.exit_community", locale),
+                        CommunitiesAction::AskExit,
+                    );
+                });
+            })
+            .1
+        };
+        let items = vec![
+            HomeItem::Section("Cache section".to_owned()),
+            HomeItem::ArchiveToggle { open: false },
+            HomeItem::Exit,
+        ];
+        let first = harvest_home(Locale::En, &items);
+        assert_eq!(builds.get(), 4);
+        assert_eq!(harvest_home(Locale::En, &items), first);
+        assert_eq!(builds.get(), 4);
+        let items = vec![
+            HomeItem::Section("Cache section".to_owned()),
+            HomeItem::ArchiveToggle { open: true },
+            HomeItem::Exit,
+        ];
+        let _ = harvest_home(Locale::En, &items);
+        assert_eq!(builds.get(), 5);
+        let _ = harvest_home(Locale::Id, &items);
+        assert_eq!(builds.get(), 6);
+    }
 }
 
 #[cfg(test)]
@@ -6000,4 +6521,5 @@ mod batch12_child_width_tests {
             register_focus_stop("communities-header-41", "Row 41", CommunitiesAction::Back)
         }));
     }
+
 }

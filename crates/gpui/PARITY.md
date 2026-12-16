@@ -28021,3 +28021,26 @@ list pays that build beside the window paint; overlay,
 sheet, viewer and composer layers keep their existing
 modal keyboard paths. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 44 harvest cache lane
+
+The virtual row focus harvest on the Status feed, the
+Channels followed list, and the Communities overview
+and home now caches one standing list's stops beside
+the whole key of inputs those stops read: row order,
+ids, label legs and actions under the locale, the feed
+also under its timezone and standing local day, the
+home items standing whole. A frame that repaints the
+standing list replays the cached stops through the one
+registry rule, so order and first registration stand
+exactly as a direct harvest leaves them, and no row
+element builds off-screen; any key leg moving rebuilds
+the harvest once. The key compares whole, never
+hashed, and one entry per surface bounds the cache.
+Bounds: the Business list pages still harvest by
+building every item per collected frame, their items
+standing as opaque thunks over six bodies whose stop
+inputs no single key yet names whole; tabbing still
+does not scroll an off-screen row into view. Still
+UNVERIFIED: no build, test, clippy, check or capture
+ran.
