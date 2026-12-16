@@ -1282,9 +1282,30 @@ impl FocusRegistry {
     /// both. Any of them makes the rest of the window
     /// inert for Tab while it stands open.
     fn trap_group(&self) -> Option<FocusGroup> {
-        [FocusGroup::Dialog, FocusGroup::AccountSwitcher, FocusGroup::Menu]
-            .into_iter()
-            .find(|group| self.entries.iter().any(|e| e.group == *group && e.is_reachable()))
+        // One pass over the borrowed entries: a
+        // reachable dialog wins the moment it stands,
+        // the switcher and menu flags settle the rest,
+        // so no group rescans the registry behind it.
+        let mut account = false;
+        let mut menu = false;
+        for entry in &self.entries {
+            if !entry.is_reachable() {
+                continue;
+            }
+            match entry.group {
+                FocusGroup::Dialog => return Some(FocusGroup::Dialog),
+                FocusGroup::AccountSwitcher => account = true,
+                FocusGroup::Menu => menu = true,
+                _ => {}
+            }
+        }
+        if account {
+            Some(FocusGroup::AccountSwitcher)
+        } else if menu {
+            Some(FocusGroup::Menu)
+        } else {
+            None
+        }
     }
 
     /// The standing entry's interned id for `id`, when
@@ -1326,6 +1347,27 @@ impl FocusRegistry {
             .collect();
         stops.sort_by(|(ai, a), (bi, b)| (a.group, a.order, ai).cmp(&(b.group, b.order, bi)));
         stops.into_iter().map(|(_, e)| e).collect()
+    }
+
+    /// The first stop in Tab order answering `pred`,
+    /// the stop `ordered` would hand its first match:
+    /// reachable, inside the trapping group while one
+    /// stands, and least by group, order and
+    /// registration. The walk reads the borrowed
+    /// entries in place, so a caller naming one home
+    /// or pick builds no ordered buffer and sorts
+    /// nothing; only the entry it lands on is read.
+    #[must_use]
+    pub fn ordered_find(&self, pred: impl Fn(&FocusEntry) -> bool) -> Option<&FocusEntry> {
+        let trap = self.trap_group();
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.is_reachable())
+            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
+            .filter(|(_, entry)| pred(*entry))
+            .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
+            .map(|(_, entry)| entry)
     }
 
     /// Ids in Tab order, the shape tests and debug dumps want.
@@ -2316,6 +2358,55 @@ mod tests {
         // Focus was on something that closed: land somewhere real.
         assert_eq!(registry.next(Some("gone")).map(|e| &*e.id), Some("rail-chats"));
         assert_eq!(registry.previous(None).map(|e| &*e.id), Some("composer"));
+    }
+
+    #[test]
+    fn ordered_find_names_the_first_walk_match() {
+        // The borrowed find answers the stop the
+        // ordered walk would hand its first match:
+        // group before registration, order before
+        // registration, and registration breaking the
+        // tie two stops in one seat leave.
+        let mut registry = registry();
+        assert_eq!(registry.ordered_find(|_| true).map(|e| &*e.id), Some("rail-chats"));
+        assert_eq!(
+            registry.ordered_find(|e| e.group == FocusGroup::ChatList).map(|e| &*e.id),
+            Some("search")
+        );
+        for id in ["chat-b", "chat-a"] {
+            registry
+                .register(FocusEntry::new(id, id, FocusGroup::ChatList, 5))
+                .expect("valid entry");
+        }
+        assert_eq!(
+            registry
+                .ordered_find(|e| e.group == FocusGroup::ChatList && e.order == 5)
+                .map(|e| &*e.id),
+            Some("chat-b"),
+            "the earlier registration wins the tie"
+        );
+        // An unreachable stop never answers, and a
+        // standing trap scopes the find to its own
+        // stops, the switcher over the menu and a
+        // dialog over both.
+        registry.set_enabled("search", false);
+        assert_eq!(
+            registry.ordered_find(|e| e.group == FocusGroup::ChatList).map(|e| &*e.id),
+            Some("chat-ana")
+        );
+        registry
+            .register(FocusEntry::new("menu-row", "Row", FocusGroup::Menu, 0))
+            .expect("valid entry");
+        assert_eq!(registry.ordered_find(|_| true).map(|e| &*e.id), Some("menu-row"));
+        assert_eq!(registry.ordered_find(|e| e.id == "composer"), None);
+        registry
+            .register(FocusEntry::new("account-quit", "Quit", FocusGroup::AccountSwitcher, 0))
+            .expect("valid entry");
+        assert_eq!(registry.ordered_find(|_| true).map(|e| &*e.id), Some("account-quit"));
+        registry
+            .register(FocusEntry::new("dialog-close", "Close", FocusGroup::Dialog, 0))
+            .expect("valid entry");
+        assert_eq!(registry.ordered_find(|_| true).map(|e| &*e.id), Some("dialog-close"));
     }
 
     #[test]
