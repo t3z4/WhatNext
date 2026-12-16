@@ -535,7 +535,34 @@ pub const FOCUS_SELECTION_DELETE: &str = "message-selection-delete";
 /// stands on, in conversation order in the registry.
 #[must_use]
 pub fn selection_pick_focus_stop(id: MessageId) -> String {
-    format!("message-selection-pick-{}", id.0)
+    let mut spelling = [0u8; 48];
+    selection_pick_spelling(id, &mut spelling).to_owned()
+}
+
+/// The pick stop id spelled on the caller's stack,
+/// the [`selection_pick_focus_stop`] words without
+/// the formatted string, so a caller comparing the
+/// standing registry against the pick, or interning
+/// the id it falls back to, builds no string first.
+#[must_use]
+pub fn selection_pick_spelling<'a>(id: MessageId, spelling: &'a mut [u8; 48]) -> &'a str {
+    const PREFIX: &[u8] = b"message-selection-pick-";
+    spelling[..PREFIX.len()].copy_from_slice(PREFIX);
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    let mut rest = id.0;
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let digits = &digits[at..];
+    spelling[PREFIX.len()..PREFIX.len() + digits.len()].copy_from_slice(digits);
+    std::str::from_utf8(&spelling[..PREFIX.len() + digits.len()])
+        .expect("pick spelling stands utf8")
 }
 
 /// The message a pick focus stop names, `None` for the
@@ -7049,6 +7076,14 @@ mod tests {
             selection_control_action(FOCUS_SELECTION_DELETE),
             Some(ConversationAction::SelectDelete)
         );
+        for id in [MessageId(0), MessageId(42), MessageId(u64::MAX)] {
+            let mut spelling = [0u8; 48];
+            assert_eq!(
+                selection_pick_spelling(id, &mut spelling),
+                selection_pick_focus_stop(id),
+                "the stack spelling stands the pick stop id"
+            );
+        }
         let pick = selection_pick_focus_stop(MessageId(42));
         assert_eq!(selection_pick_id(&pick), Some(MessageId(42)));
         assert_eq!(selection_control_action(&pick), None);

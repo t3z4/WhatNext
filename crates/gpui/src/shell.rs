@@ -33728,20 +33728,34 @@ impl Shell {
                     rowmenu::selection_all_archived(selection, self.model().chats())
                 }),
                 delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
-                chip_labels: chat_list::chip_labels(self.model(), self.locale),
-                label_chip: self.model().label_filter_label().map(|label| label.name.clone()),
-                archived_entry: chat_list::archived_entry_focus_label(
+                chip_labels: chat_list::chip_word_list(self.model(), self.locale).map(
+                    |(name, count)| match count {
+                        Some(count) => {
+                            ControlWords::Counted { name, separator: " ", count }
+                        }
+                        None => ControlWords::Text(name),
+                    },
+                ),
+                label_chip: self
+                    .model()
+                    .label_filter_label()
+                    .map(|label| label.name.as_str()),
+                archived_entry: chat_list::archived_entry_words(
                     self.model(),
                     self.chat_selection.is_some(),
                     self.locale,
-                ),
+                )
+                .map(|(name, count)| ControlWords::Counted {
+                    name,
+                    separator: ", ",
+                    count,
+                }),
                 search_clear: !self.model().search_query().is_empty(),
-                empty_link: chat_list::empty_link(
+                empty_link: chat_list::empty_link_label(
                     self.model(),
                     self.locale,
                     self.chat_list_loading().is_some(),
-                )
-                .map(|(label, _action)| label),
+                ),
             }),
             self.focus_registry.entries(),
         );
@@ -34407,9 +34421,16 @@ impl Shell {
         // resolve their own stranded rings.
         let mut invariant_moved = false;
         if top_layer.is_none() && self.gate.is_none() && !setup_active {
-            if let Some(home) =
-                dead_ring_home(self.focus_stop.as_deref(), &registry, self.destination)
-            {
+            // The ring and the return settle in the one
+            // borrowed pass, so a frame where both stand
+            // dead reads the trap once between them.
+            let (ring_home, return_home) = dead_ring_homes(
+                self.focus_stop.as_deref(),
+                self.focus_return.as_deref(),
+                &registry,
+                self.destination,
+            );
+            if let Some(home) = ring_home {
                 // The real focus follows the ring when
                 // it leaves the conversation family (the
                 // composer entity must not keep typing
@@ -34424,9 +34445,7 @@ impl Shell {
                 self.focus_stop = home;
                 invariant_moved = true;
             }
-            if let Some(home) =
-                dead_ring_home(self.focus_return.as_deref(), &registry, self.destination)
-            {
+            if let Some(home) = return_home {
                 self.focus_return = home;
             }
         }
@@ -37334,26 +37353,99 @@ fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
 /// bar only while Select chats stands, and its bulk
 /// buttons only while something is picked, exactly as
 /// painted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ChatListControls {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChatListControls<'a> {
     archived: bool,
     selection_count: Option<usize>,
     all_archived: bool,
     delete_armed: bool,
-    /// The four filter chips' painted labels in chip
-    /// order, counts included.
-    chip_labels: [String; 4],
+    /// The four filter chips' painted words in chip
+    /// order, counts included, read borrowed so the
+    /// registry builds a chip's joined label only
+    /// while its words moved.
+    chip_labels: [ControlWords<'a>; 4],
     /// The standing label chip's name, while one stands.
-    label_chip: Option<String>,
-    /// The Archived entry's painted label, while the
+    label_chip: Option<&'a str>,
+    /// The Archived entry's painted words, while the
     /// entry stands.
-    archived_entry: Option<String>,
+    archived_entry: Option<ControlWords<'a>>,
     /// A search query stands, so the pill paints its
     /// clear disc.
     search_clear: bool,
     /// The empty-state link's painted label, while a
     /// link stands.
-    empty_link: Option<String>,
+    empty_link: Option<&'a str>,
+}
+
+/// One chat-list control's painted words before they
+/// join: a slice the paint already names, or a name
+/// with the count standing beside it. Reading the
+/// words this way lets the standing label answer by
+/// comparison, part by part and the count spelled
+/// on the stack, before any allocation builds, so a
+/// replay shares the standing label whole and only
+/// a moved label builds its fresh copy, the
+/// settings stop label rule over the chip, label
+/// chip, archived entry and empty link words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlWords<'a> {
+    Text(&'a str),
+    Counted { name: &'a str, separator: &'a str, count: usize },
+}
+
+impl ControlWords<'_> {
+    /// Whether the standing label already spells
+    /// these words whole, read without joining them.
+    fn matches(&self, standing: &str) -> bool {
+        let standing = standing.as_bytes();
+        let mut at = 0;
+        let mut take = |part: &str| {
+            let part = part.as_bytes();
+            let matches = standing.get(at..at + part.len()) == Some(part);
+            at += part.len();
+            matches
+        };
+        let whole = match self {
+            Self::Text(text) => take(text),
+            Self::Counted { name, separator, count } => {
+                let mut spelling = [0u8; 24];
+                let count = crate::platform::count_spelling(*count as u64, &mut spelling);
+                take(name) && take(separator) && take(count)
+            }
+        };
+        whole && at == standing.len()
+    }
+
+    /// The words interned whole, the one registry
+    /// allocation a new or moved label pays: the
+    /// parts join on the stack at or under 192 bytes
+    /// and copy once into that allocation, a wider
+    /// label, a long label chip name among them,
+    /// joining through a string whole.
+    fn build(&self) -> Rc<str> {
+        let mut spelling = [0u8; 24];
+        let parts: [&str; 3] = match self {
+            Self::Text(text) => [text, "", ""],
+            Self::Counted { name, separator, count } => [
+                name,
+                separator,
+                crate::platform::count_spelling(*count as u64, &mut spelling),
+            ],
+        };
+        let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
+        if total > 192 {
+            return parts.concat().into();
+        }
+        let mut joined = [0u8; 192];
+        let mut at = 0;
+        for part in parts {
+            joined[at..at + part.len()].copy_from_slice(part.as_bytes());
+            at += part.len();
+        }
+        std::str::from_utf8(&joined[..total])
+            .expect("control words stand utf8")
+            .into()
+    }
 }
 
 /// The Message info dialog's one focus stop, the header
@@ -37798,13 +37890,23 @@ fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -
                 *slot = Some((key, entry));
             }
         };
-        if entry.id == id {
+        // Registration replaces by id, so each named
+        // stop stands at most once: the comparisons
+        // dispatch in one chain and a settled slot
+        // compares no further entry, an entry behind
+        // the ring, the close and the conversation
+        // alike paying no id comparison at all where
+        // the three reads in turn stood. The ring
+        // naming the close itself settles both slots
+        // on the one entry.
+        if ring.is_none() && entry.id == id {
             keep(&mut ring);
-        }
-        if entry.id == conversation::FOCUS_SELECTION_CLOSE {
+            if id == conversation::FOCUS_SELECTION_CLOSE {
+                close = ring;
+            }
+        } else if close.is_none() && entry.id == conversation::FOCUS_SELECTION_CLOSE {
             keep(&mut close);
-        }
-        if entry.id == "conversation" {
+        } else if conversation_stop.is_none() && entry.id == "conversation" {
             keep(&mut conversation_stop);
         }
         keep(&mut first);
@@ -37865,14 +37967,22 @@ fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -
 /// holding one stop under the pick id at most, so a
 /// pick click pays no separate trap read ahead of
 /// its find scan, builds no ordered buffer and sorts
-/// nothing; the pick prefix reads off each reachable
-/// stop until the candidate stands. A pick standing
-/// in no ordered walk yet (the registry has not
-/// rebuilt, the pick stands unreachable, or a trap
-/// scopes the walk past it) falls back to formatting
-/// the id whole, the one copy its owned clone paid
-/// before.
+/// nothing. The pick id spells on the stack once
+/// and each reachable stop answers it whole until
+/// the candidate stands, no prefix read or digit
+/// parse per stop, and a dialog standing with the
+/// candidate settles the trap whole, the dialog
+/// winning over every group behind it, so the pass
+/// stops there instead of scanning to the standing
+/// end. A pick standing in no ordered walk yet
+/// (the registry has not rebuilt, the pick stands
+/// unreachable, or a trap scopes the walk past it)
+/// falls back to the spelled id interned whole,
+/// the one allocation its owned clone paid before,
+/// with no formatted string ahead of it.
 fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
+    let mut spelling = [0u8; 48];
+    let pick = conversation::selection_pick_spelling(id, &mut spelling);
     let mut candidate = None;
     let mut account = false;
     let mut menu = false;
@@ -37887,8 +37997,11 @@ fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
             FocusGroup::Menu => menu = true,
             _ => {}
         }
-        if candidate.is_none() && conversation::selection_pick_id(&entry.id) == Some(id) {
+        if candidate.is_none() && &*entry.id == pick {
             candidate = Some(entry);
+        }
+        if dialog && candidate.is_some() {
+            break;
         }
     }
     let trap = if dialog {
@@ -37902,7 +38015,7 @@ fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
     };
     match candidate {
         Some(entry) if trap.is_none_or(|group| entry.group == group) => entry.id.clone(),
-        _ => conversation::selection_pick_focus_stop(id).into(),
+        _ => pick.into(),
     }
 }
 
@@ -38238,58 +38351,148 @@ fn dead_ring_home(
     registry: &FocusRegistry,
     destination: Destination,
 ) -> Option<Option<Rc<str>>> {
-    let dead = ring?;
-    // Liveness reads every registered stop, not the
-    // trap-filtered walk: a return captured behind the
-    // gallery viewer's dialog trap stands live while
-    // the viewer does, even though Tab cannot walk to
-    // it until the viewer closes. It answers first,
-    // over the borrowed entries, so a live ring or
-    // return on a rebuilding frame builds no ordered
-    // buffer and sorts nothing.
-    if registry.contains_reachable(dead) {
-        return None;
-    }
-    // A literal home names a stop the registry
-    // already holds, so the ring shares that entry's
-    // interned id instead of allocating a fresh copy
-    // of the literal on the landing. Each home reads
-    // the borrowed entries for the first stop the
-    // ordered walk would name, reachable and inside
-    // a standing trap, so even a dead ring builds no
-    // ordered buffer and sorts nothing. The trap
-    // settles once for every candidate in turn, so
-    // a home the walk refuses pays the find scan
-    // alone instead of rescanning the entries for a
-    // trap the candidate before it already settled;
-    // a live ring above never reads the trap at all.
-    let trap = registry.trap_group();
-    let live = |id: &str| {
-        registry
-            .ordered_find_with_trap(trap, |entry| entry.id == id)
-            .map(|entry| entry.id.clone())
-    };
-    let beside = match dead {
-        "info-drawer" => Some("conversation"),
-        "media-attach" => Some("composer"),
-        _ if is_tray_stop(dead) || dead.starts_with("photo-editor-") => Some("composer"),
+    dead_ring_homes(ring, None, registry, destination).0
+}
+
+/// The [`dead_ring_home`] rule for the ring and the
+/// captured focus return together: one pass over
+/// the borrowed entries settles both liveness
+/// reads, the trap and every home candidate the
+/// two rings name, so a frame where both stand
+/// dead reads the trap once between them and pays
+/// no find scan per candidate, building no ordered
+/// buffer and sorting nothing. Liveness reads
+/// every registered stop, not the trap-filtered
+/// walk: a return captured behind the gallery
+/// viewer's dialog trap stands live while the
+/// viewer does, even though Tab cannot walk to it
+/// until the viewer closes. A home names a stop
+/// the registry already holds, so the ring shares
+/// that entry's interned id instead of allocating
+/// a fresh copy of the literal on the landing, and
+/// registration replaces by id, so each named home
+/// stands at most once and a settled candidate
+/// compares no further entry.
+fn dead_ring_homes(
+    ring: Option<&str>,
+    focus_return: Option<&str>,
+    registry: &FocusRegistry,
+    destination: Destination,
+) -> (Option<Option<Rc<str>>>, Option<Option<Rc<str>>>) {
+    let beside = |dead: Option<&str>| match dead {
+        Some("info-drawer") => Some("conversation"),
+        Some("media-attach") => Some("composer"),
+        Some(dead) if is_tray_stop(dead) || dead.starts_with("photo-editor-") => {
+            Some("composer")
+        }
         _ => None,
     };
-    let home = beside
-        .and_then(|id| live(id))
-        .or_else(|| live(panel_focus_stop(destination)))
-        .or_else(|| {
-            registry
-                .ordered_find_with_trap(trap, |entry| entry.group == FocusGroup::Settings)
-                .map(|entry| entry.id.clone())
-        })
-        .or_else(|| live("conversation"))
-        .or_else(|| live("composer"))
-        .or_else(|| nav_id(destination).and_then(|id| live(id)))
-        .or_else(|| {
-            registry.ordered_find_with_trap(trap, |_| true).map(|entry| entry.id.clone())
-        });
-    Some(home)
+    // The named homes in candidate order behind the
+    // beside seats: the panel, the conversation, the
+    // composer and the destination's rail stop. The
+    // settings row and the first stop settle by Tab
+    // key beside them.
+    let names = [
+        beside(ring),
+        beside(focus_return),
+        Some(panel_focus_stop(destination)),
+        Some("conversation"),
+        Some("composer"),
+        nav_id(destination),
+    ];
+    let mut named: [Option<&FocusEntry>; 6] = [None; 6];
+    let mut settings: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+    let mut first: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
+    let mut first_dialog: Option<((i32, usize), &FocusEntry)> = None;
+    let mut first_account: Option<((i32, usize), &FocusEntry)> = None;
+    let mut first_menu: Option<((i32, usize), &FocusEntry)> = None;
+    let mut dialog = false;
+    let mut account = false;
+    let mut menu = false;
+    let mut ring_live = ring.is_none();
+    let mut return_live = focus_return.is_none();
+    for (index, entry) in registry.entries().iter().enumerate() {
+        if !entry.is_reachable() {
+            continue;
+        }
+        match entry.group {
+            FocusGroup::Dialog => dialog = true,
+            FocusGroup::AccountSwitcher => account = true,
+            FocusGroup::Menu => menu = true,
+            _ => {}
+        }
+        if !ring_live && ring.is_some_and(|dead| entry.id == dead) {
+            ring_live = true;
+        }
+        if !return_live && focus_return.is_some_and(|dead| entry.id == dead) {
+            return_live = true;
+        }
+        if ring_live && return_live {
+            // Both rings stand live, so no home is
+            // owed and the candidates behind them
+            // settle nothing.
+            return (None, None);
+        }
+        for (slot, name) in named.iter_mut().zip(names) {
+            if slot.is_none() && name.is_some_and(|name| entry.id == name) {
+                *slot = Some(entry);
+            }
+        }
+        let key = (entry.group, entry.order, index);
+        if entry.group == FocusGroup::Settings
+            && settings.is_none_or(|(standing, _)| key < standing)
+        {
+            settings = Some((key, entry));
+        }
+        if first.is_none_or(|(standing, _)| key < standing) {
+            first = Some((key, entry));
+        }
+        let seat = (entry.order, index);
+        let trapped = match entry.group {
+            FocusGroup::Dialog => Some(&mut first_dialog),
+            FocusGroup::AccountSwitcher => Some(&mut first_account),
+            FocusGroup::Menu => Some(&mut first_menu),
+            _ => None,
+        };
+        if let Some(slot) = trapped {
+            if slot.is_none_or(|(standing, _)| seat < standing) {
+                *slot = Some((seat, entry));
+            }
+        }
+    }
+    let trap = if dialog {
+        Some(FocusGroup::Dialog)
+    } else if account {
+        Some(FocusGroup::AccountSwitcher)
+    } else if menu {
+        Some(FocusGroup::Menu)
+    } else {
+        None
+    };
+    let in_walk = |entry: Option<&FocusEntry>| {
+        entry
+            .filter(|entry| trap.is_none_or(|group| entry.group == group))
+            .map(|entry| entry.id.clone())
+    };
+    let first = match trap {
+        Some(FocusGroup::Dialog) => first_dialog.map(|(_, entry)| entry),
+        Some(FocusGroup::AccountSwitcher) => first_account.map(|(_, entry)| entry),
+        Some(FocusGroup::Menu) => first_menu.map(|(_, entry)| entry),
+        _ => first.map(|(_, entry)| entry),
+    };
+    let home = |beside_slot: usize| {
+        in_walk(named[beside_slot])
+            .or_else(|| in_walk(named[2]))
+            .or_else(|| in_walk(settings.map(|(_, entry)| entry)))
+            .or_else(|| in_walk(named[3]))
+            .or_else(|| in_walk(named[4]))
+            .or_else(|| in_walk(named[5]))
+            .or_else(|| first.map(|entry| entry.id.clone()))
+    };
+    (
+        (!ring_live).then(|| home(0)),
+        (!return_live).then(|| home(1)),
+    )
 }
 
 /// Whether one destination is a whole-window screen
@@ -38396,24 +38599,28 @@ fn literal_stop(
     }
 }
 
-/// The owned-label leg of [`literal_stop`]: a
-/// chip, label chip, archived entry or empty link
-/// whose words moved keeps its standing id and pays
-/// only the label string it already built.
-fn owned_literal_stop(
+/// The counted-words leg of [`literal_stop`]: a
+/// chip or archived entry whose words stand
+/// unchanged shares its standing pair whole, the
+/// words read borrowed against the standing label
+/// part by part, and only a moved count or name,
+/// or a stop standing nowhere yet, builds the
+/// joined label, under its standing id while one
+/// stands.
+fn words_stop(
     standing: &[FocusEntry],
     scan: &mut usize,
     id: &str,
-    label: String,
+    words: ControlWords<'_>,
     group: FocusGroup,
     order: i32,
 ) -> FocusEntry {
     match standing_literal(standing, scan, id, group, order) {
-        Some(entry) if &*entry.label == label.as_str() => {
+        Some(entry) if words.matches(&entry.label) => {
             FocusEntry::new(entry.id.clone(), entry.label.clone(), group, order)
         }
-        Some(entry) => FocusEntry::new(entry.id.clone(), label, group, order),
-        None => FocusEntry::new(id, label, group, order),
+        Some(entry) => FocusEntry::new(entry.id.clone(), words.build(), group, order),
+        None => FocusEntry::new(id, words.build(), group, order),
     }
 }
 
@@ -38445,7 +38652,7 @@ fn focus_entries(
     attach_open: bool,
     account_open: bool,
     drawer_open: bool,
-    chat_controls: Option<ChatListControls>,
+    chat_controls: Option<ChatListControls<'_>>,
     standing: &[FocusEntry],
 ) -> Vec<FocusEntry> {
     let mut entries: Vec<FocusEntry> = Vec::new();
@@ -38681,7 +38888,7 @@ fn focus_entries(
                     .zip(controls.chip_labels)
                     .enumerate()
                     {
-                        entries.push(owned_literal_stop(
+                        entries.push(words_stop(
                             standing,
                             &mut scan,
                             chat_list::chip_focus_stop(filter)
@@ -38692,7 +38899,7 @@ fn focus_entries(
                         ));
                     }
                     if let Some(label) = controls.label_chip {
-                        entries.push(owned_literal_stop(
+                        entries.push(literal_stop(
                             standing,
                             &mut scan,
                             chat_list::FOCUS_LABEL_CHIP,
@@ -38710,7 +38917,7 @@ fn focus_entries(
                         -9,
                     ));
                     if let Some(label) = controls.archived_entry {
-                        entries.push(owned_literal_stop(
+                        entries.push(words_stop(
                             standing,
                             &mut scan,
                             chat_list::FOCUS_ARCHIVED_ENTRY,
@@ -38721,7 +38928,7 @@ fn focus_entries(
                     }
                 }
                 if let Some(label) = controls.empty_link {
-                    entries.push(owned_literal_stop(
+                    entries.push(literal_stop(
                         standing,
                         &mut scan,
                         chat_list::FOCUS_EMPTY_LINK,
@@ -49611,6 +49818,94 @@ mod tests {
             SelectionFocus::Move("dialog-row".into()),
             "a dialog over the menu resolves the ring into the dialog"
         );
+        // The ring naming the bar close itself settles
+        // both slots on the one entry: live inside the
+        // walk it keeps its seat, and behind a dialog
+        // it resolves into the trap instead of landing
+        // on its own dead close.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                conversation::FOCUS_SELECTION_CLOSE,
+                "Close",
+                FocusGroup::Conversation,
+                0,
+            ))
+            .expect("bar close stop");
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &registry),
+            SelectionFocus::Keep,
+            "a ring on the standing close keeps its seat"
+        );
+        registry
+            .register(FocusEntry::new("dialog-row", "Row", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &registry),
+            SelectionFocus::Move("dialog-row".into()),
+            "a ring on the close behind a dialog resolves into the trap"
+        );
+        // A pick standing ahead of the dialog in
+        // registration still answers the trap the
+        // dialog settles behind it, and the ring and
+        // return both dead settle their homes in the
+        // one pass, the beside seat for the ring and
+        // the panel for the return, while two live
+        // rings owe no home at all.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Conversation,
+                4,
+            ))
+            .expect("pick stop");
+        registry
+            .register(FocusEntry::new("dialog-row", "Row", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        let trapped = selection_pick_ring(&registry, MessageId(7));
+        assert_eq!(&*trapped, "message-selection-pick-7");
+        assert!(
+            !Rc::ptr_eq(&trapped, &pick),
+            "a pick ahead of the dialog still formats behind its trap"
+        );
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            ("chat-list", FocusGroup::ChatList, 0),
+            ("conversation", FocusGroup::Conversation, 0),
+            ("composer", FocusGroup::Composer, 0),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("standing stop");
+        }
+        let (ring_home, return_home) = dead_ring_homes(
+            Some("info-drawer"),
+            Some("dead-return"),
+            &registry,
+            Destination::Chats,
+        );
+        assert_eq!(
+            ring_home.expect("the dead ring re-parks").as_deref(),
+            Some("conversation"),
+            "the dead ring lands beside its drawer"
+        );
+        assert_eq!(
+            return_home.expect("the dead return re-parks").as_deref(),
+            Some("chat-list"),
+            "the dead return lands on the standing panel"
+        );
+        assert_eq!(
+            dead_ring_homes(
+                Some("conversation"),
+                Some("composer"),
+                &registry,
+                Destination::Chats,
+            ),
+            (None, None),
+            "two live rings owe no home"
+        );
     }
 
     #[test]
@@ -51172,17 +51467,21 @@ mod tests {
                 all_archived: false,
                 delete_armed: false,
                 chip_labels: [
-                    "All".to_owned(),
-                    "Unread 2".to_owned(),
-                    "Favorites".to_owned(),
-                    "Groups 1".to_owned(),
+                    ControlWords::Text("All"),
+                    ControlWords::Counted { name: "Unread", separator: " ", count: 2 },
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Counted { name: "Groups", separator: " ", count: 1 },
                 ],
-                label_chip: Some("Work".to_owned()),
-                archived_entry: Some("Archived, 1".to_owned()),
+                label_chip: Some("Work"),
+                archived_entry: Some(ControlWords::Counted {
+                    name: "Archived",
+                    separator: ", ",
+                    count: 1,
+                }),
                 search_clear: !archived,
                 // The empty link helper answers none in
                 // Archived, as the real construction does.
-                empty_link: (!archived).then(|| "Clear search".to_owned()),
+                empty_link: (!archived).then_some("Clear search"),
             })
         };
         let entries = |chat_controls| {
@@ -51279,10 +51578,10 @@ mod tests {
                 all_archived,
                 delete_armed,
                 chip_labels: [
-                    "All".to_owned(),
-                    "Unread".to_owned(),
-                    "Favorites".to_owned(),
-                    "Groups".to_owned(),
+                    ControlWords::Text("All"),
+                    ControlWords::Text("Unread"),
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Text("Groups"),
                 ],
                 label_chip: None,
                 archived_entry: None,
@@ -51388,15 +51687,19 @@ mod tests {
                 all_archived: false,
                 delete_armed: false,
                 chip_labels: [
-                    "All".to_owned(),
-                    "Unread".to_owned(),
-                    "Favorites".to_owned(),
-                    "Groups".to_owned(),
+                    ControlWords::Text("All"),
+                    ControlWords::Text("Unread"),
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Text("Groups"),
                 ],
-                label_chip: Some("Family".to_owned()),
-                archived_entry: Some("Archived".to_owned()),
+                label_chip: Some("Family"),
+                archived_entry: Some(ControlWords::Counted {
+                    name: "Archived",
+                    separator: ", ",
+                    count: 1,
+                }),
                 search_clear: true,
-                empty_link: Some("Start a chat".to_owned()),
+                empty_link: Some("Start a chat"),
             })
         };
         let entries = |locale, standing: &[FocusEntry]| {
@@ -51453,6 +51756,90 @@ mod tests {
             assert!(
                 Rc::ptr_eq(&stop(&behind, id).id, &stop(&first, id).id),
                 "a stop behind a fold-removed seat shares across the fold frame"
+            );
+        }
+    }
+
+    #[test]
+    fn control_words_build_only_when_moved() {
+        // The chip and archived words read borrowed
+        // against the standing label part by part: a
+        // replay shares the pair whole, a moved count
+        // builds its exact joined words under the
+        // shared id, and the label chip and empty
+        // link slices share the same way.
+        let controls = |unread, archived| {
+            Some(ChatListControls {
+                archived: false,
+                selection_count: None,
+                all_archived: false,
+                delete_armed: false,
+                chip_labels: [
+                    ControlWords::Text("All"),
+                    ControlWords::Counted { name: "Unread", separator: " ", count: unread },
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Text("Groups"),
+                ],
+                label_chip: Some("Family"),
+                archived_entry: Some(ControlWords::Counted {
+                    name: "Archived",
+                    separator: ", ",
+                    count: archived,
+                }),
+                search_clear: false,
+                empty_link: Some("Start a chat"),
+            })
+        };
+        let entries = |chat_controls, standing: &[FocusEntry]| {
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                chat_controls,
+                standing,
+            )
+        };
+        let stop = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| entry.id == id).expect("the stop stands").clone()
+        };
+        let unread = chat_list::chip_focus_stop(ChatFilter::Unread).expect("chip stop");
+        let first = entries(controls(2_075, 1), &[]);
+        assert_eq!(&*stop(&first, unread).label, "Unread 2K+");
+        assert_eq!(&*stop(&first, chat_list::FOCUS_ARCHIVED_ENTRY).label, "Archived, 1");
+        let replay = entries(controls(2_075, 1), &first);
+        for id in [
+            unread,
+            chat_list::FOCUS_LABEL_CHIP,
+            chat_list::FOCUS_ARCHIVED_ENTRY,
+            chat_list::FOCUS_EMPTY_LINK,
+        ] {
+            assert!(
+                Rc::ptr_eq(&stop(&replay, id).label, &stop(&first, id).label),
+                "unchanged control words share the standing label"
+            );
+        }
+        let moved = entries(controls(3, 2_400_000), &first);
+        assert_eq!(&*stop(&moved, unread).label, "Unread 3");
+        assert_eq!(
+            &*stop(&moved, chat_list::FOCUS_ARCHIVED_ENTRY).label,
+            "Archived, 2M+"
+        );
+        for id in [unread, chat_list::FOCUS_ARCHIVED_ENTRY] {
+            assert!(
+                Rc::ptr_eq(&stop(&moved, id).id, &stop(&first, id).id),
+                "a moved count still shares the standing id"
+            );
+            assert!(
+                !Rc::ptr_eq(&stop(&moved, id).label, &stop(&first, id).label),
+                "a moved count pays its new words"
             );
         }
     }

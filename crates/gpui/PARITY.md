@@ -30730,3 +30730,86 @@ paint, no standing stop naming it yet, still
 allocates its interned id once on that landing.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 63 selection owned words lane
+
+The owned chip, label chip, archived entry and
+empty link words no longer build in the controls
+ahead of the share read, the selection resolve no
+longer compares each id against the ring, the
+close and the conversation in turn, and the pick
+click, the dead ring and return and the Tab walk
+no longer build the ordered buffer or sort behind
+them, closing the bounds the batch 62 selection
+scan start lane left. The controls carry the
+words borrowed, a chip or archived name with the
+count beside it, the label chip name and the
+empty link label as the slices the paint already
+names, so the standing label answers by
+comparison part by part, the count spelled on
+the stack through the shared badge formatter's
+own spelling, and only a moved name or count, or
+a stop standing nowhere yet, builds the joined
+label, on the stack at or under 192 bytes into
+the one registry allocation under the shared id.
+The resolve comparisons dispatch in one chain
+over the borrowed entries, registration replacing
+by id, so a settled ring, close or conversation
+slot compares no further entry and the ring
+naming the close itself settles both slots on the
+one entry. The pick id spells on the stack once
+and each reachable stop answers it whole until
+the candidate stands, no prefix read or digit
+parse per stop, and a dialog standing with the
+candidate settles the trap whole, so the pass
+stops there instead of scanning to the standing
+end, a pick in no ordered walk interning the
+spelled id whole with no formatted string ahead
+of it. The ring and the captured return settle
+in one pass over the borrowed entries, both
+liveness reads, the trap and every home candidate
+together, so a frame where both stand dead reads
+the trap once between them and pays no find scan
+per candidate, and the Tab walk's first, last,
+next and previous stops read the borrowed entries
+by their Tab key, group, order and registration,
+the successor and predecessor behind the seat
+and wrap target pass, so no ordered buffer
+builds and nothing sorts for the walk either.
+Tests lock the counted words sharing across a
+replay and building exact under the shared id
+while the count moves, the borrowed chip,
+archived and empty words standing the painted
+labels, the count and pick spellings standing
+their formatted forms, the ring on the close
+keeping and resolving, a pick ahead of the
+dialog answering its trap, both dead rings
+landing their homes in the one pass, and the
+walk answering by Tab key over registration. No
+copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched
+and the dotted key literals in the diff standing
+at net zero. Bounds: the chip counts still scan
+the chats per chip in the controls as the paint
+does, and the paint still builds its own chip,
+archived and empty labels for the frame it
+paints; a label wider than 192 bytes still joins
+through a string on the frame it first stands or
+its words move; the resolve still reads every
+reachable entry once while the ring names a
+selection stop, settling the trap and the first
+stops, and a named stop standing unreachable
+keeps its comparison open to the standing end;
+a pick click with no dialog standing, or with
+the candidate standing nowhere reachable, still
+scans the borrowed entries once to the standing
+end, and the candidate answers the canonical
+pick spelling the registry registers; a frame
+with either ring dead still reads every reachable
+entry once, absence settling only at the standing
+end, the named homes comparing until each
+settles; the Tab step still pays the trap read
+and two borrowed passes, and the ordered buffer
+and sort still build for the ordered ids the
+tests and debug dumps read. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
