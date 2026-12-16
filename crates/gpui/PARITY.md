@@ -29677,3 +29677,37 @@ way; the ring itself still names its stop with an
 owned string, cloned once on a landing or a click,
 never per repaint. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 56 registry intern rest lane
+
+The status, channels, communities, calls, business,
+drawer, settings and editor stops no longer clone
+their id and label into the registry, closing the
+bound the batch 55 replay lane left. Each surface's
+focus stop carries its pair interned the way the
+media stop and the registry entry already did, so
+the shell registration of the standing panel, the
+drawer, the status overlay, the channels,
+communities and calls sheets, the call stage, the
+settings and About pages, the setup trap and the
+editor stage shares the collected allocations frame
+after frame instead of cloning two strings per stop
+per repaint. The standing-child replay and the
+harvest replay on the six panel surfaces register
+the interned pair whole the same way, a blank label
+there shares its id allocation, and a painted
+control outside a collection or under a duplicate
+id still allocates nothing on those surfaces, the
+editor and the settings button stops. No copy,
+layout or stop changes, and the i18n pins stand at
+3215 and 8174 with no i18n file touched. Bounds:
+the staged tray stops still stand plain and build
+fresh each frame from the staged items, moving
+their strings into the registry entry; the settings
+rows that build their stop whole still intern the
+pair before the dedup check, so a duplicate there
+pays the pair it built; the ring itself still names
+its stop with an owned string, cloned once on a
+landing or a click, never per repaint. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

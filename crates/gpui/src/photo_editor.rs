@@ -1549,10 +1549,14 @@ pub enum EditorAction {
 /// registry's shape, batch 28.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditorFocusStop {
-    /// Stable stop id, the element's own id key.
-    pub id: String,
-    /// Accessible name for the registry.
-    pub label: String,
+    /// Stable stop id, the element's own id key,
+    /// interned so the shell registry registers the
+    /// stop by sharing its allocation instead of
+    /// cloning the string each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name for the registry, interned
+    /// the same way.
+    pub label: std::rc::Rc<str>,
     /// What Enter and Space dispatch.
     pub action: EditorAction,
 }
@@ -1597,7 +1601,7 @@ fn register_focus_stop(id: &str, label: &str, action: EditorAction) {
     FOCUS_STOPS.with(|cell| {
         if let Some(stops) = cell.borrow_mut().as_mut() {
             if !stops.iter().any(|standing| standing.id == id) {
-                stops.push(EditorFocusStop { id: id.to_owned(), label: label.to_owned(), action });
+                stops.push(EditorFocusStop { id: id.into(), label: label.into(), action });
             }
         }
     });

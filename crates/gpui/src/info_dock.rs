@@ -1193,10 +1193,15 @@ fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y 
 /// painted order behind the whole drawer stop.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FocusStop {
-    /// Stable control id, the element id it paints with.
-    pub id: String,
-    /// Accessible name, the control's own label.
-    pub label: String,
+    /// Stable control id, the element id it paints with,
+    /// interned so a replayed stop registers by sharing
+    /// its allocation instead of cloning the string
+    /// into the standing collection or the registry
+    /// each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, the control's own label,
+    /// interned the same way.
+    pub label: std::rc::Rc<str>,
     /// The click action, dispatched whole on activation.
     pub action: InfoAction,
 }
@@ -1243,11 +1248,41 @@ fn register_focus_stop(id: &str, label: &str, action: InfoAction) -> bool {
         let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.id.as_str())) {
-            let label = if label.trim().is_empty() { id } else { label };
-            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
+        if index.admits(id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+            // Intern only once the stop stands admitted,
+            // so an overlay paint collecting nothing and
+            // a duplicate id allocate nothing, and a
+            // blank label shares the id allocation.
+            let id: std::rc::Rc<str> = id.into();
+            let label: std::rc::Rc<str> =
+                if label.trim().is_empty() { id.clone() } else { label.into() };
+            stops.push(FocusStop { id, label, action });
         }
         focused.as_deref() == Some(id)
+    })
+}
+
+/// Register one stop whose id and label already stand
+/// interned, a replay's shape: the standing
+/// collection shares the harvested allocations, so a
+/// repaint clones no string however long the list
+/// stands. A blank label names its id, sharing that
+/// allocation, the registry rule whole.
+fn register_interned_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: InfoAction,
+) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits(&id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+            let label = if label.trim().is_empty() { id.clone() } else { label };
+            stops.push(FocusStop { id: id.clone(), label, action });
+        }
+        focused.as_deref() == Some(&*id)
     })
 }
 
@@ -1295,8 +1330,8 @@ fn collecting_focused_name() -> u64 {
             .find(|stop| stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
-                    stop.id.as_str(),
-                    stop.label.as_str(),
+                    &*stop.id,
+                    &*stop.label,
                     format!("{:?}", stop.action),
                 ))
             })
@@ -1334,10 +1369,10 @@ fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
     let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
     let mut ring = false;
     for stop in stops {
-        if focused.as_deref() == Some(stop.id.as_str()) {
+        if focused.as_deref() == Some(&*stop.id) {
             ring = true;
         }
-        register_focus_stop(&stop.id, &stop.label, stop.action);
+        register_interned_stop(stop.id, stop.label, stop.action);
     }
     (painted, ring)
 }
@@ -2129,7 +2164,7 @@ fn harvest_root_stops(
         }
     };
     for (stop, _) in stops.iter() {
-        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
     }
     stops
 }
@@ -6930,7 +6965,7 @@ mod tests {
             row
         });
         assert!(!ring, "the ring stands on the remove disc");
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["info-member-7", "info-member-admin-7", "info-member-remove-7"]);
         assert_eq!(stops[0].label, "Sofia");
         assert_eq!(stops[0].action, InfoAction::OpenMember(7));
@@ -7020,7 +7055,7 @@ mod tests {
         // landing reveals the row alone.
         assert!(first[..3].iter().all(|(_, item)| *item == 1));
         assert_eq!(first[3].1, 2);
-        let ids: Vec<&str> = first.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = first.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -7185,7 +7220,7 @@ mod tests {
             rings,
             [false, false, false, false, false, false, true, false, false]
         );
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -7260,7 +7295,7 @@ mod tests {
             [identity, add, share, group]
         });
         assert_eq!(ring, [true, false, false, false]);
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -7272,7 +7307,7 @@ mod tests {
                 "info-common-group-9",
             ]
         );
-        let labels: Vec<&str> = stops.iter().map(|stop| stop.label.as_str()).collect();
+        let labels: Vec<&str> = stops.iter().map(|stop| &*stop.label).collect();
         assert_eq!(
             labels,
             [
@@ -7386,7 +7421,7 @@ mod tests {
                 false, false, false, true, false, false, false, false, false,
             ]
         );
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -7451,7 +7486,7 @@ mod tests {
             let (_, stops) = collect_focus_stops(None, || {
                 register_member_label_editor_stops(Locale::En, draft, own, pending)
             });
-            let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+            let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
             assert_eq!(ids, ["info-member-label"], "{draft:?} {own:?} {pending}");
         }
         assert!(
@@ -8318,7 +8353,7 @@ mod tests {
             focused_child
         });
         assert_eq!(focused, Some(1));
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["info-standing-first", "info-standing-second"]);
         assert_eq!(stops[0].label, "First");
     }
