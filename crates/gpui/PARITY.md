@@ -29398,3 +29398,45 @@ and the looping GIF badge still register no stop
 and their clicks still fall through to the stage
 or tap zone behind them. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 53 integration repair lane
+
+The three batch 53 lanes stand together with the
+critic repairs over them, superseding the bounds
+above where they conflict. The door handoff
+successor is the first fresh stop after the last
+predecessor that still stands in the fresh
+registration, wrapping to the trap's first stop
+when no fresh stop stands after that survivor, so
+stops the fresh paint inserted ahead of the
+survivor never borrow the ring backwards at a
+counted slot. The stage-door predicate stands for
+the status poster disc and the status failure
+note beside the gallery doors and the note line,
+so a player landing under the disc hands its ring
+to the transport play after the tap zones and a
+failure line clearing hands or wraps its ring the
+same way, instead of parking either. The status
+poster disc gesture with no stage standing on the
+shown video is the fetch or retry gesture, the
+gallery disc's rule: it arms a play intent on the
+shown item, asks the backend for its bytes with
+the retry re-arming a failed fetch, and the player
+sync starts the stage playing and spends the
+intent when the source lands, on the gesture's own
+sync or a later cadence tick, while stepping away,
+closing, leaving Status or switching account
+clears the intent whole so no other item inherits
+it. A stage standing on the shown video keeps the
+transport toggle, and a stage standing on another
+item answers nothing for the shown one. No copy,
+layout or stop changes beyond the ring landings
+and the disc gesture answering, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched.
+Bounds: a fetch the backend refuses or a source
+that never lands leaves the intent standing on
+the shown item until the viewer steps or closes,
+the disc still painting over the poster; the
+intent starts playback only, seeking and muting
+keep their transport doors. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.

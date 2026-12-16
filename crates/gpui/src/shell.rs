@@ -3280,6 +3280,13 @@ pub struct Shell {
     /// source stands. Dropping it stops the decode
     /// worker, the egui viewer's close rule.
     status_video: Option<VideoStage>,
+    /// The status item a poster disc gesture asked to
+    /// play while no stage stood on it: the fetch or
+    /// retry runs, and the player sync starts the stage
+    /// playing instead of paused when its source lands.
+    /// Stepping away or closing clears it, so no later
+    /// item inherits the gesture.
+    status_video_play_intent: Option<String>,
     /// Frames closed stages retired, evicted from the
     /// atlas on the next render, when the window is in
     /// hand. At most one per close or step between
@@ -4196,6 +4203,7 @@ impl Shell {
             status_staged: None,
             status_timer: None,
             status_video: None,
+            status_video_play_intent: None,
             conv_video: None,
             conv_video_retired: Vec::new(),
             conv_video_timer: None,
@@ -5025,6 +5033,7 @@ impl Shell {
         self.status_staged = None;
         self.status_timer = None;
         self.drop_status_video();
+        self.status_video_play_intent = None;
         self.status_video_timer = None;
         self.channels_state = ChannelsState::default();
         self.typing_sent_for = None;
@@ -7752,6 +7761,7 @@ impl Shell {
             self.status_timer = None;
             self.status_staged = None;
             self.drop_status_video();
+            self.status_video_play_intent = None;
             self.status_video_timer = None;
         }
         if destination != Destination::Surface(Surface::Media) {
@@ -16138,38 +16148,59 @@ impl Shell {
         );
     }
 
+    /// The status viewer's shown item and, for a video,
+    /// its length: the one seat the player sync and the
+    /// poster disc gesture both answer for, so the disc
+    /// never fetches or arms play for an item the sync
+    /// would not stage.
+    fn status_shown_item(&self) -> Option<(String, Option<u32>)> {
+        let viewer = self.status_state.viewer.as_ref()?;
+        let data = self.status_data();
+        let run = if viewer.mine {
+            status::status_run(&data.mine, None, self.snapshot_now_unix())
+        } else {
+            status::status_run(
+                &data.feed,
+                viewer.author_id.as_deref(),
+                self.snapshot_now_unix(),
+            )
+        };
+        run.get(viewer.index.min(run.len().saturating_sub(1))).map(|item| {
+            let seconds = match &item.kind {
+                status::StatusKind::Video { seconds, .. } => Some(*seconds),
+                _ => None,
+            };
+            (item.id.clone(), seconds)
+        })
+    }
+
     /// The shown item's video stage, kept in step with
     /// the viewer: a video item whose fetched source has
     /// landed starts its player (paused on the first
     /// frame, the egui rule), stepping away or closing
     /// drops it and stops the worker. Runs on the status
     /// cadence, so a source landing mid-view starts
-    /// within a tick.
+    /// within a tick. A poster disc gesture that stood
+    /// with no stage arms its play intent on the item:
+    /// the sync that lands the stage starts it playing
+    /// and spends the intent, and stepping away or
+    /// closing clears it whole.
     fn sync_status_video_player(&mut self) {
-        let shown = self.status_state.viewer.as_ref().map(|viewer| {
-            let data = self.status_data();
-            let run = if viewer.mine {
-                status::status_run(&data.mine, None, self.snapshot_now_unix())
-            } else {
-                status::status_run(
-                    &data.feed,
-                    viewer.author_id.as_deref(),
-                    self.snapshot_now_unix(),
-                )
-            };
-            run.get(viewer.index.min(run.len().saturating_sub(1))).map(|item| {
-                let seconds = match &item.kind {
-                    status::StatusKind::Video { seconds, .. } => Some(*seconds),
-                    _ => None,
-                };
-                (item.id.clone(), seconds)
-            })
-        });
-        let Some(Some((id, Some(seconds)))) = shown else {
+        let shown = self.status_shown_item();
+        let Some((id, Some(seconds))) = shown else {
+            self.status_video_play_intent = None;
             self.drop_status_video();
             return;
         };
+        let wants_play =
+            status_play_intent_stands(&mut self.status_video_play_intent, Some(&id));
         if self.status_video.as_ref().is_some_and(|stage| stage.key() == id) {
+            if wants_play {
+                if let Some(stage) = &mut self.status_video {
+                    stage.play();
+                }
+                self.status_video_play_intent = None;
+            }
             return;
         }
         let feed = self.backend.statuses();
@@ -16188,8 +16219,15 @@ impl Shell {
                 StatusVideoSource::File(path) => video::VideoSource::File(path),
                 StatusVideoSource::Bytes(bytes) => video::VideoSource::Bytes(bytes.to_vec()),
             };
-            VideoStage::start(id, source, seconds)
+            let mut stage = VideoStage::start(id, source, seconds);
+            if wants_play {
+                stage.play();
+            }
+            stage
         });
+        if wants_play && self.status_video.is_some() {
+            self.status_video_play_intent = None;
+        }
     }
 
     /// Drive the video stage on the frame cadence while
@@ -16534,8 +16572,40 @@ impl Shell {
         }
         match action {
             StatusAction::VideoTogglePlay => {
-                if let Some(stage) = &mut self.status_video {
-                    stage.apply(VideoTransportAction::TogglePlay);
+                // With a stage standing on the shown
+                // video the transport toggle answers it.
+                // With none, the poster disc is the
+                // gesture: it arms play for the shown
+                // item and asks for its bytes, the fetch
+                // or the retry of a failed one, and the
+                // sync starts the stage playing when the
+                // source lands instead of leaving the
+                // disc a dead press, the gallery disc's
+                // rule. A stage standing on another item
+                // answers nothing here; the sync drops
+                // it for the shown one.
+                let shown = self.status_shown_item();
+                let stage_stands = shown.as_ref().is_some_and(|(id, seconds)| {
+                    seconds.is_some()
+                        && self
+                            .status_video
+                            .as_ref()
+                            .is_some_and(|stage| stage.key() == id)
+                });
+                if stage_stands {
+                    self.status_video_play_intent = None;
+                    if let Some(stage) = &mut self.status_video {
+                        stage.apply(VideoTransportAction::TogglePlay);
+                    }
+                } else if let Some((id, Some(_seconds))) = shown {
+                    self.status_video_play_intent = Some(id.clone());
+                    if let Ok(raw) = id.parse::<u32>() {
+                        let _ = self.backend.fetch_status_media(StatusId(raw), true);
+                        self.drain_backend_events();
+                    }
+                    self.sync_status_video_player();
+                    self.ensure_status_timer(cx);
+                    self.ensure_status_video_timer(cx);
                 }
                 cx.notify();
             }
@@ -34173,12 +34243,12 @@ impl Shell {
             });
         }
         // A ring whose viewer stage door unpainted
-        // this frame hands to its successor at the
-        // door's slot in the fresh registration, the
+        // this frame hands to the first fresh stop
+        // after its last surviving predecessor, the
         // previous registry still standing here to
-        // name the slot, instead of parking on the
-        // whole viewer or resting dead under the
-        // status overlay. The gate and the setup
+        // name that predecessor, instead of parking
+        // on the whole viewer or resting dead under
+        // the status overlay. The gate and the setup
         // prompt own their stops outside this
         // registry, so no ring hands over behind
         // them; a covering sheet registers no
@@ -36729,13 +36799,16 @@ fn gallery_viewer_trap_entries(
     }
 }
 
-/// Whether one gallery viewer stop stands with the
-/// chrome hidden: the stage, its arrows, the
-/// transport or play disc and the note line beside
-/// the transport paint either way, while
-/// the header, zoom, strip and overflow stops
-/// unpaint with the chrome, so hiding it parks a
-/// ring on those alone.
+/// Whether one viewer stage door stands either way
+/// the chrome stands: the gallery stage, its arrows,
+/// the transport or play disc and the note line
+/// beside the transport paint with the chrome
+/// hidden, while the header, zoom, strip and
+/// overflow stops unpaint with it, so hiding it
+/// parks a ring on those alone. The status poster
+/// disc and failure note are stage doors of the
+/// same kind, so a ring either unpaints under hands
+/// to its successor instead of parking.
 fn viewer_stage_stop_stands(id: &str) -> bool {
     matches!(
         id,
@@ -36743,8 +36816,28 @@ fn viewer_stage_stop_stands(id: &str) -> bool {
             | "media-viewer-previous"
             | "media-viewer-next"
             | "media-viewer-play-disc"
+            | "status-viewer-play-disc"
+            | "status-viewer-failure-note"
             | "video-audio-note"
     ) || id.starts_with("video-transport-")
+}
+
+/// Whether a poster disc play intent still stands
+/// for the shown item, clearing it whole when the
+/// viewer stepped away or closed: the intent names
+/// one item, and no other item, and no reopened
+/// viewer, inherits the gesture. Standing keeps the
+/// intent filed; the sync spends it only once the
+/// stage it asked for actually stands playing.
+fn status_play_intent_stands(intent: &mut Option<String>, shown: Option<&str>) -> bool {
+    let stands = matches!(
+        (intent.as_deref(), shown),
+        (Some(want), Some(id)) if want == id
+    );
+    if intent.is_some() && !stands {
+        *intent = None;
+    }
+    stands
 }
 
 /// The successor a ring hands to when its viewer
@@ -36752,25 +36845,26 @@ fn viewer_stage_stop_stands(id: &str) -> bool {
 /// out of painting at the strip's end, a mute toggle
 /// whose sound track ends, a play disc whose player
 /// lands, or a transport whose player drops. The
-/// successor stands at the dead door's slot in the
-/// fresh registration, the stops before it that
-/// still stand counting the slot, so a door the
-/// fresh paint inserted there (the transport play
-/// toggle where the disc stood, the disc where the
-/// transport stood) takes the ring ahead of the
-/// next survivor, and a slot past the fresh end
-/// wraps to the trap's first stop, the Tab walk's
-/// own successor. Only the id hands over: a seek
-/// successor dispatches the position its fresh
-/// registration carries, never a carried-over one,
-/// and the repaint the move owes re-registers it
-/// again before Enter answers. `None` keeps the
-/// standing resolve: the ring is live, names no
-/// stage door, stood in no previous walk, or no
-/// previous stop survives in the fresh one, the
-/// viewer closed or a sheet standing over it, so
-/// the ring parks or rests as before instead of
-/// landing on a body stop at a borrowed slot.
+/// successor is the first fresh stop after the last
+/// predecessor that still stands in the fresh
+/// registration, so a door the fresh paint inserted
+/// there (the transport play toggle where the disc
+/// stood, the disc where the transport stood) takes
+/// the ring ahead of the next survivor, while stops
+/// the fresh paint inserted ahead of that survivor
+/// never borrow the ring backwards, and no fresh
+/// stop after it wraps to the trap's first stop,
+/// the Tab walk's own successor. Only the id hands
+/// over: a seek successor dispatches the position
+/// its fresh registration carries, never a
+/// carried-over one, and the repaint the move owes
+/// re-registers it again before Enter answers.
+/// `None` keeps the standing resolve: the ring is
+/// live, names no stage door, stood in no previous
+/// walk, or no previous stop survives in the fresh
+/// one, the viewer closed or a sheet standing over
+/// it, so the ring parks or rests as before instead
+/// of landing on a body stop at a borrowed slot.
 fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) -> Option<String> {
     let dead = ring?;
     if !viewer_stage_stop_stands(dead) || fresh.contains(&dead) {
@@ -36780,8 +36874,13 @@ fn viewer_door_handoff(ring: Option<&str>, previous: &[&str], fresh: &[&str]) ->
     if !previous.iter().any(|id| fresh.contains(id)) {
         return None;
     }
-    let slot = previous[..position].iter().filter(|id| fresh.contains(id)).count();
-    fresh.get(slot).or_else(|| fresh.first()).map(|id| (*id).to_owned())
+    let successor = previous[..position]
+        .iter()
+        .rev()
+        .find_map(|id| fresh.iter().position(|standing| standing == id))
+        .and_then(|survivor| fresh.get(survivor + 1))
+        .or_else(|| fresh.first());
+    successor.map(|id| (*id).to_owned())
 }
 
 /// Whether a media click claims one focus stop: the
@@ -49205,6 +49304,8 @@ mod tests {
             "media-viewer-previous",
             "media-viewer-next",
             "media-viewer-play-disc",
+            "status-viewer-play-disc",
+            "status-viewer-failure-note",
             "video-transport-play",
             "video-transport-seek",
             "video-transport-mute",
@@ -49244,13 +49345,13 @@ mod tests {
 
     #[test]
     fn unpainted_viewer_doors_hand_the_ring_to_their_successor() {
-        // The successor stands at the dead door's
-        // slot in the fresh registration: the next
-        // arrow where the previous stood, the
+        // The successor is the first fresh stop
+        // after the last surviving predecessor: the
+        // next arrow where the previous stood, the
         // transport play where the next arrow stood,
         // fullscreen where the mute stood, and the
-        // door the fresh paint inserted at the slot
-        // where a disc and a transport swap.
+        // door the fresh paint inserted there where
+        // a disc and a transport swap.
         let gallery = [
             "media-viewer",
             "media-viewer-close",
@@ -49408,12 +49509,110 @@ mod tests {
             "a sheet over the stage keeps the ring resting"
         );
         assert_eq!(viewer_door_handoff(None, &gallery, &gallery), None);
+        // Stops the fresh paint inserted ahead of
+        // the last surviving predecessor never borrow
+        // the ring backwards: the successor is the
+        // first fresh stop after that survivor, not
+        // the stop standing at a counted slot.
+        assert_eq!(
+            viewer_door_handoff(
+                Some("media-viewer-next"),
+                &[
+                    "media-viewer",
+                    "media-viewer-stage",
+                    "media-viewer-previous",
+                    "media-viewer-next",
+                    "video-transport-play",
+                ],
+                &[
+                    "media-viewer-close",
+                    "media-viewer",
+                    "media-viewer-stage",
+                    "media-viewer-previous",
+                    "video-transport-play",
+                ],
+            )
+            .as_deref(),
+            Some("video-transport-play")
+        );
+        // The status poster disc and failure note
+        // are stage doors too: a player landing
+        // under the disc hands its ring to the
+        // transport play after the tap zones, and a
+        // failure line clearing hands its ring to
+        // the door after the zones, wrapping to the
+        // trap's first stop when none stands there.
+        assert_eq!(
+            viewer_door_handoff(
+                Some("status-viewer-play-disc"),
+                &[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                    "status-viewer-play-disc",
+                ],
+                &[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                    "video-transport-play",
+                    "video-transport-seek",
+                ],
+            )
+            .as_deref(),
+            Some("video-transport-play")
+        );
+        assert_eq!(
+            viewer_door_handoff(
+                Some("status-viewer-failure-note"),
+                &[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                    "status-viewer-failure-note",
+                ],
+                &[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                ],
+            )
+            .as_deref(),
+            Some("status-viewer-close"),
+            "no fresh stop after the last survivor wraps"
+        );
+    }
+
+    #[test]
+    fn status_disc_play_intent_stands_only_for_its_item() {
+        // The intent a no-stage disc gesture arms
+        // stands across the sync ticks that wait for
+        // its source, filed whole until the stage
+        // lands and spends it.
+        let mut intent = Some("7".to_owned());
+        assert!(status_play_intent_stands(&mut intent, Some("7")));
+        assert_eq!(intent.as_deref(), Some("7"));
+        assert!(status_play_intent_stands(&mut intent, Some("7")));
+        // Stepping to another item clears it, so
+        // that item never inherits the gesture, and
+        // closing clears it the same way.
+        assert!(!status_play_intent_stands(&mut intent, Some("8")));
+        assert_eq!(intent, None);
+        let mut intent = Some("7".to_owned());
+        assert!(!status_play_intent_stands(&mut intent, None));
+        assert_eq!(intent, None);
+        // No intent stands for any shown item, the
+        // paused-on-landing rule untouched.
+        let mut intent = None;
+        assert!(!status_play_intent_stands(&mut intent, Some("7")));
+        assert_eq!(intent, None);
     }
 
     /// The rebuild hands a ring on an unpainted
-    /// gallery arrow to the transport successor at
-    /// its fresh slot and owes the repaint, instead
-    /// of parking it on the whole viewer.
+    /// gallery arrow to the transport successor
+    /// after its last surviving predecessor and
+    /// owes the repaint, instead of parking it on
+    /// the whole viewer.
     #[cfg(all(feature = "headless-shots", target_os = "linux"))]
     #[test]
     fn rebuild_hands_an_unpainted_arrow_ring_to_its_successor() {
