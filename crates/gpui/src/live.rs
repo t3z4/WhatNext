@@ -4097,7 +4097,7 @@ impl LiveBackend {
             }
             self.push_chat_upsert(&jid);
         }
-        let mut applied = 0;
+        let mut applied = 0usize;
         self.archive_batching = true;
         loop {
             match self.events_rx.try_recv() {

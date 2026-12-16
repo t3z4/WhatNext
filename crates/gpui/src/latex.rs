@@ -93,7 +93,7 @@ fn find_inline_close(text: &str, from: usize) -> Option<usize> {
             b'\\' => {
                 // An escaped character inside the formula
                 // (a `\$` is content, never the closer).
-                i += 2;
+                i = i.saturating_add(2);
                 continue;
             }
             b'$' => {
@@ -163,7 +163,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                 cur_start = i;
             }
             cur.push('$');
-            i += 2;
+            i = i.saturating_add(2);
             continue;
         }
         if bytes[i] == b'$' {
@@ -211,7 +211,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
         }
         let ch_len = utf8_len(bytes[i]);
         cur.push_str(&text[i..i + ch_len]);
-        i += ch_len;
+        i = i.saturating_add(ch_len);
     }
     flush!();
     out
