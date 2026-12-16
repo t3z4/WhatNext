@@ -2431,6 +2431,14 @@ pub const EMOJI_RECENT_CAP: usize = 24;
 /// pick in one shell is recent in the other.
 pub const EMOJI_RECENTS_FILE: &str = "emoji-recents.json";
 
+/// The most the recent-emoji file may weigh on load:
+/// 24 glyphs of JSON stand far inside it, and a
+/// hand-edited or corrupt file past it loads empty
+/// like an unparseable one instead of asking for an
+/// unbounded read and parse before the strip cap
+/// ever applies.
+const MAX_EMOJI_RECENTS_BYTES: u64 = 64 * 1024;
+
 /// The picker catalog for the standing recents: the
 /// recents first in their own order (most recent first,
 /// deduped, capped, the egui Recent section), then the
@@ -2494,7 +2502,17 @@ pub fn push_emoji_recent(recents: &mut Vec<String>, emoji: &str) {
 /// over-long file cannot paint past the strip.
 #[must_use]
 pub fn load_emoji_recents(dir: &std::path::Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(dir.join(EMOJI_RECENTS_FILE)) else {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(dir.join(EMOJI_RECENTS_FILE)) else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::new();
+    if file.take(MAX_EMOJI_RECENTS_BYTES + 1).read_to_end(&mut bytes).is_err()
+        || bytes.len() as u64 > MAX_EMOJI_RECENTS_BYTES
+    {
+        return Vec::new();
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
         return Vec::new();
     };
     let Ok(stored) = serde_json::from_str::<Vec<String>>(&text) else {
@@ -8919,6 +8937,12 @@ mod tests {
         );
         std::fs::write(dir.join(EMOJI_RECENTS_FILE), "not json").expect("corrupt fixture");
         assert!(load_emoji_recents(&dir).is_empty(), "corrupt file loads empty");
+        // A file past the byte cap loads empty too,
+        // however valid its JSON stands: the read and
+        // the parse stay bounded before the strip cap.
+        let oversize = format!("[\"{}\"]", "x".repeat(MAX_EMOJI_RECENTS_BYTES as usize));
+        std::fs::write(dir.join(EMOJI_RECENTS_FILE), oversize).expect("oversize fixture");
+        assert!(load_emoji_recents(&dir).is_empty(), "oversize file loads empty");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
