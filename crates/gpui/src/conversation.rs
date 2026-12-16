@@ -1236,11 +1236,11 @@ pub fn build_rows_localized(
         if run >= 2 {
             let items = (index..index + run).map(|i| make_row(i, messages[i])).collect();
             rows.push(ConversationRow::Album(items));
-            index += run;
+            index = index.saturating_add(run);
             continue;
         }
         rows.push(ConversationRow::Message(Box::new(make_row(index, message))));
-        index += 1;
+        index = index.saturating_add(1);
     }
 
     if !notice_placed && !stored_e2e_notice {
@@ -1291,7 +1291,7 @@ fn album_run_len(messages: &[&Message], start: usize) -> usize {
         {
             break;
         }
-        n += 1;
+        n = n.saturating_add(1);
     }
     n
 }

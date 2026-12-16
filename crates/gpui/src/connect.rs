@@ -5960,7 +5960,7 @@ mod tests {
         ];
         let mut checked = 0;
         for (field, key, en_value, id_value) in entries {
-            checked += 1;
+            checked = checked.saturating_add(1);
             // `try_t` first: comparing against `t` alone
             // cannot catch a key that lives in a module table
             // instead of the central catalog, because both
