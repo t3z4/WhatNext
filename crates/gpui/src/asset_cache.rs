@@ -12,7 +12,12 @@
 //! `MAX_STICKER_TEXTURES` 256), and this module ports
 //! those caps exactly. The egui decoded-byte budgets do
 //! not port: GPUI exposes no decoded size before a decode
-//! finishes, so the entry caps are the bound here.
+//! finishes, so the entry caps are the bound here. What
+//! does bound before a decode starts is the hand-off:
+//! byte and file-path sources alike stand inside the
+//! egui decode bound, and a GIF's frames together
+//! inside the animated frame cap, before either reaches
+//! the loader.
 //!
 //! Eviction takes both calls the locked crate source
 //! offers, in this order, because neither suffices alone:
@@ -312,17 +317,41 @@ fn trim_capped(cache: &mut Vec<CappedEntry>, max_entries: usize, max_bytes: usiz
     }
 }
 
+/// How many decoded RGBA bytes one animated image may
+/// hold across all of its frames, the egui media
+/// texture byte budget (`MAX_MEDIA_TEXTURE_BYTES`,
+/// the same 96 MiB [`MAX_CAPPED_BYTES`] carries). The
+/// per-frame decode bound alone does not bound an
+/// animation: GPUI's loader decodes every GIF frame
+/// into the cached `RenderImage`, so a small canvas
+/// repeated over enough frames, each frame inside
+/// the bound, still asks for an unbounded bitmap in
+/// total. A 512 px square animation stands at 1 MiB
+/// a frame and keeps 96 frames under this cap; a
+/// 480x270 one keeps over 180.
+const MAX_ANIMATED_FRAME_BYTES: u64 = 96 * 1024 * 1024;
+
+/// How many encoded bytes a GIF file may carry into
+/// the frame scan below, the shell's GIF label cap:
+/// past it the file is not read whole for a bound
+/// check, and its preview paints the fallback while
+/// the file itself stays listed and sendable.
+const MAX_GIF_FILE_BYTES: u64 = 32 * 1024 * 1024;
+
 /// Whether encoded image bytes may be handed to
 /// GPUI's asset loader at all: the header's
 /// dimensions stand inside the egui decode bound
 /// (8192 px a side, 64 MiB of RGBA), the bound
 /// `decode_photo` set on its decoder and this loader
-/// cannot be set. Bytes whose header no decoder
-/// reads stand outside too, so a truncated or hostile
-/// header paints the caller's fallback instead of
-/// asking the loader for an unbounded bitmap. The
-/// header read allocates nothing past the bytes
-/// already in hand.
+/// cannot be set, and a GIF's frames together stand
+/// inside [`MAX_ANIMATED_FRAME_BYTES`]. Bytes whose
+/// header no decoder reads stand outside too, so a
+/// truncated or hostile header paints the caller's
+/// fallback instead of asking the loader for an
+/// unbounded bitmap. The reads allocate nothing past
+/// the bytes already in hand: the GIF scan walks
+/// block headers and skips compressed data without
+/// decoding a pixel.
 #[must_use]
 pub fn image_bytes_within_decode_bound(bytes: &[u8]) -> bool {
     let Some(dimensions) = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -332,7 +361,158 @@ pub fn image_bytes_within_decode_bound(bytes: &[u8]) -> bool {
     else {
         return false;
     };
-    crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1)
+    if !crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1) {
+        return false;
+    }
+    !bytes.starts_with(b"GIF8") || gif_frames_within_bound(bytes)
+}
+
+/// Skips `len` bytes at `cursor`, or answers `false`
+/// when the bytes run out first.
+fn gif_skip(bytes: &[u8], cursor: &mut usize, len: usize) -> bool {
+    let Some(end) = cursor.checked_add(len) else {
+        return false;
+    };
+    if end > bytes.len() {
+        return false;
+    }
+    *cursor = end;
+    true
+}
+
+/// Skips one GIF data sub-block chain: size-prefixed
+/// blocks closed by a zero size. Image data and every
+/// extension carry their payload in this shape.
+fn gif_skip_sub_blocks(bytes: &[u8], cursor: &mut usize) -> bool {
+    loop {
+        let Some(&size) = bytes.get(*cursor) else {
+            return false;
+        };
+        *cursor += 1;
+        if size == 0 {
+            return true;
+        }
+        if !gif_skip(bytes, cursor, usize::from(size)) {
+            return false;
+        }
+    }
+}
+
+/// Whether a GIF's decoded frames together stand
+/// inside [`MAX_ANIMATED_FRAME_BYTES`], read from
+/// the block structure alone. The decoder composites
+/// every frame onto the full logical-screen canvas,
+/// so each frame charges the whole canvas in RGBA
+/// however small its own rectangle is, and the scan
+/// stops as soon as the running total passes the cap
+/// instead of walking a hostile file to its end. A
+/// frame rectangle reaching past the canvas, a
+/// truncated block, an unknown block introducer and
+/// a GIF with no frame at all stand outside: the
+/// loader's decode of each either fails whole or
+/// hands the paint an empty animation, and the
+/// caller's fallback is the honest paint for both.
+fn gif_frames_within_bound(bytes: &[u8]) -> bool {
+    // Header and logical screen descriptor.
+    if bytes.len() < 13 || !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return false;
+    }
+    let canvas_width = u32::from(u16::from_le_bytes([bytes[6], bytes[7]]));
+    let canvas_height = u32::from(u16::from_le_bytes([bytes[8], bytes[9]]));
+    if !crate::photo_editor::dimensions_within_decode_bound(canvas_width, canvas_height) {
+        return false;
+    }
+    let frame_bytes = u64::from(canvas_width) * u64::from(canvas_height) * 4;
+    let mut cursor = 13usize;
+    // The global colour table, when the packed field
+    // claims one: three bytes per entry.
+    let packed = bytes[10];
+    if packed & 0x80 != 0 && !gif_skip(bytes, &mut cursor, 3usize << ((packed & 0x07) + 1)) {
+        return false;
+    }
+    let mut frames = 0u64;
+    loop {
+        let Some(&introducer) = bytes.get(cursor) else {
+            return false;
+        };
+        cursor += 1;
+        match introducer {
+            // Trailer: the animation ends here, and it
+            // must have carried at least one frame.
+            0x3b => return frames > 0,
+            // Extension: a label byte, then sub-blocks.
+            0x21 => {
+                if !gif_skip(bytes, &mut cursor, 1) || !gif_skip_sub_blocks(bytes, &mut cursor) {
+                    return false;
+                }
+            }
+            // Image descriptor: left, top, width, height
+            // and a packed field, the local colour table
+            // when claimed, the LZW minimum code size,
+            // then the compressed data as sub-blocks.
+            0x2c => {
+                let Some(descriptor) = bytes.get(cursor..cursor + 9) else {
+                    return false;
+                };
+                let left = u32::from(u16::from_le_bytes([descriptor[0], descriptor[1]]));
+                let top = u32::from(u16::from_le_bytes([descriptor[2], descriptor[3]]));
+                let width = u32::from(u16::from_le_bytes([descriptor[4], descriptor[5]]));
+                let height = u32::from(u16::from_le_bytes([descriptor[6], descriptor[7]]));
+                let frame_packed = descriptor[8];
+                if width == 0
+                    || height == 0
+                    || left + width > canvas_width
+                    || top + height > canvas_height
+                {
+                    return false;
+                }
+                cursor += 9;
+                if frame_packed & 0x80 != 0
+                    && !gif_skip(bytes, &mut cursor, 3usize << ((frame_packed & 0x07) + 1))
+                {
+                    return false;
+                }
+                if !gif_skip(bytes, &mut cursor, 1) || !gif_skip_sub_blocks(bytes, &mut cursor) {
+                    return false;
+                }
+                frames += 1;
+                if frames.saturating_mul(frame_bytes) > MAX_ANIMATED_FRAME_BYTES {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+}
+
+/// Whether an image file may be handed to GPUI's
+/// asset loader by path: the same bound the byte
+/// sources stand under, read from the file header,
+/// with a GIF's frames scanned whole under
+/// [`MAX_GIF_FILE_BYTES`]. A file no decoder header
+/// claims stands outside, the byte rule carried to
+/// paths.
+fn image_file_within_decode_bound(path: &std::path::Path) -> bool {
+    let Ok(reader) = image::ImageReader::open(path) else {
+        return false;
+    };
+    let Ok(reader) = reader.with_guessed_format() else {
+        return false;
+    };
+    let format = reader.format();
+    let Ok(dimensions) = reader.into_dimensions() else {
+        return false;
+    };
+    if !crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1) {
+        return false;
+    }
+    if format != Some(image::ImageFormat::Gif) {
+        return true;
+    }
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.len() <= MAX_GIF_FILE_BYTES) {
+        return false;
+    }
+    std::fs::read(path).is_ok_and(|bytes| gif_frames_within_bound(&bytes))
 }
 
 /// The egui byte fingerprint (FNV-1a seeded with the
@@ -438,10 +618,26 @@ pub(crate) fn registered_count(class: ImageClass) -> usize {
 /// A file-path image source registered under `class`:
 /// the sticker and GIF pickers and the staged-attachment
 /// previews, whose paths decode through the same asset
-/// cache as the byte sources.
+/// cache as the byte sources. A file past the decode
+/// bound (an oversize header, or a GIF whose frames
+/// together pass the animated cap) never reaches the
+/// loader by path either: it stands as an empty image
+/// under the path's own fingerprint, so the paint
+/// takes the same failure fallback an unreadable file
+/// gets, distinct refused files keep distinct registry
+/// entries, and the file itself stays listed, staged
+/// and sendable exactly as before.
 #[must_use]
 pub fn resource_source(path: PathBuf, class: ImageClass) -> ImageSource {
-    let source = ImageSource::from(path);
+    let source = if image_file_within_decode_bound(&path) {
+        ImageSource::from(path)
+    } else {
+        ImageSource::Image(Arc::new(Image {
+            format: ImageFormat::Png,
+            bytes: Vec::new(),
+            id: byte_fingerprint(path.as_os_str().as_encoded_bytes()),
+        }))
+    };
     touch(&source, class);
     source
 }
@@ -570,6 +766,91 @@ mod tests {
         let mut oversize = vec![entry(4, 101)];
         trim_capped(&mut oversize, 32, 100);
         assert!(oversize.is_empty());
+    }
+
+    /// One hand-built GIF: a two-entry global colour
+    /// table and `frames` full-canvas frames, each a
+    /// graphic control extension and a minimal image
+    /// descriptor. The bound scan reads structure only,
+    /// so the compressed payload stays a stub block.
+    fn gif_bytes(width: u16, height: u16, frames: usize) -> Vec<u8> {
+        let mut bytes = b"GIF89a".to_vec();
+        bytes.extend(width.to_le_bytes());
+        bytes.extend(height.to_le_bytes());
+        bytes.extend([0x80, 0, 0]);
+        bytes.extend([0, 0, 0, 255, 255, 255]);
+        for _ in 0..frames {
+            bytes.extend([0x21, 0xf9, 4, 0, 10, 0, 0, 0]);
+            bytes.push(0x2c);
+            bytes.extend(0u16.to_le_bytes());
+            bytes.extend(0u16.to_le_bytes());
+            bytes.extend(width.to_le_bytes());
+            bytes.extend(height.to_le_bytes());
+            bytes.extend([0, 2, 2, 0x44, 0x01, 0]);
+        }
+        bytes.push(0x3b);
+        bytes
+    }
+
+    #[test]
+    fn gif_frames_together_stand_inside_the_animated_cap() {
+        // A 512 px square frame decodes to 1 MiB of
+        // RGBA, so the 96 MiB cap holds 96 frames and
+        // refuses the 97th however small each frame is
+        // encoded; an ordinary 480x270 animation keeps
+        // far more frames than it carries.
+        assert!(image_bytes_within_decode_bound(&gif_bytes(512, 512, 96)));
+        assert!(!image_bytes_within_decode_bound(&gif_bytes(512, 512, 97)));
+        assert!(gif_frames_within_bound(&gif_bytes(480, 270, 180)));
+        assert!(gif_frames_within_bound(&gif_bytes(2, 2, 3)));
+        // No frame, a truncated tail and an unknown
+        // block stand outside, never a partial pass.
+        assert!(!gif_frames_within_bound(&gif_bytes(2, 2, 0)));
+        let mut truncated = gif_bytes(2, 2, 1);
+        truncated.truncate(truncated.len() - 3);
+        assert!(!gif_frames_within_bound(&truncated));
+        let mut unknown = gif_bytes(2, 2, 1);
+        unknown.insert(unknown.len() - 1, 0);
+        assert!(!gif_frames_within_bound(&unknown));
+        // A frame rectangle reaching past the canvas
+        // stands outside: the descriptor width sits at
+        // byte 32 of the hand-built layout.
+        let mut past_canvas = gif_bytes(4, 4, 1);
+        past_canvas[32] = 5;
+        assert!(!gif_frames_within_bound(&past_canvas));
+        // A canvas past the per-frame decode bound
+        // stands outside on its first frame.
+        assert!(!gif_frames_within_bound(&gif_bytes(8193, 1, 1)));
+    }
+
+    #[test]
+    fn a_file_past_the_bound_never_reaches_the_loader_by_path() {
+        let root =
+            std::env::temp_dir().join(format!("whatnext-gpui-asset-bound-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let inside = root.join("inside.gif");
+        std::fs::write(&inside, gif_bytes(512, 512, 96)).unwrap();
+        let past = root.join("past.gif");
+        std::fs::write(&past, gif_bytes(512, 512, 97)).unwrap();
+        assert!(matches!(
+            resource_source(inside, ImageClass::Media),
+            ImageSource::Resource(_)
+        ));
+        // Past the cap, and a file that is not there at
+        // all, stand as the empty-image fallback under
+        // distinct registry identities.
+        let refused = resource_source(past, ImageClass::Media);
+        let missing = resource_source(root.join("missing.gif"), ImageClass::Media);
+        let ImageSource::Image(refused) = refused else {
+            panic!("a GIF past the animated cap paints the fallback");
+        };
+        let ImageSource::Image(missing) = missing else {
+            panic!("a missing file paints the fallback");
+        };
+        assert!(refused.bytes.is_empty() && missing.bytes.is_empty());
+        assert_ne!(refused.id, missing.id);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
