@@ -1192,6 +1192,18 @@ pub struct FocusRegistry {
     entries: Vec<FocusEntry>,
 }
 
+/// The slot a trapping group answers in the Tab
+/// step's per-trap seats, beside the untrapped
+/// whole-walk seat at index zero.
+fn trap_variant(group: FocusGroup) -> Option<usize> {
+    match group {
+        FocusGroup::Dialog => Some(1),
+        FocusGroup::AccountSwitcher => Some(2),
+        FocusGroup::Menu => Some(3),
+        _ => None,
+    }
+}
+
 impl FocusRegistry {
     /// An empty registry.
     #[must_use]
@@ -1436,44 +1448,115 @@ impl FocusRegistry {
     /// The stop after `current`, wrapping at the end. An unknown
     /// or unreachable `current` (focus was on a control that just
     /// closed) resolves to the first stop, never to nothing,
-    /// while any stop exists. The seat and the wrap
-    /// target settle in one pass over the borrowed
-    /// entries behind the trap read and the successor
-    /// in a second, by their Tab key, group, order
-    /// and registration, so a Tab step builds no
-    /// ordered buffer and sorts nothing; registration
-    /// replaces by id, so the seat is the one entry
-    /// standing under its id.
+    /// while any stop exists. The trap, the seat, the
+    /// wrap target and the successor settle in one
+    /// pass over the borrowed entries, by their Tab
+    /// key, group, order and registration, so a Tab
+    /// step pays no trap read ahead of its walk,
+    /// builds no ordered buffer and sorts nothing;
+    /// registration replaces by id, so the seat is
+    /// the one entry standing under its id. Each
+    /// entry answers the whole walk and its own trap
+    /// group alike, the dialog, switcher and menu
+    /// seats beside the untrapped one, so the trap
+    /// that settles at the standing end picks its
+    /// already-settled slots. A successor standing
+    /// registered ahead of its seat settles from the
+    /// pre-seat extremes while they stand wholly on
+    /// one side of the seat; only pre-seat stops
+    /// straddling the seat in Tab order, where the
+    /// extremes cannot name the least stop past it,
+    /// pay a second borrowed pass for that successor.
     #[must_use]
     pub fn next(&self, current: Option<&str>) -> Option<&FocusEntry> {
-        let trap = self.trap_group();
-        let in_walk = |entry: &FocusEntry| {
-            entry.is_reachable() && trap.is_none_or(|group| entry.group == group)
-        };
-        let mut first: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-        let mut seat = None;
+        type Slot<'a> = Option<((FocusGroup, i32, usize), &'a FocusEntry)>;
+        let mut first: [Slot<'_>; 4] = [None; 4];
+        let mut successor: [Slot<'_>; 4] = [None; 4];
+        let mut pre_min: [Slot<'_>; 4] = [None; 4];
+        let mut pre_max: [Option<(FocusGroup, i32, usize)>; 4] = [None; 4];
+        let mut seat: Option<((FocusGroup, i32, usize), FocusGroup)> = None;
+        let mut dialog = false;
+        let mut account = false;
+        let mut menu = false;
         for (index, entry) in self.entries.iter().enumerate() {
-            if !in_walk(entry) {
+            if !entry.is_reachable() {
                 continue;
             }
-            let key = (entry.group, entry.order, index);
-            if first.is_none_or(|(standing, _)| key < standing) {
-                first = Some((key, entry));
+            match entry.group {
+                FocusGroup::Dialog => dialog = true,
+                FocusGroup::AccountSwitcher => account = true,
+                FocusGroup::Menu => menu = true,
+                _ => {}
             }
-            if current.is_some_and(|id| entry.id == id) {
-                seat = Some(key);
+            let key = (entry.group, entry.order, index);
+            let is_seat = seat.is_none() && current.is_some_and(|id| entry.id == id);
+            if is_seat {
+                seat = Some((key, entry.group));
+            }
+            let variants = [Some(0), trap_variant(entry.group)];
+            for variant in variants.into_iter().flatten() {
+                if first[variant].is_none_or(|(standing, _)| key < standing) {
+                    first[variant] = Some((key, entry));
+                }
+                match seat {
+                    _ if is_seat => {}
+                    None => {
+                        if pre_min[variant].is_none_or(|(standing, _)| key < standing) {
+                            pre_min[variant] = Some((key, entry));
+                        }
+                        if pre_max[variant].is_none_or(|standing| key > standing) {
+                            pre_max[variant] = Some(key);
+                        }
+                    }
+                    Some((seat_key, _)) if key > seat_key => {
+                        if successor[variant].is_none_or(|(standing, _)| key < standing) {
+                            successor[variant] = Some((key, entry));
+                        }
+                    }
+                    Some(_) => {}
+                }
             }
         }
-        let successor = seat.and_then(|seat| {
-            self.entries
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| in_walk(entry))
-                .filter(|(index, entry)| (entry.group, entry.order, *index) > seat)
-                .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
-                .map(|(_, entry)| entry)
-        });
-        successor.or_else(|| first.map(|(_, entry)| entry))
+        let (variant, trap) = if dialog {
+            (1, Some(FocusGroup::Dialog))
+        } else if account {
+            (2, Some(FocusGroup::AccountSwitcher))
+        } else if menu {
+            (3, Some(FocusGroup::Menu))
+        } else {
+            (0, None)
+        };
+        let first = first[variant].map(|(_, entry)| entry);
+        let Some((seat_key, seat_group)) = seat else {
+            return first;
+        };
+        if trap.is_some_and(|group| group != seat_group) {
+            return first;
+        }
+        if pre_max[variant].is_none_or(|standing| standing <= seat_key) {
+            return successor[variant].map(|(_, entry)| entry).or(first);
+        }
+        if let Some((pre_key, pre_entry)) = pre_min[variant] {
+            if pre_key > seat_key {
+                return match successor[variant] {
+                    Some((standing, entry)) if standing < pre_key => Some(entry),
+                    _ => Some(pre_entry),
+                };
+            }
+        }
+        // Pre-seat stops straddle the seat: the least
+        // stop past it stands among them or behind
+        // the seat in registration, and only this
+        // second borrowed pass names it whole.
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.is_reachable())
+            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
+            .filter(|(index, entry)| (entry.group, entry.order, *index) > seat_key)
+            .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
+            .map(|(_, entry)| entry)
+            .or(first)
     }
 
     /// The stop before `current`, wrapping at the start. An
@@ -1483,34 +1566,90 @@ impl FocusRegistry {
     /// way, mirrored.
     #[must_use]
     pub fn previous(&self, current: Option<&str>) -> Option<&FocusEntry> {
-        let trap = self.trap_group();
-        let in_walk = |entry: &FocusEntry| {
-            entry.is_reachable() && trap.is_none_or(|group| entry.group == group)
-        };
-        let mut last: Option<((FocusGroup, i32, usize), &FocusEntry)> = None;
-        let mut seat = None;
+        type Slot<'a> = Option<((FocusGroup, i32, usize), &'a FocusEntry)>;
+        let mut last: [Slot<'_>; 4] = [None; 4];
+        let mut predecessor: [Slot<'_>; 4] = [None; 4];
+        let mut pre_max: [Slot<'_>; 4] = [None; 4];
+        let mut pre_min: [Option<(FocusGroup, i32, usize)>; 4] = [None; 4];
+        let mut seat: Option<((FocusGroup, i32, usize), FocusGroup)> = None;
+        let mut dialog = false;
+        let mut account = false;
+        let mut menu = false;
         for (index, entry) in self.entries.iter().enumerate() {
-            if !in_walk(entry) {
+            if !entry.is_reachable() {
                 continue;
             }
-            let key = (entry.group, entry.order, index);
-            if last.is_none_or(|(standing, _)| key > standing) {
-                last = Some((key, entry));
+            match entry.group {
+                FocusGroup::Dialog => dialog = true,
+                FocusGroup::AccountSwitcher => account = true,
+                FocusGroup::Menu => menu = true,
+                _ => {}
             }
-            if current.is_some_and(|id| entry.id == id) {
-                seat = Some(key);
+            let key = (entry.group, entry.order, index);
+            let is_seat = seat.is_none() && current.is_some_and(|id| entry.id == id);
+            if is_seat {
+                seat = Some((key, entry.group));
+            }
+            let variants = [Some(0), trap_variant(entry.group)];
+            for variant in variants.into_iter().flatten() {
+                if last[variant].is_none_or(|(standing, _)| key > standing) {
+                    last[variant] = Some((key, entry));
+                }
+                match seat {
+                    _ if is_seat => {}
+                    None => {
+                        if pre_max[variant].is_none_or(|(standing, _)| key > standing) {
+                            pre_max[variant] = Some((key, entry));
+                        }
+                        if pre_min[variant].is_none_or(|standing| key < standing) {
+                            pre_min[variant] = Some(key);
+                        }
+                    }
+                    Some((seat_key, _)) if key < seat_key => {
+                        if predecessor[variant].is_none_or(|(standing, _)| key > standing) {
+                            predecessor[variant] = Some((key, entry));
+                        }
+                    }
+                    Some(_) => {}
+                }
             }
         }
-        let predecessor = seat.and_then(|seat| {
-            self.entries
-                .iter()
-                .enumerate()
-                .filter(|(_, entry)| in_walk(entry))
-                .filter(|(index, entry)| (entry.group, entry.order, *index) < seat)
-                .max_by_key(|(index, entry)| (entry.group, entry.order, *index))
-                .map(|(_, entry)| entry)
-        });
-        predecessor.or_else(|| last.map(|(_, entry)| entry))
+        let (variant, trap) = if dialog {
+            (1, Some(FocusGroup::Dialog))
+        } else if account {
+            (2, Some(FocusGroup::AccountSwitcher))
+        } else if menu {
+            (3, Some(FocusGroup::Menu))
+        } else {
+            (0, None)
+        };
+        let last = last[variant].map(|(_, entry)| entry);
+        let Some((seat_key, seat_group)) = seat else {
+            return last;
+        };
+        if trap.is_some_and(|group| group != seat_group) {
+            return last;
+        }
+        if pre_min[variant].is_none_or(|standing| standing >= seat_key) {
+            return predecessor[variant].map(|(_, entry)| entry).or(last);
+        }
+        if let Some((pre_key, pre_entry)) = pre_max[variant] {
+            if pre_key < seat_key {
+                return match predecessor[variant] {
+                    Some((standing, entry)) if standing > pre_key => Some(entry),
+                    _ => Some(pre_entry),
+                };
+            }
+        }
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.is_reachable())
+            .filter(|(_, entry)| trap.is_none_or(|group| entry.group == group))
+            .filter(|(index, entry)| (entry.group, entry.order, *index) < seat_key)
+            .max_by_key(|(index, entry)| (entry.group, entry.order, *index))
+            .map(|(_, entry)| entry)
+            .or(last)
     }
 
     /// Whether a modal trap is currently in force.
@@ -2450,6 +2589,27 @@ mod tests {
         // Focus was on something that closed: land somewhere real.
         assert_eq!(registry.next(Some("gone")).map(|e| &*e.id), Some("rail-chats"));
         assert_eq!(registry.previous(None).map(|e| &*e.id), Some("composer"));
+        // Pre-seat stops straddling the seat in Tab
+        // order still name its successor and
+        // predecessor whole, and a seat behind a trap
+        // that settles behind it in registration
+        // lands on the trap's first stop.
+        let mut straddled = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("first", "First", FocusGroup::ChatList, 0),
+            FocusEntry::new("last", "Last", FocusGroup::ChatList, 20),
+            FocusEntry::new("seat", "Seat", FocusGroup::ChatList, 10),
+        ] {
+            straddled.register(entry).expect("valid entry");
+        }
+        assert_eq!(straddled.next(Some("seat")).map(|e| &*e.id), Some("last"));
+        assert_eq!(straddled.previous(Some("seat")).map(|e| &*e.id), Some("first"));
+        straddled
+            .register(FocusEntry::new("dialog-close", "Close", FocusGroup::Dialog, 0))
+            .expect("valid entry");
+        assert_eq!(straddled.next(Some("seat")).map(|e| &*e.id), Some("dialog-close"));
+        assert_eq!(straddled.previous(Some("seat")).map(|e| &*e.id), Some("dialog-close"));
+        assert_eq!(straddled.next(Some("dialog-close")).map(|e| &*e.id), Some("dialog-close"));
     }
 
     #[test]

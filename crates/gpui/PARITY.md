@@ -30971,3 +30971,91 @@ paint, and the one-entry stop cache still
 rebuilds once when the tray shape moves or
 another shape evicts it. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 64 selection chip pass lane
+
+The chip counts no longer scan the chats per
+chip in the controls or the paint, the painted
+chip, archived and empty labels no longer build
+a copy per owner, the selection resolve and the
+dead ring no longer read every reachable entry
+behind an answer already settled, and the Tab
+step no longer pays its trap read and two
+borrowed passes apart, closing the bounds the
+batch 63 selection owned words lane left. The
+four counts read in one pass over the chats, a
+chat standing unarchived, unlocked and no
+channel settling All, Unread, Favorites and
+Groups together, and the controls and the paint
+each read that one pass instead of four scans
+apiece. The painted chip labels build once in
+the shared form gpui owns, the strip latch, the
+accessibility name and the painted child
+cloning that one form, the label chip naming
+the strip label already standing shared behind
+the chips, the archived count spelling on the
+stack beside its shared accessible label, and
+the empty link naming its borrowed label whole
+for its accessibility name and painted child
+alike, building no owned copy. A dialog
+settling the resolve trap answers as soon as
+its landing stands, a ring inside it keeping
+and a ring found outside it landing on the
+close, or behind a close outside the dialog on
+the conversation, standing in the dialog,
+without reading the reachable entries behind
+that answer, and behind a settled dialog only
+its first stop still tracks; no ring standing
+reads no reachable entry at all for the dead
+ring, both rings live answer the moment the
+second stands, both naming the one stop settle
+on the one liveness read, and behind a settled
+dialog only its own stops still track as homes.
+The Tab step settles its trap, seat, wrap target
+and successor or predecessor in one borrowed
+pass, each entry answering the whole walk and
+its own trap group alike so the trap settling
+at the standing end picks its already-settled
+slots, a successor or predecessor registered
+ahead of its seat settling from the pre-seat
+extremes while they stand wholly on one side
+of the seat. Tests lock the one-pass counts
+standing the per-chip scans after a lock and an
+archive, a ring inside the dialog keeping and
+the close in the dialog landing ahead of the
+conversation there, no ring and both rings on
+the one live stop owing no home, and the Tab
+step naming its successor and predecessor over
+pre-seat stops straddling the seat and landing
+on a trap settling behind it. No copy, layout
+or stop changes, and the i18n pins stand at
+3214 and 8173 with no i18n file touched and
+the dotted key literals in the diff standing
+at net zero. Bounds: the controls and the paint
+still each pay the one counts pass, no count or
+label caching across the paint and registry
+phases, a counted chip label still formats once
+per paint, the label chip name still copies
+into its shared form once per paint, and the
+archived accessible label still joins per
+paint; a label wider than 192 bytes still joins
+through a string on the frame it first stands
+or its words move in the registry; the resolve
+still reads every reachable entry once while
+no dialog settles its landing, settling the
+trap and the first stops, and a named stop
+standing unreachable keeps its comparison open
+to the standing end; a pick click with no
+dialog standing, or with the candidate standing
+nowhere reachable, still scans the borrowed
+entries once to the standing end; a frame with
+either ring dead still reads every reachable
+entry once, absence settling only at the
+standing end, the named homes comparing until
+each settles; pre-seat stops straddling the Tab
+seat in Tab order still pay a second borrowed
+pass for its successor or predecessor, and the
+ordered buffer and sort still build for the
+ordered ids the tests and debug dumps read.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.

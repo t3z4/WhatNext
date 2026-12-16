@@ -72,8 +72,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, list, prelude::*, px, Context, Div, FontWeight, HighlightStyle, Stateful,
-    StyledText, WeakEntity,
+    canvas, div, list, prelude::*, px, Context, Div, FontWeight, HighlightStyle, Role,
+    SharedString, Stateful, StyledText, Toggled, WeakEntity,
 };
 
 use crate::a11y;
@@ -425,7 +425,7 @@ pub struct ChatListState {
 struct ChipRevealLatch {
     index: usize,
     strip_width_bits: u32,
-    label_prefix: Vec<String>,
+    label_prefix: Vec<SharedString>,
 }
 
 impl ChatListState {
@@ -506,7 +506,7 @@ impl ChatListState {
         &self,
         focused_stop: Option<&str>,
         strip_width: f32,
-        labels: &[String],
+        labels: &[SharedString],
     ) -> Option<usize> {
         self.reveal_focused_strip_item(focused_stop, strip_width, labels, false)
     }
@@ -521,7 +521,7 @@ impl ChatListState {
         &self,
         focused_stop: Option<&str>,
         strip_width: f32,
-        labels: &[String],
+        labels: &[SharedString],
         chevron_in_strip: bool,
     ) -> Option<usize> {
         let Some(index) = chip_focus_index(focused_stop, labels.len(), chevron_in_strip) else {
@@ -1055,6 +1055,53 @@ fn chip_count(model: &DemoModel, filter: ChatFilter) -> usize {
     model.chats().iter().filter(|chat| filter.matches(chat)).count()
 }
 
+/// The four chips' counts in chip order, read in
+/// one pass over the chats: a chat the chips can
+/// name at all stands unarchived, unlocked and no
+/// channel, the [`ChatFilter::matches`] gate the
+/// four chips share, and that one reading settles
+/// All, Unread, Favorites and Groups together
+/// instead of scanning the chats once per chip in
+/// the controls and again in the paint.
+fn chip_counts(model: &DemoModel) -> [usize; 4] {
+    let mut counts = [0usize; 4];
+    for chat in model.chats() {
+        if chat.locked || chat.is_channel() || chat.archived {
+            continue;
+        }
+        counts[0] += 1;
+        if chat.unread_count > 0 {
+            counts[1] += 1;
+        }
+        if chat.favorite {
+            counts[2] += 1;
+        }
+        if chat.is_group() {
+            counts[3] += 1;
+        }
+    }
+    counts
+}
+
+/// One chip's name beside a count already read, the
+/// [`chip_words`] rule with the count handed in:
+/// `None` for All and for a count standing at zero.
+fn chip_words_counted<'a>(
+    filter: ChatFilter,
+    count: usize,
+    locale: Locale,
+) -> (&'a str, Option<usize>) {
+    let key = CHIPS
+        .iter()
+        .find(|(chip, _)| *chip == filter)
+        .map(|(_, key)| *key)
+        .expect("a chip label names a chip filter");
+    (
+        i18n::t(key, locale),
+        (filter != ChatFilter::All && count > 0).then_some(count),
+    )
+}
+
 /// One chip's painted label: the filter name, counted
 /// beside it for every chip but All while the count
 /// stands, the egui chip rule. The painted chip and its
@@ -1082,34 +1129,35 @@ pub fn chip_words<'a>(
     filter: ChatFilter,
     locale: Locale,
 ) -> (&'a str, Option<usize>) {
-    let key = CHIPS
-        .iter()
-        .find(|(chip, _)| *chip == filter)
-        .map(|(_, key)| *key)
-        .expect("a chip label names a chip filter");
-    let count = chip_count(model, filter);
-    (
-        i18n::t(key, locale),
-        (filter != ChatFilter::All && count > 0).then_some(count),
-    )
+    chip_words_counted(filter, chip_count(model, filter), locale)
 }
 
 /// The four chips' painted labels in chip order, for the
-/// shell focus registry.
+/// shell focus registry, their counts read in the
+/// one [`chip_counts`] pass.
 #[must_use]
 pub fn chip_labels(model: &DemoModel, locale: Locale) -> [String; 4] {
-    CHIPS.map(|(filter, _)| chip_label(model, filter, locale))
+    let counts = chip_counts(model);
+    std::array::from_fn(|index| {
+        let (name, count) = chip_words_counted(CHIPS[index].0, counts[index], locale);
+        match count {
+            Some(count) => format!("{name} {}", count_label(count as u64)),
+            None => name.to_owned(),
+        }
+    })
 }
 
 /// The four chips' painted words in chip order, the
 /// borrowed [`chip_words`] read the shell focus
-/// registry registers from.
+/// registry registers from, their counts read in
+/// the one [`chip_counts`] pass.
 #[must_use]
 pub fn chip_word_list<'a>(
     model: &DemoModel,
     locale: Locale,
 ) -> [(&'a str, Option<usize>); 4] {
-    CHIPS.map(|(filter, _)| chip_words(model, filter, locale))
+    let counts = chip_counts(model);
+    std::array::from_fn(|index| chip_words_counted(CHIPS[index].0, counts[index], locale))
 }
 
 /// The Archived entry's painted accessible label while
@@ -1186,9 +1234,25 @@ fn filter_chips<T: 'static>(
     // neither edge of it and queues nothing, so a hand
     // scroll of the strip stands.
     let label = model.label_filter_label();
-    let mut strip_labels: Vec<String> = chip_labels(model, locale).into();
+    // The painted labels stand shared whole: the
+    // counts read in the one chip pass, each label
+    // builds once as the shared form gpui owns, and
+    // the strip latch, the accessibility name and
+    // the painted child clone that one form cheaply
+    // instead of each copying the words.
+    let mut strip_labels: Vec<SharedString> = chip_word_list(model, locale)
+        .into_iter()
+        .map(|(name, count)| match count {
+            Some(count) => {
+                let mut spelling = [0u8; 24];
+                let count = crate::platform::count_spelling(count as u64, &mut spelling);
+                SharedString::from(format!("{name} {count}"))
+            }
+            None => SharedString::from(name),
+        })
+        .collect();
     if let Some(label) = &label {
-        strip_labels.push(label.name.clone());
+        strip_labels.push(SharedString::from(label.name.as_str()));
     }
     // Below the native panel width the lists chevron
     // leaves its fixed seat and rides the strip's own
@@ -1231,31 +1295,30 @@ fn filter_chips<T: 'static>(
             } else {
                 (colors.bg_panel, colors.text_secondary, colors.bg_panel_alt)
             };
-            a11y::toggle_button(label.clone(), selected)
-                .with_accessibility_id(stop)
-                .apply(
-                    div()
-                        .id(stop)
-                        .h(px(CHIP_H))
-                        .flex_none()
-                        .px(px(CHIP_PAD_X - 1.0))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .bg(fill.gpui())
-                        .border_1()
-                        // The keyboard ring wears the accent
-                        // inside the chip's own ring seat, the
-                        // egui chip focus rule, so the chip
-                        // never shifts when the ring lands.
-                        .border_color(if focused { colors.accent } else { ring }.gpui())
-                        .text_size(px(theme.type_scale.body2))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(ink.gpui())
-                        .cursor_pointer()
-                        .hover(move |style| style.bg(hover.gpui()))
-                        .child(label),
-                )
+            div()
+                .id(stop)
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .aria_toggled(if selected { Toggled::True } else { Toggled::False })
+                .h(px(CHIP_H))
+                .flex_none()
+                .px(px(CHIP_PAD_X - 1.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .bg(fill.gpui())
+                .border_1()
+                // The keyboard ring wears the accent
+                // inside the chip's own ring seat, the
+                // egui chip focus rule, so the chip
+                // never shifts when the ring lands.
+                .border_color(if focused { colors.accent } else { ring }.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ink.gpui())
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover.gpui()))
+                .child(label)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, ChatListAction::SelectFilter(filter), cx);
                 }))
@@ -1266,39 +1329,40 @@ fn filter_chips<T: 'static>(
     // native Lists construction: pressing it clears the
     // label filter back to All. A label deleted under the
     // filter paints no chip; the shell clears the stale id.
-    if let Some(label) = label {
-        let name = label.name.clone();
+    if label.is_some() {
+        // The label chip's name is the strip label
+        // already standing shared behind the chips.
+        let name = strip_labels[4].clone();
         chips.push(
-            a11y::toggle_button(name.clone(), true)
-                .with_accessibility_id(FOCUS_LABEL_CHIP)
-                .apply(
-                    div()
-                        .id(FOCUS_LABEL_CHIP)
-                        .h(px(CHIP_H))
-                        .flex_none()
-                        .px(px(CHIP_PAD_X - 1.0))
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .bg(colors.chip_active.gpui())
-                        .border_1()
-                        .border_color(
-                            if focused_stop == Some(FOCUS_LABEL_CHIP) {
-                                colors.accent
-                            } else {
-                                ring
-                            }
-                            .gpui(),
-                        )
-                        .text_size(px(theme.type_scale.body2))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.accent.gpui())
-                        .cursor_pointer()
-                        .hover(|style| {
-                            style.bg(colors.chip_active.mix(colors.text_primary, 0.06).gpui())
-                        })
-                        .child(name),
+            div()
+                .id(FOCUS_LABEL_CHIP)
+                .role(Role::Button)
+                .aria_label(name.clone())
+                .aria_toggled(Toggled::True)
+                .h(px(CHIP_H))
+                .flex_none()
+                .px(px(CHIP_PAD_X - 1.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .bg(colors.chip_active.gpui())
+                .border_1()
+                .border_color(
+                    if focused_stop == Some(FOCUS_LABEL_CHIP) {
+                        colors.accent
+                    } else {
+                        ring
+                    }
+                    .gpui(),
                 )
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.accent.gpui())
+                .cursor_pointer()
+                .hover(|style| {
+                    style.bg(colors.chip_active.mix(colors.text_primary, 0.06).gpui())
+                })
+                .child(name)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, ChatListAction::ClearLabelFilter, cx);
                 })),
@@ -1399,47 +1463,52 @@ fn archived_entry<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let (hover, _) = row_washes(theme);
-    a11y::button(archived_entry_label(count, locale))
-        .with_accessibility_id(FOCUS_ARCHIVED_ENTRY)
-        .apply(
+    // The accessible label stands shared whole and
+    // the count child spells on the stack, so the
+    // paint builds no second count string beside
+    // the label it already joined.
+    let mut spelling = [0u8; 24];
+    let count_word =
+        SharedString::from(crate::platform::count_spelling(count as u64, &mut spelling));
+    div()
+        .id(FOCUS_ARCHIVED_ENTRY)
+        .role(Role::Button)
+        .aria_label(SharedString::from(archived_entry_label(count, locale)))
+        .mt(px(theme.spacing.s1))
+        .h(px(ENTRY_ROW_H))
+        .flex()
+        .items_center()
+        .rounded(px(theme.radius.small))
+        .border_1()
+        .border_color(
+            if focused_stop == Some(FOCUS_ARCHIVED_ENTRY) {
+                colors.accent
+            } else {
+                colors.bg_panel
+            }
+            .gpui(),
+        )
+        .hover(move |style| style.bg(hover.gpui()))
+        .child(div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
+            icons::element_resting(Icon::Archive, icons::SIZE_MENU, colors.text_secondary),
+        ))
+        .child(
             div()
-                .id(FOCUS_ARCHIVED_ENTRY)
-                .mt(px(theme.spacing.s1))
-                .h(px(ENTRY_ROW_H))
-                .flex()
-                .items_center()
-                .rounded(px(theme.radius.small))
-                .border_1()
-                .border_color(
-                    if focused_stop == Some(FOCUS_ARCHIVED_ENTRY) {
-                        colors.accent
-                    } else {
-                        colors.bg_panel
-                    }
-                    .gpui(),
-                )
-                .hover(move |style| style.bg(hover.gpui()))
-                .child(div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
-                    icons::element_resting(Icon::Archive, icons::SIZE_MENU, colors.text_secondary),
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .overflow_hidden()
-                        .truncate()
-                        .text_size(px(theme.type_scale.body))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(i18n::t("nav.archived", locale)),
-                )
-                .child(
-                    div()
-                        .ml(px(ENTRY_LABEL_COUNT_GAP))
-                        .pr(px(theme.spacing.s1_5))
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(colors.text_faint.gpui())
-                        .child(count_label(count as u64)),
-                ),
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .font_weight(FontWeight::MEDIUM)
+                .child(i18n::t("nav.archived", locale)),
+        )
+        .child(
+            div()
+                .ml(px(ENTRY_LABEL_COUNT_GAP))
+                .pr(px(theme.spacing.s1_5))
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_faint.gpui())
+                .child(count_word),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::OpenArchived, cx);
@@ -3531,7 +3600,10 @@ fn empty_state<T: 'static>(
     let kind = empty_kind(model);
     let (bytes, _, _) = empty_illustration(&kind);
     let (art_width, art_height) = empty_illustration_size(&kind, theme.layout.chat_list);
-    let link = empty_link(model, locale, false);
+    // The link label stands borrowed whole: the
+    // accessibility name and the painted child read
+    // the one slice, building no owned copy.
+    let link = empty_link_parts(model, locale, false);
     let (title, caption) = empty_copy(&kind, locale);
     // The illustration bare and centred, the egui
     // anatomy: no disc, no wash behind the artwork. A
@@ -3577,29 +3649,27 @@ fn empty_state<T: 'static>(
     }
     if let Some((label, action)) = link {
         column = column.child(
-            a11y::link(label.clone())
-                .with_accessibility_id(FOCUS_EMPTY_LINK)
-                .apply(
-                    div()
-                        .id(FOCUS_EMPTY_LINK)
-                        .px(px(theme.spacing.s2))
-                        .py(px(theme.spacing.s1))
-                        .rounded(px(theme.radius.small))
-                        .border_1()
-                        .border_color(
-                            if focused_stop == Some(FOCUS_EMPTY_LINK) {
-                                colors.accent
-                            } else {
-                                colors.bg_panel
-                            }
-                            .gpui(),
-                        )
-                        .text_size(px(theme.type_scale.body2))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.accent.gpui())
-                        .cursor_pointer()
-                        .child(label),
+            div()
+                .id(FOCUS_EMPTY_LINK)
+                .role(Role::Link)
+                .aria_label(label)
+                .px(px(theme.spacing.s2))
+                .py(px(theme.spacing.s1))
+                .rounded(px(theme.radius.small))
+                .border_1()
+                .border_color(
+                    if focused_stop == Some(FOCUS_EMPTY_LINK) {
+                        colors.accent
+                    } else {
+                        colors.bg_panel
+                    }
+                    .gpui(),
                 )
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.accent.gpui())
+                .cursor_pointer()
+                .child(label)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, action, cx);
                 })),
@@ -4291,8 +4361,8 @@ mod tests {
         // never queues the reveal again, so a hand scroll
         // of the strip stands.
         let state = ChatListState::new();
-        let labels: Vec<String> =
-            ["All", "Unread 2", "Favorites", "Groups"].map(str::to_owned).into();
+        let labels: Vec<SharedString> =
+            ["All", "Unread 2", "Favorites", "Groups"].map(|label| SharedString::from(label)).into();
         let groups = chip_focus_stop(ChatFilter::Groups);
         assert_eq!(state.reveal_focused_chip(groups, 337.0, &labels), Some(3));
         assert_eq!(state.reveal_focused_chip(groups, 337.0, &labels), None, "same landing");
@@ -4311,7 +4381,7 @@ mod tests {
         // stale label stop with no chip painted reveals
         // nothing.
         let mut labelled = labels.clone();
-        labelled.push("Work".to_owned());
+        labelled.push("Work".into());
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 337.0, &labelled), Some(4));
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 337.0, &labels), None);
         assert_eq!(state.reveal_focused_chip(None, 337.0, &labels), None);
@@ -4327,8 +4397,8 @@ mod tests {
         // instead of resting clipped, and the unchanged
         // frame after it queues nothing, so a hand scroll
         // is still never fought.
-        fn labels(unread: &str) -> Vec<String> {
-            ["All", unread, "Favorites", "Groups"].map(str::to_owned).into()
+        fn labels(unread: &str) -> Vec<SharedString> {
+            ["All", unread, "Favorites", "Groups"].map(|label| SharedString::from(label)).into()
         }
         let state = ChatListState::new();
         let groups = chip_focus_stop(ChatFilter::Groups);
@@ -4344,11 +4414,11 @@ mod tests {
         // The label chip stands, then is renamed wider
         // under its own standing landing.
         let mut work = labels("Unread 10");
-        work.push("Work".to_owned());
+        work.push("Work".into());
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &work), Some(4));
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &work), None);
         let mut renamed = labels("Unread 10");
-        renamed.push("Work projects".to_owned());
+        renamed.push("Work projects".into());
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &renamed), Some(4));
         assert_eq!(state.reveal_focused_chip(Some(FOCUS_LABEL_CHIP), 300.0, &renamed), None);
         // A resize under the label landing re-queues it
@@ -4367,8 +4437,8 @@ mod tests {
         // queues no reveal, so the strip is never
         // pulled back from a hand scroll; a count
         // widening before it or on it still re-queues.
-        fn labels(unread: &str, groups: &str) -> Vec<String> {
-            ["All", unread, "Favorites", groups].map(str::to_owned).into()
+        fn labels(unread: &str, groups: &str) -> Vec<SharedString> {
+            ["All", unread, "Favorites", groups].map(|label| SharedString::from(label)).into()
         }
         let state = ChatListState::new();
         let unread = chip_focus_stop(ChatFilter::Unread);
@@ -4385,12 +4455,12 @@ mod tests {
             "count after the focused chip"
         );
         let mut labelled = labels("Unread 9", "Groups 10");
-        labelled.push("Work".to_owned());
+        labelled.push("Work".into());
         assert_eq!(state.reveal_focused_chip(unread, 337.0, &labelled), None);
         // The focused chip's own count widens its
         // right edge, so the reveal queues again.
         let mut own = labels("Unread 10", "Groups 10");
-        own.push("Work".to_owned());
+        own.push("Work".into());
         assert_eq!(state.reveal_focused_chip(unread, 337.0, &own), Some(1));
         assert_eq!(state.reveal_focused_chip(unread, 337.0, &own), None);
         // On Groups, the label chip renaming and then
@@ -4398,7 +4468,7 @@ mod tests {
         let groups = chip_focus_stop(ChatFilter::Groups);
         assert_eq!(state.reveal_focused_chip(groups, 337.0, &own), Some(3));
         let mut renamed = labels("Unread 10", "Groups 10");
-        renamed.push("Work projects".to_owned());
+        renamed.push("Work projects".into());
         assert_eq!(state.reveal_focused_chip(groups, 337.0, &renamed), None);
         assert_eq!(
             state.reveal_focused_chip(groups, 337.0, &labels("Unread 10", "Groups 10")),
@@ -4454,6 +4524,22 @@ mod tests {
             Some("Archived, 1")
         );
         assert_eq!(archived_entry_focus_label(&model, true, Locale::En), None);
+        // The one-pass counts stand the per-chip
+        // scans whole, on the demo roster and after a
+        // lock and an archive move chats out of every
+        // chip's gate.
+        for _ in 0..2 {
+            let counts = chip_counts(&model);
+            for (index, (filter, _)) in CHIPS.iter().enumerate() {
+                assert_eq!(
+                    counts[index],
+                    model.chats().iter().filter(|chat| filter.matches(chat)).count(),
+                    "the one pass stands the {filter:?} scan"
+                );
+            }
+            assert!(model.set_locked(ChatId(1), true));
+            assert!(model.set_archived(ChatId(2), true));
+        }
         model.set_filter(ChatFilter::Unread);
         assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
         model.set_filter(ChatFilter::All);
@@ -5004,8 +5090,8 @@ mod tests {
         // nothing, and behind a standing label chip it
         // stands one index further out.
         let state = ChatListState::new();
-        let labels: Vec<String> =
-            ["All", "Unread 9", "Favorites", "Groups 2"].map(str::to_owned).into();
+        let labels: Vec<SharedString> =
+            ["All", "Unread 9", "Favorites", "Groups 2"].map(|label| SharedString::from(label)).into();
         assert_eq!(
             state.reveal_focused_strip_item(Some(FOCUS_FILTER_CHEVRON), 372.0, &labels, false),
             None,
@@ -5022,7 +5108,7 @@ mod tests {
             "same landing"
         );
         let mut labelled = labels.clone();
-        labelled.push("Work".to_owned());
+        labelled.push("Work".into());
         assert_eq!(
             state.reveal_focused_strip_item(Some(FOCUS_FILTER_CHEVRON), 372.0, &labelled, true),
             Some(5),
