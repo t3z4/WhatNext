@@ -29902,3 +29902,56 @@ parks its ring on a fresh literal composer
 allocation, the caller naming that home without
 the registry in hand. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 58 ordered Rc lazy lane
+
+The ordered allocation lists no longer build per
+rebuild, closing the 3N Rc churn bound the batch 57
+successor share lane left, and the selection pick
+entries no longer format their stop id per frame.
+The selection resolve and the viewer door handoff
+read the ordered registry as borrowed entries whole,
+so only the landing and successor refcounts clone,
+and each ordered walk builds only while the ring
+names a selection stop or a viewer stage door: a
+frame whose ring stands elsewhere builds no ordered
+list for a resolve that would only answer Keep or
+no handoff. The ordered id allocation list itself
+retires; the registry hands its standing entries
+borrowed in registration order instead. A pick
+standing in the previous registry keeps its interned
+id allocation across frames in one forward scan
+over the standing entries, and its label allocation
+while the words stand unchanged; a duplicate pick
+in one frame shares the first entry's allocation,
+so no formatted copy is built for the registry to
+discard on re-register, while its label and order
+still replace the standing slot as a second
+registration did. The selection controls themselves
+build only where the fold admits them, so an editor
+trap or an unpainted pane formats no pick label for
+a registry that would refuse it. Tests lock the
+shared successor and landing allocations over the
+borrowed walks, the shared pick id and label across
+a replay, a changed label keeping the shared id,
+the duplicate sharing the first allocation, and a
+pick standing nowhere formatting its id whole. No
+copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched.
+Bounds: the borrowed ordered walk's own buffer and
+sort still build on a frame whose ring names a
+selection stop or a viewer door; a pick that just
+arrived, or a history page prepended ahead of the
+standing picks, formats its id once and the picks
+behind it format that frame too, the forward scan
+already spent, sharing again from the next frame;
+the duplicate guard's map buffer is fresh per frame
+while more than one pick stands, the standing scan
+reads each standing entry id once while the mode
+stands, and the pick label strings still format in
+the controls the fold admits, only their registry
+allocation sharing; a pick click standing in no
+ordered walk yet still formats its stop id whole,
+and the selection bar stops still intern their
+literal pair per frame. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
