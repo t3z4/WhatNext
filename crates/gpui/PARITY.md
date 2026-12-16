@@ -28044,3 +28044,37 @@ inputs no single key yet names whole; tabbing still
 does not scroll an off-screen row into view. Still
 UNVERIFIED: no build, test, clippy, check or capture
 ran.
+
+## Batch 45 modal focus trap lane
+
+The remaining deferred modals now trap keyboard focus
+on their painted controls, the batch 42 to 44 shape:
+the update dialog, the bug center, the camera capture
+dialog, and the location, contact, forward, poll and
+event media pickers collect their painted controls as
+dialog-group stops in painted order while they stand
+on top of the deferred stack, replacing the generic
+modal stop whose ring no control painted and whose
+Enter dispatched nothing (the update dialog carried no
+stop at all). Tab and Shift-Tab cycle inside the
+standing modal, the ring paints on the standing stop,
+Enter and Space dispatch the same action the click
+fires, a field stop keeps text routing while it edits
+and a button stop dispatches ahead of a standing field
+edit, disabled controls register nothing, and a click
+moves the ring to the control used. Opening lands the
+ring on the first painted stop, Escape and every other
+close hand focus back to the stop that opened the
+modal, and a covering layer keeps the covered modal's
+trap and activation out whole. Bounds: the active call
+stage itself is not a dialog trap and Escape still
+holds on a live call, its invite sheet already traps;
+the menu, attach and emoji popovers keep their own
+keyboard walks; the location panel surface and
+screenshot paints collect no modal stops; tabbing does
+not scroll an off-screen bug or media row into view;
+the single focus return slot bounds nested modal over
+modal return chains; a click on a control whose action
+another stop shares moves the ring to the first stop
+with that action. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

@@ -5496,8 +5496,12 @@ mod tests {
         // the sheet focus lane: the calls link field
         // focus stop names the paste hint key the calls
         // table already carried at its registry label
-        // site (+1), no catalog row added.
-        assert_eq!(checked, 3183, "statically named lookup keys scanned");
+        // site (+1), no catalog row added. 3184 at the
+        // modal focus trap lane: the media search clear
+        // focus stop names the clear key the catalog
+        // already carried at its registry label site
+        // (+1), no catalog row added.
+        assert_eq!(checked, 3184, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18030,7 +18034,11 @@ mod tests {
         // calls link field focus stop names its paste
         // hint key literal (+1) over the key the calls
         // table already carried, no catalog row added.
-        assert_eq!(checked, 7723, "key-shaped literal sites scanned");
+        // 7724 at the modal focus trap lane: the media
+        // search clear focus stop names its clear key
+        // literal (+1) over the key the catalog already
+        // carried, no catalog row added.
+        assert_eq!(checked, 7724, "key-shaped literal sites scanned");
     }
 
     #[test]
