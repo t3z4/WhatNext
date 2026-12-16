@@ -30202,7 +30202,8 @@ clippy, check or capture ran.
 
 ## Batch 60 indexed id direct lane
 
-An admitted indexed settings stop no longer
+An admitted indexed settings stop whose id
+spelling stands at or under 96 bytes no longer
 formats its id string before the registry copy,
 and a segmented group no longer collects its
 registry action list or its segment elements,
@@ -30211,15 +30212,18 @@ labels lane left. The indexed id spelling stands
 on the stack, prefix, dash and decimal digits,
 behind the same dedup guard, and copies once
 into the interned registry allocation whole, so
-an admitted stop pays that one allocation and no
+an admitted stop whose spelling stands at or
+under 96 bytes pays that one allocation and no
 formatted string ahead of it for the registry to
 copy and drop, while a duplicate and a paint
 collecting nothing still build no id at all. A
-prefix too wide for the stack spelling, which no
-painted stop names, formats whole as before. The
-segmented options stand as fixed stack arrays at
-or under the render scale group's six seats, so
-the group copies its actions behind the guard
+spelling wider than 96 bytes, which no painted
+stop names, formats its string whole and copies
+it into the registry allocation, as the base
+did. The segmented options stand as fixed
+stack arrays at or under the render scale
+group's six seats, so the group copies its
+actions behind the guard
 into inline seats in the stop itself, the arrows
 and the click lookup reading that slice, and the
 segment elements stand as the iterator the rail

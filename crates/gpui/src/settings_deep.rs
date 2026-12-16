@@ -150,7 +150,6 @@ pub const SEGMENT_ACTIONS_MAX: usize = 6;
 /// stands selected. The group is one Tab stop; the
 /// arrows move selection and the ring follows the
 /// selected segment.
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentFocus {
     /// Each segment's action, painted order, inline
