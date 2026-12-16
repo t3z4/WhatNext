@@ -30073,12 +30073,13 @@ collecting references instead of item copies, name,
 thumbnail and size label included, and the render
 reads its stops and its view-once answer from the
 staging keys and the first kind in place. A staged
-item carries its name and size label shared, so a
-tile paints both words by cloning the refcount
-instead of copying either string per repaint; the
-send path still names a file with one owned copy
-where it always paid one. One new test locks the
-borrowed props identity and the shared tile words.
+item carries its name and size label as a
+SharedString, so a tile paints both words by
+cloning each one cheaply, inline bytes or a
+refcount, with no heap copy per repaint; the send
+path still names a file with one owned copy where
+it always paid one. One new test locks the
+borrowed props shape and the shared word values.
 No copy, layout or stop changes, and the i18n pins
 stand at 3215 and 8174 with no i18n file touched.
 Bounds: the props reference list buffer is fresh
@@ -30133,11 +30134,13 @@ changes, and the i18n pins stand at 3215 and 8174
 with no i18n file touched. Bounds: a live ring
 and a live return still scan the borrowed entries
 for liveness on each such rebuild, a dead ring
-rescans them once per home candidate until one
-answers, and a pick click scans them reading the
-pick prefix off each reachable stop in the walk;
-the ordered buffer and sort still build for the
-callers that walk the whole registry, the
+rescans them twice per home candidate until one
+answers, the trap read and the find each scanning
+the borrowed entries, and a pick click scans them
+reading the pick prefix off each reachable stop
+in the walk; the ordered buffer and sort still
+build for the callers that walk the whole
+registry, the
 selection resolve and the viewer door handoff on
 a frame whose ring names their stops among them,
 and the selection bar stops still intern their
@@ -30185,10 +30188,11 @@ paint, an a11y name, a text block title and
 subtitle and a segmented radio label among
 them, and an admitted stop still copies its id
 and label once into the registry allocations
-each frame, a formatted label formatting its
-string before that copy; the segmented
-registry action list still builds behind the
-guard and the segment and language row
+each frame, an admitted indexed stop formatting
+its id string before that copy and a formatted
+label formatting its string before that copy; the
+segmented registry action list still builds
+behind the guard and the segment and language row
 elements still collect for the paint; a
 literal landing ahead of its stop's first
 paint, no standing stop naming it yet, still

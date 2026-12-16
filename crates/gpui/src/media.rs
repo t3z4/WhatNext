@@ -1743,9 +1743,9 @@ impl StagedKind {
 pub struct StagedItem {
     /// Stable staging id.
     pub id: u64,
-    /// File name, shared so the tray paint clones the
-    /// refcount into its tile instead of copying the
-    /// string per repaint.
+    /// File name, shared so the tray paint clones it
+    /// cheaply into its tile, inline bytes or a
+    /// refcount, with no heap copy per repaint.
     pub name: SharedString,
     /// What it is.
     pub kind: StagedKind,
@@ -11507,11 +11507,10 @@ mod tests {
         assert!(!std::rc::Rc::ptr_eq(&first[0].id, &rebuilt[0].id));
     }
 
-    /// The tray paint borrows its staged items and
-    /// shares each tile name and size label: the props
-    /// list names the standing items themselves, and a
-    /// tile clone of either word is the shared
-    /// allocation, never a fresh string copy.
+    /// The borrowed props shape and the shared word
+    /// values: the props list names the standing
+    /// items themselves, and a clone of either shared
+    /// tile word carries its value.
     #[test]
     fn staged_paint_borrows_items_and_shares_tile_words() {
         let item = StagedItem {
