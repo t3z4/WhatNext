@@ -1280,8 +1280,14 @@ impl FocusRegistry {
     /// modal dialog first, then the account switcher
     /// under it, then an open menu or popover under
     /// both. Any of them makes the rest of the window
-    /// inert for Tab while it stands open.
-    fn trap_group(&self) -> Option<FocusGroup> {
+    /// inert for Tab while it stands open. A caller
+    /// naming several homes against one standing
+    /// registry reads the trap once here and hands it
+    /// to each [`FocusRegistry::ordered_find_with_trap`],
+    /// so no candidate rescans the entries for a trap
+    /// the last candidate already settled.
+    #[must_use]
+    pub fn trap_group(&self) -> Option<FocusGroup> {
         // One pass over the borrowed entries: a
         // reachable dialog wins the moment it stands,
         // the switcher and menu flags settle the rest,
@@ -1359,7 +1365,25 @@ impl FocusRegistry {
     /// nothing; only the entry it lands on is read.
     #[must_use]
     pub fn ordered_find(&self, pred: impl Fn(&FocusEntry) -> bool) -> Option<&FocusEntry> {
-        let trap = self.trap_group();
+        self.ordered_find_with_trap(self.trap_group(), pred)
+    }
+
+    /// The first stop in Tab order answering `pred`
+    /// inside a trap the caller already read from this
+    /// registry with [`FocusRegistry::trap_group`]:
+    /// the [`FocusRegistry::ordered_find`] answer with
+    /// the trap scan already paid, so a caller trying
+    /// several homes in turn pays the find scan alone
+    /// per candidate. The trap must name this
+    /// registry as it stands; a trap read before a
+    /// registration moved scopes the find to the
+    /// registry that was, not the one that stands.
+    #[must_use]
+    pub fn ordered_find_with_trap(
+        &self,
+        trap: Option<FocusGroup>,
+        pred: impl Fn(&FocusEntry) -> bool,
+    ) -> Option<&FocusEntry> {
         self.entries
             .iter()
             .enumerate()
@@ -2407,6 +2431,24 @@ mod tests {
             .register(FocusEntry::new("dialog-close", "Close", FocusGroup::Dialog, 0))
             .expect("valid entry");
         assert_eq!(registry.ordered_find(|_| true).map(|e| &*e.id), Some("dialog-close"));
+        // One trap read scopes every candidate a caller
+        // tries in turn: each find under the shared
+        // trap answers what its own trap read would,
+        // the dialog stop for a home inside the trap
+        // and nothing for a home behind it.
+        let trap = registry.trap_group();
+        assert_eq!(trap, Some(FocusGroup::Dialog));
+        assert_eq!(
+            registry.ordered_find_with_trap(trap, |_| true).map(|e| &*e.id),
+            Some("dialog-close")
+        );
+        assert_eq!(registry.ordered_find_with_trap(trap, |e| e.id == "composer"), None);
+        assert_eq!(
+            registry
+                .ordered_find_with_trap(trap, |e| e.group == FocusGroup::Dialog)
+                .map(|e| &*e.id),
+            registry.ordered_find(|e| e.group == FocusGroup::Dialog).map(|e| &*e.id)
+        );
     }
 
     #[test]

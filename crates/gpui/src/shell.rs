@@ -37303,45 +37303,86 @@ fn message_selection_focus_entries(
     standing: &[FocusEntry],
     locale: Locale,
 ) -> Vec<FocusEntry> {
-    let mut entries = vec![FocusEntry::new(
-        conversation::FOCUS_SELECTION_CLOSE,
-        i18n::t("common.close", locale),
-        FocusGroup::Conversation,
-        0,
-    )];
-    if controls.count > 0 {
-        entries.push(FocusEntry::new(
-            conversation::FOCUS_SELECTION_COPY,
-            i18n::t("conversation.copy_selected", locale),
-            FocusGroup::Conversation,
-            1,
-        ));
-        entries.push(FocusEntry::new(
-            conversation::FOCUS_SELECTION_STAR,
-            i18n::t("conversation.star_selected", locale),
-            FocusGroup::Conversation,
-            2,
-        ));
-        entries.push(FocusEntry::new(
-            conversation::FOCUS_SELECTION_DELETE,
-            i18n::t(
-                if controls.delete_armed {
-                    "conversation.delete_selected_confirm"
-                } else {
-                    "conversation.delete_selected"
-                },
-                locale,
-            ),
-            FocusGroup::Conversation,
-            3,
-        ));
+    // A bar stop standing in the previous registry
+    // keeps its interned id and label pair whole
+    // instead of interning the literal pair fresh
+    // every frame, and its id alone while the words
+    // moved, a locale change or the delete arming.
+    // The bar stops and the picks stand in the
+    // standing registry in the order they register
+    // here, bar first, so the one forward scan the
+    // picks already paid answers the bar on its way:
+    // a bar stop the scan does not reach before the
+    // first standing pick stands nowhere the bar
+    // registered it, the bulk buttons on the frame
+    // the first pick lands among them, so it
+    // interns fresh that frame and the scan stops
+    // at the pick instead of spending the picks'
+    // sharing to look for it. The next frame the
+    // stop stands in the registry and shares again.
+    let mut scan = 0;
+    let mut entries =
+        Vec::with_capacity(controls.picks.len() + if controls.count > 0 { 4 } else { 1 });
+    {
+        let mut bar = |id: &str, label: &str, order: i32| {
+            let mut shared = None;
+            while scan < standing.len() {
+                let entry = &standing[scan];
+                if entry.id == id {
+                    scan += 1;
+                    shared = Some(entry);
+                    break;
+                }
+                if conversation::selection_pick_id(&entry.id).is_some() {
+                    break;
+                }
+                scan += 1;
+            }
+            match shared {
+                Some(entry) if &*entry.label == label => FocusEntry::new(
+                    entry.id.clone(),
+                    entry.label.clone(),
+                    FocusGroup::Conversation,
+                    order,
+                ),
+                Some(entry) => {
+                    FocusEntry::new(entry.id.clone(), label, FocusGroup::Conversation, order)
+                }
+                None => FocusEntry::new(id, label, FocusGroup::Conversation, order),
+            }
+        };
+        entries.push(bar(conversation::FOCUS_SELECTION_CLOSE, i18n::t("common.close", locale), 0));
+        if controls.count > 0 {
+            entries.push(bar(
+                conversation::FOCUS_SELECTION_COPY,
+                i18n::t("conversation.copy_selected", locale),
+                1,
+            ));
+            entries.push(bar(
+                conversation::FOCUS_SELECTION_STAR,
+                i18n::t("conversation.star_selected", locale),
+                2,
+            ));
+            entries.push(bar(
+                conversation::FOCUS_SELECTION_DELETE,
+                i18n::t(
+                    if controls.delete_armed {
+                        "conversation.delete_selected_confirm"
+                    } else {
+                        "conversation.delete_selected"
+                    },
+                    locale,
+                ),
+                3,
+            ));
+        }
     }
     // A pick standing in the previous registry keeps
     // its interned id allocation whole instead of
     // formatting the same stop id every frame, and its
     // label allocation while the words stand unchanged.
-    // Both walks run in conversation order, so one
-    // forward scan over the standing entries answers
+    // Both walks run in conversation order, so the
+    // forward scan the bar stops left standing answers
     // every pick: a pick the scan passes without a
     // match (a message that just arrived, a history
     // page prepended) formats its id once, and the
@@ -37358,7 +37399,6 @@ fn message_selection_focus_entries(
     // nothing, so it allocates no map at all.
     let mut seen: Option<HashMap<MessageId, usize>> = (controls.picks.len() > 1)
         .then(|| HashMap::with_capacity(controls.picks.len()));
-    let mut scan = 0;
     for (index, (id, label)) in controls.picks.iter().enumerate() {
         if let Some(first) = seen.as_ref().and_then(|seen| seen.get(id).copied()) {
             let shared = entries[first].id.clone();
@@ -38025,9 +38065,17 @@ fn dead_ring_home(
     // the borrowed entries for the first stop the
     // ordered walk would name, reachable and inside
     // a standing trap, so even a dead ring builds no
-    // ordered buffer and sorts nothing.
+    // ordered buffer and sorts nothing. The trap
+    // settles once for every candidate in turn, so
+    // a home the walk refuses pays the find scan
+    // alone instead of rescanning the entries for a
+    // trap the candidate before it already settled;
+    // a live ring above never reads the trap at all.
+    let trap = registry.trap_group();
     let live = |id: &str| {
-        registry.ordered_find(|entry| entry.id == id).map(|entry| entry.id.clone())
+        registry
+            .ordered_find_with_trap(trap, |entry| entry.id == id)
+            .map(|entry| entry.id.clone())
     };
     let beside = match dead {
         "info-drawer" => Some("conversation"),
@@ -38040,13 +38088,15 @@ fn dead_ring_home(
         .or_else(|| live(panel_focus_stop(destination)))
         .or_else(|| {
             registry
-                .ordered_find(|entry| entry.group == FocusGroup::Settings)
+                .ordered_find_with_trap(trap, |entry| entry.group == FocusGroup::Settings)
                 .map(|entry| entry.id.clone())
         })
         .or_else(|| live("conversation"))
         .or_else(|| live("composer"))
         .or_else(|| nav_id(destination).and_then(|id| live(id)))
-        .or_else(|| registry.ordered_find(|_| true).map(|entry| entry.id.clone()));
+        .or_else(|| {
+            registry.ordered_find_with_trap(trap, |_| true).map(|entry| entry.id.clone())
+        });
     Some(home)
 }
 
@@ -50805,6 +50855,102 @@ mod tests {
             assert!(
                 Rc::ptr_eq(&pick_entry(&replay, id).label, &pick_entry(&entries, id).label),
                 "an unchanged pick label shares its allocation across frames"
+            );
+        }
+        // The bar stops share the same way: a replay
+        // keeps each standing bar stop's interned id
+        // and label pair whole instead of interning
+        // the literal pair fresh every frame.
+        let bar_entry = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| entry.id == id).expect("the bar stop stands").clone()
+        };
+        for id in [
+            conversation::FOCUS_SELECTION_CLOSE,
+            conversation::FOCUS_SELECTION_COPY,
+            conversation::FOCUS_SELECTION_STAR,
+            conversation::FOCUS_SELECTION_DELETE,
+        ] {
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).id, &bar_entry(&entries, id).id),
+                "a standing bar stop shares its id allocation across frames"
+            );
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).label, &bar_entry(&entries, id).label),
+                "an unchanged bar label shares its allocation across frames"
+            );
+        }
+        // Arming the delete moves its words alone:
+        // the stop keeps the shared id and pays only
+        // the armed label.
+        let armed = MessageSelectionControls {
+            count: 1,
+            delete_armed: true,
+            picks: controls.picks.clone(),
+        };
+        let armed_entries = fold_message_focus_entries(
+            base.clone(),
+            Some(&armed),
+            registry.entries(),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        let armed_delete = bar_entry(&armed_entries, conversation::FOCUS_SELECTION_DELETE);
+        assert!(
+            Rc::ptr_eq(
+                &armed_delete.id,
+                &bar_entry(&entries, conversation::FOCUS_SELECTION_DELETE).id
+            ),
+            "an armed delete still shares the standing bar id"
+        );
+        assert!(
+            !Rc::ptr_eq(
+                &armed_delete.label,
+                &bar_entry(&entries, conversation::FOCUS_SELECTION_DELETE).label
+            ),
+            "an armed delete pays its new label words"
+        );
+        // The frame the first pick lands, the bulk
+        // stops stand nowhere yet and intern fresh,
+        // and looking for them must not spend the
+        // picks' sharing: the picks behind the bar
+        // still share their standing allocations.
+        let empty_controls = MessageSelectionControls {
+            count: 0,
+            delete_armed: false,
+            picks: controls.picks.clone(),
+        };
+        let empty_entries = fold_message_focus_entries(
+            base.clone(),
+            Some(&empty_controls),
+            &[],
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        let mut empty_registry = FocusRegistry::new();
+        for entry in &empty_entries {
+            empty_registry.register(entry.clone()).expect("valid focus entry");
+        }
+        let landed = fold_message_focus_entries(
+            base.clone(),
+            Some(&controls),
+            empty_registry.entries(),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        assert!(
+            Rc::ptr_eq(
+                &bar_entry(&landed, conversation::FOCUS_SELECTION_CLOSE).id,
+                &bar_entry(&empty_entries, conversation::FOCUS_SELECTION_CLOSE).id
+            ),
+            "the standing close shares across the first pick landing"
+        );
+        for id in [MessageId(7), MessageId(9)] {
+            assert!(
+                Rc::ptr_eq(&pick_entry(&landed, id).id, &pick_entry(&empty_entries, id).id),
+                "a pick still shares on the frame the bulk stops first stand"
             );
         }
         // A changed label keeps the shared id and pays
