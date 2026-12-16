@@ -35861,29 +35861,39 @@ capture ran.
 A tray rebuild now seeds its resolve walk
 from the candidate the shapes walk left
 standing deepest where that candidate
-matched past the fourth tile, closing the
-seed bound the batch 76 tray recent seed
-lane left standing there. The shapes walk
-already answers every candidate beside the
-others tile for tile, so it leaves the
-deepest candidate and the tiles it matched
-beside its miss, the most recent of them
-where depths tie, at one compare a
-candidate tile it already reads and no
-walk again to name it. A deepest candidate
-past the fourth takes the seed over the
-recent shape whose leading legs stand and
-over a more recent candidate alike, its
-prefix standing proven deeper than the
-direct key names for either, so the
-resolve walk copies that prefix and shares
-its tail whole instead of rebuilding the
-tiles between the fourth and the move
-behind a shallower seed. Where no
-candidate matched past the fourth, a
-candidate settling at the fifth tile among
-them, the seed the row read named stands
-as it stood, the recent shape while its
+matched past the fourth tile and no
+shallower than the seed already standing,
+closing the seed bound the batch 76 tray
+recent seed lane left standing there. The
+shapes walk already answers every
+candidate beside the others tile for tile,
+so it leaves the deepest candidate and the
+tiles it matched beside its miss, the most
+recent of them where depths tie, at one
+compare a candidate tile it already reads
+and no walk again to name it, and the seed
+stops answer that same walk as one lane
+more so the depth the standing seed
+matched stands measured in the same pass.
+A deepest candidate past the fourth and at
+least as deep as that seed takes the seed
+over the recent shape whose leading legs
+stand and over a more recent candidate
+alike, its prefix standing proven deeper
+than the direct key names for either and
+no shallower than the seed it leaves, so
+the resolve walk copies that prefix and
+shares its tail whole instead of rebuilding
+the tiles between the fourth and the move
+behind a shallower seed. A candidate past
+the fourth yet shallower than the standing
+seed, five tiles against a recent shape
+matching six among them, leaves that seed
+standing, and where no candidate matched
+past the fourth, a candidate settling at
+the fifth tile among them, the seed the
+row read named stands as it stood, the
+recent shape while its
 leading legs stand and the most recent
 candidate where they drift, and where no
 shapes walk stands the recent shape seeds
@@ -35903,9 +35913,15 @@ standing now, and both candidates and the
 recent tray replaying whole behind the
 move, beside a candidate settling at the
 fifth tile leaving the recent seed
-standing whole behind a count move, its
-first six tiles sharing the recent stop
-ids the same way, and the eight standing
+standing whole behind a count move and a
+candidate matching five tiles leaving a
+recent shape matching six seeding the
+rebuild, its first six tiles sharing the
+recent stop ids the same way behind the
+tile id eviction, candidates tied deepest
+at six tiles naming the most recent of
+them beside the seed depth the same walk
+measured, and the eight standing
 shapes and the shape behind eight newer
 shapes standing as they stood. No i18n
 file is touched and the i18n pins stand at
@@ -35920,15 +35936,18 @@ still paying the shapes walk beside the
 resolve walk over the keys where a
 candidate stands past the recent shape,
 the direct key naming no tile leg past
-the fourth, the deepest candidate proven
-only where that shapes walk stood and
-settling at the fifth tile leaving the
-seed the row read named standing however
-deep either would have matched behind it,
-the shapes walk paying one deepest
-compare a candidate tile beside the legs
-it already reads and the deepest seed
-standing one refcount clone past the seed
+the fourth, the deepest candidate and the
+standing seed depth proven only where that
+shapes walk stood, a candidate settling at
+the fifth tile or standing shallower than
+the seed leaving the seed the row read
+named standing however deep either would
+have matched behind it, the shapes walk
+paying one deepest compare a candidate
+tile and one seed lane compare a tile
+beside the legs it already reads and the
+deepest seed standing one refcount clone
+past the seed
 the row read cloned, the peek reading up
 to four leading keys ahead of the
 candidate answer, the row read scanning
