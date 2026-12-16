@@ -676,7 +676,7 @@ fn parse_run(
         if let Atom::Mono(text) = &atoms[i] {
             flush(out, &mut cur, base);
             out.push(Segment { text: text.clone(), style: base | Style::MONO, href: None });
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         let c = atoms[i].ch().unwrap_or_default();
@@ -723,7 +723,7 @@ fn parse_run(
             }
         }
         cur.push(c);
-        i += 1;
+        i = i.saturating_add(1);
     }
     flush(out, &mut cur, base);
 }
@@ -776,7 +776,7 @@ fn closing_marker(atoms: &[Atom], open: usize, marker: char) -> Closing {
                 Closing::Rejected
             };
         }
-        end += 1;
+        end = end.saturating_add(1);
     }
     Closing::NoCloser
 }
@@ -811,7 +811,7 @@ fn try_mention(
         if atom_char(atoms, index) != Some(expected) {
             return None;
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     if matches!(atom_char(atoms, index), Some(next) if is_word(next)) {
         return None;
@@ -935,7 +935,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
     let mut authority_end = authority_start;
     while authority_end - authority_start < MAX_AUTHORITY_CHARS {
         match atom_char(atoms, authority_end) {
-            Some(c) if is_authority_char(c) => authority_end += 1,
+            Some(c) if is_authority_char(c) => authority_end = authority_end.saturating_add(1),
             _ => break,
         }
     }
@@ -948,7 +948,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
         // rescan it (see `record_link_dead_span`).
         let mut run_end = authority_end;
         while atom_char(atoms, run_end).is_some_and(is_authority_char) {
-            run_end += 1;
+            run_end = run_end.saturating_add(1);
         }
         record_link_dead_span(atoms, start, run_end, link_dead_until, true);
         return None;
@@ -1021,7 +1021,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
             {
                 break;
             }
-            end += 1;
+            end = end.saturating_add(1);
         }
         end = trim_link_tail(atoms, start, authority_end, end);
     }
@@ -1199,16 +1199,16 @@ fn record_link_dead_span(
     for s in (0..end).rev() {
         let c = chars[s];
         if c == '.' {
-            suffix_dots += 1;
+            suffix_dots = suffix_dots.saturating_add(1);
         }
         if at_count >= 1 {
             // The local part of the one `@` already
             // walked, growing leftwards.
             if c == '@' {
-                at_count += 1;
+                at_count = at_count.saturating_add(1);
             } else {
                 if !(c.is_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-')) {
-                    local_bad += 1;
+                    local_bad = local_bad.saturating_add(1);
                 }
                 if c == '.' && s + 1 < end && chars[s + 1] == '.' {
                     local_double_dot = true;
@@ -1231,7 +1231,7 @@ fn record_link_dead_span(
             continue;
         }
         if c == ':' {
-            colon_count += 1;
+            colon_count = colon_count.saturating_add(1);
             if colon_count == 1 {
                 port_valid = valid_port(&chars[s + 1..end]);
                 name_end = if s > 0 && chars[s - 1] == '.' { s - 1 } else { s };
@@ -1277,14 +1277,14 @@ fn record_link_dead_span(
             {
                 completed_ip_ok = false;
             }
-            dots += 1;
+            dots = dots.saturating_add(1);
             cur_len = 0;
             cur_digit = true;
             cur_value = 0;
             cur_place = 1;
             cur_last = if s > 0 { chars[s - 1] } else { '\0' };
         } else {
-            cur_len += 1;
+            cur_len = cur_len.saturating_add(1);
             if let Some(digit) = c.to_digit(10) {
                 cur_value = cur_value.saturating_add(digit * cur_place).min(256);
                 cur_place = cur_place.saturating_mul(10);
@@ -1292,7 +1292,7 @@ fn record_link_dead_span(
                 cur_digit = false;
             }
             if !(c.is_alphanumeric() || c == '-') {
-                bad_chars += 1;
+                bad_chars = bad_chars.saturating_add(1);
             }
         }
         let ip_valid = dots == 3
@@ -1435,7 +1435,7 @@ fn phone_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
             if digits.len() > 15 {
                 return None;
             }
-            i += 1;
+            i = i.saturating_add(1);
             last_end = i;
         } else if c == '('
             && !open_paren
@@ -1443,20 +1443,20 @@ fn phone_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
             && atom_char(atoms, i + 1).is_some_and(|next| next.is_ascii_digit())
         {
             open_paren = true;
-            i += 1;
+            i = i.saturating_add(1);
         } else if c == ')'
             && open_paren
             && atom_char(atoms, i - 1).is_some_and(|prev| prev.is_ascii_digit())
         {
             open_paren = false;
             closed_paren = true;
-            i += 1;
+            i = i.saturating_add(1);
             last_end = i;
         } else if (c == ' ' || c == '-')
             && !digits.is_empty()
             && matches!(atom_char(atoms, i + 1), Some(next) if next.is_ascii_digit() || next == '(')
         {
-            i += 1;
+            i = i.saturating_add(1);
         } else {
             break;
         }
@@ -1642,7 +1642,7 @@ fn tld_list_contains(list: &str, tld: &str) -> bool {
         }
         let mut end = start;
         while end < bytes.len() && bytes[end] != b' ' {
-            end += 1;
+            end = end.saturating_add(1);
         }
         match tld.cmp(&list[start..end]) {
             std::cmp::Ordering::Equal => return true,
@@ -2059,7 +2059,7 @@ pub(crate) fn element_sized(
         let links_in_block =
             block.segments().iter().filter(|segment| segment.href.is_some()).count();
         if block_index < first_block || block_index >= first_block + block_count {
-            link_index += links_in_block;
+            link_index = link_index.saturating_add(links_in_block);
             continue;
         }
         let clipped =
@@ -2067,7 +2067,7 @@ pub(crate) fn element_sized(
         let paint =
             BlockPaint { theme, size, leading, scope, first_link: link_index, options, clipped };
         let (child, links_here) = block_element(paint, block_index, block, Rc::clone(&on_link));
-        link_index += links_here;
+        link_index = link_index.saturating_add(links_here);
         root = root.child(child);
     }
     if parsed.blocks.is_empty() || block_count == 0 {
