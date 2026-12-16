@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1840 keys) and the module tables in
+//! this central catalog (1848 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (234
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 592 keys only
+//! keys resolves in both locales, plus 600 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -61,6 +61,12 @@
 //! resolves through it, and the rest are GPUI-only keys
 //! whose English is the standing paint and whose
 //! Indonesian is authored here in the catalogs' style.
+//! The shell context-menu names, the conversation empty
+//! pane lines, the voice play, pause and seek labels and
+//! the chat-list loading line joined the same way in the
+//! hardcoded-copy audit, eight GPUI-only keys whose
+//! English is the standing paint (the loading line's
+//! Indonesian is the standing paint too).
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -856,6 +862,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.filter_unread", "Unread"),
     ("chats.first_name", "First name"),
     ("chats.last_name", "Last name"),
+    ("chats.loading", "Loading your chats"),
     ("chats.mark_read", "Mark as read"),
     ("chats.mark_read_selected", "Mark selected as read"),
     ("chats.message_username", "Message {username}"),
@@ -1074,6 +1081,8 @@ pub const EN: &[(&str, &str)] = &[
     ("conversation.disappearing_off_notice", "Disappearing messages turned off."),
     ("conversation.disappearing_set", "Disappearing messages set to {duration}. New messages will disappear after that time."),
     ("conversation.editing_message", "Editing message"),
+    ("conversation.empty_encrypted", "End-to-end encrypted"),
+    ("conversation.empty_guidance", "Select a chat to start messaging."),
     ("conversation.encryption_notice", "Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them. Click to learn more."),
     ("conversation.history_boundary", "Use WhatsApp on your phone to see messages from before {date}."),
     ("conversation.kept", "Kept"),
@@ -1924,6 +1933,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.channel_report_unavailable", "Reporting a channel is not available in this client yet."),
     ("shell.channel_save_failed", "Saving channel changes failed"),
     ("shell.chat_archived", "Chat archived"),
+    ("shell.chat_menu", "Chat menu"),
     ("shell.chat_unarchived", "Chat unarchived"),
     ("shell.chats_archived", "{count} chats archived"),
     ("shell.chats_unarchived", "{count} chats unarchived"),
@@ -1987,6 +1997,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.link_demo", "Links open in the live client; the demo cannot follow them."),
     ("shell.link_not_openable", "That link is not a WhatNext link this build can open."),
     ("shell.media_unavailable", "That media is no longer available"),
+    ("shell.message_menu", "Message menu"),
     ("shell.messages_deleted", "{deleted} messages deleted"),
     ("shell.missed_call", "Missed call"),
     ("shell.missed_call_from", "Missed call from {title}"),
@@ -2185,12 +2196,15 @@ pub const EN: &[(&str, &str)] = &[
     ("voice.output_not_found", "No audio output device found."),
     ("voice.output_unavailable", "Audio output unavailable. Check the output device and try again."),
     ("voice.output_unsupported", "That audio output format is not supported."),
+    ("voice.pause_message", "Pause voice message"),
     ("voice.pause_recording", "Pause recording"),
+    ("voice.play_message", "Play voice message"),
     ("voice.playback_start_failed", "Could not start playback."),
     ("voice.playback_stopped", "Playback stopped before it started."),
     ("voice.record_label", "Voice message"),
     ("voice.recorder_start_failed", "Could not start the recorder."),
     ("voice.resume_recording", "Resume recording"),
+    ("voice.seek_message", "Seek voice message"),
     ("voice.speed_label", "Playback speed"),
     ("voice.too_long", "That voice note is too long to play."),
 ];
@@ -2714,6 +2728,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.filter_unread", "Belum dibaca"),
     ("chats.first_name", "Nama depan"),
     ("chats.last_name", "Nama belakang"),
+    ("chats.loading", "Memuat chat Anda\u{2026}"),
     ("chats.mark_read", "Tandai sudah dibaca"),
     ("chats.mark_read_selected", "Tandai yang dipilih sebagai dibaca"),
     ("chats.message_username", "Kirim pesan ke {username}"),
@@ -2932,6 +2947,8 @@ pub const ID: &[(&str, &str)] = &[
     ("conversation.disappearing_off_notice", "Pesan sementara dimatikan."),
     ("conversation.disappearing_set", "Pesan sementara diatur ke {duration}. Pesan baru akan hilang setelah waktu tersebut."),
     ("conversation.editing_message", "Mengedit pesan"),
+    ("conversation.empty_encrypted", "Terenkripsi end-to-end"),
+    ("conversation.empty_guidance", "Pilih chat untuk mulai mengirim pesan."),
     ("conversation.encryption_notice", "Pesan dan panggilan terenkripsi secara end-to-end. Hanya orang dalam chat ini yang dapat membaca, mendengarkan, atau membagikannya. Pelajari selengkapnya."),
     ("conversation.history_boundary", "Gunakan WhatsApp di telepon Anda untuk melihat pesan yang lebih lama sebelum {date}."),
     ("conversation.kept", "Disimpan"),
@@ -3782,6 +3799,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.channel_report_unavailable", "Melaporkan saluran belum tersedia di klien ini."),
     ("shell.channel_save_failed", "Gagal menyimpan perubahan saluran"),
     ("shell.chat_archived", "Chat diarsipkan"),
+    ("shell.chat_menu", "Menu chat"),
     ("shell.chat_unarchived", "Arsip chat dibatalkan"),
     ("shell.chats_archived", "{count} chat diarsipkan"),
     ("shell.chats_unarchived", "Arsip {count} chat dibatalkan"),
@@ -3845,6 +3863,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.link_demo", "Tautan terbuka di klien live; demo tidak dapat mengikutinya."),
     ("shell.link_not_openable", "Tautan tersebut bukan tautan WhatNext yang dapat dibuka oleh build ini."),
     ("shell.media_unavailable", "Media itu tidak lagi tersedia"),
+    ("shell.message_menu", "Menu pesan"),
     ("shell.messages_deleted", "{deleted} pesan dihapus"),
     ("shell.missed_call", "Panggilan tak terjawab"),
     ("shell.missed_call_from", "Panggilan tak terjawab dari {title}"),
@@ -4043,12 +4062,15 @@ pub const ID: &[(&str, &str)] = &[
     ("voice.output_not_found", "Perangkat keluaran audio tidak ditemukan."),
     ("voice.output_unavailable", "Keluaran audio tidak tersedia. Periksa perangkat keluaran lalu coba lagi."),
     ("voice.output_unsupported", "Format keluaran audio itu tidak didukung."),
+    ("voice.pause_message", "Jeda pesan suara"),
     ("voice.pause_recording", "Jeda perekaman"),
+    ("voice.play_message", "Putar pesan suara"),
     ("voice.playback_start_failed", "Pemutaran tidak dapat dimulai."),
     ("voice.playback_stopped", "Pemutaran berhenti sebelum dimulai."),
     ("voice.record_label", "Pesan suara"),
     ("voice.recorder_start_failed", "Tidak dapat memulai perekam."),
     ("voice.resume_recording", "Lanjutkan perekaman"),
+    ("voice.seek_message", "Geser pesan suara"),
     ("voice.speed_label", "Kecepatan pemutaran"),
     ("voice.too_long", "Pesan suara tersebut terlalu panjang untuk diputar."),
 ];
@@ -4076,7 +4098,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1840, "central catalog key count");
+            assert_eq!(table.len(), 1848, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4109,7 +4131,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (592), with no key in two tables: a duplicate would
+        // (600), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4129,7 +4151,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2074, "1482 egui keys plus 592 GPUI-only");
+        assert_eq!(seen.len(), 2082, "1482 egui keys plus 600 GPUI-only");
     }
 
     #[test]
@@ -5318,8 +5340,18 @@ mod tests {
         // contact pick lane: the attach send names the
         // contact unavailable key the catalog already
         // carried at its other lookup site (+1), no
-        // catalog row added.
-        assert_eq!(checked, 3102, "statically named lookup keys scanned");
+        // catalog row added. 3134 at the hardcoded-copy
+        // lane: the shell notification planner names its
+        // eight notice keys at sixteen sites over the two
+        // locale arms (+16), the shell context menus name
+        // their message, chat, labels, menu and mute keys
+        // (+5), the conversation header, photo tile,
+        // voice bubble and empty pane name their overflow,
+        // photo, record, pause, play, speed, seek, scroll
+        // and empty keys (+10), and the chat-list loading
+        // line names its key (+1), eight catalog rows
+        // added.
+        assert_eq!(checked, 3134, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18434,7 +18466,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 592 GPUI-only keys have no file to lock
+        // keys; the 600 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18458,6 +18490,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xb9ec_e9be_2e5b_701c, "a table value changed; see the test note");
+        assert_eq!(hash, 0x4831_8e1f_dc43_b8cb, "a table value changed; see the test note");
     }
 }

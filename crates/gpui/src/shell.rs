@@ -8254,39 +8254,86 @@ impl Shell {
     /// The localized planner lines for the shell locale,
     /// the egui notice wording whole.
     fn notification_strings(&self) -> platform::NotificationStrings<'static> {
+        // The planner takes plain function pointers, so each
+        // locale arm names its own locale in the catalog
+        // lookups its closures make.
         match self.locale {
             Locale::Id => platform::NotificationStrings {
-                new_message: "Pesan baru",
-                group_sender: |sender, title| format!("{sender} di {title}"),
+                new_message: i18n::t("notice.new_message", Locale::Id),
+                group_sender: |sender, title| {
+                    i18n::tf(
+                        "notice.group_sender",
+                        Locale::Id,
+                        &[("sender", sender), ("title", title)],
+                    )
+                },
                 count_summary: |count| {
-                    if count == 1 {
-                        "1 pesan baru".to_owned()
-                    } else {
-                        format!("{count} pesan baru")
-                    }
+                    i18n::plural(
+                        "notice.new_messages_one",
+                        "notice.new_messages",
+                        count as u64,
+                        Locale::Id,
+                    )
                 },
                 overflow_summary: |messages, chats| match (messages, chats) {
-                    (1, 1) => "1 pesan baru di 1 chat".to_owned(),
-                    (1, _) => format!("1 pesan baru di {chats} chat"),
-                    (_, 1) => format!("{messages} pesan baru di 1 chat"),
-                    _ => format!("{messages} pesan baru di {chats} chat"),
+                    (1, 1) => i18n::t("notice.new_message_in_one_chat", Locale::Id).to_owned(),
+                    (1, _) => i18n::tf(
+                        "notice.new_message_in_chats",
+                        Locale::Id,
+                        &[("chats", &chats.to_string())],
+                    ),
+                    (_, 1) => i18n::tf(
+                        "notice.new_messages_in_one_chat",
+                        Locale::Id,
+                        &[("messages", &messages.to_string())],
+                    ),
+                    _ => i18n::tf(
+                        "notice.new_messages_in_chats",
+                        Locale::Id,
+                        &[
+                            ("messages", &messages.to_string()),
+                            ("chats", &chats.to_string()),
+                        ],
+                    ),
                 },
             },
             Locale::En => platform::NotificationStrings {
-                new_message: "New message",
-                group_sender: |sender, title| format!("{sender} in {title}"),
+                new_message: i18n::t("notice.new_message", Locale::En),
+                group_sender: |sender, title| {
+                    i18n::tf(
+                        "notice.group_sender",
+                        Locale::En,
+                        &[("sender", sender), ("title", title)],
+                    )
+                },
                 count_summary: |count| {
-                    if count == 1 {
-                        "1 new message".to_owned()
-                    } else {
-                        format!("{count} new messages")
-                    }
+                    i18n::plural(
+                        "notice.new_messages_one",
+                        "notice.new_messages",
+                        count as u64,
+                        Locale::En,
+                    )
                 },
                 overflow_summary: |messages, chats| match (messages, chats) {
-                    (1, 1) => "1 new message in 1 chat".to_owned(),
-                    (1, _) => format!("1 new message in {chats} chats"),
-                    (_, 1) => format!("{messages} new messages in 1 chat"),
-                    _ => format!("{messages} new messages in {chats} chats"),
+                    (1, 1) => i18n::t("notice.new_message_in_one_chat", Locale::En).to_owned(),
+                    (1, _) => i18n::tf(
+                        "notice.new_message_in_chats",
+                        Locale::En,
+                        &[("chats", &chats.to_string())],
+                    ),
+                    (_, 1) => i18n::tf(
+                        "notice.new_messages_in_one_chat",
+                        Locale::En,
+                        &[("messages", &messages.to_string())],
+                    ),
+                    _ => i18n::tf(
+                        "notice.new_messages_in_chats",
+                        Locale::En,
+                        &[
+                            ("messages", &messages.to_string()),
+                            ("chats", &chats.to_string()),
+                        ],
+                    ),
                 },
             },
         }
@@ -29902,7 +29949,7 @@ impl Shell {
                     &items,
                     240.0,
                     "shell-context-menu",
-                    "Message menu",
+                    i18n::t("shell.message_menu", self.locale),
                     cx,
                     Self::on_menu_pick,
                     strip,
@@ -29915,7 +29962,7 @@ impl Shell {
                 &items,
                 self.menu_width,
                 "shell-row-menu",
-                "Chat menu",
+                i18n::t("shell.chat_menu", self.locale),
                 cx,
                 Self::on_menu_pick,
                 Self::on_menu_hover,
@@ -29952,7 +29999,7 @@ impl Shell {
                     rowmenu::checklist_height(items.len(), self.platform.window.height),
                     &self.checklist_scroll,
                     "shell-label-menu",
-                    "Labels",
+                    i18n::t("labels.title", self.locale),
                     cx,
                     Self::on_menu_pick,
                     Self::on_menu_row_hover,
@@ -29967,7 +30014,7 @@ impl Shell {
                     &items,
                     self.menu_width,
                     "shell-menu",
-                    "Menu",
+                    i18n::t("shell.focus_menu", self.locale),
                     cx,
                     Self::on_menu_pick,
                     Self::on_menu_row_hover,
@@ -29996,7 +30043,7 @@ impl Shell {
                     &items,
                     rowmenu::MUTE_FLYOUT_W,
                     "shell-mute-flyout",
-                    "Mute notifications",
+                    i18n::t("conversation.mute_notifications", self.locale),
                     cx,
                     Self::on_mute_pick,
                     Self::on_flyout_hover,

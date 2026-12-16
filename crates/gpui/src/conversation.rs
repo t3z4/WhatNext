@@ -2571,8 +2571,7 @@ fn header<T: 'static>(
                 ConversationAction::Search => {
                     (Icon::Search, i18n::t("search.in_chat_hint", locale))
                 }
-                // No core i18n key for the overflow label yet.
-                _ => (Icon::MoreVert, "More options"),
+                _ => (Icon::MoreVert, i18n::t("conversation.more_options", locale)),
             };
             a11y::button(label)
                 .apply(
@@ -4305,10 +4304,10 @@ fn media_body<T: 'static>(
                         .bg(loading.colors.bg_tile.gpui())
                         .into_any_element()
                 })
-                .with_fallback(move || photo_placeholder(fallback).into_any_element())
+                .with_fallback(move || photo_placeholder(fallback, locale).into_any_element())
                 .into_any_element()
         }
-        None => photo_placeholder(theme).into_any_element(),
+        None => photo_placeholder(theme, locale).into_any_element(),
     };
     let mut tile = div()
         .relative()
@@ -4341,7 +4340,7 @@ fn media_body<T: 'static>(
 /// "Photo" label, centred on the theme tile rung at the
 /// tile measure and the media tile radius, the
 /// `tile_placeholder` anatomy from the media gallery.
-fn photo_placeholder(theme: Theme) -> Div {
+fn photo_placeholder(theme: Theme, locale: Locale) -> Div {
     let colors = theme.colors;
     div()
         .w(px(MEDIA_W))
@@ -4359,9 +4358,7 @@ fn photo_placeholder(theme: Theme) -> Div {
                 .text_color(colors.text_secondary.gpui())
                 .text_size(px(theme.type_scale.caption))
                 .line_height(px(theme.type_scale.leading_caption))
-                // No core i18n key for the photo label yet; the
-                // model preview uses the same word.
-                .child("Photo"),
+                .child(i18n::t("message.photo", locale)),
         )
 }
 
@@ -4698,14 +4695,18 @@ fn voice_body<T: 'static>(
     } else if message.voice_secs > 0 {
         voice_duration_label(message.voice_secs)
     } else if message.body.is_empty() {
-        "Voice message".to_owned()
+        i18n::t("voice.record_label", locale).to_owned()
     } else {
         message.body.clone()
     };
     let id = message.id;
     let weak_play = weak.clone();
     let play_disc =
-        a11y::button(if row.voice_playing { "Pause voice message" } else { "Play voice message" })
+        a11y::button(if row.voice_playing {
+            i18n::t("voice.pause_message", locale)
+        } else {
+            i18n::t("voice.play_message", locale)
+        })
             .apply(
                 div()
                     .id(("voice-play", id.0 as usize))
@@ -4747,7 +4748,11 @@ fn voice_body<T: 'static>(
         })
         .when(row.voice_session, |row_el| {
             row_el.child(
-                a11y::button(format!("Playback speed: {}", row.voice_speed.label()))
+                a11y::button(format!(
+                    "{}: {}",
+                    i18n::t("voice.speed_label", locale),
+                    row.voice_speed.label()
+                ))
                     .apply(
                         div()
                             .id(("voice-speed", id.0 as usize))
@@ -4804,7 +4809,7 @@ fn voice_body<T: 'static>(
         let drag_seek = seek_at.clone();
         let weak_click = weak.clone();
         a11y::slider(
-            "Seek voice message",
+            i18n::t("voice.seek_message", locale),
             a11y::NumericValue {
                 value: f64::from(row.voice_progress),
                 min: 0.0,
@@ -6224,9 +6229,9 @@ fn scroll_pill<T: 'static>(
     on_action: ConversationHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    // No core i18n key for the scroll-to-bottom label yet; the
-    // unread count rides in the description through its keys.
-    let node = a11y::button("Scroll to bottom");
+    // The unread count rides in the description through
+    // its keys.
+    let node = a11y::button(i18n::t("conversation.scroll_to_bottom", locale));
     let node = if unread_below > 0 {
         node.with_description(i18n::plural(
             "conversation.unread_one",
@@ -6281,7 +6286,7 @@ fn scroll_pill<T: 'static>(
 
 /// No chat open: the native empty right side, centered mark and
 /// one line of guidance over the chat ground.
-fn empty_pane(theme: Theme, _locale: Locale) -> Div {
+fn empty_pane(theme: Theme, locale: Locale) -> Div {
     let colors = theme.colors;
     div()
         .flex_1()
@@ -6317,8 +6322,7 @@ fn empty_pane(theme: Theme, _locale: Locale) -> Div {
                 .text_color(colors.text_secondary.gpui())
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                // No core i18n key for the empty-pane guidance yet.
-                .child("Select a chat to start messaging."),
+                .child(i18n::t("conversation.empty_guidance", locale)),
         )
         .child(
             div()
@@ -6328,8 +6332,7 @@ fn empty_pane(theme: Theme, _locale: Locale) -> Div {
                 .text_color(colors.text_faint.gpui())
                 .text_size(px(theme.type_scale.caption))
                 .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, colors.text_faint))
-                // No core i18n key for this line yet.
-                .child("End-to-end encrypted"),
+                .child(i18n::t("conversation.empty_encrypted", locale)),
         )
 }
 
