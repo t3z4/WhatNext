@@ -1747,6 +1747,288 @@ fn register_root_item_stops(locale: Locale, chrome: &RootChrome, item: &RootItem
     }
 }
 
+/// The drawer root harvest cache key: every input a
+/// flattened root item's stops read, in flattened
+/// order, so a hit replays exactly the stops the
+/// standing root would register, each tagged with
+/// its item index for the Tab landing reveal. An
+/// entry row reads its id, id index, label and
+/// action whole; the members header and the search
+/// field read the chrome search label under the
+/// has-group gate; a member reads its index, name,
+/// subtitle, admin and self flags under the locale
+/// and the own-admin gate; the See all tail reads
+/// its label, the count already spelled inside it.
+/// The identity item stands as its own shape, its
+/// circles reading the locale alone, and the member
+/// label editor as its own shape carrying the one
+/// leg its stops read past the locale: whether its
+/// Save stands armed, derived from the chrome draft,
+/// own label and pending flag through the standing
+/// gate, so typing that leaves the gate standing
+/// replays and arming or muting the Save rebuilds.
+/// The stop-free items (labels, prose, separators,
+/// the empty members state) stand as one no-stop
+/// shape: their count and order move the reveal
+/// indices, their words never move a stop, and
+/// swapping one in for the identity or the editor
+/// misses. Paint-only legs (row
+/// icons, subtitles, trailing values, danger and
+/// accent, the header count wording) never
+/// invalidate. The key stands whole and compares
+/// whole, never hashed. It answers the standing key
+/// through a borrowed match, cheap legs first, and
+/// builds its owned key only on a miss, only past
+/// the virtualization line inside a collection, so
+/// a repaint clones no string and a short root or a
+/// sub-page paint clones nothing, the gallery
+/// harvest's rule.
+#[derive(Debug, Clone, PartialEq)]
+struct RootHarvestKey {
+    locale: Locale,
+    has_group: bool,
+    own_admin: bool,
+    member_search_label: String,
+    items: Vec<RootHarvestItem>,
+}
+
+/// One flattened root item as the harvest cache key
+/// reads it, the stop legs alone.
+#[derive(Debug, Clone, PartialEq)]
+enum RootHarvestItem {
+    NoStop,
+    Identity,
+    MemberLabelEditor {
+        save_stands: bool,
+    },
+    MembersHeader,
+    MemberSearch,
+    Row {
+        id: &'static str,
+        id_index: Option<usize>,
+        label: String,
+        action: InfoAction,
+    },
+    Member {
+        index: usize,
+        name: String,
+        subtitle: String,
+        admin: bool,
+        is_self: bool,
+    },
+    SeeAll {
+        label: String,
+    },
+}
+
+thread_local! {
+    /// The last drawer root harvest: the standing
+    /// root's key and its stops, so a frame that
+    /// repaints the standing root (scroll, hover,
+    /// ring move) replays the stops instead of
+    /// deriving every member and row label again
+    /// beside the window paint. One entry bounds it;
+    /// a moved key leg evicts and rebuilds once.
+    static ROOT_HARVEST: std::cell::RefCell<
+        Option<(RootHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn root_harvest_item(chrome: &RootChrome, item: &RootItem) -> RootHarvestItem {
+    match item {
+        RootItem::Row(spec) => RootHarvestItem::Row {
+            id: spec.id,
+            id_index: spec.id_index,
+            label: spec.label.clone(),
+            action: spec.action.clone(),
+        },
+        RootItem::MembersHeader(_) => RootHarvestItem::MembersHeader,
+        RootItem::MemberSearch => RootHarvestItem::MemberSearch,
+        RootItem::Member(member) => RootHarvestItem::Member {
+            index: member.index,
+            name: member.name.clone(),
+            subtitle: member.subtitle.clone(),
+            admin: member.admin,
+            is_self: member.is_self,
+        },
+        RootItem::SeeAll(_, label) => RootHarvestItem::SeeAll { label: label.clone() },
+        RootItem::Identity => RootHarvestItem::Identity,
+        RootItem::MemberLabelEditor => RootHarvestItem::MemberLabelEditor {
+            save_stands: member_label_save_stands(
+                &chrome.member_label_draft,
+                chrome.own_label.as_deref(),
+                chrome.member_label_pending,
+            ),
+        },
+        RootItem::Label(_)
+        | RootItem::Prose(_)
+        | RootItem::Separator
+        | RootItem::EmptyMembers => RootHarvestItem::NoStop,
+    }
+}
+
+fn root_harvest_key(locale: Locale, chrome: &RootChrome, items: &[RootItem]) -> RootHarvestKey {
+    RootHarvestKey {
+        locale,
+        has_group: chrome.has_group,
+        own_admin: chrome.own_admin,
+        member_search_label: chrome.member_search_label.clone(),
+        items: items.iter().map(|item| root_harvest_item(chrome, item)).collect(),
+    }
+}
+
+/// The cheap legs of one root item's key match: the
+/// shape, the scalar legs and the string lengths,
+/// before any string content or the row action (a
+/// business link action carries its url) compares.
+fn root_harvest_item_cheap(
+    chrome: &RootChrome,
+    cached: &RootHarvestItem,
+    item: &RootItem,
+) -> bool {
+    match (cached, item) {
+        (
+            RootHarvestItem::NoStop,
+            RootItem::Label(_)
+            | RootItem::Prose(_)
+            | RootItem::Separator
+            | RootItem::EmptyMembers,
+        ) => true,
+        (RootHarvestItem::Identity, RootItem::Identity) => true,
+        (
+            RootHarvestItem::MemberLabelEditor { save_stands },
+            RootItem::MemberLabelEditor,
+        ) => {
+            *save_stands
+                == member_label_save_stands(
+                    &chrome.member_label_draft,
+                    chrome.own_label.as_deref(),
+                    chrome.member_label_pending,
+                )
+        }
+        (RootHarvestItem::MembersHeader, RootItem::MembersHeader(_)) => true,
+        (RootHarvestItem::MemberSearch, RootItem::MemberSearch) => true,
+        (
+            RootHarvestItem::Row { id, id_index, label, .. },
+            RootItem::Row(spec),
+        ) => *id == spec.id && *id_index == spec.id_index && label.len() == spec.label.len(),
+        (
+            RootHarvestItem::Member { index, name, subtitle, admin, is_self },
+            RootItem::Member(member),
+        ) => {
+            *index == member.index
+                && *admin == member.admin
+                && *is_self == member.is_self
+                && name.len() == member.name.len()
+                && subtitle.len() == member.subtitle.len()
+        }
+        (RootHarvestItem::SeeAll { label }, RootItem::SeeAll(_, standing)) => {
+            label.len() == standing.len()
+        }
+        _ => false,
+    }
+}
+
+/// The content legs of one root item's key match,
+/// answering only behind the cheap legs, so the
+/// shape already stands: the label and action
+/// strings compare whole, never hashed.
+fn root_harvest_item_content(cached: &RootHarvestItem, item: &RootItem) -> bool {
+    match (cached, item) {
+        (RootHarvestItem::Row { label, action, .. }, RootItem::Row(spec)) => {
+            *label == spec.label && *action == spec.action
+        }
+        (RootHarvestItem::Member { name, subtitle, .. }, RootItem::Member(member)) => {
+            *name == member.name && *subtitle == member.subtitle
+        }
+        (RootHarvestItem::SeeAll { label }, RootItem::SeeAll(_, standing)) => {
+            *label == *standing
+        }
+        _ => true,
+    }
+}
+
+fn root_harvest_matches(
+    key: &RootHarvestKey,
+    locale: Locale,
+    chrome: &RootChrome,
+    items: &[RootItem],
+) -> bool {
+    // Cheap legs first, whole root: locale, the
+    // group and own-admin gates, the search label
+    // length, the item count and every item's cheap
+    // legs answer before any string content, so a
+    // moved member index misses without walking a
+    // name.
+    key.locale == locale
+        && key.has_group == chrome.has_group
+        && key.own_admin == chrome.own_admin
+        && key.member_search_label.len() == chrome.member_search_label.len()
+        && key.items.len() == items.len()
+        && key
+            .items
+            .iter()
+            .zip(items.iter())
+            .all(|(cached, item)| root_harvest_item_cheap(chrome, cached, item))
+        && key.member_search_label == chrome.member_search_label
+        && key
+            .items
+            .iter()
+            .zip(items.iter())
+            .all(|(cached, item)| root_harvest_item_content(cached, item))
+}
+
+/// Harvest the virtualized root's stops into the
+/// standing collection, building each of the
+/// `items` items through `build` only when the
+/// cache key moved, the gallery harvest whole:
+/// `matches` answers the standing key against the
+/// borrowed item legs, cheap legs first, so a
+/// repaint builds no owned key and clones no
+/// string; `key` builds the owned key only on a
+/// miss. A miss harvests inside a nested
+/// collection and replays, so the standing
+/// collection sees the same sequence either way
+/// and a stop the drawer chrome already registered
+/// keeps its first place. Each stop carries its
+/// root item index, so the caller reveals the item
+/// a Tab landing rings however far off-screen it
+/// stands.
+fn harvest_root_stops(
+    matches: impl Fn(&RootHarvestKey) -> bool,
+    key: impl FnOnce() -> RootHarvestKey,
+    items: usize,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = ROOT_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((standing, stops)) if matches(standing) => Some(stops.clone()),
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            ROOT_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((key(), stops.clone()));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+    }
+    stops
+}
+
 /// Accessible node for a starred entry: sender and date,
 /// then the snippet, the two painted lines as one name.
 fn starred_a11y(sender: &str, meta: &str, snippet: &str) -> A11y {
@@ -2337,14 +2619,26 @@ fn root_body<T: 'static>(
         // tagging each with its root item so a Tab
         // landing reveals that item. Registration
         // is data only, no row element builds
-        // off-screen.
+        // off-screen. The harvest cache replays the
+        // standing root's stops, so a repaint
+        // derives no label again.
         let mut focused_item = None;
         if focus_collection_active() {
-            for (item_index, item) in root.iter().enumerate() {
-                if register_root_item_stops(locale, &chrome, item) {
-                    focused_item = Some(item_index);
-                }
-            }
+            let stops = harvest_root_stops(
+                |key| root_harvest_matches(key, locale, &chrome, &root),
+                || root_harvest_key(locale, &chrome, &root),
+                root.len(),
+                |index| {
+                    let _ = register_root_item_stops(locale, &chrome, &root[index]);
+                },
+            );
+            let focused = collecting_focused_stop();
+            focused_item = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
         }
         let focused_stop = collecting_focused_stop();
         let items: Vec<crate::r#virtual::RowThunk<T>> = root
@@ -5831,6 +6125,7 @@ mod tests {
                 own_admin: false,
                 member_search_open: false,
                 member_search: String::new(),
+                member_search_label: String::new(),
                 member_label_draft: String::new(),
                 own_label: None,
                 member_label_pending: false,
@@ -6202,6 +6497,191 @@ mod tests {
         });
         assert!(stops.is_empty());
         assert!(!register_member_row_stop(Locale::En, &member), "no collection");
+    }
+
+    #[test]
+    fn root_harvest_cache_replays_until_the_key_moves() {
+        // The standing root replays its harvested
+        // stops frame after frame, paint-only moves
+        // included; swapping a no-stop item in for
+        // the identity, arming or muting the editor
+        // Save, a moved member name, gate or locale
+        // each rebuild once, and a replay into a
+        // collection that already holds a row id
+        // keeps the first stop, the direct harvest's
+        // rule.
+        let builds = std::cell::Cell::new(0usize);
+        let model = crate::model::DemoModel::demo();
+        let chat = model.chat(ChatId(2)).expect("demo group").clone();
+        let mut chrome = RootChrome {
+            chat,
+            own_profile_name: String::new(),
+            has_group: true,
+            own_admin: true,
+            member_search_open: false,
+            member_search: String::new(),
+            member_search_label: "Search members".to_owned(),
+            member_label_draft: String::new(),
+            own_label: None,
+            member_label_pending: false,
+            focused_field: None,
+        };
+        let mut media = RowSpec::nav(
+            "info-media",
+            Icon::Image,
+            "Media, links and docs",
+            InfoSubpage::Media(MediaTab::Media),
+        );
+        media.trailing = Trailing::ValueChevron("12".to_owned());
+        let mut items = vec![
+            RootItem::Identity,
+            RootItem::Row(media),
+            RootItem::MembersHeader("Members".to_owned()),
+            RootItem::MemberSearch,
+            RootItem::Member(MemberOwned {
+                index: 7,
+                name: "Sofia".to_owned(),
+                subtitle: String::new(),
+                admin: false,
+                is_self: false,
+            }),
+            RootItem::SeeAll(12, "See all (12 more)".to_owned()),
+            RootItem::MemberLabelEditor,
+            RootItem::Separator,
+        ];
+        let harvest = |chrome: &RootChrome, items: &[RootItem], locale: Locale| {
+            collect_focus_stops(None, || {
+                harvest_root_stops(
+                    |key| root_harvest_matches(key, locale, chrome, items),
+                    || root_harvest_key(locale, chrome, items),
+                    items.len(),
+                    |index| {
+                        builds.set(builds.get() + 1);
+                        let _ = register_root_item_stops(locale, chrome, &items[index]);
+                    },
+                )
+            })
+            .1
+        };
+        let first = harvest(&chrome, &items, Locale::En);
+        assert_eq!(builds.get(), 8, "one build per root item on a miss");
+        let ids: Vec<&str> = first.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "info-action-audio",
+                "info-action-video",
+                "info-action-search",
+                "info-media",
+                "info-member-search-toggle-0",
+                "info-member-search",
+                "info-member-7",
+                "info-member-admin-7",
+                "info-member-remove-7",
+                "info-members-see-all",
+                "info-member-label",
+            ]
+        );
+        assert_eq!(harvest(&chrome, &items, Locale::En), first);
+        assert_eq!(builds.get(), 8);
+        // Paint-only legs move no stop: a separator
+        // swapping for a section label, the row
+        // subtitle and trailing value, the header
+        // count wording and the See all count behind
+        // its standing label all replay.
+        items[7] = RootItem::Label("Description".to_owned());
+        if let RootItem::Row(spec) = &mut items[1] {
+            spec.subtitle = Some("Photos and videos".to_owned());
+            spec.trailing = Trailing::ValueChevron("13".to_owned());
+        }
+        items[2] = RootItem::MembersHeader("Members (9)".to_owned());
+        items[5] = RootItem::SeeAll(13, "See all (12 more)".to_owned());
+        assert_eq!(harvest(&chrome, &items, Locale::En), first);
+        assert_eq!(builds.get(), 8);
+        // The identity stands as its own shape:
+        // swapping a no-stop label in for it misses
+        // and the circles leave, and swapping it
+        // back rebuilds to the standing stops.
+        items[0] = RootItem::Label("Description".to_owned());
+        let swapped = harvest(&chrome, &items, Locale::En);
+        assert_eq!(builds.get(), 16);
+        assert_eq!(swapped.len(), first.len() - 3, "the circles leave");
+        assert_eq!(swapped[0].id, "info-media");
+        items[0] = RootItem::Identity;
+        assert_eq!(harvest(&chrome, &items, Locale::En), first);
+        assert_eq!(builds.get(), 24);
+        // The editor leg is whether its Save stands
+        // armed, from the draft, own label and
+        // pending flag: a changed draft arms it and
+        // rebuilds with the Save stop, a save in
+        // flight mutes it and rebuilds without, and
+        // clearing the draft behind the muted gate
+        // leaves the leg standing, so it replays.
+        chrome.member_label_draft = "Captain".to_owned();
+        let armed = harvest(&chrome, &items, Locale::En);
+        assert_eq!(builds.get(), 32);
+        assert_eq!(armed.len(), first.len() + 1, "the Save stop stands");
+        assert_eq!(armed[armed.len() - 1].id, "info-member-label-save");
+        chrome.member_label_pending = true;
+        assert_eq!(harvest(&chrome, &items, Locale::En), first);
+        assert_eq!(builds.get(), 40);
+        chrome.member_label_draft = String::new();
+        chrome.member_label_pending = false;
+        assert_eq!(harvest(&chrome, &items, Locale::En), first);
+        assert_eq!(builds.get(), 40);
+        if let RootItem::Member(member) = &mut items[4] {
+            member.name = "Sofie".to_owned();
+        }
+        let moved = harvest(&chrome, &items, Locale::En);
+        assert_eq!(builds.get(), 48);
+        assert_ne!(moved[6].label, first[6].label);
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop("info-media", "Chrome first", InfoAction::Close);
+            harvest_root_stops(
+                |key| root_harvest_matches(key, Locale::En, &chrome, &items),
+                || root_harvest_key(Locale::En, &chrome, &items),
+                items.len(),
+                |_| builds.set(builds.get() + 1),
+            );
+        });
+        assert_eq!(builds.get(), 48);
+        assert_eq!(deduped.len(), moved.len());
+        assert_eq!(deduped[0].label, "Chrome first");
+        chrome.own_admin = false;
+        let gated = harvest(&chrome, &items, Locale::En);
+        assert_eq!(builds.get(), 56);
+        assert_eq!(gated.len(), moved.len() - 2, "the trailing controls leave");
+        chrome.has_group = false;
+        let ungated = harvest(&chrome, &items, Locale::En);
+        assert_eq!(builds.get(), 64);
+        assert_eq!(ungated.len(), gated.len() - 1, "the search toggle leaves");
+        let _ = harvest(&chrome, &items, Locale::Id);
+        assert_eq!(builds.get(), 72);
+        // The key answers its own legs whole: the row
+        // action, the member subtitle and the search
+        // label each miss at the standing shape.
+        let key = root_harvest_key(Locale::En, &chrome, &items);
+        assert!(root_harvest_matches(&key, Locale::En, &chrome, &items));
+        if let RootItem::Row(spec) = &mut items[1] {
+            spec.action = InfoAction::OpenSubpage(InfoSubpage::Starred);
+        }
+        assert!(!root_harvest_matches(&key, Locale::En, &chrome, &items));
+        if let RootItem::Row(spec) = &mut items[1] {
+            spec.action = InfoAction::OpenSubpage(InfoSubpage::Media(MediaTab::Media));
+        }
+        if let RootItem::Member(member) = &mut items[4] {
+            member.subtitle = "Captain".to_owned();
+        }
+        assert!(!root_harvest_matches(&key, Locale::En, &chrome, &items));
+        if let RootItem::Member(member) = &mut items[4] {
+            member.subtitle = String::new();
+        }
+        chrome.member_search_label = "Search member".to_owned();
+        assert!(!root_harvest_matches(&key, Locale::En, &chrome, &items));
+        chrome.member_search_label = "Search members".to_owned();
+        assert!(root_harvest_matches(&key, Locale::En, &chrome, &items));
+        chrome.member_label_draft = "Captain".to_owned();
+        assert!(!root_harvest_matches(&key, Locale::En, &chrome, &items));
     }
 
     #[test]
