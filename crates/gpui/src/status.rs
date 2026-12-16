@@ -6316,6 +6316,13 @@ fn viewer_stage<T: 'static>(
     // note line above the transport is a stop ahead
     // of it in painted order, its click claiming
     // the ring instead of stepping the run behind it.
+    // The failure line carries no vertical padding to
+    // take the 2 pt ring seat out of, so the seat is
+    // reserved around the words instead: the border
+    // stands from the first paint in a transparent
+    // rest colour, its width out of the side padding
+    // and the foot offset, and the words never shift
+    // when the ring lands.
     if let Some(playback) = playback {
         if let Some(failed) = &playback.failed {
             let note_focused =
@@ -6327,13 +6334,19 @@ fn viewer_stage<T: 'static>(
                         .absolute()
                         .left(px(0.0))
                         .right(px(0.0))
-                        .bottom(px(theme.spacing.s6))
-                        .px(px(theme.spacing.s6))
+                        .bottom(px(theme.spacing.s6 - 2.0))
+                        .px(px(theme.spacing.s6 - 2.0))
                         .flex()
                         .justify_center()
-                        .when(note_focused, |line| {
-                            line.border_2().border_color(theme.colors.focus_ring.gpui())
-                        })
+                        .border_2()
+                        .border_color(
+                            if note_focused {
+                                theme.colors.focus_ring
+                            } else {
+                                Color::TRANSPARENT
+                            }
+                            .gpui(),
+                        )
                         .text_size(px(theme.type_scale.caption))
                         .text_color(STAGE_INK_SECONDARY.gpui())
                         .cursor_pointer()
@@ -6502,7 +6515,11 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
 /// across the stage foot, readable over a bright photo.
 /// The band is a focus stop named by the caption itself,
 /// its click claiming the ring instead of stepping the
-/// run behind it, the note line's rule.
+/// run behind it, the note line's rule. The 2 pt ring
+/// seat is reserved from the first paint, its width
+/// taken out of the padding and its rest colour
+/// transparent over the band fill, so the band and its
+/// words never shift when the ring lands.
 fn caption_band<T: 'static>(
     props: &StatusProps<'_>,
     caption: &str,
@@ -6523,13 +6540,14 @@ fn caption_band<T: 'static>(
         .right(px(0.0))
         .bottom(px(bottom))
         .bg(CAPTION_FILL.gpui())
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
+        .px(px(theme.spacing.s4 - 2.0))
+        .py(px(theme.spacing.s3 - 2.0))
         .flex()
         .justify_center()
-        .when(caption_focused, |band| {
-            band.border_2().border_color(theme.colors.focus_ring.gpui())
-        })
+        .border_2()
+        .border_color(
+            if caption_focused { theme.colors.focus_ring } else { Color::TRANSPARENT }.gpui(),
+        )
         .cursor_pointer()
         .child(
             div()
