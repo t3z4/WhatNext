@@ -4754,8 +4754,10 @@ impl Shell {
     /// drops before the factory runs (its archive handle
     /// and settings document must be released before the
     /// host prepares the slot and the new spawn reads
-    /// them back; the demo backend stands in for the
-    /// swap only and never paints), account mirrors
+    /// them back; the empty default backend stands
+    /// in for the swap only, so no demo dataset can
+    /// paint as the account even if the factory
+    /// fails), account mirrors
     /// reset whole, and pairing or restore starts on
     /// its own. A connect that fails parks on the
     /// failed phase with the inline start error instead
@@ -4765,7 +4767,7 @@ impl Shell {
         if self.respawn.is_none() {
             return false;
         }
-        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
+        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::default()));
         drop(old);
         let Some(factory) = &mut self.respawn else {
             return false;

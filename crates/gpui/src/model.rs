@@ -2075,12 +2075,38 @@ pub struct DemoModel {
 }
 
 impl Default for DemoModel {
+    /// The empty model, never the demo dataset: a
+    /// default taken on the live path (a stand-in, a
+    /// reset, an `unwrap_or_default`) must paint no
+    /// chats at all rather than sample chats as if
+    /// they were the account. Demo data stands only
+    /// behind the explicit [`DemoModel::demo`].
     fn default() -> Self {
-        Self::demo()
+        Self::empty()
     }
 }
 
 impl DemoModel {
+    /// The empty model: no chats, messages, statuses,
+    /// channels, communities, calls or labels, with
+    /// the default settings and no selection.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::from_parts(
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Settings::default(),
+            BTreeMap::new(),
+            0,
+        )
+    }
+
     /// The fixed demo dataset. Calling this twice yields equal models.
     #[must_use]
     pub fn demo() -> Self {
@@ -4562,7 +4588,12 @@ mod tests {
     #[test]
     fn demo_is_deterministic() {
         assert_eq!(DemoModel::demo(), DemoModel::demo());
-        assert_eq!(DemoModel::default(), DemoModel::demo());
+        // The default is empty, never the demo
+        // dataset, so a default taken on the live
+        // path paints no sample chats as the account.
+        assert_eq!(DemoModel::default(), DemoModel::empty());
+        assert!(DemoModel::default().chats().is_empty());
+        assert_ne!(DemoModel::default(), DemoModel::demo());
     }
 
     #[test]
