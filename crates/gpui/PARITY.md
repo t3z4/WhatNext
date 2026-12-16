@@ -33902,7 +33902,14 @@ hashes its prefix, dash and digits direct with
 no spelled string built ahead of the guard and
 seats under the same hash its spelled form
 names, and the same hash answers the index read
-and the record behind it. Equality never rests
+and the record behind it, a murmur final mix
+standing behind the fold, the same finish the
+tray key hasher stands behind its fold, so
+sequential ids sharing one prefix, the privacy
+rows and the plain stops alike, scatter over
+the home slots instead of gathering where
+their last digits left the fold's low bits.
+Equality never rests
 on the hash alone, a hit reading the seated id
 whole before a duplicate answers, so a set of
 ids crafted onto one folded home, a full hash
@@ -33932,10 +33939,13 @@ the oldest leaving at the front whole past it,
 one walk over the notes naming a note already
 standing for the buffer and stamp and the last
 note that buffer owes beside the fold and the
-build settle, a take answering in one walk with
-the notes left standing keeping their order in
-the standing list itself, and a discard dropping
-its notes with no list allocating for them. The
+build settle, a take, a discard and that build
+settle each rotating the standing deque in
+place front to back, the notes left standing
+keeping their order in the standing list itself
+at its standing capacity with no taken list
+reallocating behind them and no list allocating
+for the notes dropped whole. The
 stack spelling tiers at 32, 64, 128, 256, 512
 and 1024 bytes, the narrow label zeroing its
 narrow tier alone, and a spelling past the stack
@@ -33965,8 +33975,9 @@ notes capped at sixteen with the oldest leaving
 whole, unchained notes dropping whole, a build
 or clear note naming the standing stamp
 refreshing whole where it drains, unnamed
-buffers retaining their notes and a take moving
-the notes other buffers owe in place beside it,
+buffers retaining their notes and a take, a
+discard or a build settle rotating the owed
+deque in place over every note standing in it,
 a sequence under another stamp validating by
 pointer once on the miss, retired and stale
 seats standing for probing ids to reuse, version
@@ -33987,7 +33998,8 @@ samples, the narrow tray caches answer
 off their slots direct, the one-id
 index answers a short seat off its end
 sample and a long id off its sampled
-chunks, and a tray rebuild fetches the
+chunks behind a final mix, and a tray
+rebuild fetches the
 locale words once, closing bounds the
 batch 71 tray residue mask lane left.
 Each standing shape carries the
@@ -34036,9 +34048,15 @@ alone, the seats not yet drained
 answering the same way behind the
 crossing, and an id past three chunks
 hashes its length and its head, middle
-and tail chunks alone, equality still
-reading the standing id whole behind a
-hash hit. A resolve or build fetches
+and tail chunks alone, a murmur final
+mix standing behind the fold on the
+sampled path and the whole path alike
+so sequential ids sharing one prefix,
+long sampled ids included, scatter over
+the home slots instead of gathering
+where their last digits left the fold's
+low bits, equality still reading the
+standing id whole behind a hash hit. A resolve or build fetches
 the locale words once where the first
 moved tile or rebuilt tail names them
 and stands them beside every tile and
@@ -34069,7 +34087,10 @@ HD label sharing the locale word with
 its fallback reading nowhere, the end
 sample telling same-length ids apart
 at their tails in a short collection
-carrying no table, and two long ids
+carrying no table, sequential long
+sampled ids and whole short ids
+scattering over the home slots under
+the final mix, and two long ids
 sharing their sampled chunks sharing
 the hash and probe sequence behind the
 seats while each admits once and
@@ -34132,7 +34153,9 @@ seats not yet drained beside its table
 probe, every registration past the
 seats still hashes an id of three
 chunks at most whole in chunks and a
-longer id at its sampled chunks, a
+longer id at its sampled chunks, the
+final mix standing behind either fold,
+a
 fresh id at a growth line still pays
 the grown allocation whole, its slots
 standing zeroed beside the old table
@@ -34230,8 +34253,13 @@ chunk instead of the standard hasher, so the
 crossing building the standing map, the first
 settle building the reachable map and every
 register, flip and compaction reseat behind them
-pay arithmetic alone per id, equality never
-resting on the hash alone. Below the standing
+pay arithmetic alone per id, a murmur final mix
+standing behind the fold so sequential ids
+sharing one prefix, the emoji cells, the
+privacy rows and the contact rows alike, scatter
+over the map buckets instead of gathering where
+their last digits left the fold's low bits,
+equality never resting on the hash alone. Below the standing
 threshold a compaction remaps the sorted row in
 place off the dropped seats instead of sorting
 the stops left by id again, and the ordered
@@ -34256,7 +34284,9 @@ labels standing by refcount across generations
 and behind a tally move alone, the Favorites
 label standing whole behind an All count move
 with the All label rebuilt alone, and no label
-rebuilding behind a rename; and the sorted row
+rebuilding behind a rename; sequential emoji cell, privacy and contact row
+ids scattering over the map buckets under the
+registry final mix, and the sorted row
 remapping whole below the threshold behind three
 unregisters with the ordered iterator walking
 beside the ordered ids. No copy, layout or stop
@@ -34289,10 +34319,11 @@ whole for duplicate rows; below the standing
 threshold a fresh registration still shifts the
 sorted seat bytes behind its place, the crossing
 registration still hashes every standing id by
-the fold into the map it builds and clones each
-id refcount into it, and past the threshold each
-register, flip and standing id still hashes the
-id once, the map allocating, growing by
+the fold behind its final mix into the map it
+builds and clones each id refcount into it, and
+past the threshold each register, flip and
+standing id still hashes the id once by that
+fold and mix, the map allocating, growing by
 doubling, taking an id refcount clone per fresh
 registration and cloning whole with the
 registry, a compaction leaving between the drop

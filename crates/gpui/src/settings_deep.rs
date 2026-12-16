@@ -432,7 +432,11 @@ enum Seat {
 /// spelled string built ahead of the guard and
 /// seats under the same hash its spelled form
 /// names, and the same hash answers the index
-/// read and the record behind it. Equality never
+/// read and the record behind it, a murmur final
+/// mix standing behind the fold so sequential
+/// ids sharing one prefix scatter over the home
+/// slots instead of gathering where their last
+/// digits left the fold's low bits. Equality never
 /// rests on the hash alone, a hit reading the
 /// seated id whole before a duplicate answers,
 /// so a set of ids crafted onto one folded home,
@@ -481,7 +485,18 @@ fn hash_id_parts(parts: &[&str]) -> u64 {
     if let Some((&byte, _)) = rest.split_first() {
         hash = add(hash, u64::from(byte));
     }
-    hash
+    // The murmur final mix, the same finish the
+    // tray key hasher stands behind its fold:
+    // every output bit answers on every folded
+    // bit, so sequential ids sharing one prefix
+    // scatter over the home slots instead of
+    // gathering where their last digits left
+    // the fold's low bits.
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    hash ^ (hash >> 33)
 }
 
 /// The hash of one whole stop id spelling.
@@ -1420,10 +1435,20 @@ fn queue_pending_maintain(
                     last = Some(at);
                 }
             }
-            if replaced.is_none() {
-                if last.is_some() {
-                    let notes = std::mem::take(&mut *pending);
-                    pending.extend(notes.into_iter().filter(|note| note.buffer != buffer));
+            if replaced.is_none() && last.is_some() {
+                // Rotate the standing deque in place,
+                // front to back, dropping this
+                // buffer's notes where they leave
+                // the front: the notes left standing
+                // keep their order and the deque
+                // keeps its capacity, no taken list
+                // reallocating behind the settle.
+                for _ in 0..pending.len() {
+                    if let Some(note) = pending.pop_front() {
+                        if note.buffer != buffer {
+                            pending.push_back(note);
+                        }
+                    }
                 }
             } else if let Some((index, replaced_version)) = replaced {
                 if let Some(note) = last.and_then(|at| pending.get_mut(at)) {
@@ -1447,20 +1472,25 @@ fn queue_pending_maintain(
 }
 
 /// Take the maintenances owed to `buffer` whole
-/// in one walk, the notes owed to other buffers
-/// standing beside the cache behind them in
-/// their order in the standing list itself, no
-/// second list allocating for the notes left
-/// standing and no walk ahead of it naming
-/// whether any note stands owed at all.
+/// in one walk, the standing deque rotating in
+/// place front to back so the notes owed to
+/// other buffers stand beside the cache behind
+/// them in their order in the standing list
+/// itself at its standing capacity, no second
+/// list allocating for the notes left standing,
+/// no taken list reallocating behind the take
+/// and no walk ahead of it naming whether any
+/// note stands owed at all.
 fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
     PENDING_MAINTAINS.with(|cell| {
         let Ok(mut pending) = cell.try_borrow_mut() else {
             return Vec::new();
         };
         let mut mine = Vec::new();
-        let notes = std::mem::take(&mut *pending);
-        for note in notes {
+        for _ in 0..pending.len() {
+            let Some(note) = pending.pop_front() else {
+                break;
+            };
             if note.buffer == buffer {
                 mine.push(note);
             } else {
@@ -1474,15 +1504,23 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
 /// Drop the maintenances owed to `buffer` where
 /// no entry stands for it and the next read or
 /// collection seats its index whole instead,
-/// the notes left standing keeping their order
-/// with no list allocating for the notes dropped
-/// whole.
+/// the standing deque rotating in place front
+/// to back so the notes left standing keep
+/// their order at its standing capacity, with
+/// no list allocating for the notes dropped
+/// whole and no taken list reallocating behind
+/// the drop.
 fn discard_pending_maintains(buffer: usize) {
     PENDING_MAINTAINS.with(|cell| {
         if let Ok(mut pending) = cell.try_borrow_mut() {
             if pending.iter().any(|note| note.buffer == buffer) {
-                let notes = std::mem::take(&mut *pending);
-                pending.extend(notes.into_iter().filter(|note| note.buffer != buffer));
+                for _ in 0..pending.len() {
+                    if let Some(note) = pending.pop_front() {
+                        if note.buffer != buffer {
+                            pending.push_back(note);
+                        }
+                    }
+                }
             }
         }
     });
@@ -13051,6 +13089,21 @@ mod tests {
         assert_ne!(hash_id("stop-0"), hash_id("stop-1"));
         assert_ne!(hash_id("settings-deep-load-0"), hash_id("settings-deep-load-1"));
         assert_eq!(hash_id("settings-deep"), hash_id("settings-deep"));
+        // Sequential ids sharing one prefix scatter
+        // over the home slots under the final mix
+        // instead of gathering where their last
+        // digits left the fold's low bits, the
+        // privacy rows and the plain stops alike.
+        for prefix in ["settings-privacy-", "stop-"] {
+            let mut homes = std::collections::HashSet::new();
+            for at in 0..96 {
+                homes.insert(hash_id(&format!("{prefix}{at}")) & 127);
+            }
+            assert!(
+                homes.len() > 60,
+                "sequential {prefix} ids scatter over the home slots"
+            );
+        }
         // A replace naming the id standing there
         // reseats that seat alone, behind
         // duplicates sharing it included, the
@@ -13106,6 +13159,24 @@ mod tests {
         assert!(
             take_pending_maintains(usize::MAX - 100).is_empty(),
             "the oldest owed buffer leaves whole past the cap"
+        );
+        // A discard, a take and a build settle
+        // rotate the standing deque in place, so
+        // its capacity stands whole behind each
+        // instead of a taken list reallocating
+        // where the notes left standing land.
+        let owed_capacity = || PENDING_MAINTAINS.with(|cell| cell.borrow().capacity());
+        let standing_capacity = owed_capacity();
+        assert!(standing_capacity >= PENDING_MAINTAIN_MAX);
+        discard_pending_maintains(usize::MAX - 110);
+        assert_eq!(owed_capacity(), standing_capacity, "the discard keeps the capacity");
+        assert_eq!(take_pending_maintains(usize::MAX - 111).len(), 1);
+        assert_eq!(owed_capacity(), standing_capacity, "the take keeps the capacity");
+        queue_pending_maintain(usize::MAX - 112, 999, 1, None);
+        assert_eq!(
+            owed_capacity(),
+            standing_capacity,
+            "the build settle keeps the capacity"
         );
         PENDING_MAINTAINS.with(|cell| cell.borrow_mut().clear());
         // Page after page of new ids at one page

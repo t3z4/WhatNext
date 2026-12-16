@@ -528,10 +528,16 @@ fn focus_id_sample(bytes: &[u8]) -> u64 {
 /// needs no keying and two long ids sharing
 /// their sampled chunks still tell apart on
 /// their standing bytes behind the one probe
-/// sequence they share; a set of ids crafted
-/// onto one folded home and stride, a full hash
-/// shared included, still probes that one
-/// sequence.
+/// sequence they share; a murmur final mix
+/// stands behind the fold on the sampled path
+/// and the whole path alike, so sequential ids
+/// sharing one prefix, long sampled ids
+/// included, scatter over the home slots
+/// instead of gathering where their last
+/// digits left the fold's low bits; a set of
+/// ids crafted onto one folded home and
+/// stride, a full hash shared included, still
+/// probes that one sequence.
 fn focus_id_hash(id: &str) -> u64 {
     fn add(hash: u64, value: u64) -> u64 {
         (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
@@ -543,25 +549,37 @@ fn focus_id_hash(id: &str) -> u64 {
         for chunk in [&bytes[..8], &bytes[middle..middle + 8], &bytes[bytes.len() - 8..]] {
             hash = add(hash, u64::from_le_bytes(chunk.try_into().expect("the chunk stands")));
         }
-        return hash;
+    } else {
+        let mut rest = bytes;
+        while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+            hash = add(hash, u64::from_le_bytes(*chunk));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
+            hash = add(hash, u64::from(u32::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
+            hash = add(hash, u64::from(u16::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((&byte, _)) = rest.split_first() {
+            hash = add(hash, u64::from(byte));
+        }
     }
-    let mut rest = bytes;
-    while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
-        hash = add(hash, u64::from_le_bytes(*chunk));
-        rest = tail;
-    }
-    if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
-        hash = add(hash, u64::from(u32::from_le_bytes(*chunk)));
-        rest = tail;
-    }
-    if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
-        hash = add(hash, u64::from(u16::from_le_bytes(*chunk)));
-        rest = tail;
-    }
-    if let Some((&byte, _)) = rest.split_first() {
-        hash = add(hash, u64::from(byte));
-    }
-    hash
+    // The murmur final mix behind both paths:
+    // every output bit answers on every folded
+    // bit, so sequential ids sharing one prefix
+    // scatter over the home slots instead of
+    // gathering where their last digits left
+    // the fold's low bits, the sampled long ids
+    // whose tail chunk carries those digits
+    // included.
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    hash ^ (hash >> 33)
 }
 
 /// Whether `haystack` contains `needle`, where `needle`
@@ -3540,6 +3558,23 @@ mod focus_id_index_tests {
             focus_id_hash(long_a),
             focus_id_hash("media-staged-remove-1234567891")
         );
+        // Sequential ids sharing one prefix scatter
+        // over the home slots under the final mix
+        // instead of gathering where their last
+        // digits left the fold's low bits, the long
+        // sampled ids and the whole short ids alike,
+        // while the sampled collision above still
+        // shares its hash whole.
+        for prefix in ["media-staged-remove-123456789", "media-staged-tile-"] {
+            let mut homes = std::collections::HashSet::new();
+            for at in 0..96 {
+                homes.insert(focus_id_hash(&format!("{prefix}{at}")) & 127);
+            }
+            assert!(
+                homes.len() > 60,
+                "sequential {prefix} ids scatter over the home slots"
+            );
+        }
         let mut long_index = FocusIdIndex::new();
         let mut standing: Vec<String> = Vec::new();
         for n in 0..FOCUS_ID_SHORT_BELOW {

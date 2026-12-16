@@ -1189,9 +1189,14 @@ pub enum FocusError {
 /// standing map, the first settle building
 /// the reachable map and every register,
 /// flip and compaction reseat behind them pay
-/// arithmetic alone per id. Equality never
-/// rests on the hash alone, and the ids name
-/// stops the shell itself registered, so a
+/// arithmetic alone per id, a murmur final mix
+/// standing behind the fold so sequential ids
+/// sharing one prefix scatter over the map
+/// buckets instead of gathering where their
+/// last digits left the fold's low bits.
+/// Equality never rests on the hash alone, and
+/// the ids name stops the shell itself
+/// registered, so a
 /// crafted collision slows one registry,
 /// never another account.
 #[derive(Debug, Default)]
@@ -1199,7 +1204,17 @@ struct IdHasher(u64);
 
 impl std::hash::Hasher for IdHasher {
     fn finish(&self) -> u64 {
-        self.0
+        // The murmur final mix: every output bit
+        // answers on every folded bit, so a
+        // sequential id pattern sharing its
+        // prefix alone no longer names a narrow
+        // run of buckets whole.
+        let mut hash = self.0;
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        hash ^ (hash >> 33)
     }
 
     fn write(&mut self, bytes: &[u8]) {
@@ -3987,5 +4002,29 @@ mod tests {
         assert_eq!(prefs.focus_ring(Theme::dark()).width, 3.0);
         assert_eq!(A11yPrefs::default().focus_ring(Theme::dark()).width, 2.0);
         assert_eq!(prefs.theme(Theme::dark()), high_contrast_theme(Theme::dark()));
+    }
+
+    #[test]
+    fn id_hasher_scatters_sequential_stop_ids() {
+        // Sequential ids sharing one prefix scatter
+        // over the map buckets under the final mix
+        // instead of gathering where their last
+        // digits left the fold's low bits, the
+        // emoji cells, the privacy rows and the
+        // contact rows alike.
+        use std::hash::{Hash as _, Hasher as _};
+        for prefix in ["media-emoji-cell-", "settings-privacy-", "media-contact-row-"] {
+            let mut buckets = std::collections::HashSet::new();
+            for at in 0..96 {
+                let id: std::rc::Rc<str> = format!("{prefix}{at}").into();
+                let mut hasher = IdHasher::default();
+                id.hash(&mut hasher);
+                buckets.insert(hasher.finish() & 127);
+            }
+            assert!(
+                buckets.len() > 60,
+                "sequential {prefix} ids scatter over the buckets"
+            );
+        }
     }
 }
