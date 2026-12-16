@@ -1994,8 +1994,15 @@ impl MediaAutoDownload {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            profile_name: "You".to_owned(),
-            about: "Hey there! I am using WhatNext.".to_owned(),
+            // No identity stands until the own profile
+            // lands: a default taken on the live path (a
+            // fresh backend, an empty stand-in) paints the
+            // honest unnamed placeholders, never a sample
+            // name or About as the account's. The labelled
+            // demo dataset seeds its own identity in
+            // [`DemoModel::demo`].
+            profile_name: String::new(),
+            about: String::new(),
             about_emoji: String::new(),
             about_expiry_secs: None,
             own_photo: None,
@@ -2595,7 +2602,15 @@ impl DemoModel {
             communities,
             calls,
             labels,
-            settings: Settings::default(),
+            // The labelled demo identity, seeded here and
+            // nowhere else: the settings default carries
+            // no name or About, so only this explicit
+            // dataset paints one.
+            settings: Settings {
+                profile_name: "You".to_owned(),
+                about: "Hey there! I am using WhatNext.".to_owned(),
+                ..Settings::default()
+            },
             selected_chat: Some(ChatId(1)),
             search_query: String::new(),
             filter: ChatFilter::All,
@@ -4594,6 +4609,19 @@ mod tests {
         assert_eq!(DemoModel::default(), DemoModel::empty());
         assert!(DemoModel::default().chats().is_empty());
         assert_ne!(DemoModel::default(), DemoModel::demo());
+        // The default identity is empty too: no sample
+        // name or About paints as the account before
+        // the own profile lands, while the labelled
+        // demo dataset keeps its seeded identity.
+        assert!(Settings::default().profile_name.is_empty());
+        assert!(Settings::default().about.is_empty());
+        assert!(DemoModel::default().settings.profile_name.is_empty());
+        assert!(DemoModel::default().settings.about.is_empty());
+        assert_eq!(DemoModel::demo().settings.profile_name, "You");
+        assert_eq!(
+            DemoModel::demo().settings.about,
+            "Hey there! I am using WhatNext."
+        );
     }
 
     #[test]
