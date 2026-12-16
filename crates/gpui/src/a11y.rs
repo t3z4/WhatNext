@@ -1181,6 +1181,68 @@ pub enum FocusError {
     EmptyLabel,
 }
 
+/// The registry maps' hasher: a stop id
+/// folds by one rotate, xor and multiply per
+/// eight byte chunk instead of the standard
+/// hasher's keyed rounds over the same few
+/// bytes, so the crossing building the
+/// standing map, the first settle building
+/// the reachable map and every register,
+/// flip and compaction reseat behind them pay
+/// arithmetic alone per id. Equality never
+/// rests on the hash alone, and the ids name
+/// stops the shell itself registered, so a
+/// crafted collision slows one registry,
+/// never another account.
+#[derive(Debug, Default)]
+struct IdHasher(u64);
+
+impl std::hash::Hasher for IdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for chunk in &mut chunks {
+            let value = u64::from_le_bytes(chunk.try_into().expect("eight byte chunk"));
+            self.0 = (self.0 ^ value)
+                .rotate_left(5)
+                .wrapping_mul(0x9e37_79b1_85eb_ca87);
+        }
+        let tail = chunks.remainder();
+        if !tail.is_empty() {
+            let mut padded = [0u8; 8];
+            padded[..tail.len()].copy_from_slice(tail);
+            let value = u64::from_le_bytes(padded) ^ (tail.len() as u64) << 56;
+            self.0 = (self.0 ^ value)
+                .rotate_left(5)
+                .wrapping_mul(0x9e37_79b1_85eb_ca87);
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.0 = (self.0 ^ u64::from(value))
+            .rotate_left(5)
+            .wrapping_mul(0x9e37_79b1_85eb_ca87);
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.write_u64(value as u64);
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = (self.0 ^ value)
+            .rotate_left(5)
+            .wrapping_mul(0x9e37_79b1_85eb_ca87);
+    }
+}
+
+/// One registry map by stop id, hashing by
+/// the chunk fold above.
+type IdMap =
+    std::collections::HashMap<std::rc::Rc<str>, usize, std::hash::BuildHasherDefault<IdHasher>>;
+
 /// The window's Tab order as data. Surfaces register their stops
 /// each frame (registration replaces by id, so re-registering is
 /// the update path), and the shell asks for the next or previous
@@ -1210,7 +1272,7 @@ pub struct FocusRegistry {
     /// them. Past the threshold the map answers
     /// settled or not, a standing id building
     /// no settle for its answer.
-    standing: Option<std::collections::HashMap<std::rc::Rc<str>, usize>>,
+    standing: Option<IdMap>,
     /// The settlement index over the standing
     /// entries, built on the first settle that asks
     /// for it and kept standing through every
@@ -1266,7 +1328,7 @@ pub(crate) struct FocusSettlement {
     /// instead of sorting the entries again.
     walk_all: Vec<usize>,
     /// Each reachable stop's seat by its id.
-    pub(crate) by_id: std::collections::HashMap<std::rc::Rc<str>, usize>,
+    pub(crate) by_id: IdMap,
     /// The first reachable settings stop's seat.
     pub(crate) settings_first: Option<usize>,
     /// Reachable stops standing in each trapping
@@ -1442,6 +1504,35 @@ const STANDING_MAP_MIN: usize = 32;
 /// threshold so a registry crossing back and
 /// forth rebuilds nothing per crossing.
 const STANDING_MAP_DROP: usize = 16;
+
+/// Reachable stops in Tab order, borrowed
+/// off the settlement walk in place: the
+/// iterator holds the settlement borrow
+/// beside the entries and answers each seat
+/// as it walks, building no ordered buffer
+/// and sorting nothing.
+pub struct OrderedIter<'a> {
+    entries: &'a [FocusEntry],
+    settlement: std::cell::Ref<'a, FocusSettlement>,
+    at: usize,
+}
+
+impl<'a> Iterator for OrderedIter<'a> {
+    type Item = &'a FocusEntry;
+
+    fn next(&mut self) -> Option<&'a FocusEntry> {
+        let seat = *self.settlement.walk.get(self.at)?;
+        self.at += 1;
+        Some(&self.entries[seat])
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let left = self.settlement.walk.len() - self.at;
+        (left, Some(left))
+    }
+}
+
+impl ExactSizeIterator for OrderedIter<'_> {}
 
 impl FocusRegistry {
     /// An empty registry.
@@ -1844,6 +1935,32 @@ impl FocusRegistry {
     /// past the stops standing in it.
     fn finish_drops(&mut self, dropped: &[usize], settings_dropped: bool) {
         let next = self.entries.len();
+        // Below the threshold the sorted row
+        // stood whole ahead of the compaction,
+        // so it remaps in place off the dropped
+        // seats, a kept seat answering its place
+        // behind the drops ahead of it, instead
+        // of sorting the stops left by id again.
+        // While the map stood the row stands
+        // stale, and the rebuild behind the map
+        // dropping below its line answers there.
+        let sorted_remapped = if self.standing.is_none() {
+            let old_len = next + dropped.len();
+            let mut write = 0usize;
+            for read in 0..old_len {
+                let seat = self.sorted_seats[read] as usize;
+                let behind = dropped.partition_point(|&drop| drop < seat);
+                if dropped.get(behind) == Some(&seat) {
+                    continue;
+                }
+                self.sorted_seats[write] = (seat - behind) as u8;
+                write += 1;
+            }
+            debug_assert_eq!(write, next);
+            true
+        } else {
+            false
+        };
         // The walks filter and remap in place off
         // the dropped seats, hashing nothing; a
         // trap move rescopes the scoped walk from
@@ -1883,7 +2000,7 @@ impl FocusRegistry {
                 standing.shrink_to_fit();
             }
         }
-        if self.standing.is_none() {
+        if self.standing.is_none() && !sorted_remapped {
             self.rebuild_sorted_seats();
         }
     }
@@ -1986,11 +2103,20 @@ impl FocusRegistry {
     /// makes the rest of the window inert.
     #[must_use]
     pub fn ordered(&self) -> Vec<&FocusEntry> {
-        // The settlement walk stands sorted and
-        // scoped already: the ordered buffer reads
-        // its seats in place and sorts nothing.
-        let settlement = self.settlement();
-        settlement.walk.iter().map(|&seat| &self.entries[seat]).collect()
+        self.ordered_iter().collect()
+    }
+
+    /// Reachable stops in Tab order, borrowed
+    /// in place off the settlement walk: a
+    /// caller reading the walk whole builds no
+    /// ordered buffer and sorts nothing, the
+    /// walk standing sorted and scoped already.
+    pub fn ordered_iter(&self) -> OrderedIter<'_> {
+        OrderedIter {
+            entries: &self.entries,
+            settlement: self.settlement(),
+            at: 0,
+        }
     }
 
     /// The first stop in Tab order answering `pred`,
@@ -2077,7 +2203,10 @@ impl FocusRegistry {
     /// reachable entry to the standing end.
     pub(crate) fn settlement(&self) -> std::cell::Ref<'_, FocusSettlement> {
         if self.settlement.borrow().is_none() {
-            let mut by_id = std::collections::HashMap::with_capacity(self.entries.len());
+            let mut by_id = IdMap::with_capacity_and_hasher(
+                self.entries.len(),
+                std::hash::BuildHasherDefault::default(),
+            );
             let mut trap_counts = [0usize; 3];
             let mut walk_all: Vec<usize> = Vec::with_capacity(self.entries.len());
             for (index, entry) in self.entries.iter().enumerate() {
@@ -3516,6 +3645,49 @@ mod tests {
         // registry standing whole.
         assert_eq!(registry.clear_group(FocusGroup::Rail), 0);
         assert_eq!(registry.ordered_ids(), vec!["debug-export-confirm"]);
+    }
+
+    #[test]
+    fn sorted_row_remaps_below_the_threshold_and_ordered_iter_walks_in_place() {
+        // Below the threshold a compaction
+        // remaps the sorted row off the dropped
+        // seats whole, the stops left answering
+        // by that row, and the ordered iterator
+        // walks the settlement seats in Tab
+        // order beside the ordered ids.
+        let mut registry = FocusRegistry::new();
+        for at in (0..31).rev() {
+            let id = format!("stop-{at:02}");
+            registry
+                .register(FocusEntry::new(id.clone(), id, FocusGroup::ChatList, at))
+                .expect("filler landing");
+        }
+        assert!(registry.standing.is_none(), "below the threshold, no map");
+        assert_eq!(
+            registry
+                .ordered_iter()
+                .map(|entry| entry.id.to_string())
+                .collect::<Vec<_>>(),
+            registry.ordered_ids()
+        );
+        assert_eq!(registry.ordered_iter().len(), 31);
+        assert!(registry.unregister("stop-00"));
+        assert!(registry.unregister("stop-15"));
+        assert!(registry.unregister("stop-30"));
+        assert_eq!(registry.len(), 28);
+        assert!(registry.standing.is_none());
+        let sorted_ids: Vec<String> = registry.sorted_seats[..registry.len()]
+            .iter()
+            .map(|&seat| registry.entries[seat as usize].id.to_string())
+            .collect();
+        let mut expected: Vec<String> = (1..30)
+            .filter(|at| *at != 15)
+            .map(|at| format!("stop-{at:02}"))
+            .collect();
+        expected.sort();
+        assert_eq!(sorted_ids, expected);
+        assert_eq!(registry.standing_id("stop-15"), None);
+        assert_eq!(registry.standing_id("stop-16").as_deref(), Some("stop-16"));
     }
 
     #[test]

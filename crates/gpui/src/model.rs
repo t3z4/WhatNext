@@ -2063,16 +2063,34 @@ impl Default for Settings {
 #[derive(Debug, Clone)]
 pub struct DemoModel {
     /// The roster stamp: minted fresh where a
-    /// model stands up and where the chats move,
+    /// model stands up and where a chat edit,
+    /// landing or leaving moves the counts or
+    /// the selection tally eligibility below,
     /// copied whole where a model clones, so a
-    /// standing counts cache keyed by the stamp
+    /// standing tally cache keyed by the stamp
     /// answers across generations while the
-    /// roster stands and never answers for a
-    /// roster that moved, two clones that move
-    /// apart minting stamps of their own. The
-    /// stamp names no content, so equality
+    /// counts stand, and never answers for counts that
+    /// moved, two clones that move apart
+    /// minting stamps of their own. An edit
+    /// moving no count, a rename, a mute, a
+    /// preview or an unread move inside its
+    /// standing side of zero, mints nothing.
+    /// The stamp names no content, so equality
     /// leaves it out whole.
     roster_stamp: u64,
+    /// The four filter chip counts in chip
+    /// order and the Archived count, maintained
+    /// beside the chats: read in the one pass
+    /// where a model stands up, a snapshot
+    /// assembled fresh included, then settled
+    /// by the one chat an edit, landing or
+    /// leaving moves, so no paint or registry
+    /// phase pays a counts pass over the roster
+    /// and a roster edit moving no count pays
+    /// no pass behind it either. Equality
+    /// leaves them out: the chats name them.
+    chip_counts: [usize; 4],
+    archived_total: usize,
     chats: Vec<Chat>,
     messages: Vec<Message>,
     statuses: Vec<StatusUpdate>,
@@ -2097,6 +2115,46 @@ static ROSTER_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 
 fn mint_roster_stamp() -> u64 {
     ROSTER_STAMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The counts one chat stands in: the four
+/// chips in chip order and the Archived
+/// destination, the [`ChatFilter::matches`]
+/// gates whole. A locked chat stands in
+/// none, an archived chat in the Archived
+/// count alone, a channel among them, and
+/// an unarchived channel in none.
+fn chat_count_seats(chat: &Chat) -> ([bool; 4], bool) {
+    if chat.locked {
+        return ([false; 4], false);
+    }
+    if chat.archived {
+        return ([false; 4], true);
+    }
+    if chat.is_channel() {
+        return ([false; 4], false);
+    }
+    (
+        [true, chat.unread_count > 0, chat.favorite, chat.is_group()],
+        false,
+    )
+}
+
+/// The chip and Archived counts over a
+/// roster whole, the one pass a model
+/// standing up pays beside the rows it
+/// already owns.
+fn roster_counts(chats: &[Chat]) -> ([usize; 4], usize) {
+    let mut counts = [0usize; 4];
+    let mut archived = 0usize;
+    for chat in chats {
+        let (seats, archived_seat) = chat_count_seats(chat);
+        for (count, seat) in counts.iter_mut().zip(seats) {
+            *count += usize::from(seat);
+        }
+        archived += usize::from(archived_seat);
+    }
+    (counts, archived)
 }
 
 impl PartialEq for DemoModel {
@@ -2634,8 +2692,11 @@ impl DemoModel {
             },
         ];
 
+        let (chip_counts, archived_total) = roster_counts(&chats);
         Self {
             roster_stamp: mint_roster_stamp(),
+            chip_counts,
+            archived_total,
             chats,
             messages,
             statuses,
@@ -2688,8 +2749,11 @@ impl DemoModel {
         now_minutes: i64,
     ) -> Self {
         let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0).saturating_add(1);
+        let (chip_counts, archived_total) = roster_counts(&chats);
         Self {
             roster_stamp: mint_roster_stamp(),
+            chip_counts,
+            archived_total,
             chats,
             messages,
             statuses,
@@ -2738,18 +2802,85 @@ impl DemoModel {
     }
 
     /// The roster stamp standing, minted fresh
-    /// where the chats move, so a counts cache
+    /// where the counts or the tally
+    /// eligibility move, so a tally cache
     /// keyed by it answers while it stands.
     #[must_use]
     pub(crate) fn roster_stamp(&self) -> u64 {
         self.roster_stamp
     }
 
-    /// The roster moved: a fresh stamp stands
-    /// where the old one answered, so no cache
-    /// keyed by the old stamp answers again.
-    fn roster_moved(&mut self) {
-        self.roster_stamp = mint_roster_stamp();
+    /// The chip counts in chip order and the
+    /// Archived count standing beside the
+    /// chats, read whole with no roster pass.
+    #[must_use]
+    pub(crate) fn roster_counts(&self) -> ([usize; 4], usize) {
+        (self.chip_counts, self.archived_total)
+    }
+
+    /// One chat's seats settled into the
+    /// standing counts, in or out, and a fresh
+    /// stamp minted where the seats move a
+    /// count or the tally eligibility: a seat
+    /// standing in no count and naming no
+    /// eligible pick, a locked chat or an
+    /// unarchived channel, moves neither.
+    fn settle_count_seats(&mut self, seats: ([bool; 4], bool), eligible: bool, landing: bool) {
+        let (seats, archived_seat) = seats;
+        let mut moved = eligible;
+        for (count, seat) in self.chip_counts.iter_mut().zip(seats) {
+            if seat {
+                moved = true;
+                if landing {
+                    *count = count.saturating_add(1);
+                } else {
+                    *count = count.saturating_sub(1);
+                }
+            }
+        }
+        if archived_seat {
+            moved = true;
+            if landing {
+                self.archived_total = self.archived_total.saturating_add(1);
+            } else {
+                self.archived_total = self.archived_total.saturating_sub(1);
+            }
+        }
+        if moved {
+            self.roster_stamp = mint_roster_stamp();
+        }
+    }
+
+    /// A chat landing on the roster, its seats
+    /// settled beside the push.
+    fn push_chat(&mut self, chat: Chat) {
+        let seats = chat_count_seats(&chat);
+        let eligible = !chat.locked && !chat.is_channel();
+        self.chats.push(chat);
+        self.settle_count_seats(seats, eligible, true);
+    }
+
+    /// Every row naming `id` leaving the
+    /// roster, each row's seats settled out
+    /// beside the retain, so a locked row
+    /// leaving moves no count and mints no
+    /// stamp where a counted row does.
+    fn remove_chats(&mut self, id: ChatId) {
+        let mut leaving: Vec<(([bool; 4], bool), bool)> = Vec::new();
+        self.chats.retain(|chat| {
+            if chat.id == id {
+                leaving.push((
+                    chat_count_seats(chat),
+                    !chat.locked && !chat.is_channel(),
+                ));
+                false
+            } else {
+                true
+            }
+        });
+        for (seats, eligible) in leaving {
+            self.settle_count_seats(seats, eligible, false);
+        }
     }
 
     #[must_use]
@@ -2757,10 +2888,75 @@ impl DemoModel {
         self.chats.iter().find(|chat| chat.id == id)
     }
 
-    fn chat_mut(&mut self, id: ChatId) -> Option<&mut Chat> {
+    /// One chat edited in place, the counts
+    /// settled by the seats the edit moved:
+    /// the seats standing before the edit and
+    /// behind it answer the delta whole, so
+    /// an edit moving no seat, a rename, a
+    /// mute, a preview, an unread move inside
+    /// its side of zero or a favorite flip on
+    /// an archived chat, leaves the counts and
+    /// the stamp standing, and an edit moving
+    /// a seat settles that one delta and mints
+    /// the fresh stamp. Panic safe: an edit
+    /// panicking mid-write settles the seats
+    /// as they stand behind the panic before
+    /// the panic resumes, so a caller catching
+    /// it reads counts naming the roster it
+    /// holds, never the roster before it.
+    fn edit_chat<T>(&mut self, id: ChatId, edit: impl FnOnce(&mut Chat) -> T) -> Option<T> {
         let at = self.chats.iter().position(|chat| chat.id == id)?;
-        self.roster_moved();
-        Some(&mut self.chats[at])
+        let standing_id = self.chats[at].id;
+        let before = chat_count_seats(&self.chats[at]);
+        let eligible_before = !self.chats[at].locked && !self.chats[at].is_channel();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            edit(&mut self.chats[at])
+        }));
+        let after = chat_count_seats(&self.chats[at]);
+        let eligible_after = !self.chats[at].locked && !self.chats[at].is_channel();
+        if self.chats[at].id != standing_id {
+            self.roster_stamp = mint_roster_stamp();
+        }
+        if before != after || eligible_before != eligible_after {
+            // The delta settles seat by seat: a
+            // seat the edit left leaves the count
+            // and a seat it took joins it, a seat
+            // standing both sides untouched.
+            let mut moved = eligible_before != eligible_after;
+            for index in 0..4 {
+                match (before.0[index], after.0[index]) {
+                    (true, false) => {
+                        self.chip_counts[index] =
+                            self.chip_counts[index].saturating_sub(1);
+                        moved = true;
+                    }
+                    (false, true) => {
+                        self.chip_counts[index] =
+                            self.chip_counts[index].saturating_add(1);
+                        moved = true;
+                    }
+                    _ => {}
+                }
+            }
+            match (before.1, after.1) {
+                (true, false) => {
+                    self.archived_total = self.archived_total.saturating_sub(1);
+                    moved = true;
+                }
+                (false, true) => {
+                    self.archived_total = self.archived_total.saturating_add(1);
+                    moved = true;
+                }
+                _ => {}
+            }
+            if moved {
+                self.roster_stamp = mint_roster_stamp();
+            }
+        }
+        match outcome {
+            Ok(value) => Some(value),
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
 
     /// Files picture bytes on one chat row, the demo
@@ -2769,25 +2965,19 @@ impl DemoModel {
     /// Clears one chat row's picture, the demo
     /// counterpart of a confirmed picture removal.
     pub fn clear_chat_photo(&mut self, id: ChatId) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.photo = None;
-                chat.photo_loading = false;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| {
+            chat.photo = None;
+            chat.photo_loading = false;
+        })
+        .is_some()
     }
 
     pub fn set_chat_photo(&mut self, id: ChatId, photo: PhotoBytes) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.photo = Some(photo);
-                chat.photo_loading = false;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| {
+            chat.photo = Some(photo);
+            chat.photo_loading = false;
+        })
+        .is_some()
     }
 
     #[must_use]
@@ -2988,7 +3178,7 @@ impl DemoModel {
     /// empty destination, the egui roster-count rule.
     #[must_use]
     pub fn archived_count(&self) -> usize {
-        self.chats.iter().filter(|chat| ChatFilter::Archived.matches(chat)).count()
+        self.archived_total
     }
 
     // -- selection and per-chat transitions --------------------------------
@@ -3016,10 +3206,9 @@ impl DemoModel {
     }
 
     pub fn mark_read(&mut self, id: ChatId) -> bool {
-        let Some(chat) = self.chat_mut(id) else {
+        if self.edit_chat(id, |chat| chat.set_unread_count(0)).is_none() {
             return false;
-        };
-        chat.set_unread_count(0);
+        }
         for message in self
             .messages
             .iter_mut()
@@ -3033,20 +3222,21 @@ impl DemoModel {
     /// Marks a chat unread with at least one unread message, without
     /// inventing a count the user never saw.
     pub fn mark_unread(&mut self, id: ChatId) -> bool {
-        let Some(chat) = self.chat_mut(id) else {
-            return false;
-        };
-        chat.set_unread_count(chat.unread_count.max(1));
-        true
+        self.edit_chat(id, |chat| {
+            chat.set_unread_count(chat.unread_count.max(1));
+        })
+        .is_some()
     }
 
     /// Archiving the open chat clears the selection so the conversation
     /// pane never points at a row the list no longer shows.
     pub fn set_archived(&mut self, id: ChatId, archived: bool) -> bool {
-        let Some(chat) = self.chat_mut(id) else {
+        if self
+            .edit_chat(id, |chat| chat.archived = archived)
+            .is_none()
+        {
             return false;
-        };
-        chat.archived = archived;
+        }
         if archived && self.selected_chat == Some(id) {
             self.selected_chat = None;
         }
@@ -3061,53 +3251,23 @@ impl DemoModel {
     }
 
     pub fn set_muted(&mut self, id: ChatId, muted: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.muted = muted;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.muted = muted).is_some()
     }
 
     pub fn set_locked(&mut self, id: ChatId, locked: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.locked = locked;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.locked = locked).is_some()
     }
 
     pub fn set_blocked(&mut self, id: ChatId, blocked: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.blocked = blocked;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.blocked = blocked).is_some()
     }
 
     pub fn set_saved(&mut self, id: ChatId, saved: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.saved = saved;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.saved = saved).is_some()
     }
 
     pub fn set_disappearing_secs(&mut self, id: ChatId, secs: u32) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.disappearing_secs = secs;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.disappearing_secs = secs).is_some()
     }
 
     pub fn toggle_muted(&mut self, id: ChatId) -> bool {
@@ -3118,13 +3278,8 @@ impl DemoModel {
     }
 
     pub fn toggle_favorite(&mut self, id: ChatId) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.favorite = !chat.favorite;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.favorite = !chat.favorite)
+            .is_some()
     }
 
     /// Pins or unpins a chat. Pinning beyond [`MAX_PINNED_CHATS`] is
@@ -3136,9 +3291,7 @@ impl DemoModel {
         if !chat.pinned && self.chats.iter().filter(|c| c.pinned).count() >= MAX_PINNED_CHATS {
             return false;
         }
-        if let Some(chat) = self.chat_mut(id) {
-            chat.pinned = !chat.pinned;
-        }
+        self.edit_chat(id, |chat| chat.pinned = !chat.pinned);
         true
     }
 
@@ -3375,13 +3528,13 @@ impl DemoModel {
         let preview = message.preview();
         self.messages.push(message);
         self.drafts.remove(&chat_id);
-        if let Some(chat) = self.chat_mut(chat_id) {
+        self.edit_chat(chat_id, |chat| {
             chat.last_activity = sent_at;
             chat.set_unread_count(0);
             chat.archived = false;
             chat.preview = preview;
             chat.preview_sender = None;
-        }
+        });
         Some(id)
     }
 
@@ -3508,7 +3661,7 @@ impl DemoModel {
         let preview = message.preview();
         self.messages.push(message);
         let keep_archived = self.settings.keep_chats_archived;
-        if let Some(chat) = self.chat_mut(chat_id) {
+        self.edit_chat(chat_id, |chat| {
             chat.last_activity = sent_at;
             chat.preview = preview;
             chat.preview_sender = Some(sender.to_owned());
@@ -3518,7 +3671,7 @@ impl DemoModel {
             if !keep_archived {
                 chat.archived = false;
             }
-        }
+        });
         Some(id)
     }
 
@@ -3815,19 +3968,17 @@ impl DemoModel {
                 },
             )
         });
-        if let Some(chat) = self.chat_mut(chat_id) {
-            match last {
-                Some((sent_at, preview, sender)) => {
-                    chat.last_activity = sent_at;
-                    chat.preview = preview;
-                    chat.preview_sender = sender;
-                }
-                None => {
-                    chat.preview.clear();
-                    chat.preview_sender = None;
-                }
+        self.edit_chat(chat_id, |chat| match last {
+            Some((sent_at, preview, sender)) => {
+                chat.last_activity = sent_at;
+                chat.preview = preview;
+                chat.preview_sender = sender;
             }
-        }
+            None => {
+                chat.preview.clear();
+                chat.preview_sender = None;
+            }
+        });
         true
     }
 
@@ -3843,10 +3994,10 @@ impl DemoModel {
         // The roster preview leaves with the cleared
         // messages, the egui demo clear settlement,
         // even when a starred survivor stays.
-        if let Some(chat) = self.chat_mut(id) {
+        self.edit_chat(id, |chat| {
             chat.preview.clear();
             chat.preview_sender = None;
-        }
+        });
         true
     }
 
@@ -3858,8 +4009,7 @@ impl DemoModel {
         }
         let gone: Vec<MessageId> =
             self.messages.iter().filter(|m| m.chat_id == id).map(|m| m.id).collect();
-        self.roster_moved();
-        self.chats.retain(|chat| chat.id != id);
+        self.remove_chats(id);
         self.messages.retain(|m| m.chat_id != id);
         self.drafts.remove(&id);
         for label in &mut self.labels {
@@ -3882,8 +4032,7 @@ impl DemoModel {
         }
         let id = ChatId(self.chats.iter().map(|chat| chat.id.0).max().unwrap_or(0) + 1);
         let at = self.tick();
-        self.roster_moved();
-        self.chats.push(Chat::new(id.0, name, ChatKind::Broadcast, "", at));
+        self.push_chat(Chat::new(id.0, name, ChatKind::Broadcast, "", at));
         Some(id)
     }
 
@@ -3894,13 +4043,8 @@ impl DemoModel {
         if name.is_empty() {
             return false;
         }
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.name = name.to_owned();
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.name = name.to_owned())
+            .is_some()
     }
 
     /// Every message sent on one epoch day, oldest first:
@@ -3998,8 +4142,7 @@ impl DemoModel {
             None => {
                 let chat_id = self.next_chat_id();
                 let at = self.tick();
-                self.roster_moved();
-                self.chats.push(Chat::new(chat_id.0, &author, ChatKind::Direct, "", at));
+                self.push_chat(Chat::new(chat_id.0, &author, ChatKind::Direct, "", at));
                 chat_id
             }
         };
@@ -4314,8 +4457,7 @@ impl DemoModel {
         let at = self.tick();
         let mut announcement = Chat::new(chat_id.0, name, ChatKind::Group, "", at);
         announcement.subtitle = "Announcements".to_owned();
-        self.roster_moved();
-        self.chats.push(announcement);
+        self.push_chat(announcement);
         let id = CommunityId(
             self.communities.iter().map(|community| community.id.0).max().unwrap_or(0) + 1,
         );
@@ -4340,8 +4482,7 @@ impl DemoModel {
         }
         let chat_id = self.next_chat_id();
         let at = self.tick();
-        self.roster_moved();
-        self.chats.push(Chat::new(chat_id.0, name, ChatKind::Group, "", at));
+        self.push_chat(Chat::new(chat_id.0, name, ChatKind::Group, "", at));
         if let Some(community) = self.community_mut(id) {
             community.groups.push(chat_id);
             community.last_activity = at;
@@ -4371,8 +4512,7 @@ impl DemoModel {
         let at = self.tick();
         let mut chat = Chat::new(chat_id.0, name, ChatKind::Group, &names.join(", "), at);
         chat.last_activity = at;
-        self.roster_moved();
-        self.chats.push(chat);
+        self.push_chat(chat);
         Some(chat_id)
     }
 
@@ -4391,8 +4531,7 @@ impl DemoModel {
         let at = self.tick();
         let mut chat = Chat::new(group.0, &other.name, ChatKind::Group, "", at);
         chat.last_activity = at;
-        self.roster_moved();
-        self.chats.push(chat);
+        self.push_chat(chat);
         true
     }
 
@@ -4490,8 +4629,7 @@ impl DemoModel {
         };
         let community = self.communities.remove(at);
         if let Some(chat_id) = community.announcement_chat {
-            self.roster_moved();
-            self.chats.retain(|chat| chat.id != chat_id);
+            self.remove_chats(chat_id);
             self.messages.retain(|message| message.chat_id != chat_id);
             if self.selected_chat == Some(chat_id) {
                 self.selected_chat = None;
@@ -4719,6 +4857,81 @@ mod tests {
     }
 
     #[test]
+    fn roster_counts_settle_by_delta_and_no_count_edit_mints_no_stamp() {
+        // The counts standing beside the chats
+        // answer the filter gates whole at
+        // assembly, an edit moving no seat keeps
+        // the stamp standing, an edit moving a
+        // seat settles that delta alone, and a
+        // snapshot assembled fresh from the same
+        // rows carries the same counts whole.
+        let mut model = DemoModel::demo();
+        let oracle = |model: &DemoModel| {
+            (
+                [
+                    ChatFilter::All,
+                    ChatFilter::Unread,
+                    ChatFilter::Favorites,
+                    ChatFilter::Groups,
+                ]
+                .map(|filter| {
+                    model
+                        .chats()
+                        .iter()
+                        .filter(|chat| filter.matches(chat))
+                        .count()
+                }),
+                model
+                    .chats()
+                    .iter()
+                    .filter(|chat| ChatFilter::Archived.matches(chat))
+                    .count(),
+            )
+        };
+        assert_eq!(model.roster_counts(), oracle(&model));
+        let stamp = model.roster_stamp();
+        assert!(model.rename_chat(ChatId(1), "Emma renamed"));
+        assert!(model.set_muted(ChatId(1), true));
+        assert_eq!(model.roster_stamp(), stamp, "no count moved, no stamp minted");
+        assert_eq!(model.roster_counts(), oracle(&model));
+        assert!(model.mark_read(ChatId(1)));
+        assert_ne!(model.roster_stamp(), stamp, "the unread seat left");
+        assert_eq!(model.roster_counts(), oracle(&model));
+        let stamp = model.roster_stamp();
+        assert!(model.set_archived(ChatId(1), true));
+        assert_ne!(model.roster_stamp(), stamp);
+        assert_eq!(model.roster_counts(), oracle(&model));
+        assert_eq!(model.archived_count(), oracle(&model).1);
+        let fresh = DemoModel::from_parts(
+            model.chats().to_vec(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Settings::default(),
+            BTreeMap::new(),
+            0,
+        );
+        assert_eq!(fresh.roster_counts(), model.roster_counts());
+        // A panicking edit settles the seats as
+        // they stand behind the panic: the
+        // archive flip landed before it, and
+        // the counts name the roster held.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            model.edit_chat(ChatId(2), |chat| {
+                chat.archived = true;
+                panic!("edit panic probe");
+            })
+        }));
+        assert!(outcome.is_err());
+        assert!(model.chat(ChatId(2)).expect("chat stands").archived);
+        assert_eq!(model.roster_counts(), oracle(&model));
+    }
+
+    #[test]
     fn meta_ai_flag_comes_from_the_address_not_the_name() {
         assert!(is_meta_ai_jid("867051314767696@bot"));
         assert!(is_meta_ai_jid(META_AI_CLASSIC_JID));
@@ -4869,10 +5082,10 @@ mod tests {
         let mut model = DemoModel::demo();
         let mut phantom = Chat::new(40, "Never Messaged", ChatKind::Direct, "", 9_999);
         phantom.preview = "Messages and calls are end-to-end encrypted.".to_owned();
-        model.chats.push(phantom);
+        model.push_chat(phantom);
         let mut blank = Chat::new(41, "Blank Preview", ChatKind::Direct, "", 9_998);
         blank.preview = "  ".to_owned();
-        model.chats.push(blank);
+        model.push_chat(blank);
         assert!(!visible_ids(&model).contains(&40));
         assert!(!visible_ids(&model).contains(&41));
         model.set_search_query("never messaged");
@@ -4881,28 +5094,29 @@ mod tests {
         // Each real signal returns its row on its own.
         for signal in ["unread", "pinned", "favorite", "meta", "preview", "message"] {
             let mut model = model.clone();
-            let chat = model.chats.iter_mut().find(|chat| chat.id == ChatId(40)).unwrap();
-            match signal {
-                "unread" => chat.unread_count = 1,
-                "pinned" => chat.pinned = true,
-                "favorite" => chat.favorite = true,
-                "meta" => chat.meta_ai = true,
-                "preview" => chat.preview = "see you".to_owned(),
-                _ => model.messages.push(Message::incoming(
+            if signal == "message" {
+                model.messages.push(Message::incoming(
                     900,
                     40,
                     "Never Messaged",
                     "hello",
                     9_999,
-                )),
+                ));
+            } else {
+                model.edit_chat(ChatId(40), |chat| match signal {
+                    "unread" => chat.unread_count = 1,
+                    "pinned" => chat.pinned = true,
+                    "favorite" => chat.favorite = true,
+                    "meta" => chat.meta_ai = true,
+                    _ => chat.preview = "see you".to_owned(),
+                });
             }
             assert!(visible_ids(&model).contains(&40), "{signal} returns the row");
         }
         // Archived and locked phantoms keep their
         // folders: the Archived destination and the
         // plain-list search still find the archived one.
-        let chat = model.chats.iter_mut().find(|chat| chat.id == ChatId(40)).unwrap();
-        chat.archived = true;
+        model.edit_chat(ChatId(40), |chat| chat.archived = true);
         model.set_filter(ChatFilter::Archived);
         assert!(visible_ids(&model).contains(&40));
         model.set_filter(ChatFilter::All);
@@ -5008,11 +5222,14 @@ mod tests {
         assert_eq!(model.unread_badge_count(), 3);
         // Wire-maximum counts saturate the badge
         // instead of overflowing the sum.
-        for chat in model.chats.iter_mut() {
-            chat.archived = false;
-            chat.muted = false;
-            chat.locked = false;
-            chat.unread_count = u32::MAX;
+        let ids: Vec<ChatId> = model.chats.iter().map(|chat| chat.id).collect();
+        for id in ids {
+            model.edit_chat(id, |chat| {
+                chat.archived = false;
+                chat.muted = false;
+                chat.locked = false;
+                chat.unread_count = u32::MAX;
+            });
         }
         assert_eq!(model.unread_badge_count(), u32::MAX);
     }
