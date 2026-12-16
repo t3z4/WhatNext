@@ -2617,17 +2617,30 @@ fn followed_snapshot_key(rows: &[&ChannelEntry]) -> FollowedSnapshotKey {
 }
 
 fn followed_snapshot_matches(key: &FollowedSnapshotKey, rows: &[&ChannelEntry]) -> bool {
+    // Cheap legs first, whole list: the scalar legs, the
+    // string lengths and the photo identity answer
+    // before any string content compares, so a moved
+    // count misses without walking a name or a preview
+    // line. The string pass then compares whole, never
+    // hashed, the harvest walk rule carried to the
+    // snapshot in front of it.
     key.rows.len() == rows.len()
         && key.rows.iter().zip(rows.iter()).all(|(cached, entry)| {
-            cached.id == entry.id
-                && cached.name == entry.name
-                && cached.verified == entry.verified
+            cached.verified == entry.verified
                 && cached.muted == entry.muted
                 && cached.unread == entry.unread
                 && cached.followers == entry.followers
+                && cached.id.len() == entry.id.len()
+                && cached.name.len() == entry.name.len()
+                && cached.last_post.len() == entry.last_post.len()
+                && cached.last_time_label.len() == entry.last_time_label.len()
+                && photo_same(&cached.photo, &entry.photo)
+        })
+        && key.rows.iter().zip(rows.iter()).all(|(cached, entry)| {
+            cached.id == entry.id
+                && cached.name == entry.name
                 && cached.last_post == entry.last_post
                 && cached.last_time_label == entry.last_time_label
-                && photo_same(&cached.photo, &entry.photo)
         })
 }
 
@@ -7590,6 +7603,21 @@ mod tests {
         assert_eq!(deduped[0].label, "Chrome first");
         let _ = harvest(Locale::Id, &snapshot);
         assert_eq!(builds.get(), 6);
+    }
+
+    #[test]
+    fn followed_snapshot_match_answers_the_whole_key() {
+        // The cheap pass never stands for the key: a
+        // same length name move and a scalar move both
+        // miss, the standing rows alone hit.
+        let mut alpha = entry("walk-alpha", "Walk Alpha", Role::Follower);
+        let key = followed_snapshot_key(&[&alpha]);
+        assert!(followed_snapshot_matches(&key, &[&alpha]));
+        alpha.name = "Walk Alphb".to_owned();
+        assert!(!followed_snapshot_matches(&key, &[&alpha]));
+        alpha.name = "Walk Alpha".to_owned();
+        alpha.unread += 1;
+        assert!(!followed_snapshot_matches(&key, &[&alpha]));
     }
 
     #[test]
