@@ -474,6 +474,17 @@ struct StopSlot {
     /// or stale seat stands at one, the share it
     /// takes where it stands again.
     shares: usize,
+    /// The standing indices past the first that
+    /// share this seat, in standing order, boxed
+    /// only where duplicates stand so a seat no
+    /// duplicate shares carries no list beside
+    /// it: a replace behind the head share reads
+    /// the next share off this list direct
+    /// instead of scanning the standing slot
+    /// list whole for it, and a replace behind a
+    /// later share leaves the list naming the
+    /// shares left standing exact.
+    extra_shares: Option<Box<Vec<usize>>>,
 }
 
 /// One probe of the index under a hash already
@@ -525,6 +536,16 @@ struct StopIndex {
     /// its first share while the rest stand
     /// beside it in the standing slot list.
     duplicate_seats: usize,
+    /// How many occupied seats stand stale
+    /// behind a settle or a retired share, read
+    /// where a record or a reseat past the load
+    /// line would compact: with no stale seat
+    /// standing the compaction drops nothing and
+    /// rebuilds the live seats whole ahead of
+    /// the growth behind it, so the growth
+    /// stands direct there and the compaction
+    /// pays only where stale seats leave whole.
+    stale_seats: usize,
 }
 
 impl StopIndex {
@@ -644,6 +665,9 @@ impl StopIndex {
         }
         self.slots = slots;
         self.occupied = occupied;
+        if live_only {
+            self.stale_seats = 0;
+        }
         self.version = self.version.wrapping_add(1);
         self.reseat_lists(&remap);
     }
@@ -681,7 +705,7 @@ impl StopIndex {
     /// the reserve.
     fn reserve(&mut self, stops: usize) {
         if self.slots.len() < stops.saturating_mul(4).div_ceil(3).max(8) {
-            if self.occupied > stops {
+            if self.occupied > stops && self.stale_seats > 0 {
                 self.compact();
             }
             self.ensure_capacity(stops);
@@ -722,32 +746,40 @@ impl StopIndex {
         } else {
             self.probe(hash, &eq)
         };
-        if probe.slot.is_none()
-            && self
-                .slots
-                .get(probe.insert_at)
-                .is_none_or(|slot| slot.is_none())
-            && (self.occupied + 1).saturating_mul(4) > self.slots.len().saturating_mul(3)
-        {
+        let past_load = |index: &Self, probe: Probe| {
+            probe.slot.is_none()
+                && index
+                    .slots
+                    .get(probe.insert_at)
+                    .is_none_or(|slot| slot.is_none())
+                && (index.occupied + 1).saturating_mul(4)
+                    > index.slots.len().saturating_mul(3)
+        };
+        if past_load(self, probe) && self.stale_seats > 0 {
             // The table stands full of seats the
             // paint dropped: compact them away at
             // the standing capacity before growing,
             // and grow only where the live seats
-            // themselves outgrow it.
+            // themselves outgrow it. With no stale
+            // seat standing the compaction drops
+            // nothing, so the growth stands direct
+            // behind the load line there.
             self.compact();
             probe = self.probe(hash, &eq);
-            if probe.slot.is_none()
-                && self
-                    .slots
-                    .get(probe.insert_at)
-                    .is_none_or(|slot| slot.is_none())
-                && (self.occupied + 1).saturating_mul(4) > self.slots.len().saturating_mul(3)
-            {
-                self.ensure_capacity(self.occupied + 1);
-                probe = self.probe(hash, &eq);
-            }
+        }
+        if past_load(self, probe) {
+            self.ensure_capacity(self.occupied + 1);
+            probe = self.probe(hash, &eq);
         }
         let at = probe.insert_at;
+        if self
+            .slots
+            .get(at)
+            .and_then(|slot| slot.as_ref())
+            .is_some_and(|slot| self.classify(slot).is_none())
+        {
+            self.stale_seats = self.stale_seats.saturating_sub(1);
+        }
         let replace = match &self.slots[at] {
             Some(slot) => slot.hash != hash || !eq(&slot.id),
             None => false,
@@ -761,6 +793,7 @@ impl StopIndex {
                 slot.index = index;
                 slot.generation = self.fresh_generation();
                 slot.shares = 1;
+                slot.extra_shares = None;
             }
             None => {
                 self.slots[at] = Some(StopSlot {
@@ -769,6 +802,7 @@ impl StopIndex {
                     index,
                     generation: self.fresh_generation(),
                     shares: 1,
+                    extra_shares: None,
                 });
                 self.occupied += 1;
             }
@@ -809,8 +843,11 @@ impl StopIndex {
         // The fresh stops stand deduplicated by
         // the guard that admitted them, so no two
         // standing stops share a seat behind the
-        // settle.
+        // settle, and every occupied seat the
+        // paint did not admit again stands stale
+        // behind it for the compaction read.
         self.duplicate_seats = 0;
+        self.stale_seats = self.occupied.saturating_sub(self.standing_slots.len());
     }
 
     /// One index built over `standing` whole, for
@@ -868,6 +905,7 @@ impl StopIndex {
         self.standing_slots.clear();
         self.admitted_slots.clear();
         self.duplicate_seats = 0;
+        self.stale_seats = 0;
         self.ensure_capacity(standing.len() + fresh.len());
         for (index, stop) in standing.iter().enumerate() {
             let hash = hash_id(&stop.id);
@@ -884,6 +922,9 @@ impl StopIndex {
                     if slot.shares == 2 {
                         self.duplicate_seats += 1;
                     }
+                    slot.extra_shares
+                        .get_or_insert_with(|| Box::new(Vec::new()))
+                        .push(index);
                 }
                 self.standing_slots.push(at);
                 continue;
@@ -895,6 +936,7 @@ impl StopIndex {
                 index,
                 generation: self.generation,
                 shares: 1,
+                extra_shares: None,
             });
             self.occupied += 1;
             self.standing_slots.push(at);
@@ -908,6 +950,7 @@ impl StopIndex {
                     slot.index = index;
                     slot.generation = self.fresh_generation();
                     slot.shares = 1;
+                    slot.extra_shares = None;
                 }
                 self.admitted_slots.push(at);
                 continue;
@@ -919,6 +962,7 @@ impl StopIndex {
                 index,
                 generation: self.fresh_generation(),
                 shares: 1,
+                extra_shares: None,
             });
             self.occupied += 1;
             self.admitted_slots.push(at);
@@ -931,14 +975,16 @@ impl StopIndex {
     /// alone and standing for its remaining
     /// duplicates where it did not, the next of
     /// them naming the seat where the replaced
-    /// index named it first, and the duplicate
-    /// seat count standing exact behind
-    /// the removal with no refresh whole.
+    /// index named it first, read off the seat's
+    /// own share list direct instead of scanning
+    /// the standing slot list whole for it, and
+    /// the duplicate seat and stale seat counts
+    /// standing exact behind the removal with no
+    /// refresh whole.
     fn remove_standing_share(
         &mut self,
         index: usize,
         old_at: usize,
-        next_share: Option<usize>,
         standing: &[SettingsFocusStop],
     ) {
         if let Some(old) = &mut self.slots[old_at] {
@@ -948,16 +994,33 @@ impl StopIndex {
                 }
                 old.shares -= 1;
                 if old.index == index {
-                    if let Some(next) = next_share {
+                    let next = match &mut old.extra_shares {
+                        Some(extra) if !extra.is_empty() => Some(extra.remove(0)),
+                        _ => None,
+                    };
+                    if let Some(next) = next {
                         old.index = next;
                         if let Some(stop) = standing.get(next) {
                             old.id = stop.id.clone();
                         }
                     }
+                } else if let Some(extra) = &mut old.extra_shares {
+                    if let Some(at) = extra.iter().position(|&share| share == index) {
+                        extra.remove(at);
+                    }
+                }
+                if old
+                    .extra_shares
+                    .as_ref()
+                    .is_some_and(|extra| extra.is_empty())
+                {
+                    old.extra_shares = None;
                 }
             } else {
                 old.generation = self.generation.wrapping_sub(1);
                 old.shares = 1;
+                old.extra_shares = None;
+                self.stale_seats += 1;
             }
         }
     }
@@ -977,15 +1040,19 @@ impl StopIndex {
     /// behind it so a replace behind standing
     /// duplicates reseats its one index alone
     /// instead of refreshing the index whole over
-    /// the stops standing. Answers whether the
-    /// reseat stood: fresh stops admitted beside
-    /// the standing ones, or a seat list naming
-    /// another length leave the index for the
-    /// caller to refresh whole instead, so no
-    /// seat another stop still names retires
-    /// under it.
+    /// the stops standing, fresh stops admitted
+    /// beside the standing ones standing whole
+    /// behind it where neither the replaced seat
+    /// nor the replaced-in id names one of them.
+    /// Answers whether the reseat stood: a seat
+    /// list naming another length, a replaced
+    /// seat a fresh stop already took, or a
+    /// replaced-in id a fresh stop already names
+    /// leave the index for the caller to refresh
+    /// whole instead, so no seat another stop
+    /// still names retires under it.
     fn reseat_standing(&mut self, index: usize, standing: &[SettingsFocusStop]) -> bool {
-        if !self.admitted_slots.is_empty() || self.standing_slots.len() != standing.len() {
+        if self.standing_slots.len() != standing.len() {
             return false;
         }
         let Some(stop) = standing.get(index) else {
@@ -1017,34 +1084,6 @@ impl StopIndex {
         {
             return false;
         }
-        let removes_share = !matches!(seat, Some(Some(Seat::Standing(_))))
-            || probe.slot != Some(old_at);
-        // Where the replaced index names a shared
-        // seat first, the next share naming it
-        // stands read off the standing slot list
-        // before anything moves, so a seat list
-        // naming no next share leaves the index
-        // for the caller to refresh whole.
-        let next_share = if removes_share
-            && self
-                .slots
-                .get(old_at)
-                .and_then(|slot| slot.as_ref())
-                .is_some_and(|slot| slot.shares > 1 && slot.index == index)
-        {
-            match self
-                .standing_slots
-                .iter()
-                .enumerate()
-                .find(|(other, seat)| *other != index && **seat == old_at)
-                .map(|(other, _)| other)
-            {
-                Some(next) => Some(next),
-                None => return false,
-            }
-        } else {
-            None
-        };
         if let Some(at) = probe.slot {
             match seat {
                 Some(Some(Seat::Standing(other))) => {
@@ -1062,15 +1101,27 @@ impl StopIndex {
                             }
                         }
                     } else {
-                        self.remove_standing_share(index, old_at, next_share, standing);
+                        self.remove_standing_share(index, old_at, standing);
                         if let Some(slot) = &mut self.slots[at] {
                             if slot.shares == 1 {
                                 self.duplicate_seats += 1;
                             }
                             slot.shares += 1;
                             if index < other {
+                                match &mut slot.extra_shares {
+                                    Some(extra) => extra.insert(0, other),
+                                    None => {
+                                        slot.extra_shares = Some(Box::new(vec![other]));
+                                    }
+                                }
                                 slot.index = index;
                                 slot.id = stop.id.clone();
+                            } else {
+                                let extra = slot
+                                    .extra_shares
+                                    .get_or_insert_with(|| Box::new(Vec::new()));
+                                let at = extra.partition_point(|&share| share < index);
+                                extra.insert(at, index);
                             }
                         }
                         self.standing_slots[index] = at;
@@ -1083,47 +1134,49 @@ impl StopIndex {
                     // replaced-in id already: it
                     // stands again at this index
                     // behind the removed share.
-                    self.remove_standing_share(index, old_at, next_share, standing);
+                    self.remove_standing_share(index, old_at, standing);
                     if let Some(slot) = &mut self.slots[at] {
                         slot.id = stop.id.clone();
                         slot.index = index;
                         slot.generation = self.generation;
                         slot.shares = 1;
+                        slot.extra_shares = None;
+                        self.stale_seats = self.stale_seats.saturating_sub(1);
                     }
                     self.standing_slots[index] = at;
                     true
                 }
             }
         } else {
-            self.remove_standing_share(index, old_at, next_share, standing);
+            self.remove_standing_share(index, old_at, standing);
             let mut probe = probe;
-            if self
-                .slots
-                .get(probe.insert_at)
-                .is_none_or(|slot| slot.is_none())
-                && (self.occupied + 1).saturating_mul(4) > self.slots.len().saturating_mul(3)
-            {
+            let past_load = |index: &Self, probe: Probe| {
+                probe.slot.is_none()
+                    && index
+                        .slots
+                        .get(probe.insert_at)
+                        .is_none_or(|slot| slot.is_none())
+                    && (index.occupied + 1).saturating_mul(4)
+                        > index.slots.len().saturating_mul(3)
+            };
+            if past_load(self, probe) && self.stale_seats > 0 {
                 // The retired seat and the stale
                 // seats beside it compact away at
                 // the standing capacity before the
                 // table grows, the same settle the
                 // record behind a paint pays, the
-                // standing slot list remapping whole
-                // through the rebuild, duplicates
-                // included.
+                // standing and admitted slot lists
+                // remapping whole through the
+                // rebuild, duplicates included. With
+                // no stale seat standing the
+                // compaction drops nothing, so the
+                // growth stands direct there.
                 self.compact();
                 probe = self.probe(hash, |seated| seated == &*stop.id);
-                if probe.slot.is_none()
-                    && self
-                        .slots
-                        .get(probe.insert_at)
-                        .is_none_or(|slot| slot.is_none())
-                    && (self.occupied + 1).saturating_mul(4)
-                        > self.slots.len().saturating_mul(3)
-                {
-                    self.ensure_capacity(self.occupied + 1);
-                    probe = self.probe(hash, |seated| seated == &*stop.id);
-                }
+            }
+            if past_load(self, probe) {
+                self.ensure_capacity(self.occupied + 1);
+                probe = self.probe(hash, |seated| seated == &*stop.id);
             }
             if probe.slot.is_some() || probe.insert_at >= self.slots.len() {
                 return false;
@@ -1136,6 +1189,8 @@ impl StopIndex {
                     slot.index = index;
                     slot.generation = self.generation;
                     slot.shares = 1;
+                    slot.extra_shares = None;
+                    self.stale_seats = self.stale_seats.saturating_sub(1);
                 }
                 None => {
                     self.slots[at] = Some(StopSlot {
@@ -1144,6 +1199,7 @@ impl StopIndex {
                         index,
                         generation: self.generation,
                         shares: 1,
+                        extra_shares: None,
                     });
                     self.occupied += 1;
                 }
@@ -1224,6 +1280,7 @@ thread_local! {
 /// of leaving the entry under the earlier stamp
 /// for a nowhere behind a hit to validate the
 /// standing seats whole by pointer.
+#[derive(Clone, Copy)]
 struct PendingMaintain {
     buffer: usize,
     version: u64,
@@ -1248,7 +1305,22 @@ thread_local! {
 }
 
 /// Stand one owed maintenance beside the cache
-/// where a borrowed cache could not take it.
+/// where a borrowed cache could not take it,
+/// folding the notes one buffer already owes
+/// where the new note settles them whole: a
+/// build or clear note refreshes its entry
+/// whole behind it, so the notes that buffer
+/// owed before it leave beside it instead of
+/// standing unnamed until the cap evicts a
+/// note another buffer still needs, a replace
+/// chained on the last note for its buffer at
+/// the same index folds into that note under
+/// the stamp it replaced, and a note already
+/// standing for that buffer and stamp stands
+/// once. The cap still evicts the oldest note
+/// whole past sixteen buffers owing at once,
+/// for the whole validation or refresh that
+/// settles its buffer instead.
 fn queue_pending_maintain(
     buffer: usize,
     version: u64,
@@ -1257,6 +1329,31 @@ fn queue_pending_maintain(
 ) {
     PENDING_MAINTAINS.with(|cell| {
         if let Ok(mut pending) = cell.try_borrow_mut() {
+            if pending
+                .iter()
+                .any(|note| note.buffer == buffer && note.version == version)
+            {
+                return;
+            }
+            if replaced.is_none() {
+                pending.retain(|note| note.buffer != buffer);
+            } else if let Some((index, replaced_version)) = replaced {
+                if let Some(last) = pending
+                    .iter_mut()
+                    .rev()
+                    .find(|note| note.buffer == buffer)
+                {
+                    if last.version == replaced_version
+                        && last
+                            .replaced
+                            .is_some_and(|(last_index, _)| last_index == index)
+                    {
+                        last.version = version;
+                        last.len = len;
+                        return;
+                    }
+                }
+            }
             while pending.len() >= PENDING_MAINTAIN_MAX {
                 pending.remove(0);
             }
@@ -1267,7 +1364,9 @@ fn queue_pending_maintain(
 
 /// Take the maintenances owed to `buffer` whole,
 /// the notes owed to other buffers standing
-/// beside the cache behind them.
+/// beside the cache behind them in place, no
+/// second list allocating for the notes left
+/// standing.
 fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
     PENDING_MAINTAINS.with(|cell| {
         let Ok(mut pending) = cell.try_borrow_mut() else {
@@ -1276,10 +1375,15 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
         if !pending.iter().any(|note| note.buffer == buffer) {
             return Vec::new();
         }
-        let notes = std::mem::take(&mut *pending);
-        let (mine, rest): (Vec<_>, Vec<_>) =
-            notes.into_iter().partition(|note| note.buffer == buffer);
-        *pending = rest;
+        let mut mine = Vec::new();
+        pending.retain(|note| {
+            if note.buffer == buffer {
+                mine.push(*note);
+                false
+            } else {
+                true
+            }
+        });
         mine
     })
 }
@@ -1687,14 +1791,12 @@ impl StopId<'_> {
 
     /// The id interned whole, the registry
     /// allocation a stop standing nowhere pays,
-    /// joined from its parts, a spelling at or
-    /// under the 512 byte stack landing there
-    /// ahead of that copy, a wider spelling
-    /// joining in the standing scratch ahead of
-    /// the one exact registry allocation, and a
-    /// spelling past the scratch cap joining
-    /// direct in that exact allocation with the
-    /// scratch standing untouched beside it.
+    /// joined from its parts on a stack spelling
+    /// tiered to their width at or under 1024
+    /// bytes ahead of that copy, and a spelling
+    /// past the stack joining in one exact
+    /// string ahead of the registry copy, that
+    /// string dropping behind it.
     fn build(self) -> std::rc::Rc<str> {
         match self {
             Self::Text(id) => id.into(),
@@ -1708,248 +1810,182 @@ impl StopId<'_> {
     }
 }
 
-/// The widest label scratch a thread retains
-/// between wide spellings: a spelling past the
-/// cap joins direct in its one exact allocation
-/// and leaves the scratch standing untouched, so
-/// the scratch stands capped and empty between
-/// labels instead of retained at its widest
-/// width for the thread's whole life holding its
-/// last joined words beside every later label,
-/// and a repeated spelling past the cap pays no
-/// scratch allocation and drop beside that exact
-/// allocation and copies its parts into it
-/// direct instead of into the scratch and the
-/// scratch into that copy.
-const LABEL_SCRATCH_CAP: usize = 1024;
+/// The widest spelling joining on the stack: at
+/// or under it the parts join in a stack
+/// spelling tiered to their width and copy once
+/// into the allocation the caller answers with,
+/// no standing scratch growing on the first
+/// wide spelling or one wider than retained,
+/// reserving past the spelling it joins,
+/// standing capped and empty between labels
+/// holding its last joined words beside the
+/// next, or standing borrowed across the join
+/// and the copy for a panic or a re-entrant
+/// build to leave behind it, and a wider
+/// spelling joins in one exact string ahead of
+/// that copy and drops it behind.
+const LABEL_STACK_BYTES: usize = 1024;
 
-thread_local! {
-    /// The scratch a spelling wider than the
-    /// stack joins in before its one registry or
-    /// wording copy, standing per thread capped
-    /// and empty between spellings, so a wide
-    /// label, dial template, indexed spelling or
-    /// joined wording at a width the thread
-    /// already joined under the cap pays the one
-    /// exact allocation it answers with alone
-    /// and no intermediate string allocation
-    /// ahead of that copy.
-    static LABEL_SCRATCH: std::cell::RefCell<String> =
-        const { std::cell::RefCell::new(String::new()) };
-}
-
-/// The wide spelling `fill` joins at or under
-/// the scratch cap, `total` bytes whole, read
-/// into the one exact allocation `read` answers
-/// with: the parts land in the standing scratch,
-/// grown to the spelling exact only where it
-/// stands wider than the scratch retained, and
-/// copy once into that allocation, so no
-/// intermediate string allocates or drops behind
-/// the copy at a width already joined under the
-/// cap. The scratch clears behind the copy,
-/// standing capped and empty beside every later
-/// label instead of retained at its widest width
-/// holding its last joined words, and its borrow
-/// stands held across the join and the copy, so
-/// no build may re-enter this leg while one
-/// stands, which the part and template fills
-/// never do, and a panic growing, filling or
-/// copying it leaves it cleared, part joined or
-/// whole for the next build to clear. A spelling
-/// past the cap never lands here: it joins
-/// direct in its exact allocation beside the
-/// scratch standing untouched.
-fn with_label_scratch<T>(
+/// The spelling `fill` joins at or under the
+/// stack width, `total` bytes whole, read into
+/// the one exact allocation `read` answers
+/// with: the parts land in a stack spelling
+/// tiered to their width, the narrow label a
+/// row paints zeroing its narrow tier alone
+/// instead of the full width, and copy once
+/// into that allocation, so no intermediate
+/// string allocates or drops behind the copy
+/// and no retained scratch stands beside the
+/// next label at the widest width a thread
+/// joined.
+fn with_stack_spelling<T>(
     total: usize,
-    fill: impl FnOnce(&mut String),
+    fill: impl FnOnce(&mut dyn FnMut(&str)),
     read: impl FnOnce(&str) -> T,
 ) -> T {
-    debug_assert!(total <= LABEL_SCRATCH_CAP);
-    LABEL_SCRATCH.with(|cell| {
-        let mut scratch = cell.borrow_mut();
-        scratch.clear();
-        if scratch.capacity() < total {
-            scratch.reserve_exact(total);
-        }
-        fill(&mut scratch);
-        debug_assert_eq!(scratch.len(), total);
-        let built = read(&scratch);
-        scratch.clear();
-        if scratch.capacity() > LABEL_SCRATCH_CAP {
-            *scratch = String::new();
-        }
-        built
-    })
+    debug_assert!(total <= LABEL_STACK_BYTES);
+    fn joined<const N: usize, T>(
+        total: usize,
+        fill: impl FnOnce(&mut dyn FnMut(&str)),
+        read: impl FnOnce(&str) -> T,
+    ) -> T {
+        let mut spelling = [0u8; N];
+        let mut at = 0;
+        fill(&mut |part: &str| {
+            spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
+            at += part.len();
+        });
+        debug_assert_eq!(at, total);
+        read(std::str::from_utf8(&spelling[..total]).expect("label parts stand utf8"))
+    }
+    match total {
+        0..=64 => joined::<64, T>(total, fill, read),
+        65..=256 => joined::<256, T>(total, fill, read),
+        257..=512 => joined::<512, T>(total, fill, read),
+        _ => joined::<LABEL_STACK_BYTES, T>(total, fill, read),
+    }
 }
 
-/// The spelling `fill` joins past the scratch
-/// cap, `total` bytes whole, direct in the one
-/// exact allocation it answers with: the parts
-/// copy into that allocation alone, no scratch
-/// allocation standing beside it to drop behind
-/// the copy on every repeat and no copy out of
-/// a scratch into that allocation behind them,
-/// the retained scratch standing capped, empty
-/// and untouched for the next wide spelling
-/// under the cap.
-fn exact_label(total: usize, fill: impl FnOnce(&mut String)) -> String {
+/// The spelling `fill` joins past the stack
+/// width, `total` bytes whole, in one exact
+/// string ahead of the copy the caller answers
+/// with, that string dropping behind the copy
+/// on every repeat instead of a standing
+/// scratch retaining the width beside every
+/// later label.
+fn exact_label(total: usize, fill: impl FnOnce(&mut dyn FnMut(&str))) -> String {
     let mut exact = String::with_capacity(total);
-    fill(&mut exact);
+    fill(&mut |part: &str| exact.push_str(part));
     debug_assert_eq!(exact.len(), total);
     exact
 }
 
-/// The wide spelling `fill` joins interned in
-/// the one exact registry allocation, through
-/// the capped standing scratch at or under the
-/// cap and direct in that exact allocation past
-/// it, the scratch standing untouched there.
-fn wide_label(total: usize, fill: impl FnOnce(&mut String)) -> std::rc::Rc<str> {
-    if total > LABEL_SCRATCH_CAP {
-        return exact_label(total, fill).into_boxed_str().into();
+/// The spelling `fill` joins interned in the
+/// one exact registry allocation, on the
+/// tiered stack spelling at or under the stack
+/// width and in one exact string past it, that
+/// string dropping behind the registry copy.
+fn registry_label(
+    total: usize,
+    fill: impl FnOnce(&mut dyn FnMut(&str)),
+) -> std::rc::Rc<str> {
+    if total > LABEL_STACK_BYTES {
+        return std::rc::Rc::from(exact_label(total, fill).as_str());
     }
-    with_label_scratch(total, fill, std::rc::Rc::from)
+    with_stack_spelling(total, fill, std::rc::Rc::from)
 }
 
 /// The parts joined straight into the shared
 /// wording a duplicate naming other words and a
 /// paint collecting nothing answer: the wording
-/// stands on the stack at or under 512 bytes and
-/// in the capped standing scratch past it, and
-/// copies once into the one wording allocation
-/// itself, no intermediate exact joined string
-/// allocating ahead of that copy and standing
-/// as the wording allocation behind it, and a
-/// wording past the scratch cap joins its parts
-/// direct in the exact allocation it converts
-/// from, the scratch standing untouched beside
-/// it instead of allocating and dropping behind
-/// that copy on every repeat.
+/// stands on the tiered stack spelling at or
+/// under 1024 bytes and copies once into the
+/// one wording allocation itself, no
+/// intermediate exact joined string allocating
+/// ahead of that copy and standing as the
+/// wording allocation behind it, and a wording
+/// past the stack width joins its parts in the
+/// exact string it converts from, that string
+/// standing as the wording allocation behind
+/// the conversion where the conversion takes
+/// it whole. A duplicate naming other words
+/// still joins its own parts whole every call,
+/// no wording cache standing beside the stop
+/// it duplicates.
 fn joined_word(parts: &[&str]) -> SharedString {
     let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
-    if total > LABEL_SCRATCH_CAP {
-        return SharedString::from(exact_label(total, |exact| {
+    if total > LABEL_STACK_BYTES {
+        return SharedString::from(exact_label(total, |push| {
             for part in parts {
-                exact.push_str(part);
+                push(part);
             }
         }));
     }
-    if total > 512 {
-        return with_label_scratch(
-            total,
-            |scratch| {
-                for part in parts {
-                    scratch.push_str(part);
-                }
-            },
-            SharedString::from,
-        );
-    }
-    let mut spelling = [0u8; 512];
-    let mut at = 0;
-    for part in parts {
-        spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
-        at += part.len();
-    }
-    SharedString::from(
-        std::str::from_utf8(&spelling[..total]).expect("label parts stand utf8"),
+    with_stack_spelling(
+        total,
+        |push| {
+            for part in parts {
+                push(part);
+            }
+        },
+        SharedString::from,
     )
 }
 
 /// A formatted registry label joined from its
 /// parts straight into its interned allocation:
-/// the wording stands on the stack at or under
-/// 512 bytes and copies once into the registry
-/// copy, so an admitted stop pays that one heap
-/// allocation and no formatted string ahead of
-/// it for the registry to copy and drop: the
-/// win over the 192 byte stack this widened is
-/// the 193 to 512 byte spelling alone. A label
-/// wider than the stack spelling, a long device
-/// or person name among them, joins part by
-/// part in the standing scratch on the frame it
-/// first stands or its words move and copies
-/// once into the one exact registry allocation,
-/// no intermediate string allocating ahead of
-/// that copy at a width the thread already
-/// joined under the scratch cap, the scratch
-/// standing capped and empty behind it, and a
-/// label past the cap joining direct in that
-/// exact allocation with the scratch untouched;
-/// a replay and a duplicate naming the
-/// same words share the standing label and join
-/// nothing at all.
+/// the wording stands on the tiered stack
+/// spelling at or under 1024 bytes and copies
+/// once into the registry copy, so an admitted
+/// stop pays that one heap allocation and no
+/// formatted string ahead of it for the
+/// registry to copy and drop, the narrow label
+/// zeroing its narrow tier alone. A label past
+/// the stack width, a long device or person
+/// name among them, joins in one exact string
+/// on the frame it first stands or its words
+/// move and copies once into the one exact
+/// registry allocation, that string dropping
+/// behind the copy on every repeat sharing
+/// nothing; a replay and a duplicate naming
+/// the same words share the standing label and
+/// join nothing at all.
 fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
     let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
-    if total > 512 {
-        return wide_label(total, |scratch| {
-            for part in parts {
-                scratch.push_str(part);
-            }
-        });
-    }
-    let mut spelling = [0u8; 512];
-    let mut at = 0;
-    for part in parts {
-        spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
-        at += part.len();
-    }
-    std::str::from_utf8(&spelling[..total])
-        .expect("label parts stand utf8")
-        .into()
+    registry_label(total, |push| {
+        for part in parts {
+            push(part);
+        }
+    })
 }
 
 /// The app lock digit label from its template and
 /// the digit spelling: every seat the template
-/// names the digit joins on the stack and copies
-/// once into the registry allocation, so a
-/// template naming its digit more than once,
-/// which no catalog entry does, formats no string
-/// ahead of that copy either, and a template
-/// naming it never stands as itself. A joined
-/// label wider than the stack spelling lands
-/// template part and digit by digit seat in the
-/// standing scratch and copies once into the
-/// one exact registry allocation past 512
-/// bytes, no intermediate string allocating
-/// ahead of that copy at a width the thread
-/// already joined under the scratch cap, and a
-/// template past the cap joining direct in that
-/// exact allocation with the scratch untouched,
-/// the
-/// 193 to 512 byte spelling
-/// alone standing on the stack where the 192
-/// byte spelling joined through a string whole.
+/// names the digit joins on the tiered stack
+/// spelling and copies once into the registry
+/// allocation, so a template naming its digit
+/// more than once, which no catalog entry does,
+/// formats no string ahead of that copy either,
+/// and a template naming it never stands as
+/// itself. A joined label past the stack width
+/// lands template part and digit by digit seat
+/// in one exact string and copies once into
+/// the one exact registry allocation, that
+/// string dropping behind the copy.
 fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
     let seats = template.matches("{digit}").count();
     if seats == 0 {
         return template.into();
     }
     let total = template.len() - seats * "{digit}".len() + seats * digit.len();
-    if total > 512 {
-        return wide_label(total, |scratch| {
-            for (index, part) in template.split("{digit}").enumerate() {
-                if index > 0 {
-                    scratch.push_str(digit);
-                }
-                scratch.push_str(part);
+    registry_label(total, |push| {
+        for (index, part) in template.split("{digit}").enumerate() {
+            if index > 0 {
+                push(digit);
             }
-        });
-    }
-    let mut spelling = [0u8; 512];
-    let mut at = 0;
-    for (index, part) in template.split("{digit}").enumerate() {
-        if index > 0 {
-            spelling[at..at + digit.len()].copy_from_slice(digit.as_bytes());
-            at += digit.len();
+            push(part);
         }
-        spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
-        at += part.len();
-    }
-    std::str::from_utf8(&spelling[..total])
-        .expect("template and digit stand utf8")
-        .into()
+    })
 }
 
 /// One stop's accessible wording before it interns:
@@ -2225,10 +2261,10 @@ fn register_button_stop(id: &str, label: impl FnOnce() -> &str, action: Settings
 /// same way and a duplicate naming other words,
 /// or a paint collecting nothing, joining its own
 /// parts straight into the wording allocation
-/// itself, on the stack, through the capped
-/// scratch past it or direct in its exact
-/// allocation past the cap, no intermediate exact joined
-/// string standing as that allocation.
+/// itself, on the tiered stack spelling or
+/// in its exact string past the stack width,
+/// no intermediate joined string standing
+/// as that allocation under it.
 fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) -> SharedString {
     match register_stop(StopId::Text(id), || StopLabel::Parts(parts), action, || None, true) {
         RegisterOutcome::Admitted(Some(word)) | RegisterOutcome::Duplicate(Some(word)) => word,
@@ -12174,18 +12210,26 @@ mod tests {
             &*digit_label_parts(&wide_template, "7"),
             format!("{} 7", "t".repeat(200))
         );
-        // Past the stack spelling the wide label,
-        // dial template and indexed spelling land
-        // part by part in the standing scratch and
-        // copy once into the one exact registry
-        // allocation, no intermediate string ahead
-        // of that copy, and still read back exact
-        // whole at a width the thread joined
-        // before and a narrower width past the
-        // stack alike, the scratch standing capped
-        // and empty behind them instead of retained
-        // at its widest width holding its last
-        // joined words.
+        // Past the narrow stack tiers the wide
+        // label, dial template and indexed spelling
+        // land part by part on the stack spelling
+        // tiered to their width and copy once into
+        // the one exact registry allocation, no
+        // standing scratch growing on the first
+        // wide spelling or one wider than retained,
+        // reserving past it, standing empty between
+        // labels or borrowed across the join, and
+        // still read back exact whole at every tier
+        // edge and a narrower width past a wider
+        // one alike.
+        for width in [64usize, 65, 256, 257, 512, 513, 1024] {
+            let name = "n".repeat(width - 9);
+            assert_eq!(
+                &*joined_label(&[&name, ": ", "Unblock"]),
+                format!("{name}: Unblock"),
+                "the tiered spelling joins exact at {width} bytes"
+            );
+        }
         let wider_name = "n".repeat(600);
         assert_eq!(
             &*joined_label(&[&wider_name, ": ", "Unblock"]),
@@ -12201,32 +12245,19 @@ mod tests {
             &*StopId::Indexed(&wider_prefix, 7).build(),
             format!("{wider_prefix}-7")
         );
-        let scratch_capacity = LABEL_SCRATCH.with(|cell| cell.borrow().capacity());
-        assert!(scratch_capacity >= 609, "the scratch stands at its widest spelling");
-        assert!(
-            LABEL_SCRATCH.with(|cell| cell.borrow().is_empty()),
-            "the joined words cleared behind the copy"
-        );
         let wide_again = "n".repeat(520);
         assert_eq!(
             &*joined_label(&[&wide_again, ": ", "Unblock"]),
             format!("{wide_again}: Unblock")
         );
-        assert_eq!(
-            LABEL_SCRATCH.with(|cell| cell.borrow().capacity()),
-            scratch_capacity,
-            "a wide spelling under the widest joins in the standing scratch"
-        );
-        // A spelling past the scratch cap joins
-        // direct in its exact allocation whole, the
-        // retained scratch standing capped, empty
-        // and untouched at its standing capacity
-        // beside it instead of allocating and
-        // dropping behind the copy on every repeat,
+        // A spelling past the stack width joins in
+        // one exact string ahead of the registry
+        // copy whole, that string dropping behind
+        // the copy on every repeat sharing nothing,
         // the dial template and indexed spelling
-        // past the cap alike, and the next wide
-        // spelling under the cap joins in that
-        // standing scratch whole behind them.
+        // past the width alike, and the next wide
+        // spelling under it joins on the tiered
+        // stack whole behind them.
         let huge_name = "n".repeat(1500);
         for _ in 0..2 {
             assert_eq!(
@@ -12244,15 +12275,6 @@ mod tests {
             &*StopId::Indexed(&huge_prefix, 7).build(),
             format!("{huge_prefix}-7")
         );
-        LABEL_SCRATCH.with(|cell| {
-            let scratch = cell.borrow();
-            assert!(scratch.is_empty(), "the huge joined words cleared");
-            assert_eq!(
-                scratch.capacity(),
-                scratch_capacity,
-                "the scratch stands untouched behind the huge spelling"
-            );
-        });
         assert_eq!(
             &*joined_label(&[&wide_again, ": ", "Unblock"]),
             format!("{wide_again}: Unblock")
@@ -12405,13 +12427,14 @@ mod tests {
         // A duplicate naming other wide words and
         // a paint collecting nothing join their
         // parts straight into the wording
-        // allocation itself, past the stack through
-        // the capped scratch and direct in its
-        // exact allocation past the cap alike, no
-        // intermediate exact joined string standing
-        // as that allocation under the cap and the
-        // scratch standing capped, empty and
-        // untouched behind the wording past it.
+        // allocation itself, on the tiered stack
+        // spelling at or under the stack width and
+        // in the exact string it converts from past
+        // it alike, no intermediate exact joined
+        // string standing as that allocation under
+        // the width and no scratch standing beside
+        // the wording past it, the duplicate still
+        // joining its own parts whole every call.
         let wide_word_name = "w".repeat(600);
         let (wide_duplicate, wide_duplicate_stops) =
             collect_focus_stops(SettingsFocusStops::default(), None, || {
@@ -12428,12 +12451,19 @@ mod tests {
             });
         assert_eq!(wide_duplicate_stops.len(), 1, "the wide duplicate admits once");
         assert_eq!(&*wide_duplicate, format!("{wide_word_name}: Unblock"));
-        assert!(
-            LABEL_SCRATCH.with(|cell| cell.borrow().is_empty()),
-            "the duplicate wording cleared the scratch"
-        );
+        for width in [1024usize, 1025] {
+            let name = "w".repeat(width - 8);
+            assert_eq!(
+                &*register_joined_button_stop(
+                    "person-wide",
+                    &[name.as_str(), ": ", "Block"],
+                    SettingsAction::Back
+                ),
+                format!("{name}: Block"),
+                "the duplicate wording joins exact at {width} bytes"
+            );
+        }
         let huge_word_name = "w".repeat(1500);
-        let word_scratch_capacity = LABEL_SCRATCH.with(|cell| cell.borrow().capacity());
         for _ in 0..2 {
             assert_eq!(
                 &*register_joined_button_stop(
@@ -12445,15 +12475,6 @@ mod tests {
                 "a paint collecting nothing joins its huge parts whole"
             );
         }
-        LABEL_SCRATCH.with(|cell| {
-            let scratch = cell.borrow();
-            assert!(scratch.is_empty(), "the huge wording cleared the scratch");
-            assert_eq!(
-                scratch.capacity(),
-                word_scratch_capacity,
-                "the scratch stands untouched behind the huge wording"
-            );
-        });
         // A literal landing ahead of its first paint
         // hands the collector its ring allocation,
         // and the stop it names shares that allocation
@@ -12720,6 +12741,31 @@ mod tests {
             .expect("the last triple share answers behind its head");
         assert!(std::rc::Rc::ptr_eq(&triple_id, &triple_ring[2].id));
         assert_eq!(entry_state(&triple_ring).2, 0);
+        // A quadruple share reads its next share
+        // off the seat list direct behind a middle
+        // and a head replace alike, with no scan
+        // over the standing slot list whole, and
+        // the last share answers whole behind them.
+        let mut quad_ring = SettingsFocusStops::new(vec![
+            stop("settings-deep-quad", "Quad first"),
+            stop("settings-deep-quad", "Quad second"),
+            stop("settings-deep-quad", "Quad third"),
+            stop("settings-deep-quad", "Quad fourth"),
+        ]);
+        assert!(standing_stop_id(&quad_ring, "settings-deep-quad").is_some());
+        quad_ring.replace(1, stop("settings-deep-middle", "Middle"));
+        let quad_id = standing_stop_id(&quad_ring, "settings-deep-quad")
+            .expect("the quad head answers behind its middle share");
+        assert!(std::rc::Rc::ptr_eq(&quad_id, &quad_ring[0].id));
+        quad_ring.replace(0, stop("settings-deep-head", "Head"));
+        let quad_id = standing_stop_id(&quad_ring, "settings-deep-quad")
+            .expect("the third quad share answers behind its head");
+        assert!(std::rc::Rc::ptr_eq(&quad_id, &quad_ring[2].id));
+        quad_ring.replace(2, stop("settings-deep-third", "Third"));
+        let quad_id = standing_stop_id(&quad_ring, "settings-deep-quad")
+            .expect("the last quad share answers whole");
+        assert!(std::rc::Rc::ptr_eq(&quad_id, &quad_ring[3].id));
+        assert_eq!(entry_state(&quad_ring).2, 0);
         // A replace landing while the cache stands
         // borrowed stands owed beside it instead of
         // leaving its entry under the earlier stamp:
@@ -12823,6 +12869,105 @@ mod tests {
         seat_index.settle();
         assert!(matches!(seat_index.seat("beta"), Some(Seat::Standing(0))));
         assert!(seat_index.seat("alpha").is_none(), "a dropped stop leaves the index");
+        // A reseat behind fresh stops admitted
+        // beside the standing ones stands whole
+        // where neither seat names a fresh stop,
+        // the fresh seat standing beside it, and a
+        // reseat naming a fresh stop or a seat a
+        // fresh stop took leaves the index whole
+        // for the caller to refresh instead.
+        let fresh_standing = vec![
+            stop("settings-deep-one", "One"),
+            stop("settings-deep-two", "Two"),
+            stop("settings-deep-three", "Three"),
+        ];
+        let mut fresh_index = StopIndex::over(&fresh_standing);
+        fresh_index.record("settings-deep-fresh".into(), 0);
+        let mut fresh_stops = fresh_standing.clone();
+        fresh_stops[1] = stop("settings-deep-landed", "Landed");
+        assert!(
+            fresh_index.reseat_standing(1, &fresh_stops),
+            "the reseat stands beside the fresh stop"
+        );
+        assert!(matches!(
+            fresh_index.seat("settings-deep-fresh"),
+            Some(Seat::Fresh(0))
+        ));
+        assert!(matches!(
+            fresh_index.seat("settings-deep-landed"),
+            Some(Seat::Standing(1))
+        ));
+        assert!(fresh_index.seat("settings-deep-two").is_none());
+        let mut fresh_named = fresh_stops.clone();
+        fresh_named[2] = stop("settings-deep-fresh", "Fresh named");
+        assert!(
+            !fresh_index.reseat_standing(2, &fresh_named),
+            "a reseat naming the fresh stop refreshes whole instead"
+        );
+        assert!(matches!(
+            fresh_index.seat("settings-deep-three"),
+            Some(Seat::Standing(2))
+        ));
+        // Past the load line a record compacts only
+        // where stale seats stand to leave whole:
+        // with none standing the table grows direct
+        // behind the line, and with stale seats
+        // standing the compaction seats the record
+        // at the standing capacity instead.
+        let load_stops: Vec<_> = (0..6)
+            .map(|index| stop(&format!("settings-deep-load-{index}"), "Load"))
+            .collect();
+        let mut load_index = StopIndex::over(&load_stops);
+        assert_eq!(load_index.capacity(), 8);
+        assert_eq!(load_index.stale_seats, 0);
+        load_index.record("settings-deep-load-new".into(), 0);
+        assert_eq!(load_index.capacity(), 16, "no stale seat, the growth stands direct");
+        assert_eq!(load_index.stale_seats, 0);
+        let mut stale_index = StopIndex::over(&load_stops);
+        stale_index.record(load_stops[0].id.clone(), 0);
+        stale_index.record(load_stops[1].id.clone(), 1);
+        stale_index.settle();
+        assert_eq!(stale_index.stale_seats, 4);
+        stale_index.record("settings-deep-load-new".into(), 2);
+        assert_eq!(stale_index.capacity(), 8, "the stale seats compact at capacity");
+        assert_eq!(stale_index.stale_seats, 0);
+        assert!(matches!(
+            stale_index.seat("settings-deep-load-new"),
+            Some(Seat::Fresh(2))
+        ));
+        // Owed notes fold where a later note for
+        // the same buffer settles them whole: a
+        // build note leaves the notes before it
+        // beside it, a same-index replace chain
+        // folds under the stamp it replaced, a
+        // note already standing stands once, and
+        // the cap evicts the oldest buffer whole
+        // past sixteen owing at once.
+        let owed_len = || PENDING_MAINTAINS.with(|cell| cell.borrow().len());
+        assert_eq!(owed_len(), 0, "no owed note stands ahead of the fold");
+        queue_pending_maintain(usize::MAX - 1, 11, 3, Some((1, 10)));
+        queue_pending_maintain(usize::MAX - 1, 12, 3, Some((1, 11)));
+        queue_pending_maintain(usize::MAX - 1, 12, 3, Some((1, 11)));
+        assert_eq!(owed_len(), 1, "the same-index chain folds to one note");
+        let folded = take_pending_maintains(usize::MAX - 1);
+        assert_eq!(folded.len(), 1);
+        assert_eq!(folded[0].version, 12);
+        assert_eq!(folded[0].replaced, Some((1, 10)));
+        queue_pending_maintain(usize::MAX - 1, 13, 3, Some((0, 12)));
+        queue_pending_maintain(usize::MAX - 2, 21, 2, Some((0, 20)));
+        queue_pending_maintain(usize::MAX - 1, 14, 4, None);
+        assert_eq!(owed_len(), 2, "the build note settles its buffer notes whole");
+        assert_eq!(take_pending_maintains(usize::MAX - 1)[0].replaced, None);
+        discard_pending_maintains(usize::MAX - 2);
+        for buffer in 0..20usize {
+            queue_pending_maintain(usize::MAX - 100 - buffer, 100 + buffer as u64, 1, None);
+        }
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX);
+        assert!(
+            take_pending_maintains(usize::MAX - 100).is_empty(),
+            "the oldest owed buffer leaves whole past the cap"
+        );
+        PENDING_MAINTAINS.with(|cell| cell.borrow_mut().clear());
         // Page after page of new ids at one page
         // size reuses and compacts the stale seats
         // the settles dropped instead of growing
