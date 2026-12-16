@@ -257,15 +257,61 @@ pub fn poll_dev_protocol(
     true
 }
 
-/// The severity choices the inspector's live log viewer
-/// offers, the egui selectable labels whole: the label and
-/// the highest rank it admits (`None` admits every level).
-pub const LOG_SEVERITIES: [(&str, Option<u8>); 5] = [
-    ("All", None),
-    ("Error", Some(0)),
-    ("Warn+", Some(1)),
-    ("Info+", Some(2)),
-    ("Debug+", Some(3)),
+/// One severity choice the inspector's live log viewer
+/// offers. The id is the choice's stable focus stop id,
+/// the element id its chip paints, and it never moves
+/// with the wording: the label resolves through the
+/// catalog in the caller's locale, so translating a
+/// choice cannot strand the ring or rename its stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogSeverity {
+    /// Stable focus stop and element id.
+    pub id: &'static str,
+    /// Catalog key for the painted label.
+    pub label_key: &'static str,
+    /// Highest rank the choice admits (`None` admits
+    /// every level).
+    pub max_rank: Option<u8>,
+}
+
+impl LogSeverity {
+    /// The painted label in `locale`, the egui
+    /// selectable label whole in English.
+    #[must_use]
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(self.label_key, locale)
+    }
+}
+
+/// The severity choices in painted order, the egui five
+/// whole: stable id, label key and rank ceiling apart,
+/// so no locale wording ever feeds identity.
+pub const LOG_SEVERITIES: [LogSeverity; 5] = [
+    LogSeverity {
+        id: "debug-log-severity-all",
+        label_key: "debug.log_severity_all",
+        max_rank: None,
+    },
+    LogSeverity {
+        id: "debug-log-severity-error",
+        label_key: "debug.log_severity_error",
+        max_rank: Some(0),
+    },
+    LogSeverity {
+        id: "debug-log-severity-warn",
+        label_key: "debug.log_severity_warn",
+        max_rank: Some(1),
+    },
+    LogSeverity {
+        id: "debug-log-severity-info",
+        label_key: "debug.log_severity_info",
+        max_rank: Some(2),
+    },
+    LogSeverity {
+        id: "debug-log-severity-debug",
+        label_key: "debug.log_severity_debug",
+        max_rank: Some(3),
+    },
 ];
 
 /// A section heading with an honest count: a capped list
@@ -945,10 +991,31 @@ mod tests {
         let (heading, lines) = inspector_log_lines(&[], None, "", Locale::En);
         assert_eq!(heading, "Live logs (0)");
         assert_eq!(lines, ["(no log entries match)"]);
-        // The severity labels are the egui five, in order.
+        // The severity choices are the egui five, in
+        // order, with identity apart from wording: the
+        // ids and rank ceilings stand in both locales,
+        // only the labels resolve per locale.
         assert_eq!(
-            LOG_SEVERITIES.map(|(label, _)| label),
+            LOG_SEVERITIES.map(|severity| severity.id),
+            [
+                "debug-log-severity-all",
+                "debug-log-severity-error",
+                "debug-log-severity-warn",
+                "debug-log-severity-info",
+                "debug-log-severity-debug",
+            ]
+        );
+        assert_eq!(
+            LOG_SEVERITIES.map(|severity| severity.max_rank),
+            [None, Some(0), Some(1), Some(2), Some(3)]
+        );
+        assert_eq!(
+            LOG_SEVERITIES.map(|severity| severity.label(Locale::En)),
             ["All", "Error", "Warn+", "Info+", "Debug+"]
+        );
+        assert_eq!(
+            LOG_SEVERITIES.map(|severity| severity.label(Locale::Id)),
+            ["Semua", "Error", "Peringatan+", "Info+", "Debug+"]
         );
     }
 

@@ -32455,6 +32455,7 @@ impl Shell {
             self.debug_banner_stands(),
             self.debug_inspector_open,
             self.debug_export_open,
+            self.locale,
         ) {
             let _ = registry.register(entry);
         }
@@ -32601,13 +32602,12 @@ impl Shell {
                 true
             }
             _ if self.debug_inspector_open => {
-                let Some((_, rank)) = diagnostics::LOG_SEVERITIES
-                    .iter()
-                    .find(|(label, _)| debug_severity_stop_id(label) == stop)
+                let Some(severity) =
+                    diagnostics::LOG_SEVERITIES.iter().find(|severity| severity.id == stop)
                 else {
                     return false;
                 };
-                self.debug_log_max_rank = *rank;
+                self.debug_log_max_rank = severity.max_rank;
                 // The click's focus rule: picking a
                 // severity leaves the filter field.
                 if self.text_target == TextTarget::DebugLogFilter {
@@ -32923,7 +32923,9 @@ impl Shell {
             self.locale,
         );
         let mut severities = div().flex().items_center().gap(px(theme.spacing.s1));
-        for (label, rank) in diagnostics::LOG_SEVERITIES {
+        for severity in diagnostics::LOG_SEVERITIES {
+            let label = severity.label(self.locale);
+            let rank = severity.max_rank;
             let selected = self.debug_log_max_rank == rank;
             // A toggle button carrying its pressed
             // state, the filter-chip anatomy: the egui
@@ -32932,11 +32934,11 @@ impl Shell {
             // was never reported at all.
             severities = severities.child(
                 a11y::toggle_button(label, selected)
-                    .apply(div().id(debug_severity_stop_id(label)))
+                    .apply(div().id(severity.id))
                     .px(px(theme.spacing.s2))
                     .py(px(theme.spacing.half))
                     .rounded(px(6.0))
-                    .when(self.focus_stop.as_deref() == Some(debug_severity_stop_id(label)), |el| {
+                    .when(self.focus_stop.as_deref() == Some(severity.id), |el| {
                         el.border_2().border_color(colors.focus_ring.gpui())
                     })
                     .cursor_pointer()
@@ -34940,18 +34942,6 @@ fn status_overlay_stop_answers(id: &str, sublayer: Option<StatusSublayer>) -> bo
     }
 }
 
-/// The inspector severity choice's focus stop id, the
-/// element id its chip paints, stable per choice.
-fn debug_severity_stop_id(label: &str) -> &'static str {
-    match label {
-        "Error" => "debug-log-severity-error",
-        "Warn+" => "debug-log-severity-warn",
-        "Info+" => "debug-log-severity-info",
-        "Debug+" => "debug-log-severity-debug",
-        _ => "debug-log-severity-all",
-    }
-}
-
 /// The debug surfaces' focus stops in painted order,
 /// the egui widgets' own Tab stops: the banner doors,
 /// then the inspector severity choices and substring
@@ -34961,7 +34951,12 @@ fn debug_severity_stop_id(label: &str) -> &'static str {
 /// names it. Nothing registers without the banner,
 /// so a plain launch and a release build walk exactly
 /// the stops they walked before.
-fn debug_focus_entries(banner: bool, inspector: bool, export: bool) -> Vec<FocusEntry> {
+fn debug_focus_entries(
+    banner: bool,
+    inspector: bool,
+    export: bool,
+    locale: Locale,
+) -> Vec<FocusEntry> {
     if !banner {
         return Vec::new();
     }
@@ -34971,10 +34966,10 @@ fn debug_focus_entries(banner: bool, inspector: bool, export: bool) -> Vec<Focus
         FocusEntry::new("debug-banner-export", "Export bundle\u{2026}", FocusGroup::Debug, 2),
     ];
     if inspector {
-        for (index, (label, _rank)) in diagnostics::LOG_SEVERITIES.iter().enumerate() {
+        for (index, severity) in diagnostics::LOG_SEVERITIES.iter().enumerate() {
             entries.push(FocusEntry::new(
-                debug_severity_stop_id(label),
-                *label,
+                severity.id,
+                severity.label(locale),
                 FocusGroup::Debug,
                 3 + index as i32,
             ));
@@ -46912,9 +46907,9 @@ mod tests {
     fn debug_focus_stops_walk_painted_order_and_trap_the_export_dialog() {
         // No banner, no stops: a plain launch walks
         // exactly what it walked before.
-        assert!(debug_focus_entries(false, true, true).is_empty());
+        assert!(debug_focus_entries(false, true, true, Locale::En).is_empty());
         let mut registry = FocusRegistry::new();
-        for entry in debug_focus_entries(true, true, false) {
+        for entry in debug_focus_entries(true, true, false, Locale::En) {
             registry.register(entry).expect("debug stop registers");
         }
         // A body stop behind the inspector: the retain
@@ -46941,9 +46936,27 @@ mod tests {
             ],
             "banner doors, severity choices, then the filter, painted order"
         );
+        // Indonesian labels rename no stop: the ids
+        // stand exactly as in English, only the
+        // accessible names resolve per locale.
+        let indonesian = debug_focus_entries(true, true, false, Locale::Id);
+        assert_eq!(
+            indonesian
+                .iter()
+                .filter(|entry| entry.id.starts_with("debug-log-severity-"))
+                .map(|entry| (entry.id.as_str(), entry.label.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("debug-log-severity-all", "Semua"),
+                ("debug-log-severity-error", "Error"),
+                ("debug-log-severity-warn", "Peringatan+"),
+                ("debug-log-severity-info", "Info+"),
+                ("debug-log-severity-debug", "Debug+"),
+            ]
+        );
         // The export pair traps Tab inside the modal,
         // the banner doors behind it unreachable.
-        for entry in debug_focus_entries(true, true, true) {
+        for entry in debug_focus_entries(true, true, true, Locale::En) {
             registry.register(entry).expect("export stop registers");
         }
         assert_eq!(registry.ordered_ids(), ["debug-export-confirm", "debug-export-cancel"]);
