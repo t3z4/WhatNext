@@ -31243,3 +31243,93 @@ another shape evicts it, the matched prefix and
 the standing words sharing into the rebuild.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 65 staged tray drift direct lane
+
+The tray paint no longer scans the standing
+stops where its stops drifted from its tiles,
+the probe collector no longer scans the painted
+stops to dedupe, the tile id map no longer
+clears whole past its bound, the Send words
+share on a first plain gain and behind another
+album count, and the caption value and the stop
+cache share across a tray shape move, closing
+the bounds the batch 64 staged tray tail direct
+lane left. A drifted tile control builds its
+stop direct, its id word shared from the
+standing tile ids and its label the locale
+word, and registers that stop whole; a drifted
+tail builds the caption, view-once and Send
+stops direct from the literal ids and the
+standing locale or Send words whole, so no
+control or row scans the standing stops and no
+formatted tile id stands on the drift leg. The
+collector carries the ids already standing in
+a set beside the painted stops, so a second
+registration under one id keeps the first with
+no walk over the painted stops however long
+the tray stands. The tile id map carries the
+order its ids first stood in and evicts the
+oldest id alone past its bound of 96 entries,
+so the ids still standing share whole instead
+of formatting again behind a whole clear. The
+plain Send word a first gain names shares the
+locale words' base word whole where no standing
+tail named it, a standing plain word still
+remembered whole, and the album Send words
+stand in a bounded row of eight counts per
+locale, so an album count standing again
+behind another album count shares whole and
+only the oldest album word leaves past the
+row. The caption values stand in a bounded row
+of four, answering on length before a byte
+read, so a caption standing again behind
+another caption or a tray shape move shares
+its allocation whole. The stop cache stands
+in a bounded row of four shapes, so a tray
+shape standing again behind another shape or
+a locale move, an album behind a single or a
+settled Send behind a sending tray, replays
+its buffer whole, the standing shapes
+answering whole before any build while an
+older shape stands and the resolve walk alone
+answering hit and miss while one shape stands.
+Tests lock the probe keeping the first stop
+under one id, a recent tile id sharing whole
+past the map bound with the map at its bound,
+the plain Send word sharing the locale base
+word and an album word sharing behind another
+album count, a shape standing again behind
+another shape replaying its buffer whole, and
+the caption value sharing again behind another
+caption. No copy, layout or stop changes, and
+the i18n pins stand at 3214 and 8173 with no
+i18n file touched and the dotted key literals
+in the diff standing at net zero. Bounds: a
+drifted tile label still builds its locale
+word once per drifted control, a stop set
+built from the same items cannot reach that
+leg; the collector still hashes each id it
+registers while a probe collects, and holds
+the id set beside the painted stops for that
+one render; a tile id still formats once where
+it first stands and again where it stands
+again behind its eviction past the bound; an
+album Send word still builds once on the gain
+that first names its count, and an album count
+standing again behind eight newer album counts
+in its locale rebuilds once; the caption row
+still reads the bytes of a standing caption of
+the same length per paint, and a caption
+standing again behind four newer captions
+rebuilds once; a tray shape still rebuilds
+once where no standing shape names it, the
+matched prefix and standing words sharing into
+the rebuild, a shape standing again behind
+four newer shapes rebuilds once, and while an
+older shape stands a miss still walks the keys
+against each standing shape in its locale
+before the resolve walk; and the locale words
+still build once where a locale first stands.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.
