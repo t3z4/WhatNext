@@ -28044,3 +28044,28 @@ inputs no single key yet names whole; tabbing still
 does not scroll an off-screen row into view. Still
 UNVERIFIED: no build, test, clippy, check or capture
 ran.
+
+## Batch 45 render allocation lane
+
+Per-row search matching no longer folds every haystack
+into a fresh string on each frame: one shared matcher
+answers contains, starts-with and equality against the
+caller's already lowercased needle by ASCII windows
+when both sides are ASCII, and keeps the allocating
+Unicode fold when either side is not, so casing answers
+stand identical. It carries the combobox, channel,
+call, business, media picker, status, new chat,
+mention, group member and shell search filters, and
+the labels and blocked focus harvests fold their query
+once instead of once per row. Search highlighting
+answers ASCII rows with byte windows instead of a
+collected folded haystack, the gallery search holds its
+haystacks in a fixed array instead of a vector, menu
+highlight movement counts and walks pickable rows
+without collecting their indices, combobox arrow and
+pick read the filtered count and entry without
+collecting the filtered list, and the spinner arc
+stands in a fixed array on the repaint path instead of
+a heap vector. No copy, layout or behaviour changes.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran.

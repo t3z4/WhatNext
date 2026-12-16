@@ -63,7 +63,7 @@ use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{civil_from_wall_minutes, ChatId, Message, MessageKind, StatusId};
-use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
+use crate::primitives::{contains_lowercased, surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
 use crate::theme::{Theme, ON_SCRIM};
 
 // ----------------------------------------------------------------
@@ -530,25 +530,27 @@ impl MediaItem {
         if query.is_empty() {
             return true;
         }
-        let mut haystacks = vec![&self.sender, &self.chat_name];
-        if !self.view_once {
-            haystacks.push(&self.caption);
-        }
-        match &self.kind {
-            MediaKind::Document { name, .. } => haystacks.push(name),
+        // The same haystacks in the same order, held in
+        // a fixed array: collecting them into a vector
+        // allocated once per gallery item per search.
+        let (kind_first, kind_second) = match &self.kind {
+            MediaKind::Document { name, .. } => (Some(name.as_str()), None),
             MediaKind::Link { url, title } if !self.view_once => {
-                haystacks.push(url);
-                haystacks.push(title);
+                (Some(url.as_str()), Some(title.as_str()))
             }
-            _ => {}
-        }
-        if !self.view_once {
-            if let Some(link) = &self.link {
-                haystacks.push(&link.url);
-                haystacks.push(&link.title);
-            }
-        }
-        haystacks.iter().any(|text| text.to_lowercase().contains(&query))
+            _ => (None, None),
+        };
+        let link = if self.view_once { None } else { self.link.as_ref() };
+        let haystacks = [
+            Some(self.sender.as_str()),
+            Some(self.chat_name.as_str()),
+            (!self.view_once).then_some(self.caption.as_str()),
+            kind_first,
+            kind_second,
+            link.map(|link| link.url.as_str()),
+            link.map(|link| link.title.as_str()),
+        ];
+        haystacks.into_iter().flatten().any(|text| contains_lowercased(text, &query))
     }
 
     /// The link this item carries, from its kind or beside
@@ -2749,8 +2751,8 @@ impl PickerState {
         let query = self.query.trim().to_lowercase();
         let matches = |pack: &StickerPack, sticker: &StickerItem| {
             query.is_empty()
-                || sticker.label.to_lowercase().contains(&query)
-                || pack.name.to_lowercase().contains(&query)
+                || contains_lowercased(&sticker.label, &query)
+                || contains_lowercased(&pack.name, &query)
         };
         if query.is_empty() {
             if let Some(pack) = self.pack.and_then(|index| packs.get(index)) {
@@ -2785,7 +2787,7 @@ impl PickerState {
         let query = self.query.trim().to_lowercase();
         let mut out: Vec<&GifItem> = gifs
             .iter()
-            .filter(|gif| query.is_empty() || gif.label.to_lowercase().contains(&query))
+            .filter(|gif| contains_lowercased(&gif.label, &query))
             .collect();
         out.sort_by_key(|gif| !gif.recent);
         out
@@ -2978,8 +2980,8 @@ impl ContactState {
             .iter()
             .filter(|contact| {
                 query.is_empty()
-                    || contact.name.to_lowercase().contains(&query)
-                    || contact.subtitle.to_lowercase().contains(&query)
+                    || contains_lowercased(&contact.name, &query)
+                    || contains_lowercased(&contact.subtitle, &query)
             })
             .collect()
     }
@@ -3089,7 +3091,7 @@ impl ForwardState {
         let query = self.query.trim().to_lowercase();
         targets
             .iter()
-            .filter(|target| query.is_empty() || target.name.to_lowercase().contains(&query))
+            .filter(|target| contains_lowercased(&target.name, &query))
             .collect()
     }
 

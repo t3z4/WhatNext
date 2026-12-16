@@ -201,8 +201,8 @@ use crate::platform::{
     ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL, CONTEXT_WORKSPACE,
 };
 use crate::primitives::{
-    self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
-    ToastState, TooltipState,
+    self, contains_lowercased, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState,
+    NavKey, ToastKind, ToastState, TooltipState,
 };
 use crate::rowmenu::{
     self, BulkAction, ChatSelection, KebabRow, MuteChoice, PendingBusy, RowMenuRow,
@@ -1308,13 +1308,13 @@ fn capped_group_member_rows(
     let mut filtered_total = 0usize;
     for (index, member) in members.iter().enumerate() {
         let matches = query.is_empty()
-            || member.label.to_lowercase().contains(query)
+            || contains_lowercased(&member.label, query)
             || member
                 .member_label
                 .as_deref()
-                .is_some_and(|label| label.to_lowercase().contains(query))
+                .is_some_and(|label| contains_lowercased(label, query))
             || (member.is_self
-                && (i18n::t("profile.you", locale).to_lowercase().contains(query)
+                && (contains_lowercased(i18n::t("profile.you", locale), query)
                     || "you".contains(query)));
         if !matches {
             continue;
@@ -23562,7 +23562,7 @@ impl Shell {
                     .chats()
                     .iter()
                     .flat_map(|chat| self.view.messages_for(chat.id))
-                    .filter(|message| message.body.to_lowercase().contains(&needle))
+                    .filter(|message| contains_lowercased(&message.body, &needle))
                     .count();
                 Ok(serde_json::json!({"matches": matches}))
             }

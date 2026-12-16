@@ -71,6 +71,7 @@ use crate::composer::{
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::platform::{LayoutMode, WindowSize};
+use crate::primitives::{contains_lowercased, starts_lowercased};
 use crate::theme::{Scheme, Theme};
 
 /// Key context every composer binding is scoped to. The root
@@ -353,14 +354,7 @@ pub fn quick_reply_matches<'a>(
     fragment: &str,
 ) -> Vec<&'a QuickReplyCandidate> {
     let token = fragment.to_lowercase();
-    let starts = |text: &str| {
-        if text.is_ascii() && token.is_ascii() {
-            text.len() >= token.len()
-                && text.as_bytes()[..token.len()].eq_ignore_ascii_case(token.as_bytes())
-        } else {
-            text.to_lowercase().starts_with(&token)
-        }
-    };
+    let starts = |text: &str| starts_lowercased(text, &token);
     let mut hits: Vec<usize> = replies
         .iter()
         .enumerate()
@@ -635,10 +629,9 @@ pub fn filter_mentions<'a>(
     };
     let mut ranked: Vec<(u8, usize)> = Vec::new();
     for (index, candidate) in candidates.iter().enumerate() {
-        let name = candidate.name.to_lowercase();
-        let rank = if !token.is_empty() && name.starts_with(&token) {
+        let rank = if !token.is_empty() && starts_lowercased(&candidate.name, &token) {
             0
-        } else if !token.is_empty() && name.contains(&token) {
+        } else if !token.is_empty() && contains_lowercased(&candidate.name, &token) {
             1
         } else if !digits.is_empty()
             && (digits_contain(&candidate.detail)

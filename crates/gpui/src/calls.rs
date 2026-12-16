@@ -129,6 +129,7 @@ use gpui::{
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::primitives::contains_lowercased;
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -764,7 +765,7 @@ pub fn search_matches(name: &str, address: Option<&str>, query: &str) -> bool {
     if query.is_empty() {
         return true;
     }
-    if name.to_lowercase().contains(query) {
+    if contains_lowercased(name, query) {
         return true;
     }
     let digits: String = query.chars().filter(char::is_ascii_digit).collect();

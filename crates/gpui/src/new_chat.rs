@@ -126,7 +126,7 @@ use crate::business::{label_color, Label, LabelDraft};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{ChatId, MessageId};
-use crate::primitives::NavKey;
+use crate::primitives::{contains_lowercased, eq_lowercased, NavKey};
 use crate::search::{BlockedItem, LabelChat, LoadState, StarredItem};
 use crate::theme::{Color, Theme};
 
@@ -418,10 +418,10 @@ impl Contact {
             return true;
         }
         let folded = query.to_lowercase();
-        if self.name.to_lowercase().contains(&folded)
-            || self.about.to_lowercase().contains(&folded)
+        if contains_lowercased(&self.name, &folded)
+            || contains_lowercased(&self.about, &folded)
             || (!self.username.is_empty()
-                && self.username.to_lowercase().contains(folded.trim_start_matches('@')))
+                && contains_lowercased(&self.username, folded.trim_start_matches('@')))
         {
             return true;
         }
@@ -451,8 +451,7 @@ impl Country {
             return true;
         }
         let folded = query.to_lowercase();
-        self.name.to_lowercase().contains(&folded)
-            || self.iso.to_lowercase() == folded
+        contains_lowercased(&self.name, &folded) || eq_lowercased(&self.iso, &folded)
             || self.dial.starts_with(query)
     }
 }
@@ -2063,14 +2062,15 @@ impl NewChatState {
                 .filter(|list| broadcast_list_matches(list, &self.broadcast_lists_query))
                 .map(|list| NewChatAction::OpenBroadcast(list.id.clone()))
                 .collect(),
-            NewChatPage::Labels => props
-                .labels
-                .iter()
-                .filter(|label| {
-                    label.name.to_lowercase().contains(&self.labels_query.trim().to_lowercase())
-                })
-                .map(|label| NewChatAction::OpenLabel(label.id.clone()))
-                .collect(),
+            NewChatPage::Labels => {
+                let query = self.labels_query.trim().to_lowercase();
+                props
+                    .labels
+                    .iter()
+                    .filter(|label| contains_lowercased(&label.name, &query))
+                    .map(|label| NewChatAction::OpenLabel(label.id.clone()))
+                    .collect()
+            }
             NewChatPage::LabelChats(_) => {
                 props.label_chats.iter().map(|chat| NewChatAction::OpenChat(chat.chat_id)).collect()
             }
@@ -2083,17 +2083,18 @@ impl NewChatState {
                     message_id: item.message_id,
                 })
                 .collect(),
-            NewChatPage::Blocked => props
-                .blocked
-                .iter()
-                .filter(|item| {
-                    item.name.to_lowercase().contains(&self.blocked_query.trim().to_lowercase())
-                })
-                .map(|item| NewChatAction::AskUnblock {
-                    id: item.id.clone(),
-                    name: item.name.clone(),
-                })
-                .collect(),
+            NewChatPage::Blocked => {
+                let query = self.blocked_query.trim().to_lowercase();
+                props
+                    .blocked
+                    .iter()
+                    .filter(|item| contains_lowercased(&item.name, &query))
+                    .map(|item| NewChatAction::AskUnblock {
+                        id: item.id.clone(),
+                        name: item.name.clone(),
+                    })
+                    .collect()
+            }
             NewChatPage::BlockPicker => visible_contacts(&props.contacts, &self.blocked_query)
                 .into_iter()
                 .map(|contact| NewChatAction::AskBlock {
@@ -2155,7 +2156,7 @@ impl NewChatState {
 /// search: its name, case-folded, the labels page rule.
 #[must_use]
 pub fn broadcast_list_matches(list: &BroadcastList, query: &str) -> bool {
-    list.name.to_lowercase().contains(&query.trim().to_lowercase())
+    contains_lowercased(&list.name, &query.trim().to_lowercase())
 }
 
 /// Whether a starred row matches the page search: body,
@@ -2164,9 +2165,12 @@ pub fn broadcast_list_matches(list: &BroadcastList, query: &str) -> bool {
 pub fn starred_matches(item: &StarredItem, query: &str) -> bool {
     let query = query.trim().to_lowercase();
     query.is_empty()
-        || item.body.to_lowercase().contains(&query)
-        || item.chat_name.to_lowercase().contains(&query)
-        || item.sender_label.as_deref().is_some_and(|sender| sender.to_lowercase().contains(&query))
+        || contains_lowercased(&item.body, &query)
+        || contains_lowercased(&item.chat_name, &query)
+        || item
+            .sender_label
+            .as_deref()
+            .is_some_and(|sender| contains_lowercased(sender, &query))
 }
 
 // ----------------------------------------------------------------
@@ -3970,7 +3974,7 @@ fn labels_body<T: 'static>(
     }
     let query = state.labels_query.trim().to_lowercase();
     let hits: Vec<&Label> =
-        props.labels.iter().filter(|label| label.name.to_lowercase().contains(&query)).collect();
+        props.labels.iter().filter(|label| contains_lowercased(&label.name, &query)).collect();
     let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-label-new",
@@ -4447,7 +4451,7 @@ fn blocked_body<T: 'static>(
     }
     let query = state.blocked_query.trim().to_lowercase();
     let hits: Vec<&BlockedItem> =
-        props.blocked.iter().filter(|item| item.name.to_lowercase().contains(&query)).collect();
+        props.blocked.iter().filter(|item| contains_lowercased(&item.name, &query)).collect();
     let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-block-add",

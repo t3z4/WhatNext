@@ -130,6 +130,7 @@ use gpui::{
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::primitives::contains_lowercased;
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -1371,7 +1372,7 @@ pub fn filter_followed<'a>(entries: &'a [ChannelEntry], query: &str) -> Vec<&'a 
     entries
         .iter()
         .filter(|entry| !entry.archived)
-        .filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query))
+        .filter(|entry| contains_lowercased(&entry.name, &query))
         .collect()
 }
 
@@ -1388,9 +1389,8 @@ pub fn filter_directory<'a>(
         .iter()
         .filter(|entry| category.is_none_or(|picked| entry.category.as_deref() == Some(picked)))
         .filter(|entry| {
-            query.is_empty()
-                || entry.name.to_lowercase().contains(&query)
-                || entry.description.to_lowercase().contains(&query)
+            contains_lowercased(&entry.name, &query)
+                || contains_lowercased(&entry.description, &query)
         })
         .collect()
 }
@@ -5784,7 +5784,7 @@ fn followers_body<T: 'static>(
         _ => {}
     }
     let query = state.followers_query.trim().to_lowercase();
-    let matches = |person: &Person| query.is_empty() || person.name.to_lowercase().contains(&query);
+    let matches = |person: &Person| contains_lowercased(&person.name, &query);
     if !props.admins.is_empty() {
         let admins: Vec<&Person> = props.admins.iter().filter(|p| matches(p)).collect();
         if !admins.is_empty() {
