@@ -29440,3 +29440,54 @@ the disc still painting over the poster; the
 intent starts playback only, seeking and muting
 keep their transport doors. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 54 caption band and GIF badge stops lane
+
+The two doors the batch 53 bound left stop-free now
+register focus stops, closing that bound. The
+looping GIF's badge in the gallery viewer is a stop
+after the stage arrows in painted order, named by
+the GIF word it paints through the derivation the
+badge already carried; it paints its focus ring and
+a status node under that word, its click stops at
+the badge and claims the ring, and Enter and Space
+dispatch the same claim and change nothing, so Tab
+lands on and reads the badge without toggling the
+chrome behind it, the note line rule. The badge
+stands with the chrome hidden beside its stage, so
+hiding the chrome parks no ring on it, and the
+stage-door predicate stands for it, so a GIF
+failing or stepping away hands its ring to its
+successor instead of parking it. The caption words
+either viewer paints are a stop named by the
+caption itself trimmed: in the gallery viewer the
+caption line under the stage registers after the
+stage doors and ahead of the strip in painted
+order, standing with the chrome so hiding it
+unpaints the line and parks its ring, the strip
+rule, and a caption with no words paints no line;
+in the status viewer the caption band now stands
+over the tap zones at the stage foot, registering
+after the zones and ahead of the disc and transport
+painted over it, resting under every sub-layer
+sheet over the viewer, the transport stops rule,
+with the stage-door predicate standing for it so
+stepping to a captionless item hands its ring to
+its successor. Either caption seat paints its ring
+and a status node under its words, its click stops
+at the words and claims the ring, and Enter and
+Space dispatch the same claim and change nothing,
+so Tab reads the caption without toggling the
+gallery chrome or stepping the status run behind
+it. No copy or layout changes beyond the rings,
+the status band standing over the zones it already
+centred over, and the wordless gallery caption
+line no longer painting its empty band, and the
+i18n pins stand at 3215 and 8174 with no i18n file
+touched. Bounds: a caption whose words change
+under a standing ring keeps the ring on the seat,
+its name following the painted words; the badge
+ring unpaints with the badge when the first frame
+has yet to present, no stop naming a badge that
+does not paint. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.

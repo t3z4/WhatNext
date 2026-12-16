@@ -2400,6 +2400,36 @@ fn register_viewer_audio_note_stop(note: &str) -> bool {
     register_focus_stop("video-audio-note", note, MediaAction::ViewerAudioNote)
 }
 
+/// Register the caption line under the stage as a
+/// viewer focus stop and answer whether the ring
+/// stands on it: the line's painted id, the caption
+/// itself trimmed as its accessible name, and the
+/// claim its click fires, so Enter and Space land
+/// on the words without toggling the chrome or
+/// stepping the strip behind them, the note line's
+/// rule. The caller gates a caption with words and
+/// the chrome standing, so no stop ever names a
+/// blank line or one the hidden chrome unpainted.
+fn register_viewer_caption_stop(caption: &str) -> bool {
+    register_focus_stop("media-viewer-caption", caption.trim(), MediaAction::ViewerCaption)
+}
+
+/// Register the looping GIF's badge as a viewer
+/// focus stop and answer whether the ring stands
+/// on it, with its label: the badge's painted id,
+/// the GIF word it paints as its accessible name,
+/// and the claim its click fires, so Enter and
+/// Space land on the badge without toggling the
+/// chrome behind it, the note line's rule. The
+/// badge stands with the chrome hidden beside its
+/// stage, so hiding the chrome parks no ring on it.
+fn register_viewer_gif_badge_stop(locale: Locale) -> (bool, &'static str) {
+    let label = i18n::t("message.gif", locale);
+    let focused =
+        register_focus_stop("media-viewer-gif-badge", label, MediaAction::ViewerGifBadge);
+    (focused, label)
+}
+
 /// The gallery harvest cache key: every input a
 /// harvested gallery stop reads, one variant per list
 /// shape, in painted order. A cell stop reads its
@@ -4400,6 +4430,19 @@ pub enum MediaAction {
     /// exists so Tab can land on and read the note
     /// without toggling the chrome behind it.
     ViewerAudioNote,
+    /// The caption line under the stage: the line
+    /// paints words and no destination, so activation
+    /// claims its stop and changes nothing; the stop
+    /// exists so Tab can land on and read the caption
+    /// without toggling the chrome behind it.
+    ViewerCaption,
+    /// The looping GIF's badge on the stage: the
+    /// badge paints its word and no destination, so
+    /// activation claims its stop and changes
+    /// nothing; the stop exists so Tab can land on
+    /// and read the badge without toggling the
+    /// chrome behind it.
+    ViewerGifBadge,
     /// Zoom the photo one step in.
     ViewerZoomIn,
     /// Zoom the photo one step out.
@@ -6404,7 +6447,8 @@ fn item_menu<T: 'static>(
 /// the gallery cache when embedded, so closing the viewer
 /// drops the full-size decode. The header, stage, arrows,
 /// transport or play disc, the note line beside the
-/// transport, zoom and strip controls
+/// transport, the looping GIF's badge, the caption
+/// line under the stage, zoom and strip controls
 /// register focus stops in painted order while the shell
 /// collects, every strip cell included however far
 /// outside the painted window it stands, so Tab traps
@@ -6444,18 +6488,38 @@ pub fn render_viewer<T: 'static>(
     }
     root = root.child(viewer_stage(props, &viewable, cx, on_action));
     if state.chrome {
-        if !item.caption.is_empty() && !item.view_once {
+        if !item.caption.trim().is_empty() && !item.view_once {
+            // The caption line is a stop after the
+            // stage doors in painted order, ahead of
+            // the strip it stands above, named by the
+            // caption itself, its click claiming the
+            // ring instead of falling through. It
+            // stands with the chrome, so hiding the
+            // chrome unpaints it and parks its ring,
+            // the strip's rule.
+            let caption_focused = register_viewer_caption_stop(&item.caption);
             root = root.child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    .px(px(theme.spacing.s6))
-                    .py(px(theme.spacing.s2))
-                    .flex()
-                    .justify_center()
-                    .text_size(px(theme.type_scale.body2))
-                    .line_height(px(theme.type_scale.leading_body2))
-                    .child(item.caption.clone()),
+                a11y::status(item.caption.trim().to_owned()).apply(
+                    div()
+                        .id("media-viewer-caption")
+                        .w_full()
+                        .flex_none()
+                        .px(px(theme.spacing.s6))
+                        .py(px(theme.spacing.s2))
+                        .flex()
+                        .justify_center()
+                        .when(caption_focused, |line| {
+                            line.border_2().border_color(theme.colors.focus_ring.gpui())
+                        })
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .cursor_pointer()
+                        .child(item.caption.clone())
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, MediaAction::ViewerCaption, cx);
+                        })),
+                ),
             );
         }
         root = root.child(viewer_strip(props, cx, on_action));
@@ -6906,15 +6970,31 @@ fn viewer_stage<T: 'static>(
         ViewerVideoChrome::GifBadge => {
             // The looping GIF's whole chrome: the badge
             // at the frame's lower-left, the egui seat.
-            // No transport, no disc, no toggle.
+            // No transport, no disc, no toggle. The
+            // badge is a stop after the arrows in
+            // painted order, named by the word it
+            // paints, its click claiming the ring
+            // instead of toggling the chrome behind it.
+            let (badge_focused, badge_label) = register_viewer_gif_badge_stop(props.locale);
             stage = stage.child(
-                div()
-                    .absolute()
-                    .left(px(10.0))
-                    .bottom(px(8.0))
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(ON_SCRIM.gpui())
-                    .child(i18n::t("message.gif", props.locale)),
+                a11y::status(badge_label).apply(
+                    div()
+                        .id("media-viewer-gif-badge")
+                        .absolute()
+                        .left(px(10.0))
+                        .bottom(px(8.0))
+                        .when(badge_focused, |badge| {
+                            badge.border_2().border_color(theme.colors.focus_ring.gpui())
+                        })
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(ON_SCRIM.gpui())
+                        .cursor_pointer()
+                        .child(badge_label)
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, MediaAction::ViewerGifBadge, cx);
+                        })),
+                ),
             );
         }
         ViewerVideoChrome::FailureNote => {
@@ -11397,6 +11477,25 @@ mod modal_focus_tests {
         assert_eq!(doors.0, (false, "Tampilkan kontrol"));
         assert_eq!(doors.1, (true, "Putar".to_owned()));
         assert_eq!(stops[1].action, MediaAction::ViewerTogglePlay);
+        // The looping GIF's badge and the caption
+        // line register in painted order, each named
+        // by the words it paints, the caption trimmed
+        // whole, each activation claiming its stop
+        // alone, the note line's rule.
+        let (rings, stops) = collect_focus_stops(Some("media-viewer-gif-badge"), || {
+            (
+                register_viewer_gif_badge_stop(Locale::En),
+                register_viewer_caption_stop("  harbour lights  "),
+            )
+        });
+        assert_eq!(rings.0, (true, "GIF"));
+        assert!(!rings.1, "the ring answers its badge");
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["media-viewer-gif-badge", "media-viewer-caption"]);
+        assert_eq!(stops[0].label, "GIF");
+        assert_eq!(stops[0].action, MediaAction::ViewerGifBadge);
+        assert_eq!(stops[1].label, "harbour lights");
+        assert_eq!(stops[1].action, MediaAction::ViewerCaption);
     }
 
     #[test]
