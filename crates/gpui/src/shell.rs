@@ -3628,6 +3628,11 @@ pub struct Shell {
     /// while the dialog stands on top of the deferred
     /// stack, trapping Tab inside it.
     camera_focus_stops: Vec<media::FocusStop>,
+    /// Emoji picker controls the last picker render
+    /// painted, in order: the registry's menu stops
+    /// while the picker stands on top of the deferred
+    /// stack, trapping Tab inside the popover.
+    picker_focus_stops: Vec<media::FocusStop>,
     focus_return: Option<String>,
     drawer_subpage: InfoSubpage,
     /// Persistent scroll for the virtualized drawer root
@@ -4260,6 +4265,7 @@ impl Shell {
             update_focus_stops: Vec::new(),
             media_overlay_focus_stops: Vec::new(),
             camera_focus_stops: Vec::new(),
+            picker_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             drawer_root_scroll: crate::r#virtual::VariableScroll::new(),
@@ -5091,6 +5097,7 @@ impl Shell {
         self.emoji_open = false;
         self.channels_emoji_open = false;
         self.lists_emoji_open = false;
+        self.picker_focus_stops.clear();
         self.channel_create_picture = None;
         self.pending_channel_create_picture = None;
         self.community_create_picture = None;
@@ -10220,7 +10227,7 @@ impl Shell {
         if matches!(kind, MenuKind::RowLabels(_)) {
             self.checklist_scroll.set_offset(gpui::Point::default());
         }
-        self.focus_return = self.focus_stop.clone();
+        self.capture_popover_return();
         self.focus_stop = Some("shell-menu".to_owned());
         self.menu = Some(kind);
         self.menu_snapshot = Some((kind, items, rows, row_rows, label_ids));
@@ -15425,14 +15432,22 @@ impl Shell {
             }
             BusinessAction::CreateList => self.submit_lists_create(cx),
             BusinessAction::PickListsEmoji => {
-                self.lists_emoji_open = !self.lists_emoji_open;
                 if self.lists_emoji_open {
+                    self.close_channels_emoji_panel();
+                } else {
+                    self.lists_emoji_open = true;
                     // The create-name picker shares the
                     // composer picker's state: a fresh
                     // opening lands unfiltered on Emoji,
                     // never on a standing Stickers or
                     // GIFs tab over an empty pack list.
+                    // The trap captures the opener and
+                    // lands on the first painted stop,
+                    // the composer picker rule.
                     picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
+                    self.capture_popover_return();
+                    self.focus_stop = Some("media-picker-tab-0".to_owned());
+                    self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
             }
@@ -17396,14 +17411,22 @@ impl Shell {
                 None => cx.notify(),
             },
             ChannelsAction::PickCreateEmoji => {
-                self.channels_emoji_open = !self.channels_emoji_open;
                 if self.channels_emoji_open {
+                    self.close_channels_emoji_panel();
+                } else {
+                    self.channels_emoji_open = true;
                     // The create-name picker shares the
                     // composer picker's state: a fresh
                     // opening lands unfiltered on Emoji,
                     // never on a standing Stickers or
                     // GIFs tab over an empty pack list.
+                    // The trap captures the opener and
+                    // lands on the first painted stop,
+                    // the composer picker rule.
                     picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
+                    self.capture_popover_return();
+                    self.focus_stop = Some("media-picker-tab-0".to_owned());
+                    self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
             }
@@ -19858,6 +19881,31 @@ impl Shell {
                 self.focus_stop = Some(stop.id.clone());
             }
         }
+        // A click on an emoji picker control moves the
+        // ring the same way while the popover paints,
+        // and a navigation pick (tab, category, tone,
+        // pack, favorite, search clear) takes real
+        // focus for the trap. A glyph, sticker or GIF
+        // pick leaves real focus where it stands: the
+        // composer keeps typing beside the standing
+        // picker, and Tab still walks the trap from
+        // the composer branch.
+        if self.picker_painted() {
+            if let Some(stop) =
+                self.picker_focus_stops.iter().find(|stop| stop.action == action)
+            {
+                self.focus_stop = Some(stop.id.clone());
+                if !matches!(
+                    action,
+                    MediaAction::PickEmoji(_)
+                        | MediaAction::PickSticker(_)
+                        | MediaAction::PickGif(_)
+                        | MediaAction::FocusField(_)
+                ) {
+                    self.pending_focus = PendingFocus::Shell;
+                }
+            }
+        }
         match action {
             MediaAction::CloseGallery => self.go(Destination::Chats, cx),
             MediaAction::SelectTab(tab) => {
@@ -20241,26 +20289,28 @@ impl Shell {
                 }
                 if self.lists_emoji_open {
                     // The egui create page rule: a pick
-                    // appends to the list name.
+                    // appends to the list name, then the
+                    // picker closes back to its opener.
                     self.business_state.lists_create.name.push_str(&glyph);
                     business::cap_label_name(&mut self.business_state.lists_create.name);
-                    self.lists_emoji_open = false;
+                    self.close_channels_emoji_panel();
                 } else if self.channels_emoji_open {
                     // The egui create page rule: a pick
                     // appends to the channel name, unless
                     // the create already stands in flight
-                    // and the draft rests.
+                    // and the draft rests, then the picker
+                    // closes back to its opener.
                     if !self.channels_state.create.pending {
                         self.channels_state.create.name.push_str(&glyph);
                     }
-                    self.channels_emoji_open = false;
+                    self.close_channels_emoji_panel();
                 } else if self.conversation_painted() {
                     self.pending_emoji = Some(glyph);
                 } else {
                     // A picker standing where its
                     // composer stopped painting closes
                     // instead of writing into it.
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                 }
                 cx.notify();
             }
@@ -20268,7 +20318,7 @@ impl Shell {
                 if self.conversation_painted() {
                     self.send_sticker(id, cx);
                 } else {
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                     cx.notify();
                 }
             }
@@ -20289,7 +20339,7 @@ impl Shell {
                 if self.conversation_painted() {
                     self.send_local_gif(id, cx);
                 } else {
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                     cx.notify();
                 }
             }
@@ -20852,7 +20902,7 @@ impl Shell {
                 return;
             }
         }
-        self.focus_return = self.focus_stop.clone();
+        self.capture_popover_return();
         self.focus_stop = Some("media-panel-close".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
@@ -22616,7 +22666,7 @@ impl Shell {
             preview: None,
             last_frame: None,
         });
-        self.focus_return = self.focus_stop.clone();
+        self.capture_popover_return();
         self.focus_stop = Some("media-panel-close".to_owned());
         self.start_camera_timer(cx);
         cx.notify();
@@ -24582,6 +24632,70 @@ impl Shell {
         }
     }
 
+    /// Capture the stop a popover opening takes the
+    /// ring from, for the close to hand it back. A
+    /// ring already standing on a popover stop keeps
+    /// the return that popover captured: the generic
+    /// menu and attach stops name no painted control
+    /// once their popover closes, so capturing one
+    /// would strand the return on a dead stop when a
+    /// menu swaps for the picker or a checklist swaps
+    /// for its row menu. A picker stop is painted
+    /// while its picker stands under the new popover,
+    /// so it captures like any body stop and the
+    /// picker trap resumes on the close.
+    fn capture_popover_return(&mut self) {
+        if !matches!(
+            self.focus_stop.as_deref(),
+            Some("shell-menu" | "media-attach" | "media-picker-panel")
+        ) {
+            self.focus_return = self.focus_stop.clone();
+        }
+    }
+
+    /// Hand the ring back to the stop that opened the
+    /// standing popover, the modal close rule: real
+    /// focus follows it to the composer entity when
+    /// the return names the composer, and to the shell
+    /// root for every other stop.
+    fn restore_popover_focus(&mut self) {
+        self.focus_stop = restored_focus(self.focus_return.take(), self.focus_stop.take());
+        self.pending_focus = if self.focus_stop.as_deref() == Some("composer") {
+            PendingFocus::Composer
+        } else {
+            PendingFocus::Shell
+        };
+    }
+
+    /// Close the composer picker and hand focus back
+    /// to its opener, every toggle and Escape exit
+    /// alike, so no path strands the ring on a dead
+    /// picker stop.
+    fn close_emoji_panel(&mut self) {
+        if !self.emoji_open {
+            return;
+        }
+        self.emoji_open = false;
+        if self.text_target == TextTarget::PickerSearch {
+            self.text_target = TextTarget::None;
+        }
+        self.restore_popover_focus();
+    }
+
+    /// Close the channel or list create picker the
+    /// same way, its pick and Escape exits alike.
+    fn close_channels_emoji_panel(&mut self) {
+        if !self.channels_emoji_open && !self.lists_emoji_open {
+            return;
+        }
+        self.channels_emoji_open = false;
+        self.lists_emoji_open = false;
+        if self.text_target == TextTarget::PickerSearch {
+            self.text_target = TextTarget::None;
+        }
+        self.restore_popover_focus();
+    }
+
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
         // The menu hangs off the composer and its
         // picks stage into the tray beside it, so
@@ -24610,13 +24724,12 @@ impl Shell {
         // took it from, the Escape rule.
         if self.attach_state.open {
             self.attach_state.close();
-            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
-            self.pending_focus = PendingFocus::Shell;
+            self.restore_popover_focus();
             cx.notify();
             return;
         }
         self.attach_state.open_first(self.attach_disabled());
-        self.focus_return = self.focus_stop.clone();
+        self.capture_popover_return();
         self.focus_stop = Some("media-attach".to_owned());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
@@ -24657,6 +24770,18 @@ impl Shell {
             picker_tab_switch(&mut self.picker_state, tab);
         } else {
             picker_fresh_opening(&mut self.picker_state, tab);
+            // The trap takes the keyboard on a fresh
+            // opening, the modal rule: capture the
+            // opener for the close, land the ring on
+            // the first painted stop, and take real
+            // focus from the composer entity so Tab,
+            // Enter and Escape answer the picker. A
+            // standing attach menu dismissed above
+            // keeps its captured return through the
+            // capture guard.
+            self.capture_popover_return();
+            self.focus_stop = Some("media-picker-tab-0".to_owned());
+            self.pending_focus = PendingFocus::Shell;
         }
         self.emoji_open = true;
         cx.notify();
@@ -25436,7 +25561,7 @@ impl Shell {
                     self.open_emoji_panel(PickerTab::Emoji, cx);
                 } else {
                     self.leave_caption_edit("composer");
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                     cx.notify();
                 }
             }
@@ -25580,7 +25705,7 @@ impl Shell {
             ShortcutAction::AttachOptions => self.attach_requested(cx),
             ShortcutAction::EmojiPanel => {
                 if self.emoji_open {
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                     cx.notify();
                 } else {
                     self.open_emoji_panel(PickerTab::Emoji, cx);
@@ -25845,21 +25970,26 @@ impl Shell {
                     self.escape_deep(cx);
                     return;
                 }
-                EscapeLayer::Menu => self.close_menu(),
+                EscapeLayer::Menu => {
+                    self.close_menu();
+                    self.pending_focus = if self.focus_stop.as_deref() == Some("composer") {
+                        PendingFocus::Composer
+                    } else {
+                        PendingFocus::Shell
+                    };
+                }
                 EscapeLayer::AccountMenu => {
                     self.close_account_switcher();
                 }
                 EscapeLayer::AttachMenu => {
                     self.attach_state.close();
-                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                    self.restore_popover_focus();
                 }
                 EscapeLayer::ChannelsEmoji => {
-                    self.channels_emoji_open = false;
-                    self.lists_emoji_open = false;
+                    self.close_channels_emoji_panel();
                 }
                 EscapeLayer::EmojiPanel => {
-                    self.emoji_open = false;
-                    self.text_target = TextTarget::None;
+                    self.close_emoji_panel();
                 }
                 EscapeLayer::DebugInspector => {
                     self.close_debug_inspector();
@@ -26272,10 +26402,10 @@ impl Shell {
             // layers as the egui global rule does, and a
             // Tab under a deferred layer holds instead of
             // landing focus behind its backdrop, except
-            // under the status overlay, channels sheet or
-            // a trapping panel sheet, whose trapped stops
-            // the walk lands on. Every other press stays
-            // the composer's.
+            // under the status overlay, channels sheet, a
+            // trapping panel sheet or the emoji picker
+            // popover, whose trapped stops the walk lands
+            // on. Every other press stays the composer's.
             match event.keystroke.key.as_str() {
                 "escape" => {
                     // Escape still leaves settings when a
@@ -26582,14 +26712,12 @@ impl Shell {
             return;
         }
 
-        // A pointer-opened menu with no row or strip
-        // highlight leaves Tab, Shift+Tab, Home and End
-        // to the surface behind it, the egui menu rule:
-        // the menu state answers None for those keys
-        // and the press falls through to the chat-list
-        // walk and the focus registry below instead of
-        // being held.
-        let mut menu_fallthrough = false;
+        // The standing menu traps the keyboard, the
+        // modal rule: Tab and Shift+Tab cycle its rows
+        // from a pointer open too, Enter dispatches
+        // the washed row, and Escape closes back to
+        // the opener. No press walks the surface
+        // behind it while it stands on top.
         let menu = if top_layer == Some(EscapeLayer::Menu) { self.menu } else { None };
         if let Some(kind) = menu {
             if let Some(nav) = nav {
@@ -26639,7 +26767,20 @@ impl Shell {
                     }
                     _ => {}
                 }
-                if matches!(nav, NavKey::Up | NavKey::Down) {
+                if matches!(
+                    nav,
+                    NavKey::Up
+                        | NavKey::Down
+                        | NavKey::Tab
+                        | NavKey::BackTab
+                        | NavKey::Home
+                        | NavKey::End
+                ) {
+                    // The trap keys leave the strip for
+                    // the rows, the arrows' rule: Tab
+                    // enters at the first row and
+                    // Shift+Tab at the last instead of
+                    // holding on the washed strip cell.
                     self.strip_highlight = None;
                 }
                 // The row menu's submenu keyboard: Right
@@ -26706,6 +26847,12 @@ impl Shell {
                     primitives::MenuOutcome::Picked(index) => self.on_menu_pick(index, cx),
                     primitives::MenuOutcome::Closed => {
                         self.close_menu();
+                        self.pending_focus =
+                            if self.focus_stop.as_deref() == Some("composer") {
+                                PendingFocus::Composer
+                            } else {
+                                PendingFocus::Shell
+                            };
                         cx.notify();
                     }
                     primitives::MenuOutcome::Highlighted => {
@@ -26719,12 +26866,8 @@ impl Shell {
                     primitives::MenuOutcome::None => {}
                 }
                 self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
-                if menu_none_falls_through(nav, outcome, self.strip_highlight) {
-                    menu_fallthrough = true;
-                } else {
-                    cx.stop_propagation();
-                    return;
-                }
+                cx.stop_propagation();
+                return;
             } else {
                 return;
             }
@@ -26892,14 +27035,13 @@ impl Shell {
         // itself paints, so a standing chat-list focus
         // stop never walks, opens, toggles or menus a
         // row behind a picker, menu or dialog, nor off
-        // the single-pane conversation page. The one
-        // exception is Home and End falling through a
-        // pointer-opened menu with no highlight, which
-        // keep their list meaning while the menu stands.
+        // the single-pane conversation page: the
+        // standing menu traps Home and End on its own
+        // rows above, pointer-opened included.
         let modifiers = event.keystroke.modifiers;
         let bare = !modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
         if self.destination == Destination::Chats
-            && (top_layer.is_none() || (menu_fallthrough && matches!(key, "home" | "end")))
+            && top_layer.is_none()
             && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
             && ((bare
                 && self.focus_stop.as_deref() == Some("chat-list")
@@ -27267,9 +27409,10 @@ impl Shell {
         // which peels or holds at the covering layer, and
         // Tab walks the registry only where
         // `tab_registry_answers` lets it, the stops naming
-        // the body behind every other layer but the dialog, menu, choice,
-        // reaction and attach handlers above, which walk
-        // their own rows and already returned. The
+        // the body behind every other layer but the
+        // dialog, menu, choice, reaction and attach
+        // handlers above, which trap their own rows and
+        // already returned. The
         // dictionary editor syncs per keystroke inside
         // the same gate.
         if self.text_target != TextTarget::None {
@@ -27310,11 +27453,8 @@ impl Shell {
                         )
                         || self.sheet_focus_trap(top_layer).is_some()
                         || self.modal_focus_trap(top_layer))
-                        && (tab_registry_answers(
-                            top_layer,
-                            menu_fallthrough,
-                            self.modal_focus_trap(top_layer),
-                        ) || self.sheet_focus_trap(top_layer).is_some()
+                        && (tab_registry_answers(top_layer, self.modal_focus_trap(top_layer))
+                            || self.sheet_focus_trap(top_layer).is_some()
                             || top_layer == Some(EscapeLayer::PhotoEditor)) =>
                 {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
@@ -27494,14 +27634,14 @@ impl Shell {
         // the composer stop hands real focus to the composer
         // entity, every other stop to the shell root. The
         // walk answers only with no deferred layer
-        // standing, for the reason above: a layer whose
+        // standing or inside a trapping surface's own
+        // stops, for the reason above: a layer whose
         // handler did not already take the press holds it
-        // instead of landing focus behind its backdrop.
-        // Tab falling through a pointer-opened menu with
-        // no highlight is the exception: the menu never
-        // took the press, so the surface order stands.
+        // instead of landing focus behind its backdrop,
+        // and a standing menu or attach menu traps Tab
+        // on its rows above, pointer-opened included.
         if key == "tab" {
-            if tab_registry_answers(top_layer, menu_fallthrough, self.modal_focus_trap(top_layer))
+            if tab_registry_answers(top_layer, self.modal_focus_trap(top_layer))
                 || self.sheet_focus_trap(top_layer).is_some()
             {
                 self.walk_focus(event.keystroke.modifiers.shift, cx);
@@ -27697,6 +27837,29 @@ impl Shell {
                         if matches!(self.text_target, TextTarget::Calls(_)) {
                             self.text_target = TextTarget::None;
                             self.calls_state.focused = None;
+                        }
+                    }
+                }
+            } else if let Some(action) = self
+                .picker_focus_stops
+                .iter()
+                .find(|stop| stop.id == id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on the picker search edits it,
+                // so typing works from the keyboard
+                // alone; landing on any other picker stop
+                // ends the search edit behind the ring,
+                // the media picker rule.
+                match action {
+                    MediaAction::FocusField(media::FieldId::PickerSearch) => {
+                        self.media_focused = Some(media::FieldId::PickerSearch);
+                        self.text_target = TextTarget::PickerSearch;
+                    }
+                    _ => {
+                        if self.text_target == TextTarget::PickerSearch {
+                            self.text_target = TextTarget::None;
+                            self.media_focused = None;
                         }
                     }
                 }
@@ -31380,23 +31543,32 @@ impl Shell {
     fn emoji_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if self.channels_emoji_open || self.lists_emoji_open {
             // The create name field's picker (channel or
-            // list), over its panel.
+            // list), over its panel. Its controls
+            // register their stops while they paint,
+            // the modal picker shape, so Tab traps
+            // inside the popover and the ring paints
+            // on the standing stop.
             let emojis = self.emoji_entries();
             let mut props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
             props.locale = self.locale;
+            let (panel, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
+                media::render_picker(&props, cx, Self::on_media_action)
+            });
+            self.picker_focus_stops = stops;
             return Some(
                 deferred(
                     div()
                         .absolute()
                         .right(px(theme.spacing.s4))
                         .bottom(px(88.0))
-                        .child(media::render_picker(&props, cx, Self::on_media_action)),
+                        .child(panel),
                 )
                 .with_priority(1)
                 .into_any_element(),
             );
         }
         if !self.emoji_open || self.open_chat.is_none() {
+            self.picker_focus_stops.clear();
             return None;
         }
         let emojis = self.emoji_entries();
@@ -31411,13 +31583,17 @@ impl Shell {
             &self.gif_items,
         );
         props.locale = self.locale;
+        let (panel, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
+            media::render_picker(&props, cx, Self::on_media_action)
+        });
+        self.picker_focus_stops = stops;
         Some(
             deferred(
                 div()
                     .absolute()
                     .right(px(theme.spacing.s4))
                     .bottom(px(88.0))
-                    .child(media::render_picker(&props, cx, Self::on_media_action)),
+                    .child(panel),
             )
             .with_priority(1)
             .into_any_element(),
@@ -32179,10 +32355,10 @@ impl Shell {
         )
     }
 
-    /// Whether the standing deferred modal traps Tab
+    /// Whether the standing deferred surface traps Tab
     /// on its painted stops now, the sheet trap's shape
-    /// for the update dialog, bug center, camera dialog
-    /// and media pickers.
+    /// for the update dialog, bug center, camera dialog,
+    /// media pickers and emoji picker popover.
     fn modal_focus_trap(&self, top_layer: Option<EscapeLayer>) -> bool {
         modal_trap_answers(
             top_layer,
@@ -32190,6 +32366,7 @@ impl Shell {
             !self.bug_focus_stops.is_empty(),
             !self.camera_focus_stops.is_empty(),
             !self.media_overlay_focus_stops.is_empty(),
+            !self.picker_focus_stops.is_empty(),
         )
     }
 
@@ -32198,8 +32375,8 @@ impl Shell {
     /// viewer or composer control while the overlay is
     /// the deferred stack's top layer, a channels sheet
     /// row while the sheet is, an update dialog, bug
-    /// center, camera or media picker control while
-    /// that modal is, a communities or calls sheet
+    /// center, camera, media picker or emoji picker
+    /// control while that surface is, a communities or calls sheet
     /// control while its sheet traps Tab over the
     /// panel or the call stage. Returns whether a
     /// stop claimed the key. A field stop claims
@@ -32286,6 +32463,19 @@ impl Shell {
                     .media_overlay_focus_stops
                     .iter()
                     .find(|candidate| candidate.id == stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, MediaAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji) => {
+                let Some(found) =
+                    self.picker_focus_stops.iter().find(|candidate| candidate.id == stop)
                 else {
                     return false;
                 };
@@ -32894,6 +33084,34 @@ impl Shell {
             registry.unregister("media-picker");
             for entry in modal_surface_focus_entries(modal_stops) {
                 let _ = registry.register(entry);
+            }
+        }
+        // The emoji picker popover traps Tab on its
+        // painted controls while it stands on top of
+        // the deferred stack, the modal shape in the
+        // menu group: the stops this frame collected
+        // register in painted order, and a picker
+        // painting no stops yet names one generic stop
+        // so the trap holds instead of walking the
+        // composer behind it. A covering layer keeps
+        // them out whole, so the trap always names
+        // the surface Escape peels.
+        if matches!(top_layer, Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji)) {
+            if self.picker_focus_stops.is_empty() {
+                let _ = registry.register(FocusEntry::new(
+                    "media-picker-panel",
+                    PickerTab::Emoji.label(self.locale),
+                    FocusGroup::Menu,
+                    2,
+                ));
+            } else {
+                for entry in popover_focus_entries(
+                    self.picker_focus_stops
+                        .iter()
+                        .map(|stop| (stop.id.as_str(), stop.label.as_str())),
+                ) {
+                    let _ = registry.register(entry);
+                }
             }
         }
         // The connect screen's stops are its painted
@@ -35329,60 +35547,31 @@ fn text_target_answers(
         ) == top_layer
 }
 
-/// Whether a menu press the menu state left untouched
-/// falls through to the surface behind the menu. Only
-/// Tab, Shift+Tab, Home and End do, and only on a
-/// `None` outcome with no row or strip highlight
-/// standing: the menu state answers `None` while no
-/// row highlight stands, but the reaction strip keeps
-/// its own highlight over a message menu, and while
-/// that wash stands the press stays with the menu
-/// instead of walking the surface behind it. With no
-/// highlight at all those keys keep their surface
-/// meaning behind a pointer-opened menu, the egui
-/// `menus_nav` rule. Every other untouched press
-/// stays held, Enter with no highlight and Right on a
-/// standing highlight, the submenu key, included.
-fn menu_none_falls_through(
-    nav: NavKey,
-    outcome: primitives::MenuOutcome,
-    strip_highlight: Option<usize>,
-) -> bool {
-    outcome == primitives::MenuOutcome::None
-        && strip_highlight.is_none()
-        && matches!(nav, NavKey::Tab | NavKey::BackTab | NavKey::Home | NavKey::End)
-}
-
 /// Whether Tab walks the focus registry now. The
 /// registry names the rail, the standing panel, the
 /// conversation and the composer, so a walk under any
 /// deferred layer lands focus behind that layer; the
 /// dialog, choice, reaction, menu and attach handlers
-/// walk their own rows before Tab reaches the registry.
-/// The debug inspector and export dialog are the
-/// exception: their controls are registry stops and no
-/// handler walks them, so Tab answers there too, the
-/// registry holding only the debug stops under the
-/// inspector and the dialog trap scoping the export
-/// pair. The status overlay and the channels sheet
-/// answer the same way: their painted controls are
-/// registry stops in the dialog group, so the trap
-/// scopes the walk to the viewer, composer or sheet
-/// standing over the panel and no stop behind its
+/// trap their own rows before Tab reaches the registry,
+/// pointer-opened included. The debug inspector and
+/// export dialog are the exception: their controls are
+/// registry stops and no handler walks them, so Tab
+/// answers there too, the registry holding only the
+/// debug stops under the inspector and the dialog trap
+/// scoping the export pair. The status overlay and the
+/// channels sheet answer the same way: their painted
+/// controls are registry stops in the dialog group, so
+/// the trap scopes the walk to the viewer, composer or
+/// sheet standing over the panel and no stop behind its
 /// backdrop can take the ring. The update dialog, bug
-/// center, camera dialog and media pickers answer the
-/// same way while their painted stops stand
-/// (`modal_trap`, see [`modal_trap_answers`]): a modal
-/// painting no stops, the update dialog in a hidden
-/// presentation, holds Tab whole instead of walking
-/// the shell behind it. A Tab the standing menu left
-/// untouched falls through the same way, the menu
-/// layer alone: the press was never the menu's to hold.
-fn tab_registry_answers(
-    top_layer: Option<EscapeLayer>,
-    menu_fallthrough: bool,
-    modal_trap: bool,
-) -> bool {
+/// center, camera dialog, media pickers and emoji
+/// picker popover answer the same way while their
+/// painted stops stand (`modal_trap`, see
+/// [`modal_trap_answers`]): a surface painting no
+/// stops, the update dialog in a hidden presentation,
+/// holds Tab whole instead of walking the shell
+/// behind it.
+fn tab_registry_answers(top_layer: Option<EscapeLayer>, modal_trap: bool) -> bool {
     matches!(
         top_layer,
         None | Some(
@@ -35399,31 +35588,34 @@ fn tab_registry_answers(
                     | EscapeLayer::BugCenter
                     | EscapeLayer::Camera
                     | EscapeLayer::MediaPicker
+                    | EscapeLayer::EmojiPanel
+                    | EscapeLayer::ChannelsEmoji
             )
         ))
-        || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
 }
 
-/// Whether the standing deferred modal traps Tab on
+/// Whether the standing deferred surface traps Tab on
 /// its painted stops now: the update dialog, bug
-/// center, camera dialog or a media picker on top of
-/// the deferred stack with stops collected from its
-/// last paint. A modal painting no stops traps
-/// nothing, and a covering layer keeps every trap out
-/// whole, so Tab and Enter always name the surface
-/// Escape peels.
+/// center, camera dialog, a media picker or the emoji
+/// picker popover on top of the deferred stack with
+/// stops collected from its last paint. A surface
+/// painting no stops traps nothing, and a covering
+/// layer keeps every trap out whole, so Tab and Enter
+/// always name the surface Escape peels.
 fn modal_trap_answers(
     top_layer: Option<EscapeLayer>,
     update_stops: bool,
     bug_stops: bool,
     camera_stops: bool,
     media_stops: bool,
+    picker_stops: bool,
 ) -> bool {
     match top_layer {
         Some(EscapeLayer::UpdateDialog) => update_stops,
         Some(EscapeLayer::BugCenter) => bug_stops,
         Some(EscapeLayer::Camera) => camera_stops,
         Some(EscapeLayer::MediaPicker) => media_stops,
+        Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji) => picker_stops,
         _ => false,
     }
 }
@@ -35483,6 +35675,26 @@ fn modal_surface_focus_entries<'a>(
         .enumerate()
         .map(|(order, (id, label))| {
             FocusEntry::new(id.to_owned(), label.to_owned(), FocusGroup::Dialog, order as i32)
+        })
+        .collect()
+}
+
+/// One popover's painted stops as registry entries in
+/// painted order, in the menu group so traversal traps
+/// inside the standing popover under a dialog or the
+/// account switcher, the modal surface shape one layer
+/// down. The caller registers them only while the
+/// popover is the deferred stack's top layer, so a
+/// covering menu, dialog, call or update layer keeps
+/// the trap whole and no covered stop walks.
+fn popover_focus_entries<'a>(
+    stops: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<FocusEntry> {
+    stops
+        .into_iter()
+        .enumerate()
+        .map(|(order, (id, label))| {
+            FocusEntry::new(id.to_owned(), label.to_owned(), FocusGroup::Menu, order as i32)
         })
         .collect()
 }
@@ -47602,74 +47814,75 @@ mod tests {
     }
 
     #[test]
-    fn menu_none_fallthrough_keeps_surface_keys_only() {
-        use primitives::MenuOutcome;
-        // Tab, Shift+Tab, Home and End the menu state
-        // left untouched keep their surface meaning
-        // behind a pointer-opened menu with no row or
-        // strip highlight standing.
-        for nav in [NavKey::Tab, NavKey::BackTab, NavKey::Home, NavKey::End] {
-            assert!(
-                menu_none_falls_through(nav, MenuOutcome::None, None),
-                "{nav:?} must fall through"
-            );
-            // Once a row highlight stands the menu
-            // answers the same keys itself and holds
-            // the press.
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Highlighted, None));
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Picked(0), None));
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Closed, None));
-            // A standing reaction strip highlight holds
-            // the press too, even though the menu state
-            // still answers None with no row highlighted:
-            // focus never walks the surface behind the
-            // washed strip.
-            assert!(
-                !menu_none_falls_through(nav, MenuOutcome::None, Some(0)),
-                "{nav:?} must hold while the strip highlight stands"
-            );
-        }
-        // Every other untouched press stays held:
-        // Enter with no highlight, Right on a standing
-        // highlight, typeahead and the remaining keys
-        // never reach the surface behind the menu.
-        for nav in [
-            NavKey::Activate,
-            NavKey::Right,
-            NavKey::Left,
-            NavKey::Up,
-            NavKey::Down,
-            NavKey::PageUp,
-            NavKey::PageDown,
-            NavKey::Escape,
-            NavKey::Char('a'),
+    fn popover_stops_trap_tab_in_painted_order() {
+        // The emoji picker controls register in the
+        // menu group in painted order, so the registry
+        // trap scopes Tab to the popover over the
+        // composer and the walk wraps inside it, never
+        // landing on the rail, panel or composer behind
+        // it. A dialog over the popover still wins.
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("nav-chats", "Chats", FocusGroup::Rail, 0),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
         ] {
-            assert!(!menu_none_falls_through(nav, MenuOutcome::None, None), "{nav:?} must hold");
+            registry.register(entry).expect("body stop");
         }
+        for entry in popover_focus_entries([
+            ("media-picker-tab-0", "Emoji"),
+            ("media-picker-search", "Search emoji"),
+            ("media-emoji-cell-0", "grinning face"),
+        ]) {
+            registry.register(entry).expect("popover stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["media-picker-tab-0", "media-picker-search", "media-emoji-cell-0"]
+        );
+        assert_eq!(
+            registry.next(Some("media-emoji-cell-0")).map(|entry| entry.id.as_str()),
+            Some("media-picker-tab-0"),
+            "Tab wraps inside the popover"
+        );
+        assert_eq!(
+            registry.previous(Some("media-picker-tab-0")).map(|entry| entry.id.as_str()),
+            Some("media-emoji-cell-0"),
+            "Shift+Tab wraps back inside the popover"
+        );
+        registry
+            .register(FocusEntry::new("shell-dialog", "Dialog", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        assert_eq!(registry.ordered_ids(), ["shell-dialog"], "the dialog trap wins");
+        assert!(popover_focus_entries([]).is_empty());
     }
 
     #[test]
     fn modal_trap_answers_only_its_own_layer_with_stops() {
         use EscapeLayer::*;
-        assert!(modal_trap_answers(Some(UpdateDialog), true, false, false, false));
-        assert!(modal_trap_answers(Some(BugCenter), false, true, false, false));
-        assert!(modal_trap_answers(Some(Camera), false, false, true, false));
-        assert!(modal_trap_answers(Some(MediaPicker), false, false, false, true));
+        assert!(modal_trap_answers(Some(UpdateDialog), true, false, false, false, false));
+        assert!(modal_trap_answers(Some(BugCenter), false, true, false, false, false));
+        assert!(modal_trap_answers(Some(Camera), false, false, true, false, false));
+        assert!(modal_trap_answers(Some(MediaPicker), false, false, false, true, false));
         // No painted stops, no trap: a hidden update
         // presentation holds Tab instead of walking the
         // surface behind it.
-        for top in [UpdateDialog, BugCenter, Camera, MediaPicker] {
-            assert!(!modal_trap_answers(Some(top), false, false, false, false));
+        assert!(modal_trap_answers(Some(EmojiPanel), false, false, false, false, true));
+        assert!(modal_trap_answers(Some(ChannelsEmoji), false, false, false, false, true));
+        for top in [UpdateDialog, BugCenter, Camera, MediaPicker, EmojiPanel, ChannelsEmoji] {
+            assert!(!modal_trap_answers(Some(top), false, false, false, false, false));
         }
         // Another modal's stops never answer for the
         // standing layer.
-        assert!(!modal_trap_answers(Some(UpdateDialog), false, true, true, true));
-        assert!(!modal_trap_answers(Some(BugCenter), true, false, true, true));
-        assert!(!modal_trap_answers(Some(Camera), true, true, false, true));
-        assert!(!modal_trap_answers(Some(MediaPicker), true, true, true, false));
-        assert!(!modal_trap_answers(None, true, true, true, true));
-        assert!(!modal_trap_answers(Some(Dialog), true, true, true, true));
-        assert!(!modal_trap_answers(Some(ActiveCall), true, true, true, true));
+        assert!(!modal_trap_answers(Some(UpdateDialog), false, true, true, true, true));
+        assert!(!modal_trap_answers(Some(BugCenter), true, false, true, true, true));
+        assert!(!modal_trap_answers(Some(Camera), true, true, false, true, true));
+        assert!(!modal_trap_answers(Some(MediaPicker), true, true, true, false, true));
+        assert!(!modal_trap_answers(Some(EmojiPanel), true, true, true, true, false));
+        assert!(!modal_trap_answers(Some(Menu), true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(AttachMenu), true, true, true, true, true));
+        assert!(!modal_trap_answers(None, true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(Dialog), true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(ActiveCall), true, true, true, true, true));
     }
 
     #[test]
@@ -47677,18 +47890,19 @@ mod tests {
         use EscapeLayer::*;
         // Tab walks the registry only with no deferred
         // layer standing; the dialog, choice, reaction,
-        // menu and attach handlers walk their own rows
-        // before the registry is reached. The debug
-        // inspector and export dialog walk the registry
-        // themselves, their stops scoped to the debug
-        // surfaces at rebuild, and the status overlay
-        // and channels sheet walk it trapped on their
-        // own painted controls over the panel.
-        assert!(tab_registry_answers(None, false, false));
-        assert!(tab_registry_answers(Some(DebugInspector), false, false));
-        assert!(tab_registry_answers(Some(DebugExport), false, false));
-        assert!(tab_registry_answers(Some(StatusOverlay), false, false));
-        assert!(tab_registry_answers(Some(ChannelsSheet), false, false));
+        // menu and attach handlers trap their own rows
+        // before the registry is reached, pointer-opened
+        // included. The debug inspector and export
+        // dialog walk the registry themselves, their
+        // stops scoped to the debug surfaces at rebuild,
+        // and the status overlay and channels sheet walk
+        // it trapped on their own painted controls over
+        // the panel.
+        assert!(tab_registry_answers(None, false));
+        assert!(tab_registry_answers(Some(DebugInspector), false));
+        assert!(tab_registry_answers(Some(DebugExport), false));
+        assert!(tab_registry_answers(Some(StatusOverlay), false));
+        assert!(tab_registry_answers(Some(ChannelsSheet), false));
         for top in [
             AboutDialog,
             MessageInfo,
@@ -47708,31 +47922,23 @@ mod tests {
             ChannelsEmoji,
             EmojiPanel,
         ] {
-            assert!(!tab_registry_answers(Some(top), false, false), "tab must hold under {top:?}");
-            // A menu fallthrough opens the registry
-            // under the menu layer alone, never under
-            // any other covering layer.
-            assert_eq!(
-                tab_registry_answers(Some(top), true, false),
-                top == Menu,
-                "menu fallthrough must stay narrow under {top:?}"
-            );
+            assert!(!tab_registry_answers(Some(top), false), "tab must hold under {top:?}");
         }
-        assert!(tab_registry_answers(None, true, false));
-        // A standing modal trap walks the registry
+        // A standing surface trap walks the registry
         // inside its own painted stops, and only under
         // its own layer: the trap flag never opens Tab
-        // under a dialog, menu or call stage.
-        for top in [UpdateDialog, BugCenter, Camera, MediaPicker] {
+        // under a dialog, menu, attach menu or call
+        // stage, whose handlers trap their own rows.
+        for top in [UpdateDialog, BugCenter, Camera, MediaPicker, EmojiPanel, ChannelsEmoji] {
             assert!(
-                tab_registry_answers(Some(top), false, true),
-                "tab must walk the modal trap under {top:?}"
+                tab_registry_answers(Some(top), true),
+                "tab must walk the surface trap under {top:?}"
             );
         }
-        for top in [Dialog, Menu, ActiveCall, AboutDialog] {
+        for top in [Dialog, Menu, AttachMenu, ActiveCall, AboutDialog] {
             assert!(
-                !tab_registry_answers(Some(top), false, true),
-                "modal trap must not open tab under {top:?}"
+                !tab_registry_answers(Some(top), true),
+                "surface trap must not open tab under {top:?}"
             );
         }
         // The composer answers uncovered and under its
