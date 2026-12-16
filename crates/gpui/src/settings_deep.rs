@@ -193,53 +193,54 @@ impl SettingsFocusStop {
     }
 }
 
+/// One settings paint's focus-stop collection: the
+/// stops it registers in painted order, the previous
+/// frame's stops standing behind them, and how far
+/// the standing scan has read. An admitted stop the
+/// standing registry already names keeps that stop's
+/// interned id, and its label too while the words
+/// stand unchanged, so a replayed page copies no id
+/// or label into fresh registry allocations. Both
+/// walks run in painted order, so one forward scan
+/// answers each stop in turn: a stop the scan passes
+/// without a match, a row that just landed or a page
+/// step, interns fresh that frame and the stops
+/// behind it pay no scan of their own, the Select
+/// messages bar rule. The next frame they stand in
+/// the registry and share again.
+struct FocusCollect {
+    fresh: Vec<SettingsFocusStop>,
+    standing: Vec<SettingsFocusStop>,
+    scan: usize,
+}
+
 thread_local! {
     /// Stops the page under construction painted, in
     /// order, while the shell collects them. Rendering
     /// is single-threaded per window; the collector
     /// stands only for the one render call.
-    static FOCUS_STOPS: std::cell::RefCell<Option<Vec<SettingsFocusStop>>> =
+    static FOCUS_STOPS: std::cell::RefCell<Option<FocusCollect>> =
         const { std::cell::RefCell::new(None) };
 }
 
 /// Run one settings render collecting the focus stops
 /// it paints, in painted order, deduplicated by id.
-pub fn collect_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<SettingsFocusStop>) {
-    FOCUS_STOPS.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
-    let rendered = render();
-    let stops = FOCUS_STOPS.with(|cell| cell.borrow_mut().take().unwrap_or_default());
-    (rendered, stops)
-}
-
-/// Whether a stop under `id` stands admitted: a
-/// collection stands open and no standing stop
-/// already names it, the dedup guard every
-/// registration reads before building its stop.
-fn stop_admitted(id: &str) -> bool {
+/// `standing` is the previous frame's stops for the
+/// same surface, handed over whole so an admitted
+/// stop shares its standing interned pair instead of
+/// copying its id and label afresh each frame.
+pub fn collect_focus_stops<R>(
+    standing: Vec<SettingsFocusStop>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<SettingsFocusStop>) {
     FOCUS_STOPS.with(|cell| {
-        cell.borrow()
-            .as_ref()
-            .is_some_and(|stops| !stops.iter().any(|standing| standing.id == id))
-    })
-}
-
-fn push_focus_stop(stop: SettingsFocusStop) {
-    FOCUS_STOPS.with(|cell| {
-        if let Some(stops) = cell.borrow_mut().as_mut() {
-            stops.push(stop);
-        }
+        *cell.borrow_mut() = Some(FocusCollect { fresh: Vec::new(), standing, scan: 0 });
     });
-}
-
-/// Register one stop, building it only once the
-/// dedup guard admits its id, so a paint collecting
-/// nothing and a duplicate id intern no id or label
-/// pair and build no label or segment list the
-/// registry would only drop.
-fn register_focus_stop(id: &str, build: impl FnOnce() -> SettingsFocusStop) {
-    if stop_admitted(id) {
-        push_focus_stop(build());
-    }
+    let rendered = render();
+    let stops = FOCUS_STOPS
+        .with(|cell| cell.borrow_mut().take().map(|collect| collect.fresh))
+        .unwrap_or_default();
+    (rendered, stops)
 }
 
 /// Whether `id` is the indexed stop id
@@ -301,7 +302,9 @@ fn indexed_id(prefix: &str, index: usize) -> std::rc::Rc<str> {
 /// it for the registry to copy and drop. A label
 /// wider than the stack spelling, a long device
 /// or person name among them, joins through a
-/// string whole, as the base formatted it.
+/// string whole on the frame it first stands or
+/// its words move; a replay shares the standing
+/// label and joins nothing at all.
 fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
     let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
     if total > 192 {
@@ -318,93 +321,265 @@ fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
         .into()
 }
 
-/// The app lock digit label, its template read
-/// whole and the one digit joined into the
-/// registry allocation behind the dedup guard,
-/// so an admitted dial stop formats no string
-/// and copies no digit string ahead of that
-/// copy. A template naming the digit more than
-/// once, which no catalog entry does, replaces
-/// whole as the formatted read did, and a
-/// template naming it never stands as itself.
-fn digit_label(locale: Locale, digit: u8) -> std::rc::Rc<str> {
-    let template = i18n::t("app_lock.digit", locale);
-    if digit > 9 {
-        return template.replace("{digit}", &digit.to_string()).into();
+/// The app lock digit label from its template and
+/// the digit spelling: every seat the template
+/// names the digit joins on the stack and copies
+/// once into the registry allocation, so a
+/// template naming its digit more than once,
+/// which no catalog entry does, formats no string
+/// ahead of that copy either, and a template
+/// naming it never stands as itself. Only a
+/// joined label wider than the stack spelling
+/// replaces whole, as the formatted read did.
+fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
+    let seats = template.matches("{digit}").count();
+    if seats == 0 {
+        return template.into();
     }
-    let digit_byte = [b'0' + digit];
-    let digit_text = std::str::from_utf8(&digit_byte).expect("a dial digit stands utf8");
-    match template.split_once("{digit}") {
-        Some((before, after)) if !after.contains("{digit}") => {
-            joined_label(&[before, digit_text, after])
+    let total = template.len() - seats * "{digit}".len() + seats * digit.len();
+    if total > 192 {
+        return template.replace("{digit}", digit).into();
+    }
+    let mut spelling = [0u8; 192];
+    let mut at = 0;
+    for (index, part) in template.split("{digit}").enumerate() {
+        if index > 0 {
+            spelling[at..at + digit.len()].copy_from_slice(digit.as_bytes());
+            at += digit.len();
         }
-        Some(_) => template.replace("{digit}", digit_text).into(),
-        None => template.into(),
+        spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
+        at += part.len();
+    }
+    std::str::from_utf8(&spelling[..total])
+        .expect("template and digit stand utf8")
+        .into()
+}
+
+/// One stop's accessible wording before it interns:
+/// a slice the paint already names, parts joined
+/// with a colon, or the dial template with its
+/// digit. Reading the wording this way lets the
+/// standing label answer by comparison, part by
+/// part, before any allocation builds, so a replay
+/// shares the standing label and a moved label
+/// builds its fresh copy once.
+enum StopLabel<'a> {
+    Text(&'a str),
+    Parts(&'a [&'a str]),
+    Digit { template: &'a str, digit: &'a str },
+}
+
+impl StopLabel<'_> {
+    /// Whether the standing label already spells
+    /// this wording whole, read without joining it.
+    fn matches(&self, standing: &str) -> bool {
+        let standing = standing.as_bytes();
+        let mut at = 0;
+        let mut take = |part: &str| {
+            let part = part.as_bytes();
+            let matches = standing.get(at..at + part.len()) == Some(part);
+            at += part.len();
+            matches
+        };
+        let whole = match self {
+            Self::Text(text) => take(text),
+            Self::Parts(parts) => parts.iter().all(|part| take(part)),
+            Self::Digit { template, digit } => {
+                template.split("{digit}").enumerate().all(|(index, part)| {
+                    (index == 0 || take(digit)) && take(part)
+                })
+            }
+        };
+        whole && at == standing.len()
+    }
+
+    /// The wording interned whole, the one registry
+    /// allocation a new or moved label pays.
+    fn build(&self) -> std::rc::Rc<str> {
+        match self {
+            Self::Text(text) => (*text).into(),
+            Self::Parts(parts) => joined_label(parts),
+            Self::Digit { template, digit } => digit_label_parts(template, digit),
+        }
     }
 }
 
-/// Register one indexed stop, building its id
-/// only once the dedup guard admits the pair, so a
-/// paint collecting nothing and a duplicate pay no
-/// id, label or interned pair, and an admitted
-/// stop's id lands in its registry allocation
-/// whole, no formatted string ahead of the copy.
-fn register_indexed_focus_stop(
-    prefix: &str,
-    index: usize,
-    build: impl FnOnce(std::rc::Rc<str>) -> SettingsFocusStop,
+/// Register one stop under the id `matches_id`
+/// names: a paint collecting nothing and a
+/// duplicate build no label, segment list or
+/// interned pair the registry would only drop,
+/// and an admitted stop shares its standing
+/// interned id, and label while the words stand,
+/// instead of copying the pair afresh. Only a
+/// stop standing nowhere the scan reaches, or
+/// whose label moved, builds the allocation it
+/// names, the id through `build_id` and the label
+/// from its parts whole.
+fn register_stop<'a>(
+    matches_id: impl Fn(&str) -> bool,
+    build_id: impl FnOnce() -> std::rc::Rc<str>,
+    label: impl FnOnce() -> StopLabel<'a>,
+    action: SettingsAction,
+    segment: impl FnOnce() -> Option<SegmentFocus>,
 ) {
     let admitted = FOCUS_STOPS.with(|cell| {
-        cell.borrow().as_ref().is_some_and(|stops| {
-            !stops.iter().any(|standing| indexed_id_matches(&standing.id, prefix, index))
+        cell.borrow().as_ref().is_some_and(|collect| {
+            !collect.fresh.iter().any(|standing| matches_id(&standing.id))
         })
     });
-    if admitted {
-        push_focus_stop(build(indexed_id(prefix, index)));
+    if !admitted {
+        return;
     }
+    let label = label();
+    let pair = FOCUS_STOPS.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let collect = cell.as_mut()?;
+        if collect.fresh.iter().any(|standing| matches_id(&standing.id)) {
+            return None;
+        }
+        let mut shared = None;
+        while collect.scan < collect.standing.len() {
+            let entry = &collect.standing[collect.scan];
+            collect.scan += 1;
+            if matches_id(&entry.id) {
+                shared = Some((entry.id.clone(), entry.label.clone()));
+                break;
+            }
+        }
+        Some(match shared {
+            Some((id, standing_label)) if label.matches(&standing_label) => (id, standing_label),
+            Some((id, _)) => (id, label.build()),
+            None => (build_id(), label.build()),
+        })
+    });
+    let Some((id, label)) = pair else {
+        return;
+    };
+    let segment = segment();
+    FOCUS_STOPS.with(|cell| {
+        if let Some(collect) = cell.borrow_mut().as_mut() {
+            collect.fresh.push(SettingsFocusStop { id, label, action, segment });
+        }
+    });
 }
 
 /// Register one plain button stop (header back,
 /// search clear, root and profile rows): the same
 /// registry walk, ring and Enter/Space dispatch the
 /// row grammar carries, for the controls that paint
-/// outside it. The label builds behind the guard,
-/// so a caller string the paint itself never reads
-/// costs a duplicate and a paint collecting
-/// nothing no clone, format or translation copy.
-/// The build hands back the interned label whole,
-/// so a wording the paint already names as a slice
-/// copies once into the registry allocation
-/// instead of cloning into a string the registry
-/// then copies again.
-fn register_button_stop(
-    id: &str,
-    label: impl FnOnce() -> std::rc::Rc<str>,
-    action: SettingsAction,
-) {
-    register_focus_stop(id, || SettingsFocusStop {
-        id: id.into(),
-        label: label(),
+/// outside it. The label reads behind the guard,
+/// so a wording the paint itself never reads costs
+/// a duplicate and a paint collecting nothing no
+/// lookup, and the standing pair shares whole on a
+/// replay instead of copying afresh.
+fn register_button_stop(id: &str, label: impl FnOnce() -> &str, action: SettingsAction) {
+    register_stop(
+        |standing| standing == id,
+        || id.into(),
+        || StopLabel::Text(label()),
         action,
-        segment: None,
-    });
+        || None,
+    );
+}
+
+/// The joined twin of [`register_button_stop`]:
+/// the colon wording compares against the standing
+/// label part by part and joins only where the
+/// words moved or the stop stands new.
+fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) {
+    register_stop(
+        |standing| standing == id,
+        || id.into(),
+        || StopLabel::Parts(parts),
+        action,
+        || None,
+    );
 }
 
 /// The indexed twin of [`register_button_stop`]:
-/// the id and the label both build behind the
-/// guard, the id straight into its allocation.
+/// the id builds straight into its allocation
+/// only where no standing stop shares it.
 fn register_indexed_button_stop(
     prefix: &str,
     index: usize,
-    label: impl FnOnce() -> std::rc::Rc<str>,
+    label: impl FnOnce() -> &str,
     action: SettingsAction,
 ) {
-    register_indexed_focus_stop(prefix, index, |id| SettingsFocusStop {
-        id,
-        label: label(),
+    register_stop(
+        |standing| indexed_id_matches(standing, prefix, index),
+        || indexed_id(prefix, index),
+        || StopLabel::Text(label()),
         action,
-        segment: None,
-    });
+        || None,
+    );
+}
+
+/// The joined indexed twin: a person, device or
+/// audience row whose label joins its name to its
+/// action word.
+fn register_indexed_joined_button_stop(
+    prefix: &str,
+    index: usize,
+    parts: &[&str],
+    action: SettingsAction,
+) {
+    register_stop(
+        |standing| indexed_id_matches(standing, prefix, index),
+        || indexed_id(prefix, index),
+        || StopLabel::Parts(parts),
+        action,
+        || None,
+    );
+}
+
+/// The app lock dial stop: the digit template
+/// compares seat by seat against the standing
+/// label and joins only where it moved.
+fn register_digit_button_stop(
+    prefix: &str,
+    index: usize,
+    locale: Locale,
+    digit: u8,
+    action: SettingsAction,
+) {
+    let mut spelling = [0u8; 3];
+    let mut rest = digit;
+    let mut start = spelling.len();
+    loop {
+        start -= 1;
+        spelling[start] = b'0' + rest % 10;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let digit_text = std::str::from_utf8(&spelling[start..]).expect("a dial digit stands utf8");
+    register_stop(
+        |standing| indexed_id_matches(standing, prefix, index),
+        || indexed_id(prefix, index),
+        || StopLabel::Digit { template: i18n::t("app_lock.digit", locale), digit: digit_text },
+        action,
+        || None,
+    );
+}
+
+/// The segmented group's one stop: the segment
+/// actions copy behind the same guard, so a
+/// duplicate group and a paint collecting nothing
+/// copy no action the registry would only drop.
+fn register_segment_stop(
+    id: &str,
+    label: impl FnOnce() -> &str,
+    action: SettingsAction,
+    segment: impl FnOnce() -> SegmentFocus,
+) {
+    register_stop(
+        |standing| standing == id,
+        || id.into(),
+        || StopLabel::Text(label()),
+        action,
+        || Some(segment()),
+    );
 }
 
 /// Whether the registry's standing stop names `id`:
@@ -3623,7 +3798,7 @@ fn header<T: 'static>(
     if page.parent().is_some() {
         register_button_stop(
             "settings-deep-back",
-            || label("common.back", "Back", props.locale).into(),
+            || label("common.back", "Back", props.locale),
             SettingsAction::Back,
         );
     }
@@ -3631,7 +3806,7 @@ fn header<T: 'static>(
     if page == SettingsPage::BlockedContacts {
         register_button_stop(
             "settings-blocked-add",
-            || add_label.into(),
+            || add_label,
             SettingsAction::BlockContact,
         );
     }
@@ -4002,13 +4177,13 @@ fn search_field<T: 'static>(
     let query = props.search_query;
     register_button_stop(
         "settings-deep-search",
-        || label("settings.panel_search", "Search", props.locale).into(),
+        || label("settings.panel_search", "Search", props.locale),
         SettingsAction::EditSettingsSearch,
     );
     if !query.is_empty() {
         register_button_stop(
             "settings-deep-search-clear",
-            || label("settings.clear_search", "Clear search", props.locale).into(),
+            || label("settings.clear_search", "Clear search", props.locale),
             SettingsAction::ClearSearch,
         );
     }
@@ -4124,7 +4299,7 @@ fn account_block<T: 'static>(
     let block_label = if name.is_empty() { bubble.clone() } else { format!("{name}, {bubble}") };
     register_button_stop(
         "settings-deep-account",
-        || block_label.as_str().into(),
+        || block_label.as_str(),
         SettingsAction::OpenAccountMenu,
     );
     let focused = stop_focused(props, "settings-deep-account");
@@ -4220,7 +4395,7 @@ fn root_row<T: 'static>(
     };
     register_button_stop(
         id,
-        || label(entry.title_key, entry.title, props.locale).into(),
+        || label(entry.title_key, entry.title, props.locale),
         action,
     );
     let focused = stop_focused(props, id);
@@ -4390,7 +4565,7 @@ fn profile_avatar<T: 'static>(
     if !saving {
         register_button_stop(
             "settings-profile-photo",
-            || label("profile.my_change_photo", "Change profile photo", props.locale).into(),
+            || label("profile.my_change_photo", "Change profile photo", props.locale),
             SettingsAction::ChangeProfilePhoto,
         );
     }
@@ -4504,7 +4679,7 @@ fn profile_field_section<T: 'static>(
         };
         register_button_stop(
             field_id,
-            || label(field.label_key(), field.label(), props.locale).into(),
+            || label(field.label_key(), field.label(), props.locale),
             SettingsAction::EditProfileField(field),
         );
         let field_focused = stop_focused(props, field_id);
@@ -4673,7 +4848,7 @@ fn profile_value_row<T: 'static>(
         ProfileField::About => SettingsAction::OpenAboutDialog,
     };
     if !saving {
-        register_button_stop(id, || value.as_str().into(), action);
+        register_button_stop(id, || value.as_str(), action);
     }
     let focused = stop_focused(props, id);
     let row = a11y::button(value.clone())
@@ -4739,9 +4914,9 @@ fn profile_readout_row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     if let Some(action) = action {
-        register_button_stop(
+        register_joined_button_stop(
             "settings-profile-phone",
-            || joined_label(&[label("common.copy", "Copy", props.locale), ": ", &value]),
+            &[label("common.copy", "Copy", props.locale), ": ", &value],
             action,
         );
     }
@@ -4816,7 +4991,7 @@ fn profile_icon_button<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     if enabled {
-        register_button_stop(id, || stop_label.into(), action);
+        register_button_stop(id, || stop_label, action);
     }
     let focused = enabled && stop_focused(props, id);
     let button = a11y::button(stop_label.to_string())
@@ -4907,7 +5082,7 @@ pub fn render_about_dialog<T: 'static>(
     let emoji = dialog.emoji.trim();
     register_button_stop(
         "settings-about-dialog-emoji",
-        || label("profile.my_about_prompt", "Share a thought", props.locale).into(),
+        || label("profile.my_about_prompt", "Share a thought", props.locale),
         SettingsAction::ToggleAboutEmojiPicker,
     );
     let emoji_focused = stop_focused(props, "settings-about-dialog-emoji");
@@ -4946,7 +5121,7 @@ pub fn render_about_dialog<T: 'static>(
     };
     register_button_stop(
         "settings-about-dialog-field",
-        || label("profile.my_about_prompt", "Share a thought", props.locale).into(),
+        || label("profile.my_about_prompt", "Share a thought", props.locale),
         SettingsAction::OpenAboutDialog,
     );
     let field_focused = stop_focused(props, "settings-about-dialog-field");
@@ -5014,7 +5189,7 @@ pub fn render_about_dialog<T: 'static>(
                 register_indexed_button_stop(
                     "settings-about-emoji-cell",
                     index,
-                    || glyph.as_str().into(),
+                    || glyph.as_str(),
                     SettingsAction::PickAboutEmoji(index),
                 );
                 let focused = stop_focused_indexed(props, "settings-about-emoji-cell", index);
@@ -5078,7 +5253,7 @@ pub fn render_about_dialog<T: 'static>(
     };
     register_button_stop(
         "settings-about-dialog-visibility",
-        || visibility.as_str().into(),
+        || visibility.as_str(),
         SettingsAction::OpenAboutVisibility,
     );
     let visibility_focused = stop_focused(props, "settings-about-dialog-visibility");
@@ -5130,7 +5305,7 @@ pub fn render_about_dialog<T: 'static>(
         );
     register_button_stop(
         "settings-about-dialog-duration",
-        || duration_label.into(),
+        || duration_label,
         SettingsAction::ToggleAboutDurationPicker,
     );
     let duration_focused = stop_focused(props, "settings-about-dialog-duration");
@@ -5204,7 +5379,7 @@ pub fn render_about_dialog<T: 'static>(
             register_indexed_button_stop(
                 "settings-about-duration",
                 index,
-                || text.into(),
+                || text,
                 SettingsAction::PickAboutDuration(secs),
             );
             let focused = stop_focused_indexed(props, "settings-about-duration", index);
@@ -5251,7 +5426,7 @@ pub fn render_about_dialog<T: 'static>(
         register_indexed_button_stop(
             "settings-about-preset",
             index,
-            || text.into(),
+            || text,
             SettingsAction::PickAboutPreset(index),
         );
         let focused = stop_focused_indexed(props, "settings-about-preset", index);
@@ -5306,7 +5481,7 @@ pub fn render_about_dialog<T: 'static>(
     // Confirm check FAB, bottom right.
     register_button_stop(
         "settings-about-dialog-confirm",
-        || label("common.save", "Save", props.locale).into(),
+        || label("common.save", "Save", props.locale),
         SettingsAction::ConfirmAboutDialog,
     );
     let confirm_focused = stop_focused(props, "settings-about-dialog-confirm");
@@ -5563,7 +5738,7 @@ fn learn_more_link<T: 'static>(
     let text = label("privacy.learn_more", "Learn more", props.locale);
     register_button_stop(
         "settings-privacy-link-previews-learn",
-        || text.into(),
+        || text,
         SettingsAction::OpenHelpCenter,
     );
     let focused = stop_focused(props, "settings-privacy-link-previews-learn");
@@ -5646,12 +5821,7 @@ fn status_audience_row<T: 'static>(
     let colors = theme.colors;
     let action = SettingsAction::SetAudience { kind: AudienceKind::Status, audience };
     let title = label(audience.label_key(), audience.label(), props.locale);
-    register_indexed_focus_stop("settings-audience", index, |id| SettingsFocusStop {
-        id,
-        label: title.into(),
-        action,
-        segment: None,
-    });
+    register_indexed_button_stop("settings-audience", index, || title, action);
     let focused = stop_focused_indexed(props, "settings-audience", index);
     let (icon, badge, purple) =
         status_audience_mark(audience).unwrap_or((Icon::Person, false, false));
@@ -5693,10 +5863,10 @@ fn status_audience_row<T: 'static>(
         );
     if !subtitle.is_empty() {
         let edit_word = label("common.edit", "Edit", props.locale);
-        register_indexed_button_stop(
+        register_indexed_joined_button_stop(
             "settings-audience-edit",
             index,
-            || joined_label(&[edit_word, ": ", title]),
+            &[edit_word, ": ", title],
             action,
         );
         let edit_focused = stop_focused_indexed(props, "settings-audience-edit", index);
@@ -6014,7 +6184,7 @@ fn privacy_contacts_body<T: 'static>(
         register_indexed_button_stop(
             "settings-privacy-contact",
             index,
-            || contact.name.into(),
+            || contact.name,
             action,
         );
         let focused = stop_focused_indexed(props, "settings-privacy-contact", index);
@@ -6274,12 +6444,12 @@ fn linked_device_row<T: 'static>(
     let theme = props.theme;
     let action = SettingsAction::LogOutLinkedDevice(index);
     let log_out = label("account.log_out", "Log out", props.locale);
-    register_indexed_focus_stop("settings-linked-device", index, |id| SettingsFocusStop {
-        id,
-        label: joined_label(&[device.name, ": ", log_out]),
+    register_indexed_joined_button_stop(
+        "settings-linked-device",
+        index,
+        &[device.name, ": ", log_out],
         action,
-        segment: None,
-    });
+    );
     let focused = stop_focused_indexed(props, "settings-linked-device", index);
     let mut node = a11y::button(format!("{}: {log_out}", device.name));
     if !device.subtitle.is_empty() {
@@ -6478,12 +6648,11 @@ fn spell_personal_editor<T: 'static>(
     let colors = theme.colors;
     let text = props.spell_personal_text;
     let hint = label("chats_page.spell_personal_hint", "Separate words by commas", props.locale);
-    register_focus_stop("settings-chats-spell-personal", || SettingsFocusStop {
-        id: "settings-chats-spell-personal".into(),
-        label: label("chats_page.spell_personal", "Personal dictionary", props.locale).into(),
-        action: SettingsAction::EditSpellPersonal,
-        segment: None,
-    });
+    register_button_stop(
+        "settings-chats-spell-personal",
+        || label("chats_page.spell_personal", "Personal dictionary", props.locale),
+        SettingsAction::EditSpellPersonal,
+    );
     let focused =
         props.spell_personal_focused || props.focused_stop == Some("settings-chats-spell-personal");
     let shown = if text.is_empty() { hint.to_string() } else { text.to_string() };
@@ -6862,7 +7031,7 @@ fn wallpaper_body<T: 'static>(
             register_indexed_button_stop(
                 "settings-wallpaper",
                 index,
-                || label(choice.label_key(), choice.label(), props.locale).into(),
+                || label(choice.label_key(), choice.label(), props.locale),
                 SettingsAction::SetWallpaper(choice),
             );
             let focused = stop_focused_indexed(props, "settings-wallpaper", index);
@@ -7916,7 +8085,7 @@ fn advanced_body<T: 'static>(
 /// title comes back for the combobox and group label.
 fn register_language_field(id: &str, locale: Locale) -> &'static str {
     let title = label("advanced_page.language", "App language", locale);
-    register_button_stop(id, || title.into(), SettingsAction::ToggleLanguageMenu);
+    register_button_stop(id, || title, SettingsAction::ToggleLanguageMenu);
     title
 }
 
@@ -7931,7 +8100,7 @@ fn register_language_menu_row(id: &str, index: usize, choice: LanguageChoice, te
     register_indexed_button_stop(
         id,
         index,
-        || text.into(),
+        || text,
         SettingsAction::SetLanguage(choice),
     );
 }
@@ -8102,7 +8271,7 @@ fn gradient_stop_editor<T: 'static>(
     };
     register_button_stop(
         "settings-gradient-hex-field",
-        || field_label.into(),
+        || field_label,
         SettingsAction::EditGradientStop { from: editor.from },
     );
     let field_focused = stop_focused(props, "settings-gradient-hex-field");
@@ -8262,7 +8431,7 @@ fn custom_theme_body<T: 'static>(
             register_indexed_button_stop(
                 "settings-accent",
                 index,
-                || label(choice.label_key(), choice.label(), props.locale).into(),
+                || label(choice.label_key(), choice.label(), props.locale),
                 SettingsAction::SetAccent(choice),
             );
             let focused = stop_focused_indexed(props, "settings-accent", index);
@@ -8358,7 +8527,7 @@ fn custom_theme_body<T: 'static>(
             };
             register_button_stop(
                 stop_id,
-                || stop_label.into(),
+                || stop_label,
                 SettingsAction::EditGradientStop { from },
             );
             let focused = stop_focused(props, stop_id);
@@ -8460,7 +8629,7 @@ fn custom_theme_body<T: 'static>(
         // The label carries the standing value, the egui
         // slider's widget_info value in button form.
         let stop_label = format!("{stop_label}: {radius_value:.2}");
-        register_button_stop(id, || stop_label.as_str().into(), SettingsAction::RadiusStep(steps));
+        register_button_stop(id, || stop_label.as_str(), SettingsAction::RadiusStep(steps));
         let focused = stop_focused(props, id);
         a11y::button(stop_label)
             .apply(div().id(id))
@@ -8705,21 +8874,22 @@ fn app_lock_body<T: 'static>(
         // egui dial's focusable buttons; typed digits
         // keep working beside the registry walk.
         for digit in [1_u8, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
-            register_indexed_button_stop(
+            register_digit_button_stop(
                 "settings-app-lock-digit",
                 usize::from(digit),
-                || digit_label(props.locale, digit),
+                props.locale,
+                digit,
                 SettingsAction::PinDigit(digit),
             );
         }
         register_button_stop(
             "settings-app-lock-clear",
-            || label("app_lock.clear", "Clear", props.locale).into(),
+            || label("app_lock.clear", "Clear", props.locale),
             SettingsAction::PinClear,
         );
         register_button_stop(
             "settings-app-lock-delete",
-            || label("app_lock.delete_digit", "Delete digit", props.locale).into(),
+            || label("app_lock.delete_digit", "Delete digit", props.locale),
             SettingsAction::PinDelete,
         );
     }
@@ -8760,7 +8930,7 @@ fn app_lock_body<T: 'static>(
     if ready {
         register_button_stop(
             "settings-app-lock-continue",
-            || continue_label.into(),
+            || continue_label,
             SettingsAction::PinContinue,
         );
     }
@@ -8847,12 +9017,12 @@ fn password_setup_field<T: 'static>(
     };
     register_button_stop(
         "settings-app-lock-password",
-        || label("app_lock.password", "Password", props.locale).into(),
+        || label("app_lock.password", "Password", props.locale),
         SettingsAction::FocusPinPassword,
     );
     register_button_stop(
         "settings-app-lock-reveal",
-        || reveal_label.into(),
+        || reveal_label,
         SettingsAction::TogglePinReveal,
     );
     let field_focused = stop_focused(props, "settings-app-lock-password");
@@ -9094,21 +9264,11 @@ fn row<T: 'static>(
     // then, and the ring read formats nothing.
     let focused = match id {
         RowId::Named(name) => {
-            register_focus_stop(name, || SettingsFocusStop {
-                id: name.into(),
-                label: title.as_str().into(),
-                action,
-                segment: None,
-            });
+            register_button_stop(name, || title.as_str(), action);
             stop_focused(props, name)
         }
         RowId::Indexed(name, index) => {
-            register_indexed_focus_stop(name, index, |key| SettingsFocusStop {
-                id: key,
-                label: title.as_str().into(),
-                action,
-                segment: None,
-            });
+            register_indexed_button_stop(name, index, || title.as_str(), action);
             stop_focused_indexed(props, name, index)
         }
     };
@@ -9288,12 +9448,12 @@ fn person_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    register_indexed_focus_stop(id.0, id.1, |key| SettingsFocusStop {
-        id: key,
-        label: joined_label(&[person.name, ": ", action_label]),
+    register_indexed_joined_button_stop(
+        id.0,
+        id.1,
+        &[person.name, ": ", action_label],
         action,
-        segment: None,
-    });
+    );
     let focused = stop_focused_indexed(props, id.0, id.1);
     let mut node = a11y::button(format!("{}: {}", person.name, action_label));
     if !person.subtitle.is_empty() {
@@ -9377,21 +9537,21 @@ fn segmented<T: 'static, const N: usize>(
     // paint collecting nothing copy no action the
     // registry would only drop, and an admitted
     // group collects no action list at all.
-    register_focus_stop(id_prefix, || SettingsFocusStop {
-        id: id_prefix.into(),
-        label: group_label.into(),
-        action: options
+    register_segment_stop(
+        id_prefix,
+        || group_label,
+        options
             .get(selected_index)
             .map(|(_, _, action)| *action)
             .unwrap_or(SettingsAction::Back),
-        segment: Some(SegmentFocus {
+        || SegmentFocus {
             actions: std::array::from_fn(|seat| {
                 options.get(seat).map_or(SettingsAction::Back, |(_, _, action)| *action)
             }),
             count: N,
             selected: selected_index,
-        }),
-    });
+        },
+    );
     let group_focused = props.focused_stop == Some(id_prefix);
     // The segment elements stand as the iterator
     // the rail's children read whole, so the paint
@@ -10158,47 +10318,16 @@ mod tests {
         assert_eq!(segment_arrow_target("enter", 0, 3), None);
         // The collector dedups by id and keeps painted
         // order; a segment stop arrows from its
-        // selected segment.
-        let stop = |id: &str| {
-            let id: std::rc::Rc<str> = id.into();
-            SettingsFocusStop {
-                id: id.clone(),
-                label: id,
-                action: SettingsAction::Back,
-                segment: None,
-            }
-        };
-        // The dedup guard stands before the build, so
-        // a duplicate and a paint collecting nothing
-        // build no stop and intern no pair.
-        let builds = std::cell::Cell::new(0);
-        register_focus_stop("a", || {
-            builds.set(builds.get() + 1);
-            stop("a")
-        });
-        assert_eq!(builds.get(), 0, "no collection builds nothing");
-        let ((), stops) = collect_focus_stops(|| {
-            register_focus_stop("a", || {
-                builds.set(builds.get() + 1);
-                stop("a")
-            });
-            register_focus_stop("b", || stop("b"));
-            register_focus_stop("a", || {
-                builds.set(builds.get() + 1);
-                stop("a")
-            });
-        });
-        assert_eq!(builds.get(), 1, "the duplicate builds nothing");
-        assert_eq!(stops.iter().map(|s| &*s.id).collect::<Vec<_>>(), ["a", "b"]);
-        // The caller strings stand behind the same
-        // guard: a button label and an indexed id
-        // with its label build only once admitted.
+        // selected segment. The dedup guard stands
+        // before the label read, so a duplicate and a
+        // paint collecting nothing read no caller
+        // wording and intern no pair.
         let labels = std::cell::Cell::new(0);
         register_button_stop(
             "c",
             || {
                 labels.set(labels.get() + 1);
-                "C".into()
+                "C"
             },
             SettingsAction::Back,
         );
@@ -10207,17 +10336,17 @@ mod tests {
             1,
             || {
                 labels.set(labels.get() + 1);
-                "Row".into()
+                "Row"
             },
             SettingsAction::Back,
         );
-        assert_eq!(labels.get(), 0, "no collection builds no caller string");
-        let ((), stops) = collect_focus_stops(|| {
+        assert_eq!(labels.get(), 0, "no collection reads no caller wording");
+        let ((), stops) = collect_focus_stops(Vec::new(), || {
             register_button_stop(
                 "c",
                 || {
                     labels.set(labels.get() + 1);
-                    "C".into()
+                    "C"
                 },
                 SettingsAction::Back,
             );
@@ -10225,7 +10354,7 @@ mod tests {
                 "c",
                 || {
                     labels.set(labels.get() + 1);
-                    "C again".into()
+                    "C again"
                 },
                 SettingsAction::Back,
             );
@@ -10234,7 +10363,7 @@ mod tests {
                 1,
                 || {
                     labels.set(labels.get() + 1);
-                    "Row".into()
+                    "Row"
                 },
                 SettingsAction::Back,
             );
@@ -10243,18 +10372,13 @@ mod tests {
                 1,
                 || {
                     labels.set(labels.get() + 1);
-                    "Row again".into()
+                    "Row again"
                 },
                 SettingsAction::Back,
             );
-            register_indexed_button_stop(
-                "row",
-                10,
-                || "Row ten".into(),
-                SettingsAction::Back,
-            );
+            register_indexed_button_stop("row", 10, || "Row ten", SettingsAction::Back);
         });
-        assert_eq!(labels.get(), 2, "each duplicate builds no caller string");
+        assert_eq!(labels.get(), 2, "each duplicate reads no caller wording");
         assert_eq!(
             stops.iter().map(|s| &*s.id).collect::<Vec<_>>(),
             ["c", "row-1", "row-10"]
@@ -10275,17 +10399,104 @@ mod tests {
         assert_eq!(&*indexed_id(&wide, 7), format!("{wide}-7"));
         // The formatted label joins its parts whole
         // into the one registry allocation, the
-        // colon pair and the dial digit alike, and
-        // a name past the stack spelling still
-        // lands exact through the joined fallback.
+        // colon pair and the dial digit alike, a
+        // template naming its digit twice joins
+        // every seat, and a name past the stack
+        // spelling still lands exact through the
+        // joined fallback.
         assert_eq!(&*joined_label(&["Copy", ": ", "+62 812"]), "Copy: +62 812");
-        assert_eq!(&*digit_label(Locale::En, 7), "Digit 7");
-        assert_eq!(&*digit_label(Locale::Id, 0), "Angka 0");
+        assert_eq!(&*digit_label_parts("Digit {digit} of {digit}", "7"), "Digit 7 of 7");
+        assert_eq!(&*digit_label_parts("Digit", "7"), "Digit");
         let wide_name = "n".repeat(200);
         assert_eq!(
             &*joined_label(&[&wide_name, ": ", "Unblock"]),
             format!("{wide_name}: Unblock")
         );
+        // A replayed page shares each admitted stop's
+        // standing interned id and label pair whole,
+        // the joined, dial and wide labels included,
+        // instead of copying the pair into fresh
+        // registry allocations each frame.
+        let paint = |person_word: &'static str, button_word: &'static str| {
+            register_button_stop("c", || button_word, SettingsAction::Back);
+            register_indexed_joined_button_stop(
+                "person",
+                0,
+                &["Ana", ": ", person_word],
+                SettingsAction::Back,
+            );
+            register_digit_button_stop(
+                "settings-app-lock-digit",
+                7,
+                Locale::En,
+                7,
+                SettingsAction::PinDigit(7),
+            );
+            register_indexed_joined_button_stop(
+                "device",
+                0,
+                &[wide_name.as_str(), ": ", "Log out"],
+                SettingsAction::Back,
+            );
+        };
+        let ((), first) = collect_focus_stops(Vec::new(), || paint("Block", "C"));
+        assert_eq!(&*first[1].label, "Ana: Block");
+        assert_eq!(&*first[2].label, "Digit 7");
+        let first_pairs: Vec<_> =
+            first.iter().map(|stop| (stop.id.clone(), stop.label.clone())).collect();
+        let ((), replay) = collect_focus_stops(first, || paint("Block", "C"));
+        for (stop, (id, label)) in replay.iter().zip(&first_pairs) {
+            assert!(std::rc::Rc::ptr_eq(&stop.id, id), "the replay shares the id");
+            assert!(std::rc::Rc::ptr_eq(&stop.label, label), "the replay shares the label");
+        }
+        // A moved label keeps its standing id and
+        // interns its new words, the joined label
+        // alike, while the stops behind it still
+        // share whole.
+        let ((), moved) = collect_focus_stops(replay, || paint("Unblock", "C moved"));
+        assert!(std::rc::Rc::ptr_eq(&moved[0].id, &first_pairs[0].0));
+        assert!(!std::rc::Rc::ptr_eq(&moved[0].label, &first_pairs[0].1));
+        assert_eq!(&*moved[0].label, "C moved");
+        assert!(std::rc::Rc::ptr_eq(&moved[1].id, &first_pairs[1].0));
+        assert!(!std::rc::Rc::ptr_eq(&moved[1].label, &first_pairs[1].1));
+        assert_eq!(&*moved[1].label, "Ana: Unblock");
+        assert!(std::rc::Rc::ptr_eq(&moved[2].label, &first_pairs[2].1));
+        // A stop landing ahead of the standing stops
+        // spends the one forward scan that frame, so
+        // the stops behind it intern fresh once and
+        // share again the frame after.
+        let ((), landed) = collect_focus_stops(moved, || {
+            register_button_stop("new", || "New", SettingsAction::Back);
+            paint("Unblock", "C moved");
+        });
+        assert_eq!(&*landed[0].id, "new");
+        assert!(!std::rc::Rc::ptr_eq(&landed[1].id, &first_pairs[0].0));
+        let landed_pairs: Vec<_> =
+            landed.iter().map(|stop| (stop.id.clone(), stop.label.clone())).collect();
+        let ((), settled) = collect_focus_stops(landed, || {
+            register_button_stop("new", || "New", SettingsAction::Back);
+            paint("Unblock", "C moved");
+        });
+        for (stop, (id, label)) in settled.iter().zip(&landed_pairs) {
+            assert!(std::rc::Rc::ptr_eq(&stop.id, id), "the settled page shares the id");
+            assert!(
+                std::rc::Rc::ptr_eq(&stop.label, label),
+                "the settled page shares the label"
+            );
+        }
+        // The dial label reads its catalog template
+        // in either locale through the registration
+        // itself.
+        let ((), dial) = collect_focus_stops(Vec::new(), || {
+            register_digit_button_stop(
+                "settings-app-lock-digit",
+                0,
+                Locale::Id,
+                0,
+                SettingsAction::PinDigit(0),
+            );
+        });
+        assert_eq!(&*dial[0].label, "Angka 0");
         let group = SettingsFocusStop {
             id: "group".into(),
             label: "Group".into(),
@@ -11356,7 +11567,7 @@ mod tests {
             (Locale::En, "App language", ["System default", "English", "Bahasa Indonesia"]),
             (Locale::Id, "Bahasa aplikasi", ["Default sistem", "English", "Bahasa Indonesia"]),
         ] {
-            let ((), stops) = collect_focus_stops(|| {
+            let ((), stops) = collect_focus_stops(Vec::new(), || {
                 assert_eq!(register_language_field("language", locale), title);
                 for (index, choice) in LanguageChoice::ALL.iter().enumerate() {
                     let wording = label(choice.label_key(), choice.label(), locale);
@@ -11387,7 +11598,7 @@ mod tests {
         // the second paint of the same row formats
         // no id and copies no wording for the
         // registry to drop.
-        let ((), stops) = collect_focus_stops(|| {
+        let ((), stops) = collect_focus_stops(Vec::new(), || {
             register_language_menu_row("language", 1, LanguageChoice::English, "English");
             register_language_menu_row("language", 1, LanguageChoice::English, "English");
         });
