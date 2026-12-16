@@ -4608,6 +4608,37 @@ fn video_tile_facts(message: &Message) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" \u{00b7} "))
 }
 
+/// The painted voice bars for one wire waveform: the
+/// whole waveform resampled into `crate::voice::WAVEFORM_BARS`
+/// peak buckets, the `resample_bars` rule, without
+/// first collecting one `f32` per wire byte. The wire
+/// states no waveform length bound, so a large note
+/// must not allocate four bytes per byte on every
+/// bubble paint only to keep 28 bars. The level map is
+/// monotonic, so a bucket's peak byte maps to the
+/// bucket's peak level exactly; a short waveform pads
+/// with empty bars and a missing one stands flat, as
+/// before.
+fn voice_bars(waveform: Option<&[u8]>) -> Vec<f32> {
+    let bars = crate::voice::WAVEFORM_BARS;
+    let level = |byte: u8| 0.12 + f32::from(byte) / 255.0 * 0.88;
+    match waveform {
+        Some(waveform) if !waveform.is_empty() && waveform.len() <= bars => {
+            let mut levels: Vec<f32> = waveform.iter().copied().map(level).collect();
+            levels.resize(bars, 0.0);
+            levels
+        }
+        Some(waveform) if !waveform.is_empty() => (0..bars)
+            .map(|bar| {
+                let start = bar * waveform.len() / bars;
+                let end = ((bar + 1) * waveform.len() / bars).max(start + 1);
+                level(waveform[start..end].iter().copied().max().unwrap_or(0))
+            })
+            .collect(),
+        _ => vec![0.3; bars],
+    }
+}
+
 fn voice_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
@@ -4643,13 +4674,7 @@ fn voice_body<T: 'static>(
     // on the wire's 0..=255 scale with the egui
     // floor, so a loud passage and a quiet one keep
     // their relation instead of both clamping tall.
-    let levels: Vec<f32> = match message.voice_waveform.as_deref() {
-        Some(waveform) if !waveform.is_empty() => {
-            waveform.iter().map(|byte| 0.12 + f32::from(*byte) / 255.0 * 0.88).collect()
-        }
-        _ => vec![0.3; crate::voice::WAVEFORM_BARS],
-    };
-    let levels = crate::voice::resample_bars(&levels, crate::voice::WAVEFORM_BARS);
+    let levels = voice_bars(message.voice_waveform.as_deref());
     let bars: Vec<_> = (0..crate::voice::WAVEFORM_BARS)
         .map(|index| {
             let level = levels.get(index).copied().unwrap_or(0.3);
@@ -5611,11 +5636,17 @@ fn poll_votes_block<T: 'static>(
     if open {
         // Every exposed ballot, mine built from my_votes
         // under the catalog self name, the egui voter
-        // list; no ballot, no row.
-        let mut voters: Vec<(String, Vec<usize>)> = poll.voters.clone();
-        if !poll.my_votes.is_empty() {
-            voters.push((i18n::t("profile.you", locale).to_owned(), poll.my_votes.clone()));
-        }
+        // list; no ballot, no row. The ballots paint by
+        // reference: a large group's voter roster must
+        // not deep-clone every name and pick list on
+        // each paint of the open list.
+        let mine = (!poll.my_votes.is_empty())
+            .then(|| (i18n::t("profile.you", locale), poll.my_votes.as_slice()));
+        let voters = poll
+            .voters
+            .iter()
+            .map(|(voter, picks)| (voter.as_str(), picks.as_slice()))
+            .chain(mine);
         for (voter, picks) in voters {
             let pick_labels: Vec<&str> = picks
                 .iter()
@@ -5629,7 +5660,7 @@ fn poll_votes_block<T: 'static>(
                     .gap(px(theme.spacing.s1_5))
                     .child(crate::avatar::element(
                         theme,
-                        &voter,
+                        voter,
                         crate::avatar::AvatarKind::Person,
                         None,
                         18.0,
@@ -5640,7 +5671,7 @@ fn poll_votes_block<T: 'static>(
                             .overflow_hidden()
                             .truncate()
                             .text_size(px(theme.type_scale.caption))
-                            .child(voter),
+                            .child(voter.to_owned()),
                     )
                     .when(!pick_labels.is_empty(), |row_el| {
                         row_el.child(
@@ -6320,6 +6351,30 @@ mod tests {
         message.sender = sender;
         message.kind = MessageKind::Image;
         message
+    }
+
+    #[test]
+    fn voice_bars_resample_a_large_waveform_into_the_painted_bars() {
+        // The bars match the collect-then-resample rule
+        // exactly, peak bucket by peak bucket, while the
+        // result never grows past the painted bar count
+        // however large the wire waveform stands.
+        let waveform: Vec<u8> = (0..100_000u32).map(|index| (index % 251) as u8).collect();
+        let levels: Vec<f32> = waveform
+            .iter()
+            .map(|byte| 0.12 + f32::from(*byte) / 255.0 * 0.88)
+            .collect();
+        assert_eq!(
+            voice_bars(Some(&waveform)),
+            crate::voice::resample_bars(&levels, crate::voice::WAVEFORM_BARS)
+        );
+        assert_eq!(voice_bars(Some(&waveform)).len(), crate::voice::WAVEFORM_BARS);
+        let short = voice_bars(Some(&[255, 0]));
+        assert_eq!(short.len(), crate::voice::WAVEFORM_BARS);
+        assert_eq!(short[0], 1.0);
+        assert_eq!(short[2], 0.0, "a short waveform pads with empty bars");
+        assert!(voice_bars(None).iter().all(|level| *level == 0.3));
+        assert!(voice_bars(Some(&[])).iter().all(|level| *level == 0.3));
     }
 
     #[test]

@@ -1506,7 +1506,18 @@ fn snapshot(
 /// the row paints and speaks, the egui core
 /// `flatten_preview` rule whole.
 fn flatten_preview(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    // One pass into one buffer sized by the input
+    // already standing: a large last message must not
+    // also allocate a word-pointer vector per row
+    // snapshot before the join allocates the snippet.
+    let mut flat = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !flat.is_empty() {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+    }
+    flat
 }
 
 impl RowData {
@@ -2914,6 +2925,15 @@ fn loading_state(theme: Theme, locale: Locale, loading: ChatListLoading) -> Stat
 mod tests {
     use super::*;
     use crate::model::ChatId;
+
+    #[test]
+    fn flatten_preview_collapses_whitespace_in_one_pass() {
+        assert_eq!(flatten_preview("  first\n\nsecond \t third  "), "first second third");
+        assert_eq!(flatten_preview(""), "");
+        assert_eq!(flatten_preview(" \n\t "), "");
+        let large = "word ".repeat(10_000);
+        assert_eq!(flatten_preview(&large), large.trim_end());
+    }
 
     #[test]
     fn search_escape_clears_a_live_query_before_surrendering() {
