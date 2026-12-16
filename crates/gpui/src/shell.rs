@@ -2365,6 +2365,12 @@ struct StagedEntry {
     mime: String,
 }
 
+impl AsRef<media::StagedItem> for StagedEntry {
+    fn as_ref(&self) -> &media::StagedItem {
+        &self.item
+    }
+}
+
 /// One chat's staged album parked while another chat
 /// stands open, the egui `ParkedComposer` bundle's
 /// staged half: the files and their shared caption
@@ -30842,12 +30848,10 @@ impl Shell {
                 column
             };
             if !self.staged.is_empty() {
-                let items: Vec<&media::StagedItem> =
-                    self.staged.iter().map(|entry| &entry.item).collect();
                 let props = media::StagedProps {
                     theme,
                     locale: self.locale,
-                    items: &items,
+                    items: &self.staged[..],
                     caption: &self.staged_caption,
                     sending: self.staged_sending,
                     caption_focused: self.media_focused == Some(media::FieldId::Caption),

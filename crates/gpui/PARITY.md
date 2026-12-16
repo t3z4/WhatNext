@@ -30199,3 +30199,45 @@ paint, no standing stop naming it yet, still
 allocates its interned id once on that
 landing. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 60 staged tray reference list lane
+
+The tray paint no longer collects a reference list
+for its props and a stop cache miss no longer
+collects its key list, closing the bounds the
+batch 59 staged tray paint clone lane left. The
+props stand over the caller entry slice whole,
+the shell staged entries and the screenshot
+fixture items alike, each entry naming its staged
+item in place through a borrowed iterator the
+paint walks in painted order, so a repaint
+allocates no pointer list between the standing
+entries and their tiles. The stop cache holds the
+locale beside the standing stops alone: a hit
+walks the borrowed staging keys against the stops
+themselves, each tile id and whether its kind is
+a photo, then the caption, the view-once answer
+the count and first kind give, and Send while no
+send stands, and a miss builds the stops straight
+from that borrowed iterator with no key list
+collected or stored. A kind move no stop reads, a
+document standing where a video stood behind the
+first tile or an audio file where a GIF stood
+alone, replays the standing buffer whole, while
+a single video standing where a GIF stood
+rebuilds with its view-once stop. Tests lock the
+entry slice props shape and the shared tile
+words, and the replay and rebuild legs above. No
+copy, layout or stop changes, and the i18n pins
+stand at 3215 and 8174 with no i18n file touched.
+Bounds: the tile elements still collect for the
+paint, the caption and send words still build for
+the paint that reads them, and the element id
+still materialises from the borrowed stop id
+inside gpui per paint; the one-entry stop cache
+still rebuilds once when the tray shape moves or
+another shape evicts it, a miss walking the
+borrowed keys against the standing stops until
+the moved leg and again to build, neither walk
+collecting a list. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
