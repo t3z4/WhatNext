@@ -13636,11 +13636,16 @@ impl Shell {
         // The standing About stops hand over whole, so
         // a replayed dialog shares each admitted stop's
         // interned id and label pair instead of copying
-        // the pair into fresh allocations each frame.
+        // the pair into fresh allocations each frame,
+        // and the ring rides in beside them so a literal
+        // landing ahead of its first paint shares its
+        // allocation with the stop it names.
         let standing = std::mem::take(&mut self.about_focus_stops);
-        let (element, stops) = settings_deep::collect_focus_stops(standing, || {
-            settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action)
-        });
+        let (element, stops) = settings_deep::collect_focus_stops(
+            standing,
+            self.focus_stop.as_ref(),
+            || settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action),
+        );
         self.about_focus_stops = stops;
         element.map(|element| deferred(element).with_priority(3).into_any_element())
     }
@@ -29999,13 +30004,24 @@ impl Shell {
         // The standing settings stops hand over whole,
         // so a replayed page shares each admitted
         // stop's interned id and label pair instead of
-        // copying the pair afresh each frame.
+        // copying the pair afresh each frame, and the
+        // ring rides in beside them so a literal landing
+        // ahead of its first paint shares its allocation
+        // with the stop it names.
         let standing = std::mem::take(&mut self.settings_focus_stops);
-        let (element, stops) = settings_deep::collect_focus_stops(standing, || match page {
-            Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
-                .into_any_element(),
-            None => settings_deep::render(&props, cx, Self::on_settings_action).into_any_element(),
-        });
+        let (element, stops) = settings_deep::collect_focus_stops(
+            standing,
+            self.focus_stop.as_ref(),
+            || match page {
+                Some(page) => {
+                    settings_deep::render_page(page, &props, cx, Self::on_settings_action)
+                        .into_any_element()
+                }
+                None => {
+                    settings_deep::render(&props, cx, Self::on_settings_action).into_any_element()
+                }
+            },
+        );
         self.settings_focus_stops = stops;
         element
     }
@@ -35709,7 +35725,9 @@ fn settings_stop_for_action(
 /// stop, the About dialog's stops answering first
 /// as on a click, and one fresh copy of the
 /// literal only where no standing stop names it
-/// yet, a landing ahead of its first paint.
+/// yet, a landing ahead of its first paint, whose
+/// allocation that first paint then shares through
+/// the collector instead of interning a second.
 fn settings_literal_ring(
     stops: &[settings_deep::SettingsFocusStop],
     about_stops: &[settings_deep::SettingsFocusStop],

@@ -30730,3 +30730,80 @@ paint, no standing stop naming it yet, still
 allocates its interned id once on that landing.
 Still UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Batch 63 settings dedup index lane
+
+The settings dedup guard no longer scans the fresh
+stops once per stop, the accessible button wording
+beside a joined label no longer joins its parts a
+second time for the paint, and a literal landing
+ahead of its stop's first paint no longer leaves
+that paint to intern a second copy of the id,
+closing the bounds the batch 62 settings standing
+pair lane left.
+
+The collector carries a hash index over the fresh
+stop ids beside the stops, sized to the standing
+registry it replays, and records an admitted id as
+it admits it, so a fresh id whose hash stands
+nowhere registers with no walk and only a hash hit
+walks the fresh stops whole, a duplicate and a
+collision between two different ids told apart by
+the whole ids exactly as the plain walk did. An
+indexed stop spells its id on the stack for that
+index, prefix, dash and digits, so a literal and
+an indexed spelling of one id stand as the same
+stop and the interned copy stays the one heap
+allocation where no standing stop shares it. A
+joined stop answers the accessible wording from
+the joined label the registry holds, the phone
+copy row, the audience edit row, the linked device
+row and the person row among them, so the paint
+formats no second wording and names no second
+lookup beside the label, a duplicate and a paint
+collecting nothing joining their own parts whole
+as the formatted wording did. The shell hands its
+ring allocation to the collector beside the
+standing stops, for the settings panel and the
+About dialog alike, so a stop no standing stop
+names yet shares the landing allocation whole on
+its first paint instead of interning a second
+copy under the same spelling.
+
+Tests lock the index admitting a long run once
+with a literal and an indexed duplicate refused,
+the joined wording reading from the held label
+across an admitted stop, a duplicate and a paint
+collecting nothing, and the first paint sharing
+the landing allocation whole. No copy, layout or
+stop changes. The i18n pins move to 3214 and 8173
+with the phone copy row naming its copy key once
+instead of twice, the dotted key literals in the
+diff standing at net minus one and the i18n file
+touched only for the pin asserts and their history.
+
+Bounds: the dedup index buffer still builds for
+each collection and every stop still hashes its
+id, a hash hit walking the fresh stops whole to
+tell a duplicate from a collision; the accessible
+button wording still builds its string for the
+paint from the joined label, and the strings the
+paint itself reads still build for the paint; a
+stop on its first frame, a page step, and a stop
+standing behind one the scan did not reach intern
+their pair fresh that frame, the scan spending
+itself to the standing end once on that landing;
+a label wider than 192 bytes still joins through
+a string before the registry copy on the frame
+it first stands or its words move, a replay
+sharing it whole, and a dial label wider than
+the stack spelling still replaces whole; an
+indexed prefix too wide for the stack spelling,
+which no painted stop names, still formats whole
+before the guard; the fresh stop buffer still
+builds for the paint; and a literal landing ahead
+of its stop's first paint, no standing stop naming
+it yet, still allocates its interned id once on
+that landing, the first paint sharing it. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

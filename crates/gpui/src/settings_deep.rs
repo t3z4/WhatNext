@@ -207,11 +207,19 @@ impl SettingsFocusStop {
 /// step, interns fresh that frame and the stops
 /// behind it pay no scan of their own, the Select
 /// messages bar rule. The next frame they stand in
-/// the registry and share again.
+/// the registry and share again. The dedup guard
+/// answers from a hash index over the fresh ids
+/// instead of scanning them once per stop, and the
+/// ring a literal landing already allocated rides
+/// in beside the standing stops, so the stop that
+/// landing names shares that allocation on its
+/// first paint instead of interning a second copy.
 struct FocusCollect {
     fresh: Vec<SettingsFocusStop>,
     standing: Vec<SettingsFocusStop>,
     scan: usize,
+    seen: std::collections::HashSet<u64>,
+    ring: Option<std::rc::Rc<str>>,
 }
 
 thread_local! {
@@ -228,13 +236,25 @@ thread_local! {
 /// `standing` is the previous frame's stops for the
 /// same surface, handed over whole so an admitted
 /// stop shares its standing interned pair instead of
-/// copying its id and label afresh each frame.
+/// copying its id and label afresh each frame, and
+/// `ring` is the shell ring's standing allocation,
+/// shared by the stop it names where no standing
+/// stop does yet, a literal landing ahead of its
+/// first paint.
 pub fn collect_focus_stops<R>(
     standing: Vec<SettingsFocusStop>,
+    ring: Option<&std::rc::Rc<str>>,
     render: impl FnOnce() -> R,
 ) -> (R, Vec<SettingsFocusStop>) {
     FOCUS_STOPS.with(|cell| {
-        *cell.borrow_mut() = Some(FocusCollect { fresh: Vec::new(), standing, scan: 0 });
+        let seen = std::collections::HashSet::with_capacity(standing.len());
+        *cell.borrow_mut() = Some(FocusCollect {
+            fresh: Vec::new(),
+            standing,
+            scan: 0,
+            seen,
+            ring: ring.cloned(),
+        });
     });
     let rendered = render();
     let stops = FOCUS_STOPS
@@ -259,15 +279,16 @@ fn indexed_id_matches(id: &str, prefix: &str, index: usize) -> bool {
         })
 }
 
-/// The indexed stop id `{prefix}-{index}` built
-/// straight into its registry allocation: the
-/// spelling stands on the stack, prefix, dash and
-/// decimal digits, and the interned copy is the
-/// one heap allocation, with no formatted string
-/// built ahead of it for the registry to copy and
-/// drop. A prefix too wide for the stack spelling,
-/// which no painted stop names, formats whole.
-fn indexed_id(prefix: &str, index: usize) -> std::rc::Rc<str> {
+/// Read the indexed stop id `{prefix}-{index}`
+/// spelled whole: the spelling stands on the stack,
+/// prefix, dash and decimal digits, so the dedup
+/// index hashes the id the registry will hold and
+/// the interned copy is the one heap allocation,
+/// with no formatted string built ahead of it for
+/// the registry to copy and drop. A prefix too wide
+/// for the stack spelling, which no painted stop
+/// names, formats whole.
+fn with_indexed_id<R>(prefix: &str, index: usize, read: impl FnOnce(&str) -> R) -> R {
     let mut digits = [0u8; 20];
     let mut rest = index;
     let mut start = digits.len();
@@ -282,15 +303,13 @@ fn indexed_id(prefix: &str, index: usize) -> std::rc::Rc<str> {
     let digits = &digits[start..];
     let total = prefix.len() + 1 + digits.len();
     if total > 96 {
-        return format!("{prefix}-{index}").into();
+        return read(&format!("{prefix}-{index}"));
     }
     let mut spelling = [0u8; 96];
     spelling[..prefix.len()].copy_from_slice(prefix.as_bytes());
     spelling[prefix.len()] = b'-';
     spelling[prefix.len() + 1..total].copy_from_slice(digits);
-    std::str::from_utf8(&spelling[..total])
-        .expect("prefix and decimal digits stand utf8")
-        .into()
+    read(std::str::from_utf8(&spelling[..total]).expect("prefix and decimal digits stand utf8"))
 }
 
 /// A formatted registry label joined from its
@@ -404,36 +423,60 @@ impl StopLabel<'_> {
     }
 }
 
-/// Register one stop under the id `matches_id`
-/// names: a paint collecting nothing and a
-/// duplicate build no label, segment list or
+/// One stop id's dedup index hash. The value never
+/// leaves the collection, so the hasher needs no
+/// keying beyond the standard one, the primitives
+/// focus index rule.
+fn stop_id_hash(id: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Register one stop under `id`, answering the
+/// label the registry holds for it where the stop
+/// stands admitted: a paint collecting nothing and
+/// a duplicate build no label, segment list or
 /// interned pair the registry would only drop,
 /// and an admitted stop shares its standing
 /// interned id, and label while the words stand,
-/// instead of copying the pair afresh. Only a
+/// instead of copying the pair afresh. The dedup
+/// guard answers from the hash index over the
+/// fresh ids, recording an admitted id as it
+/// admits it, so no stop scans the fresh stops
+/// again; only a hash hit walks them whole, so a
+/// collision between two different ids still
+/// admits the second exactly as the plain walk
+/// did, the index never deciding equality alone.
+/// The label read behind the guard is a pure
+/// wording read that registers nothing, so no
+/// second dedup read stands behind it. Only a
 /// stop standing nowhere the scan reaches, or
 /// whose label moved, builds the allocation it
-/// names, the id through `build_id` and the label
-/// from its parts whole. The dedup guard scans
-/// the fresh stops once per stop; the label read
-/// behind it is a pure wording read that
-/// registers nothing, so no second dedup read
-/// stands behind it.
+/// names, the label from its parts whole and the
+/// id from its spelling, unless the ring a literal
+/// landing allocated names that stop, whose
+/// allocation the first paint then shares whole.
 fn register_stop<'a>(
-    matches_id: impl Fn(&str) -> bool,
-    build_id: impl FnOnce() -> std::rc::Rc<str>,
+    id: &str,
     label: impl FnOnce() -> StopLabel<'a>,
     action: SettingsAction,
     segment: impl FnOnce() -> Option<SegmentFocus>,
-) {
+) -> Option<std::rc::Rc<str>> {
+    let hash = stop_id_hash(id);
     let admitted = FOCUS_STOPS.with(|cell| {
-        cell.borrow().as_ref().is_some_and(|collect| {
-            !collect.fresh.iter().any(|standing| matches_id(&standing.id))
-        })
+        let mut cell = cell.borrow_mut();
+        let collect = cell.as_mut()?;
+        if collect.seen.contains(&hash)
+            && collect.fresh.iter().any(|standing| &*standing.id == id)
+        {
+            return None;
+        }
+        collect.seen.insert(hash);
+        Some(())
     });
-    if !admitted {
-        return;
-    }
+    admitted?;
     let label = label();
     let pair = FOCUS_STOPS.with(|cell| {
         let mut cell = cell.borrow_mut();
@@ -442,7 +485,7 @@ fn register_stop<'a>(
         while collect.scan < collect.standing.len() {
             let entry = &collect.standing[collect.scan];
             collect.scan += 1;
-            if matches_id(&entry.id) {
+            if &*entry.id == id {
                 shared = Some((entry.id.clone(), entry.label.clone()));
                 break;
             }
@@ -450,18 +493,26 @@ fn register_stop<'a>(
         Some(match shared {
             Some((id, standing_label)) if label.matches(&standing_label) => (id, standing_label),
             Some((id, _)) => (id, label.build()),
-            None => (build_id(), label.build()),
+            None => (
+                collect
+                    .ring
+                    .as_ref()
+                    .filter(|ring| &***ring == id)
+                    .cloned()
+                    .unwrap_or_else(|| id.into()),
+                label.build(),
+            ),
         })
     });
-    let Some((id, label)) = pair else {
-        return;
-    };
+    let (id, label) = pair?;
     let segment = segment();
+    let held = label.clone();
     FOCUS_STOPS.with(|cell| {
         if let Some(collect) = cell.borrow_mut().as_mut() {
             collect.fresh.push(SettingsFocusStop { id, label, action, segment });
         }
     });
+    Some(held)
 }
 
 /// Register one plain button stop (header back,
@@ -474,63 +525,58 @@ fn register_stop<'a>(
 /// lookup, and the standing pair shares whole on a
 /// replay instead of copying afresh.
 fn register_button_stop(id: &str, label: impl FnOnce() -> &str, action: SettingsAction) {
-    register_stop(
-        |standing| standing == id,
-        || id.into(),
-        || StopLabel::Text(label()),
-        action,
-        || None,
-    );
+    let _ = register_stop(id, || StopLabel::Text(label()), action, || None);
 }
 
-/// The joined twin of [`register_button_stop`]:
-/// the colon wording compares against the standing
-/// label part by part and joins only where the
-/// words moved or the stop stands new.
-fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) {
-    register_stop(
-        |standing| standing == id,
-        || id.into(),
-        || StopLabel::Parts(parts),
-        action,
-        || None,
-    );
+/// The joined twin of [`register_button_stop`],
+/// answering the accessible button wording the
+/// paint stamps beside the stop: the colon wording
+/// compares against the standing label part by
+/// part and joins only where the words moved or
+/// the stop stands new, and the wording reads from
+/// that joined label the registry already holds
+/// instead of joining the parts a second time for
+/// the paint, a duplicate and a paint collecting
+/// nothing joining their own parts whole as the
+/// formatted wording did.
+fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) -> String {
+    match register_stop(id, || StopLabel::Parts(parts), action, || None) {
+        Some(label) => label.to_string(),
+        None => parts.concat(),
+    }
 }
 
 /// The indexed twin of [`register_button_stop`]:
-/// the id builds straight into its allocation
-/// only where no standing stop shares it.
+/// the id spells on the stack for the dedup index
+/// and builds straight into its allocation only
+/// where no standing stop or ring shares it.
 fn register_indexed_button_stop(
     prefix: &str,
     index: usize,
     label: impl FnOnce() -> &str,
     action: SettingsAction,
 ) {
-    register_stop(
-        |standing| indexed_id_matches(standing, prefix, index),
-        || indexed_id(prefix, index),
-        || StopLabel::Text(label()),
-        action,
-        || None,
-    );
+    with_indexed_id(prefix, index, |id| {
+        let _ = register_stop(id, || StopLabel::Text(label()), action, || None);
+    });
 }
 
 /// The joined indexed twin: a person, device or
 /// audience row whose label joins its name to its
-/// action word.
+/// action word, answering the accessible button
+/// wording from that joined label the same way.
 fn register_indexed_joined_button_stop(
     prefix: &str,
     index: usize,
     parts: &[&str],
     action: SettingsAction,
-) {
-    register_stop(
-        |standing| indexed_id_matches(standing, prefix, index),
-        || indexed_id(prefix, index),
-        || StopLabel::Parts(parts),
-        action,
-        || None,
-    );
+) -> String {
+    with_indexed_id(prefix, index, |id| {
+        match register_stop(id, || StopLabel::Parts(parts), action, || None) {
+            Some(label) => label.to_string(),
+            None => parts.concat(),
+        }
+    })
 }
 
 /// The app lock dial stop: the digit template
@@ -555,13 +601,14 @@ fn register_digit_button_stop(
         }
     }
     let digit_text = std::str::from_utf8(&spelling[start..]).expect("a dial digit stands utf8");
-    register_stop(
-        |standing| indexed_id_matches(standing, prefix, index),
-        || indexed_id(prefix, index),
-        || StopLabel::Digit { template: i18n::t("app_lock.digit", locale), digit: digit_text },
-        action,
-        || None,
-    );
+    with_indexed_id(prefix, index, |id| {
+        let _ = register_stop(
+            id,
+            || StopLabel::Digit { template: i18n::t("app_lock.digit", locale), digit: digit_text },
+            action,
+            || None,
+        );
+    });
 }
 
 /// The segmented group's one stop: the segment
@@ -574,13 +621,7 @@ fn register_segment_stop(
     action: SettingsAction,
     segment: impl FnOnce() -> SegmentFocus,
 ) {
-    register_stop(
-        |standing| standing == id,
-        || id.into(),
-        || StopLabel::Text(label()),
-        action,
-        || Some(segment()),
-    );
+    let _ = register_stop(id, || StopLabel::Text(label()), action, || Some(segment()));
 }
 
 /// Whether the registry's standing stop names `id`:
@@ -4914,21 +4955,21 @@ fn profile_readout_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    if let Some(action) = action {
+    let copy_label = action.map(|action| {
         register_joined_button_stop(
             "settings-profile-phone",
             &[label("common.copy", "Copy", props.locale), ": ", &value],
             action,
-        );
-    }
+        )
+    });
     let focused = action.is_some() && stop_focused(props, "settings-profile-phone");
     let base = div().id(if action.is_some() {
         "settings-profile-phone"
     } else {
         "settings-profile-username"
     });
-    let row = if action.is_some() {
-        a11y::button(format!("{}: {value}", label("common.copy", "Copy", props.locale))).apply(base)
+    let row = if let Some(copy_label) = copy_label {
+        a11y::button(copy_label).apply(base)
     } else {
         base
     };
@@ -5864,7 +5905,7 @@ fn status_audience_row<T: 'static>(
         );
     if !subtitle.is_empty() {
         let edit_word = label("common.edit", "Edit", props.locale);
-        register_indexed_joined_button_stop(
+        let edit_label = register_indexed_joined_button_stop(
             "settings-audience-edit",
             index,
             &[edit_word, ": ", title],
@@ -6445,14 +6486,14 @@ fn linked_device_row<T: 'static>(
     let theme = props.theme;
     let action = SettingsAction::LogOutLinkedDevice(index);
     let log_out = label("account.log_out", "Log out", props.locale);
-    register_indexed_joined_button_stop(
+    let node_label = register_indexed_joined_button_stop(
         "settings-linked-device",
         index,
         &[device.name, ": ", log_out],
         action,
     );
     let focused = stop_focused_indexed(props, "settings-linked-device", index);
-    let mut node = a11y::button(format!("{}: {log_out}", device.name));
+    let mut node = a11y::button(node_label);
     if !device.subtitle.is_empty() {
         node = node.with_description(device.subtitle.to_owned());
     }
@@ -9449,14 +9490,14 @@ fn person_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    register_indexed_joined_button_stop(
+    let node_label = register_indexed_joined_button_stop(
         id.0,
         id.1,
         &[person.name, ": ", action_label],
         action,
     );
     let focused = stop_focused_indexed(props, id.0, id.1);
-    let mut node = a11y::button(format!("{}: {}", person.name, action_label));
+    let mut node = a11y::button(node_label);
     if !person.subtitle.is_empty() {
         node = node.with_description(person.subtitle.to_owned());
     }
@@ -10342,7 +10383,7 @@ mod tests {
             SettingsAction::Back,
         );
         assert_eq!(labels.get(), 0, "no collection reads no caller wording");
-        let ((), stops) = collect_focus_stops(Vec::new(), || {
+        let ((), stops) = collect_focus_stops(Vec::new(), None, || {
             register_button_stop(
                 "c",
                 || {
@@ -10390,14 +10431,14 @@ mod tests {
         assert!(!indexed_id_matches("row-edit-1", "row", 1), "no longer prefix");
         assert!(!indexed_id_matches("row-", "row", 0));
         // The admitted id spells prefix, dash and
-        // digits whole into its one allocation, the
-        // zero and the two-digit index included, and
-        // a prefix past the stack spelling still
-        // lands exact through the formatted fallback.
-        assert_eq!(&*indexed_id("row", 0), "row-0");
-        assert_eq!(&*indexed_id("row", 10), "row-10");
+        // digits whole on the stack, the zero and
+        // the two-digit index included, and a prefix
+        // past the stack spelling still lands exact
+        // through the formatted fallback.
+        assert_eq!(with_indexed_id("row", 0, str::to_owned), "row-0");
+        assert_eq!(with_indexed_id("row", 10, str::to_owned), "row-10");
         let wide = "p".repeat(96);
-        assert_eq!(&*indexed_id(&wide, 7), format!("{wide}-7"));
+        assert_eq!(with_indexed_id(&wide, 7, str::to_owned), format!("{wide}-7"));
         // The formatted label joins its parts whole
         // into the one registry allocation, the
         // colon pair and the dial digit alike, a
@@ -10440,12 +10481,12 @@ mod tests {
                 SettingsAction::Back,
             );
         };
-        let ((), first) = collect_focus_stops(Vec::new(), || paint("Block", "C"));
+        let ((), first) = collect_focus_stops(Vec::new(), None, || paint("Block", "C"));
         assert_eq!(&*first[1].label, "Ana: Block");
         assert_eq!(&*first[2].label, "Digit 7");
         let first_pairs: Vec<_> =
             first.iter().map(|stop| (stop.id.clone(), stop.label.clone())).collect();
-        let ((), replay) = collect_focus_stops(first, || paint("Block", "C"));
+        let ((), replay) = collect_focus_stops(first, None, || paint("Block", "C"));
         for (stop, (id, label)) in replay.iter().zip(&first_pairs) {
             assert!(std::rc::Rc::ptr_eq(&stop.id, id), "the replay shares the id");
             assert!(std::rc::Rc::ptr_eq(&stop.label, label), "the replay shares the label");
@@ -10454,7 +10495,7 @@ mod tests {
         // interns its new words, the joined label
         // alike, while the stops behind it still
         // share whole.
-        let ((), moved) = collect_focus_stops(replay, || paint("Unblock", "C moved"));
+        let ((), moved) = collect_focus_stops(replay, None, || paint("Unblock", "C moved"));
         assert!(std::rc::Rc::ptr_eq(&moved[0].id, &first_pairs[0].0));
         assert!(!std::rc::Rc::ptr_eq(&moved[0].label, &first_pairs[0].1));
         assert_eq!(&*moved[0].label, "C moved");
@@ -10466,7 +10507,7 @@ mod tests {
         // spends the one forward scan that frame, so
         // the stops behind it intern fresh once and
         // share again the frame after.
-        let ((), landed) = collect_focus_stops(moved, || {
+        let ((), landed) = collect_focus_stops(moved, None, || {
             register_button_stop("new", || "New", SettingsAction::Back);
             paint("Unblock", "C moved");
         });
@@ -10474,7 +10515,7 @@ mod tests {
         assert!(!std::rc::Rc::ptr_eq(&landed[1].id, &first_pairs[0].0));
         let landed_pairs: Vec<_> =
             landed.iter().map(|stop| (stop.id.clone(), stop.label.clone())).collect();
-        let ((), settled) = collect_focus_stops(landed, || {
+        let ((), settled) = collect_focus_stops(landed, None, || {
             register_button_stop("new", || "New", SettingsAction::Back);
             paint("Unblock", "C moved");
         });
@@ -10488,7 +10529,7 @@ mod tests {
         // The dial label reads its catalog template
         // in either locale through the registration
         // itself.
-        let ((), dial) = collect_focus_stops(Vec::new(), || {
+        let ((), dial) = collect_focus_stops(Vec::new(), None, || {
             register_digit_button_stop(
                 "settings-app-lock-digit",
                 0,
@@ -10498,6 +10539,64 @@ mod tests {
             );
         });
         assert_eq!(&*dial[0].label, "Angka 0");
+        // The dedup index answers whole past a long
+        // run, a literal and an indexed spelling of
+        // one id standing as the same stop, and the
+        // joined wording reads from the label the
+        // registry holds, a duplicate and a paint
+        // collecting nothing joining their own parts.
+        let (wording, indexed) = collect_focus_stops(Vec::new(), None, || {
+            for index in 0..80 {
+                register_indexed_button_stop("row", index, || "Row", SettingsAction::Back);
+            }
+            register_button_stop("row-79", || "Literal again", SettingsAction::Back);
+            register_indexed_button_stop("row", 0, || "Row again", SettingsAction::Back);
+            register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Block"],
+                SettingsAction::Back,
+            )
+        });
+        assert_eq!(indexed.len(), 81, "the index admits each id once");
+        assert_eq!(wording, "Ana: Block");
+        assert_eq!(&*indexed[80].label, wording);
+        let (duplicate, _) = collect_focus_stops(indexed, None, || {
+            register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Block"],
+                SettingsAction::Back,
+            );
+            register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Unblock"],
+                SettingsAction::Back,
+            )
+        });
+        assert_eq!(duplicate, "Ana: Unblock", "a duplicate joins its own parts");
+        assert_eq!(
+            register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Block"],
+                SettingsAction::Back
+            ),
+            "Ana: Block",
+            "a paint collecting nothing joins its own parts"
+        );
+        // A literal landing ahead of its first paint
+        // hands the collector its ring allocation,
+        // and the stop it names shares that allocation
+        // whole instead of interning a second copy,
+        // the stops behind it standing as they did.
+        let ring: std::rc::Rc<str> = "settings-deep-search".into();
+        let ((), landed_ring) = collect_focus_stops(Vec::new(), Some(&ring), || {
+            register_button_stop("settings-deep-back", || "Back", SettingsAction::Back);
+            register_button_stop("settings-deep-search", || "Search", SettingsAction::Back);
+        });
+        assert!(
+            std::rc::Rc::ptr_eq(&landed_ring[1].id, &ring),
+            "the first paint shares the landing allocation"
+        );
+        assert_eq!(&*landed_ring[0].id, "settings-deep-back");
         let group = SettingsFocusStop {
             id: "group".into(),
             label: "Group".into(),
@@ -11568,7 +11667,7 @@ mod tests {
             (Locale::En, "App language", ["System default", "English", "Bahasa Indonesia"]),
             (Locale::Id, "Bahasa aplikasi", ["Default sistem", "English", "Bahasa Indonesia"]),
         ] {
-            let ((), stops) = collect_focus_stops(Vec::new(), || {
+            let ((), stops) = collect_focus_stops(Vec::new(), None, || {
                 assert_eq!(register_language_field("language", locale), title);
                 for (index, choice) in LanguageChoice::ALL.iter().enumerate() {
                     let wording = label(choice.label_key(), choice.label(), locale);
@@ -11599,7 +11698,7 @@ mod tests {
         // the second paint of the same row formats
         // no id and copies no wording for the
         // registry to drop.
-        let ((), stops) = collect_focus_stops(Vec::new(), || {
+        let ((), stops) = collect_focus_stops(Vec::new(), None, || {
             register_language_menu_row("language", 1, LanguageChoice::English, "English");
             register_language_menu_row("language", 1, LanguageChoice::English, "English");
         });
