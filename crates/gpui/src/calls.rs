@@ -2819,6 +2819,115 @@ impl<'a> CallsProps<'a> {
 }
 
 // ----------------------------------------------------------------
+// Keyboard focus stops
+// ----------------------------------------------------------------
+
+/// One keyboard focus stop on a calls sheet: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The sheet paints inside the panel (the
+/// invite sheet over the call stage), so its stops
+/// collect apart from the panel around them and the
+/// shell traps Tab on them in its dialog group, the
+/// channels sheet pattern. Panel and stage controls
+/// sharing the sheet helpers register into the outer
+/// collection the shell opens to carry the ring in,
+/// and the shell drops those stops: only the parked
+/// sheet stops enter the registry, so the panel paint
+/// and its virtualized rows stay exactly as they
+/// stood.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with.
+    pub id: String,
+    /// Accessible name, the control's own label.
+    pub label: String,
+    /// The click action, dispatched whole on activation.
+    pub action: CallsAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+        const { std::cell::RefCell::new(None) };
+    static SHEET_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so a panel, stage or screenshot paint that
+/// stands outside the sheet trap stays exact. A nested
+/// collection (the sheet inside the panel render)
+/// carries the ring in through
+/// [`collecting_focused_stop`] and restores the outer
+/// collection whole.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: CallsAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops)) = slot.as_mut() else {
+            return false;
+        };
+        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            stops.push(FocusStop {
+                id: id.to_owned(),
+                label: label.to_owned(),
+                action,
+            });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
+/// The shell ring the standing collection paints, for
+/// the sheet collection nested inside the panel or
+/// stage render to carry in. `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+}
+
+/// Park the sheet stops the last sheet render painted,
+/// so the shell can trap Tab on the sheet standing
+/// over its panel or the call stage. A render painting
+/// no sheet parks none, so no stale stop stands for a
+/// sheet already gone.
+fn store_sheet_focus_stops(stops: Vec<FocusStop>) {
+    SHEET_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the sheet stops the last sheet render parked,
+/// draining them so a later frame that paints no sheet
+/// reads none instead of the last sheet's rows.
+pub fn take_sheet_focus_stops() -> Vec<FocusStop> {
+    SHEET_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+// ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
 
@@ -2832,7 +2941,7 @@ impl<'a> CallsProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -2840,6 +2949,8 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -2851,6 +2962,9 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             cx.stop_propagation();
@@ -2864,7 +2978,7 @@ fn icon_button<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn pill_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: String,
     enabled: bool,
     primary: bool,
@@ -2873,6 +2987,8 @@ fn pill_button<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let id = id.into();
+    let focused = enabled && register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label.clone()).with_disabled(!enabled);
     let button = div()
         .id(id)
@@ -2884,6 +3000,7 @@ fn pill_button<T: 'static>(
         .items_center()
         .justify_center()
         .gap(px(theme.spacing.s2))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .child(label);
@@ -3007,6 +3124,7 @@ fn search_field<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
+    let ring_focused = register_focus_stop(id, placeholder, CallsAction::FocusField(field));
     let node = a11y::search_input(placeholder.to_owned(), query.to_owned(), placeholder.to_owned());
     let mut row = div()
         .id(id)
@@ -3019,6 +3137,7 @@ fn search_field<T: 'static>(
         .bg(colors.bg_search.gpui())
         .border_1()
         .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .cursor_pointer()
         .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_secondary, false))
         .child(
@@ -3034,9 +3153,13 @@ fn search_field<T: 'static>(
             on_action(this, CallsAction::FocusField(field), cx);
         }));
     if !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_id = format!("{id}-clear");
+        let clear_focused =
+            register_focus_stop(&clear_id, &clear_label, CallsAction::ClearSearch(field));
+        let clear_node = a11y::button(clear_label);
         let clear = div()
-            .id((id, 1usize))
+            .id(clear_id)
             .size(px(40.0))
             .flex_none()
             .rounded_full()
@@ -3045,6 +3168,7 @@ fn search_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 // The clear disc nests in the focusable
@@ -3167,6 +3291,7 @@ fn toggle_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::switch(label.clone(), on);
     let row = div()
         .id(id)
@@ -3178,6 +3303,7 @@ fn toggle_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -3221,6 +3347,7 @@ fn radio_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::radio(label.clone(), selected, position, size);
     let ring = div()
         .size(px(20.0))
@@ -3244,6 +3371,7 @@ fn radio_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -3437,7 +3565,17 @@ pub fn render<T: 'static>(
     if props.e2ee_footer && !props.portrait {
         panel = panel.child(e2ee_footer(props));
     }
-    if let Some(sheet) = render_sheet(props, cx, on_action) {
+    // The sheet paints inside the panel, so its stops
+    // collect apart from the panel around them: the
+    // nested collection carries the standing ring in,
+    // and the parked stops are the shell's dialog trap
+    // while the sheet stands over the panel.
+    let focused = collecting_focused_stop();
+    let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
+        render_sheet(props, cx, on_action)
+    });
+    store_sheet_focus_stops(if sheet.is_some() { sheet_stops } else { Vec::new() });
+    if let Some(sheet) = sheet {
         panel = panel.child(sheet);
     }
     panel
@@ -3869,7 +4007,7 @@ fn favorite_row<T: 'static>(
         row = row.child(call_disc_button(
             theme,
             locale,
-            ("calls-favorite-call", position * 2 + usize::from(kind.is_video())),
+            format!("calls-favorite-call-{}", position * 2 + usize::from(kind.is_video())),
             kind,
             &name,
             CallsAction::StartCall { peer_id: peer_id.clone(), kind },
@@ -3889,7 +4027,7 @@ fn favorite_row<T: 'static>(
 fn call_disc_button<T: 'static>(
     theme: Theme,
     locale: Locale,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     kind: CallKind,
     name: &str,
     action: CallsAction,
@@ -4059,7 +4197,7 @@ fn history_row<T: 'static>(
         )
         .child(icon_button(
             theme,
-            ("calls-recent-info", position),
+            format!("calls-recent-info-{position}"),
             Icon::Info,
             format!("{}, {}", s("calls.history_detail", locale), name),
             colors.text_faint,
@@ -4069,7 +4207,7 @@ fn history_row<T: 'static>(
         ))
         .child(icon_button(
             theme,
-            ("calls-recent-back", position),
+            format!("calls-recent-back-{position}"),
             kind.icon(),
             format!("{}, {}", s("calls.call_back", locale), name),
             colors.text_secondary,
@@ -4748,6 +4886,7 @@ fn menu_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::menu_item(label.clone(), false);
     let ink = if danger { colors.danger } else { colors.text_primary };
     let row = div()
@@ -4760,6 +4899,7 @@ fn menu_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, ink, false))
         .child(
             div().flex_1().text_size(px(theme.type_scale.body)).text_color(ink.gpui()).child(label),
@@ -4904,10 +5044,16 @@ fn picker_row<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let selected = props.state.picker_selected.as_deref() == Some(contact.id.as_str());
-    let node = a11y::list_box_option(contact.name.clone(), selected, selected, position, total);
     let peer_id = contact.id.clone();
+    let row_id = format!("calls-picker-row-{position}");
+    let focused = register_focus_stop(
+        &row_id,
+        &contact.name,
+        CallsAction::SelectPickerContact(peer_id.clone()),
+    );
+    let node = a11y::list_box_option(contact.name.clone(), selected, selected, position, total);
     let mut row = div()
-        .id(("calls-picker-row", position))
+        .id(row_id)
         .h(px(PICKER_ROW_H))
         .px(px(theme.spacing.s2))
         .flex()
@@ -4917,6 +5063,7 @@ fn picker_row<T: 'static>(
         .cursor_pointer()
         .when(selected, |row| row.bg(colors.chip_active.gpui()))
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
             &contact.name,
@@ -4936,7 +5083,7 @@ fn picker_row<T: 'static>(
     row = row.child(call_disc_button(
         props.theme,
         props.locale,
-        ("calls-picker-voice", position),
+        format!("calls-picker-voice-{position}"),
         CallKind::Voice,
         &contact.name,
         CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Voice },
@@ -4946,7 +5093,7 @@ fn picker_row<T: 'static>(
     row = row.child(call_disc_button(
         props.theme,
         props.locale,
-        ("calls-picker-video", position),
+        format!("calls-picker-video-{position}"),
         CallKind::Video,
         &contact.name,
         CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Video },
@@ -5218,6 +5365,8 @@ fn dial_key<T: 'static>(
     let colors = theme.colors;
     let label =
         if main == "<" { s("common.delete", props.locale).to_owned() } else { main.to_owned() };
+    let key_id = format!("calls-dial-key-{index}");
+    let focused = register_focus_stop(&key_id, &label, CallsAction::DialKey(main));
     let node = a11y::button(label);
     let content: AnyElement = if main == "<" {
         icons::element(Icon::Backspace, 26.0, colors.text_primary, false)
@@ -5244,7 +5393,7 @@ fn dial_key<T: 'static>(
             .into_any_element()
     };
     let key = div()
-        .id(("calls-dial-key", index))
+        .id(key_id)
         .flex_1()
         .min_w(px(0.0))
         .h(px(DIAL_KEY_H))
@@ -5254,6 +5403,7 @@ fn dial_key<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |key| key.border_2().border_color(colors.focus_ring.gpui()))
         .child(content)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, CallsAction::DialKey(main), cx);
@@ -5630,6 +5780,11 @@ fn link_field<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let empty = state.link_input.is_empty();
+    let ring_focused = register_focus_stop(
+        "calls-link-input",
+        s("call.link_paste_hint", locale),
+        CallsAction::FocusField(Field::LinkInput),
+    );
     let node = a11y::text_input(
         s("call.link_paste_hint", locale).to_owned(),
         state.link_input.clone(),
@@ -5649,6 +5804,7 @@ fn link_field<T: 'static>(
             if state.focused == Some(Field::LinkInput) { colors.accent } else { colors.bg_search }
                 .gpui(),
         )
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .cursor_pointer()
         .child(
             div()
@@ -5673,7 +5829,13 @@ fn link_field<T: 'static>(
             on_action(this, CallsAction::FocusField(Field::LinkInput), cx);
         }));
     if !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_focused = register_focus_stop(
+            "calls-link-input-clear",
+            &clear_label,
+            CallsAction::ClearSearch(Field::LinkInput),
+        );
+        let clear_node = a11y::button(clear_label);
         let clear = div()
             .id("calls-link-input-clear")
             .size(px(40.0))
@@ -5684,6 +5846,7 @@ fn link_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 // The clear disc nests in the focusable
@@ -5865,9 +6028,11 @@ fn contact_pick_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let row_id = format!("calls-pick-row-{position}");
+    let focused = register_focus_stop(&row_id, &contact.name, action.clone());
     let node = a11y::list_item(contact.name.clone(), false, position, total);
     let row = div()
-        .id(("calls-pick-row", position))
+        .id(row_id)
         .min_h(px(56.0))
         .px(px(theme.spacing.s2))
         .py(px(theme.spacing.s1))
@@ -5877,6 +6042,7 @@ fn contact_pick_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
             &contact.name,
@@ -6012,7 +6178,16 @@ pub fn render_overlay<T: 'static>(
         .child(stage_reactions(props, call, cx, on_action))
         .child(stage_discs(props, call, cx, on_action));
     if props.state.sheet == Sheet::InvitePicker {
-        stage = stage.child(invite_sheet(props, cx, on_action));
+        // The invite sheet rides over the stage, so its
+        // stops collect apart from the stage controls
+        // around them and park for the shell's dialog
+        // trap, the panel sheet's shape over the call.
+        let focused = collecting_focused_stop();
+        let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
+            invite_sheet(props, cx, on_action)
+        });
+        store_sheet_focus_stops(sheet_stops);
+        stage = stage.child(sheet);
     }
     Some(stage)
 }
@@ -6608,7 +6783,7 @@ fn waiting_room<T: 'static>(
                 )
                 .child(pill_button(
                     theme,
-                    ("calls-waiting-deny", i),
+                    format!("calls-waiting-deny-{i}"),
                     s("call.deny", locale).to_owned(),
                     !pending,
                     false,
@@ -6618,7 +6793,7 @@ fn waiting_room<T: 'static>(
                 ))
                 .child(pill_button(
                     theme,
-                    ("calls-waiting-admit", i),
+                    format!("calls-waiting-admit-{i}"),
                     s("call.admit", locale).to_owned(),
                     !pending,
                     true,
@@ -8178,5 +8353,42 @@ mod tests {
         let field = slice("fn link_field<", "fn link_send_sheet<");
         assert!(field.contains(".flex_1()\n                .min_w(px(0.0))"));
         assert!(field.contains(".flex_none()"), "glyph and clear disc hold their seats");
+    }
+
+    #[test]
+    fn sheet_focus_stops_collect_in_painted_order_and_drain() {
+        // Outside a collection registration paints no
+        // ring and records nothing, so the panel and
+        // stage controls sharing the sheet helpers stay
+        // pointer paint until a sheet collection stands.
+        assert!(!register_focus_stop("calls-outside", "Outside", CallsAction::CloseSheet));
+        let (rings, stops) = collect_focus_stops(Some("calls-sheet-close"), || {
+            [
+                register_focus_stop(
+                    "calls-kebab-create",
+                    "Create call link",
+                    CallsAction::OpenLinkCreate,
+                ),
+                register_focus_stop("calls-sheet-close", "Close", CallsAction::CloseSheet),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("calls-kebab-create", "Again", CallsAction::OpenLinkJoin),
+                register_focus_stop("calls-blank", "  ", CallsAction::CloseSheet),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["calls-kebab-create", "calls-sheet-close", "calls-blank"]);
+        assert_eq!(stops[0].label, "Create call link");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed.
+        assert_eq!(stops[2].label, "calls-blank");
+        // The parked sheet stops drain on take, so a
+        // frame painting no sheet reads none instead of
+        // the last sheet's rows.
+        let _ = take_sheet_focus_stops();
+        store_sheet_focus_stops(stops);
+        assert_eq!(take_sheet_focus_stops().len(), 3);
+        assert!(take_sheet_focus_stops().is_empty());
     }
 }

@@ -3588,8 +3588,21 @@ pub struct Shell {
     /// stack, trapping Tab inside it.
     channels_sheet_focus_stops: Vec<channels::FocusStop>,
     /// Communities panel controls the last communities
-    /// render painted, in order.
+    /// render painted, in order, the sheet's own stops
+    /// apart below.
     communities_focus_stops: Vec<communities::FocusStop>,
+    /// Communities sheet controls the last sheet render
+    /// painted, in order: the registry's dialog stops
+    /// while the sheet stands over its painted panel
+    /// with no deferred layer over it, trapping Tab
+    /// inside it.
+    communities_sheet_focus_stops: Vec<communities::FocusStop>,
+    /// Calls sheet controls the last sheet render
+    /// painted, in order: the registry's dialog stops
+    /// while the sheet stands over its painted panel,
+    /// or the invite sheet over the call stage,
+    /// trapping Tab inside it.
+    calls_sheet_focus_stops: Vec<calls::FocusStop>,
     /// Business panel controls the last business render
     /// painted, in order.
     business_focus_stops: Vec<business::FocusStop>,
@@ -4218,6 +4231,8 @@ impl Shell {
             channels_focus_stops: Vec::new(),
             channels_sheet_focus_stops: Vec::new(),
             communities_focus_stops: Vec::new(),
+            communities_sheet_focus_stops: Vec::new(),
+            calls_sheet_focus_stops: Vec::new(),
             business_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
@@ -17560,6 +17575,7 @@ impl Shell {
                 communities::render(&props, cx, Self::on_communities_action).into_any_element()
             });
         self.communities_focus_stops = stops;
+        self.communities_sheet_focus_stops = communities::take_sheet_focus_stops();
         element
     }
 
@@ -17607,8 +17623,11 @@ impl Shell {
             cx.notify();
             return;
         }
-        if let Some(stop) =
-            self.communities_focus_stops.iter().find(|stop| stop.action == action)
+        if let Some(stop) = self
+            .communities_sheet_focus_stops
+            .iter()
+            .chain(self.communities_focus_stops.iter())
+            .find(|stop| stop.action == action)
         {
             self.focus_stop = Some(stop.id.clone());
         }
@@ -18835,7 +18854,17 @@ impl Shell {
         let load = calls::LoadState::Ready;
         let props =
             self.calls_props(theme, width.unwrap_or(calls::WIDTH), &contacts, &history, &load);
-        calls::render(&props, cx, Self::on_calls_action).into_any_element()
+        // The outer collection carries the standing ring
+        // into the sheet nested in the panel render; the
+        // panel controls registering into it are not
+        // registry stops, so their stops drop here and
+        // only the parked sheet stops stand.
+        let (element, _panel_stops) =
+            calls::collect_focus_stops(self.focus_stop.as_deref(), || {
+                calls::render(&props, cx, Self::on_calls_action).into_any_element()
+            });
+        self.calls_sheet_focus_stops = calls::take_sheet_focus_stops();
+        element
     }
 
     fn calls_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
@@ -18843,7 +18872,17 @@ impl Shell {
         let (contacts, history) = self.calls_data();
         let load = calls::LoadState::Ready;
         let props = self.calls_props(theme, self.platform.window.width, &contacts, &history, &load);
-        calls::render_overlay(&props, cx, Self::on_calls_action).map(|stage| {
+        // The outer collection carries the standing ring
+        // into the invite sheet nested in the stage; the
+        // stage controls registering into it drop, and
+        // the parked invite stops replace the panel
+        // sheet's, which the stage covers whole.
+        let (stage, _stage_stops) =
+            calls::collect_focus_stops(self.focus_stop.as_deref(), || {
+                calls::render_overlay(&props, cx, Self::on_calls_action)
+            });
+        self.calls_sheet_focus_stops = calls::take_sheet_focus_stops();
+        stage.map(|stage| {
             deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(stage))
                 .with_priority(3)
                 .into_any_element()
@@ -19283,6 +19322,11 @@ impl Shell {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
+        }
+        if let Some(stop) =
+            self.calls_sheet_focus_stops.iter().find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
         }
         if let CallsAction::FocusField(field) = action {
             self.calls_state.apply(CallsAction::FocusField(field));
@@ -26141,9 +26185,10 @@ impl Shell {
             // layers as the egui global rule does, and a
             // Tab under a deferred layer holds instead of
             // landing focus behind its backdrop, except
-            // under the status overlay or channels sheet,
-            // whose trapped stops the walk lands on. Every
-            // other press stays the composer's.
+            // under the status overlay, channels sheet or
+            // a trapping panel sheet, whose trapped stops
+            // the walk lands on. Every other press stays
+            // the composer's.
             match event.keystroke.key.as_str() {
                 "escape" => {
                     // Escape still leaves settings when a
@@ -26168,7 +26213,7 @@ impl Shell {
                     if matches!(
                         escape_layer(self.escape_stack()),
                         Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
-                    ) =>
+                    ) || self.sheet_focus_trap(escape_layer(self.escape_stack())).is_some() =>
                 {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
                     cx.stop_propagation();
@@ -27081,11 +27126,13 @@ impl Shell {
 
         // A modal surface stop over the panel dispatches
         // the same way while its layer stands top: the
-        // status viewer and composer controls and the
-        // channels sheet rows answer Enter and Space on
-        // the ring Tab trapped inside them, ahead of any
-        // standing field edit, whose own field stop
-        // keeps the press for its submit and typing.
+        // status viewer and composer controls, the
+        // channels sheet rows and the trapping
+        // communities and calls sheet controls answer
+        // Enter and Space on the ring Tab trapped inside
+        // them, ahead of any standing field edit, whose
+        // own field stop keeps the press for its submit
+        // and typing.
         if matches!(key, "enter" | "space") && self.activate_modal_surface_focus_stop(top_layer, cx)
         {
             cx.stop_propagation();
@@ -27122,6 +27169,10 @@ impl Shell {
                 top_layer,
                 self.profile_editor.about_dialog.is_some(),
                 self.channels_emoji_open || self.lists_emoji_open,
+                self.calls_state.sheet == calls::Sheet::InvitePicker
+                    && self.calls_state.active.is_some()
+                    && self.gate.is_none()
+                    && self.destination != Destination::Surface(Surface::Lock),
             );
             match key {
                 "escape" => self.escape(cx),
@@ -27147,8 +27198,10 @@ impl Shell {
                         || matches!(
                             top_layer,
                             Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
-                        ))
+                        )
+                        || self.sheet_focus_trap(top_layer).is_some())
                         && (tab_registry_answers(top_layer, menu_fallthrough)
+                            || self.sheet_focus_trap(top_layer).is_some()
                             || top_layer == Some(EscapeLayer::PhotoEditor)) =>
                 {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
@@ -27335,7 +27388,9 @@ impl Shell {
         // no highlight is the exception: the menu never
         // took the press, so the surface order stands.
         if key == "tab" {
-            if tab_registry_answers(top_layer, menu_fallthrough) {
+            if tab_registry_answers(top_layer, menu_fallthrough)
+                || self.sheet_focus_trap(top_layer).is_some()
+            {
                 self.walk_focus(event.keystroke.modifiers.shift, cx);
             }
             cx.stop_propagation();
@@ -27486,6 +27541,51 @@ impl Shell {
                 // under its backdrop.
                 if matches!(self.text_target, TextTarget::Channels(_)) {
                     self.text_target = TextTarget::None;
+                }
+            } else if let Some(action) = self
+                .communities_sheet_focus_stops
+                .iter()
+                .find(|stop| stop.id == id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on the join field edits it, so
+                // typing and its Enter work from the
+                // keyboard alone; landing on any other
+                // sheet stop ends the sheet field edit
+                // behind the ring, the status overlay rule.
+                match action {
+                    CommunitiesAction::FocusField(field) => {
+                        self.text_target = TextTarget::Communities(field);
+                        self.communities_state.focused = Some(field);
+                    }
+                    _ => {
+                        if matches!(self.text_target, TextTarget::Communities(_)) {
+                            self.text_target = TextTarget::None;
+                            self.communities_state.focused = None;
+                        }
+                    }
+                }
+            } else if let Some(action) = self
+                .calls_sheet_focus_stops
+                .iter()
+                .find(|stop| stop.id == id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on a sheet field edits it, the
+                // communities sheet rule; landing on any
+                // other sheet stop ends the sheet field
+                // edit behind the ring.
+                match action {
+                    CallsAction::FocusField(field) => {
+                        self.text_target = TextTarget::Calls(field);
+                        self.calls_state.focused = Some(field);
+                    }
+                    _ => {
+                        if matches!(self.text_target, TextTarget::Calls(_)) {
+                            self.text_target = TextTarget::None;
+                            self.calls_state.focused = None;
+                        }
+                    }
                 }
             } else if let Some(target) = settings_field_text_target(&id) {
                 self.text_target = target;
@@ -31788,19 +31888,44 @@ impl Shell {
         }
     }
 
+    /// The panel sheet trapping Tab now, when one
+    /// stands: the communities or calls sheet over its
+    /// painted panel with no deferred layer over it, or
+    /// the calls invite sheet over the call stage while
+    /// the stage is the deferred stack's top layer. A
+    /// covering layer keeps the trap out whole, so Tab
+    /// and Enter always name the surface Escape peels,
+    /// and a sheet whose subject left paints no stops
+    /// and traps nothing.
+    fn sheet_focus_trap(&self, top_layer: Option<EscapeLayer>) -> Option<PanelSheetTrap> {
+        panel_sheet_trap(
+            top_layer,
+            self.panel_is(Destination::Surface(Surface::Communities)),
+            !self.communities_sheet_focus_stops.is_empty(),
+            self.panel_is(Destination::Surface(Surface::Calls)),
+            self.calls_state.sheet == calls::Sheet::InvitePicker
+                && self.gate.is_none()
+                && self.destination != Destination::Surface(Surface::Lock),
+            !self.calls_sheet_focus_stops.is_empty(),
+        )
+    }
+
     /// Fires the standing modal surface stop's action,
     /// the same action its click fires: a status
     /// viewer or composer control while the overlay is
     /// the deferred stack's top layer, a channels sheet
-    /// row while the sheet is. Returns whether a stop
-    /// claimed the key. A field stop claims nothing
-    /// while a field edit stands, so Enter still
-    /// submits and Space still types there; a button
-    /// stop the ring walked to answers ahead of the
-    /// edit, the surface panel rule. The destination
-    /// and panel gates do not apply: the overlay and
-    /// sheet paint full-window over whatever panel
-    /// stands under them.
+    /// row while the sheet is, a communities or calls
+    /// sheet control while its sheet traps Tab over
+    /// the panel or the call stage. Returns whether a
+    /// stop claimed the key. A field stop claims
+    /// nothing while a field edit stands, so Enter
+    /// still submits and Space still types there; a
+    /// button stop the ring walked to answers ahead of
+    /// the edit, the surface panel rule. The status
+    /// overlay and channels sheet paint full-window
+    /// over whatever panel stands under them; the
+    /// panel sheets answer only beside their painted
+    /// panel or stage, the trap's own gate.
     fn activate_modal_surface_focus_stop(
         &mut self,
         top_layer: Option<EscapeLayer>,
@@ -31838,7 +31963,37 @@ impl Shell {
                 self.on_channels_action(action, cx);
                 true
             }
-            _ => false,
+            _ => match self.sheet_focus_trap(top_layer) {
+                Some(PanelSheetTrap::Communities) => {
+                    let Some(found) = self
+                        .communities_sheet_focus_stops
+                        .iter()
+                        .find(|candidate| candidate.id == stop)
+                    else {
+                        return false;
+                    };
+                    if editing && matches!(found.action, CommunitiesAction::FocusField(_)) {
+                        return false;
+                    }
+                    let action = found.action.clone();
+                    self.on_communities_action(action, cx);
+                    true
+                }
+                Some(PanelSheetTrap::Calls) => {
+                    let Some(found) =
+                        self.calls_sheet_focus_stops.iter().find(|candidate| candidate.id == stop)
+                    else {
+                        return false;
+                    };
+                    if editing && matches!(found.action, CallsAction::FocusField(_)) {
+                        return false;
+                    }
+                    let action = found.action.clone();
+                    self.on_calls_action(action, cx);
+                    true
+                }
+                None => false,
+            },
         }
     }
 
@@ -32176,6 +32331,7 @@ impl Shell {
         // nowhere and registers nothing.
         if self.photo_editor.is_none()
             && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
+            && self.sheet_focus_trap(top_layer).is_none()
             && self.gallery_state.viewer.is_some()
             && self.destination == Destination::Surface(Surface::Media)
             && chat_list_panel_painted(
@@ -32338,7 +32494,10 @@ impl Shell {
         }
         // The status overlay and the channels sheet
         // trap Tab on their own painted controls while
-        // either stands on top of the deferred stack:
+        // either stands on top of the deferred stack,
+        // and the communities and calls sheets trap it
+        // on theirs while either stands over its painted
+        // panel (the invite sheet over the call stage):
         // the viewer, composer and sheet stops this
         // frame collected register in the dialog group,
         // replacing the generic modal stop the base
@@ -32360,7 +32519,19 @@ impl Shell {
                 .iter()
                 .map(|stop| (stop.id.as_str(), stop.label.as_str()))
                 .collect(),
-            _ => Vec::new(),
+            _ => match self.sheet_focus_trap(top_layer) {
+                Some(PanelSheetTrap::Communities) => self
+                    .communities_sheet_focus_stops
+                    .iter()
+                    .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                    .collect(),
+                Some(PanelSheetTrap::Calls) => self
+                    .calls_sheet_focus_stops
+                    .iter()
+                    .map(|stop| (stop.id.as_str(), stop.label.as_str()))
+                    .collect(),
+                None => Vec::new(),
+            },
         };
         if !modal_stops.is_empty() {
             registry.unregister("media-picker");
@@ -34714,11 +34885,13 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
 /// paint on the channels pages themselves, the sheet
 /// over them carrying menus only, and the calls fields
 /// on the calls pages, the call stage painting over
-/// both.
+/// both, except the invite search, which paints in
+/// the sheet over the stage and belongs to it.
 fn text_target_layer(
     target: TextTarget,
     about_dialog_open: bool,
     channels_emoji_open: bool,
+    calls_invite_painted: bool,
 ) -> Option<EscapeLayer> {
     match target {
         TextTarget::PickerSearch | TextTarget::Media(media::FieldId::PickerSearch) => {
@@ -34749,6 +34922,9 @@ fn text_target_layer(
             | media::FieldId::EventLink,
         ) => Some(EscapeLayer::MediaPicker),
         TextTarget::Status(_) => Some(EscapeLayer::StatusOverlay),
+        TextTarget::Calls(calls::Field::InviteSearch) if calls_invite_painted => {
+            Some(EscapeLayer::ActiveCall)
+        }
         TextTarget::PhotoEditorText => Some(EscapeLayer::PhotoEditor),
         TextTarget::Profile(settings_deep::ProfileField::About) if about_dialog_open => {
             Some(EscapeLayer::AboutDialog)
@@ -34783,9 +34959,15 @@ fn text_target_answers(
     top_layer: Option<EscapeLayer>,
     about_dialog_open: bool,
     channels_emoji_open: bool,
+    calls_invite_painted: bool,
 ) -> bool {
     target != TextTarget::None
-        && text_target_layer(target, about_dialog_open, channels_emoji_open) == top_layer
+        && text_target_layer(
+            target,
+            about_dialog_open,
+            channels_emoji_open,
+            calls_invite_painted,
+        ) == top_layer
 }
 
 /// Whether a menu press the menu state left untouched
@@ -34841,6 +35023,46 @@ fn tab_registry_answers(top_layer: Option<EscapeLayer>, menu_fallthrough: bool) 
                 | EscapeLayer::ChannelsSheet
         )
     ) || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
+}
+
+/// A sheet painting inside its panel (or, for the
+/// calls invite sheet, over the call stage) whose
+/// painted controls trap Tab in the dialog group, the
+/// status overlay and channels sheet shape for the
+/// sheets that never joined the deferred stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PanelSheetTrap {
+    Communities,
+    Calls,
+}
+
+/// Which panel sheet traps Tab now. The communities
+/// and calls sheets answer only beside their painted
+/// panel with no deferred layer over it, the order
+/// Escape peels them in the body layers; the calls
+/// invite sheet answers over the call stage while the
+/// stage is the top layer, its own paint order. A
+/// sheet painting no stops (its subject left, or no
+/// sheet stands) traps nothing, and a covering layer
+/// keeps every trap out whole.
+fn panel_sheet_trap(
+    top_layer: Option<EscapeLayer>,
+    communities_panel: bool,
+    communities_sheet_stops: bool,
+    calls_panel: bool,
+    calls_invite_painted: bool,
+    calls_sheet_stops: bool,
+) -> Option<PanelSheetTrap> {
+    if top_layer.is_none() && communities_panel && communities_sheet_stops {
+        Some(PanelSheetTrap::Communities)
+    } else if calls_sheet_stops
+        && ((top_layer.is_none() && calls_panel)
+            || (top_layer == Some(EscapeLayer::ActiveCall) && calls_invite_painted))
+    {
+        Some(PanelSheetTrap::Calls)
+    } else {
+        None
+    }
 }
 
 /// One modal surface's painted stops as registry
@@ -46800,7 +47022,7 @@ mod tests {
     fn text_fields_answer_only_under_their_owning_layer() {
         use EscapeLayer::*;
         let answers = |target, top, about, channels_emoji| {
-            text_target_answers(target, top, about, channels_emoji)
+            text_target_answers(target, top, about, channels_emoji, false)
         };
         // A body field answers with no layer standing
         // and holds under every one: the chat search
@@ -46857,6 +47079,17 @@ mod tests {
         assert!(answers(TextTarget::PhotoEditorText, Some(PhotoEditor), false, false));
         assert!(!answers(TextTarget::PhotoEditorText, Some(ActiveCall), false, false));
         assert!(!answers(TextTarget::PhotoEditorText, None, false, false));
+        // The invite search paints in the sheet over
+        // the call stage, so it belongs to the stage
+        // while the sheet stands there and answers
+        // typing under it; without the sheet painted it
+        // is a body field the stage holds like any
+        // other.
+        let invite = TextTarget::Calls(calls::Field::InviteSearch);
+        assert!(text_target_answers(invite, Some(ActiveCall), false, false, true));
+        assert!(!text_target_answers(invite, Some(ActiveCall), false, false, false));
+        assert!(!text_target_answers(invite, None, false, false, true));
+        assert!(answers(invite, None, false, false));
         let caption = TextTarget::Media(media::FieldId::Caption);
         assert!(answers(caption, None, false, false));
         assert!(!answers(caption, Some(EmojiPanel), false, false));
@@ -47158,6 +47391,56 @@ mod tests {
             "status-composer-send",
             Some(StatusSublayer::Privacy)
         ));
+    }
+
+    #[test]
+    fn panel_sheets_trap_tab_only_where_they_paint() {
+        use EscapeLayer::*;
+        // The communities and calls sheets trap Tab on
+        // their painted controls while either stands
+        // over its painted panel with no deferred layer
+        // over it, the order Escape peels them in the
+        // body layers, and the invite sheet traps it
+        // over the call stage while the stage stands
+        // top. A covering layer, an unpainted panel, or
+        // a sheet painting no stops traps nothing, so
+        // Tab never lands behind a backdrop or on a
+        // sheet already gone.
+        assert_eq!(
+            panel_sheet_trap(None, true, true, false, false, false),
+            Some(PanelSheetTrap::Communities)
+        );
+        assert_eq!(
+            panel_sheet_trap(None, false, false, true, false, true),
+            Some(PanelSheetTrap::Calls)
+        );
+        assert_eq!(
+            panel_sheet_trap(Some(ActiveCall), false, false, false, true, true),
+            Some(PanelSheetTrap::Calls)
+        );
+        for top in [Menu, Dialog, StatusOverlay, ChannelsSheet, ActiveCall] {
+            assert_eq!(
+                panel_sheet_trap(Some(top), true, true, true, false, true),
+                None,
+                "a covering layer holds the panel trap under {top:?}"
+            );
+        }
+        assert_eq!(panel_sheet_trap(None, false, true, false, false, false), None);
+        assert_eq!(panel_sheet_trap(None, true, false, false, false, false), None);
+        assert_eq!(panel_sheet_trap(None, false, false, false, false, true), None);
+        assert_eq!(panel_sheet_trap(None, false, false, true, false, false), None);
+        // The invite sheet under a dialog over the
+        // stage, or with no stops painted, traps
+        // nothing either.
+        assert_eq!(panel_sheet_trap(Some(Dialog), false, false, false, true, true), None);
+        assert_eq!(
+            panel_sheet_trap(Some(ActiveCall), false, false, false, true, false),
+            None
+        );
+        assert_eq!(
+            panel_sheet_trap(Some(ActiveCall), false, false, true, false, true),
+            None
+        );
     }
 
     #[test]

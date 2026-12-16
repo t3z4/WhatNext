@@ -1726,6 +1726,29 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+thread_local! {
+    static SHEET_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Park the sheet stops the last panel render painted,
+/// apart from the panel stops the standing collection
+/// gathered, so the shell can trap Tab on the sheet
+/// standing over its panel the way the channels sheet
+/// traps over every destination. A render painting no
+/// sheet parks none, so no stale stop stands for a
+/// sheet already gone.
+fn store_sheet_focus_stops(stops: Vec<FocusStop>) {
+    SHEET_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the sheet stops the last panel render parked,
+/// draining them so a later frame that paints no sheet
+/// reads none instead of the last sheet's rows.
+pub fn take_sheet_focus_stops() -> Vec<FocusStop> {
+    SHEET_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -4927,7 +4950,17 @@ pub fn render<T: 'static>(
             panel = panel.child(bar);
         }
     }
-    if let Some(sheet) = render_sheet(props, cx, on_action) {
+    // The sheet paints inside the panel, so its stops
+    // collect apart from the panel stops around them:
+    // the nested collection carries the standing ring
+    // in, and the parked stops are the shell's dialog
+    // trap while the sheet stands over the panel.
+    let focused = collecting_focused_stop();
+    let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
+        render_sheet(props, cx, on_action)
+    });
+    store_sheet_focus_stops(if sheet.is_some() { sheet_stops } else { Vec::new() });
+    if let Some(sheet) = sheet {
         panel = panel.child(sheet);
     }
     panel
@@ -5999,5 +6032,27 @@ mod batch12_child_width_tests {
         assert!(!collect_closure_ring(None, || {
             register_focus_stop("communities-header-41", "Row 41", CommunitiesAction::Back)
         }));
+    }
+
+    #[test]
+    fn sheet_focus_stops_park_apart_and_drain() {
+        // The sheet stops park apart from the panel
+        // collection, so the shell traps Tab on the
+        // sheet alone, and taking them drains the park:
+        // a frame painting no sheet reads none instead
+        // of the last sheet's rows.
+        let _ = take_sheet_focus_stops();
+        let (_, stops) = collect_focus_stops(Some("communities-sheet-close-0"), || {
+            assert!(register_focus_stop(
+                "communities-sheet-close-0",
+                "Close",
+                CommunitiesAction::CloseSheet
+            ));
+        });
+        store_sheet_focus_stops(stops);
+        let parked = take_sheet_focus_stops();
+        assert_eq!(parked.len(), 1);
+        assert_eq!(parked[0].id, "communities-sheet-close-0");
+        assert!(take_sheet_focus_stops().is_empty());
     }
 }
