@@ -19936,27 +19936,30 @@ impl Shell {
                 self.focus_stop = Some(stop.id.clone());
             }
         }
-        // A click on an emoji picker control moves the
-        // ring the same way while the popover paints,
+        // A click on an emoji picker navigation control
+        // moves the ring to it while the popover paints,
         // and a navigation pick (tab, category, tone,
         // pack, favorite, search clear) takes real
-        // focus for the trap. A glyph, sticker or GIF
-        // pick leaves real focus where it stands: the
-        // composer keeps typing beside the standing
-        // picker, and Tab still walks the trap from
-        // the composer branch.
-        if self.picker_painted() {
+        // focus for the trap; the search field takes
+        // the ring and its own arm takes shell focus
+        // for the edit. A glyph, sticker or GIF pick
+        // moves no ring here: its arm hands typing to
+        // the composer, closes back to a create-page
+        // opener, or closes an unpainted picker, so the
+        // ring never paints a cell the typing left.
+        if self.picker_painted()
+            && !matches!(
+                action,
+                MediaAction::PickEmoji(_)
+                    | MediaAction::PickSticker(_)
+                    | MediaAction::PickGif(_)
+            )
+        {
             if let Some(stop) =
                 self.picker_focus_stops.iter().find(|stop| stop.action == action)
             {
                 self.focus_stop = Some(stop.id.clone());
-                if !matches!(
-                    action,
-                    MediaAction::PickEmoji(_)
-                        | MediaAction::PickSticker(_)
-                        | MediaAction::PickGif(_)
-                        | MediaAction::FocusField(_)
-                ) {
+                if !matches!(action, MediaAction::FocusField(_)) {
                     self.pending_focus = PendingFocus::Shell;
                 }
             }
@@ -20361,6 +20364,12 @@ impl Shell {
                     self.close_channels_emoji_panel();
                 } else if self.conversation_painted() {
                     self.pending_emoji = Some(glyph);
+                    // The picker stands and the glyph
+                    // lands in the composer, so typing
+                    // and the ring both return there;
+                    // Tab re-enters the trap from the
+                    // composer branch.
+                    self.picker_pick_to_composer();
                 } else {
                     // A picker standing where its
                     // composer stopped painting closes
@@ -20371,6 +20380,15 @@ impl Shell {
             }
             MediaAction::PickSticker(id) => {
                 if self.conversation_painted() {
+                    if !self.lists_emoji_open && !self.channels_emoji_open {
+                        // Sent or refused, the pick hands
+                        // typing to the composer: a send
+                        // closes the picker onto it and a
+                        // refusal leaves the picker
+                        // standing beside it for another
+                        // click.
+                        self.picker_pick_to_composer();
+                    }
                     self.send_sticker(id, cx);
                 } else {
                     self.close_emoji_panel();
@@ -20392,6 +20410,13 @@ impl Shell {
             }
             MediaAction::PickGif(id) => {
                 if self.conversation_painted() {
+                    if !self.lists_emoji_open && !self.channels_emoji_open {
+                        // The sticker rule: sent or
+                        // refused, typing and the ring
+                        // land on the composer, never on
+                        // the GIF cell.
+                        self.picker_pick_to_composer();
+                    }
                     self.send_local_gif(id, cx);
                 } else {
                     self.close_emoji_panel();
@@ -22105,7 +22130,7 @@ impl Shell {
                 self.sticker_recents.retain(|recent| *recent != id);
                 self.sticker_recents.insert(0, id);
                 self.refresh_sticker_marks();
-                self.emoji_open = false;
+                self.close_emoji_panel_to_composer();
                 self.drain_backend_events();
                 self.refresh_rows(RowsRefresh::Append);
                 conversation::scroll_to_bottom(&self.list_state);
@@ -22681,7 +22706,7 @@ impl Shell {
                 for gif in &mut self.gif_items {
                     gif.recent = self.gif_recents.contains(&gif.id);
                 }
-                self.emoji_open = false;
+                self.close_emoji_panel_to_composer();
                 self.drain_backend_events();
                 self.refresh_rows(RowsRefresh::Append);
                 conversation::scroll_to_bottom(&self.list_state);
@@ -24759,6 +24784,54 @@ impl Shell {
             self.text_target = TextTarget::None;
         }
         self.restore_popover_focus();
+    }
+
+    /// Hand typing and the ring to the composer after
+    /// a conversation picker pick, the one landing
+    /// every glyph, sticker and GIF pick shares. The
+    /// picker search edit ends with it, so typing
+    /// cannot answer the search behind the ring, and
+    /// real focus follows the ring to the composer
+    /// entity on the next frame, the same focus the
+    /// glyph insert takes. Tab from there re-enters
+    /// the standing picker trap at its first stop and
+    /// Shift+Tab at its last, the registry rule for a
+    /// ring outside the trapping group.
+    fn picker_pick_to_composer(&mut self) {
+        if self.text_target == TextTarget::PickerSearch {
+            self.text_target = TextTarget::None;
+        }
+        if self.media_focused == Some(media::FieldId::PickerSearch) {
+            self.media_focused = None;
+        }
+        self.focus_stop = Some("composer".to_owned());
+        self.pending_focus = PendingFocus::Composer;
+    }
+
+    /// Close the composer picker on a sticker or GIF
+    /// send, landing on the composer instead of the
+    /// opener the toggle and Escape exits restore:
+    /// the send already answered the pick, so typing
+    /// continues where the next message starts. The
+    /// captured return drops with the close instead
+    /// of standing stale for a later popover, and the
+    /// collected picker stops clear with the panel
+    /// they painted.
+    fn close_emoji_panel_to_composer(&mut self) {
+        if !self.emoji_open {
+            return;
+        }
+        self.emoji_open = false;
+        if self.lists_emoji_open || self.channels_emoji_open {
+            // A create-page picker stands over the
+            // conversation one and keeps its own trap
+            // and return; the send closes only the
+            // covered panel behind it.
+            return;
+        }
+        self.picker_focus_stops.clear();
+        self.focus_return = None;
+        self.picker_pick_to_composer();
     }
 
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
@@ -47959,11 +48032,130 @@ mod tests {
             Some("media-emoji-cell-0"),
             "Shift+Tab wraps back inside the popover"
         );
+        // A pick lands the ring on the composer
+        // outside the trap; Tab re-enters at the first
+        // picker stop and Shift+Tab at the last.
+        assert_eq!(
+            registry.next(Some("composer")).map(|entry| entry.id.as_str()),
+            Some("media-picker-tab-0"),
+            "Tab re-enters the popover from the composer"
+        );
+        assert_eq!(
+            registry.previous(Some("composer")).map(|entry| entry.id.as_str()),
+            Some("media-emoji-cell-0"),
+            "Shift+Tab re-enters the popover from below"
+        );
         registry
             .register(FocusEntry::new("shell-dialog", "Dialog", FocusGroup::Dialog, 0))
             .expect("dialog stop");
         assert_eq!(registry.ordered_ids(), ["shell-dialog"], "the dialog trap wins");
         assert!(popover_focus_entries([]).is_empty());
+    }
+
+    /// A conversation picker pick hands typing and
+    /// the ring to the composer on every door: a glyph
+    /// beside the standing picker, a refused sticker
+    /// or GIF beside it too, and a send closing onto
+    /// it with no stale return. Navigation clicks keep
+    /// the trap, and a create-page glyph still closes
+    /// back to its opener.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn picker_picks_land_typing_and_ring_on_the_composer() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _other) = two_chat_ids(shell);
+            let stop = |id: &str, action: MediaAction| media::FocusStop {
+                id: id.to_owned(),
+                label: id.to_owned(),
+                action,
+            };
+            let arm = |shell: &mut Shell| {
+                shell.open_chat = Some(chat);
+                shell.destination = Destination::Chats;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.platform.drawer_open = false;
+                shell.gate = None;
+                shell.emoji_open = true;
+                shell.channels_emoji_open = false;
+                shell.lists_emoji_open = false;
+                shell.focus_return = Some("conversation".to_owned());
+                shell.focus_stop = Some("media-picker-search".to_owned());
+                shell.pending_focus = PendingFocus::Shell;
+                shell.text_target = TextTarget::PickerSearch;
+                shell.media_focused = Some(media::FieldId::PickerSearch);
+                shell.picker_focus_stops = vec![
+                    stop(
+                        "media-picker-tab-0",
+                        MediaAction::SelectPickerTab(PickerTab::Emoji),
+                    ),
+                    stop("media-emoji-cell-0", MediaAction::PickEmoji("x".to_owned())),
+                    stop("media-sticker-cell-0", MediaAction::PickSticker(999_999)),
+                    stop("media-gif-cell-0", MediaAction::PickGif(999_999)),
+                ];
+            };
+            let landed = |shell: &Shell| {
+                shell.focus_stop.as_deref() == Some("composer")
+                    && shell.pending_focus == PendingFocus::Composer
+                    && shell.text_target == TextTarget::None
+                    && shell.media_focused.is_none()
+            };
+            arm(shell);
+            shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
+            assert!(shell.emoji_open, "a glyph pick leaves the picker standing");
+            assert_eq!(shell.pending_emoji.as_deref(), Some("x"));
+            assert!(landed(shell), "a glyph pick lands typing on the composer");
+            assert_eq!(
+                shell.focus_return.as_deref(),
+                Some("conversation"),
+                "Escape still owns the captured opener"
+            );
+            arm(shell);
+            shell.on_media_action(MediaAction::PickSticker(999_999), cx);
+            assert!(shell.emoji_open, "a refused sticker leaves the picker standing");
+            assert!(landed(shell), "a refused sticker lands typing on the composer");
+            arm(shell);
+            shell.on_media_action(MediaAction::PickGif(999_999), cx);
+            assert!(shell.emoji_open, "a refused GIF leaves the picker standing");
+            assert!(landed(shell), "a refused GIF lands typing on the composer");
+            arm(shell);
+            shell.close_emoji_panel_to_composer();
+            assert!(!shell.emoji_open, "a send closes the picker");
+            assert!(shell.picker_focus_stops.is_empty(), "the picker stops clear");
+            assert!(shell.focus_return.is_none(), "no stale return stands");
+            assert!(landed(shell), "a send lands typing on the composer");
+            arm(shell);
+            shell.focus_stop = Some("composer".to_owned());
+            shell.pending_focus = PendingFocus::Composer;
+            shell.text_target = TextTarget::None;
+            shell.media_focused = None;
+            shell.on_media_action(MediaAction::SelectPickerTab(PickerTab::Emoji), cx);
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("media-picker-tab-0"),
+                "a navigation click takes the ring"
+            );
+            assert_eq!(
+                shell.pending_focus,
+                PendingFocus::Shell,
+                "a navigation click takes trap focus"
+            );
+            arm(shell);
+            shell.destination = Destination::Surface(Surface::Channels);
+            shell.emoji_open = false;
+            shell.channels_emoji_open = true;
+            shell.channels_state.create.name.clear();
+            shell.focus_return = Some("channels-panel".to_owned());
+            shell.focus_stop = Some("media-emoji-cell-0".to_owned());
+            shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
+            assert_eq!(shell.channels_state.create.name, "x");
+            assert!(!shell.channels_emoji_open, "a create pick closes its picker");
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("channels-panel"),
+                "a create pick returns to its opener"
+            );
+            assert_eq!(shell.pending_focus, PendingFocus::Shell);
+        });
     }
 
     #[test]
