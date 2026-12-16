@@ -1,21 +1,27 @@
 # GPUI parity ledger
 
-Method: batches of 10 to 20 commits queue on branch `gpui`, pause,
-merge the batch into `gpui`, then continue. No stop until every
-surface below is rewritten, verified, and screenshot matched.
-Main and staging are never touched. PR #624 stays draft.
+This ledger records the proof behind each GPUI surface. An
+entry stands only for the proof it names: UNVERIFIED means no
+build, test, clippy, check, capture, or live proof covers that
+entry, and no entry below claims a surface proven 1:1 against
+native WhatsApp without the screenshot pair, GPU window, and
+linked account proof named in the verdict table.
 
 ## Verdict table
 
-Verdicts at batch 29, refreshed by the batch 30 ratchet lane
-and the batch 31 picker audit lane.
-"Coded" means the deep module paints the surface and the
-worker-box gate (fmt, clippy, unit tests, headless capture)
-covers it; it is not a 1:1 verdict. No surface below stands
-1:1 proven: that still needs the native screenshot pair at
-the same framing and a real GPU window, and every live wire
-path still needs a linked account. The batch log below is
-the evidence; this table only summarises it honestly.
+Verdicts summarise the log through the batch 57 integration
+and the named lanes after it, plus the hardening entries at
+the end of the log. "Coded" means the module paints the
+surface in code; where an entry names a gate or capture, that
+proof covers only the code at that entry. Later hardening
+entries marked UNVERIFIED, and the hardening commits after
+the last ledger entry (recorded at the end of the log), have
+no gate or capture proof in this ledger. "Coded" is not a
+1:1 verdict. No surface below stands 1:1 proven: that still
+needs the native screenshot pair at the same framing and a
+real GPU window, and every live wire path still needs a
+linked account. The log below is the evidence; this table
+only summarises it.
 
 | Surface | Verdict |
 | --- | --- |
@@ -29,7 +35,7 @@ the evidence; this table only summarises it honestly.
 | Channels followed owned, create, directory, channel admin | Coded; create and admin writes stand on the backend contract, directory and channel report have none and paint honest unavailable states, promoting a follower to admin has no contract and no menu entry |
 | Communities list, create, join, community view | Coded; live community wire UNVERIFIED |
 | Calls list, dialpad, favorites, link join send, call overlay | Coded; live call media UNVERIFIED |
-| Settings profile privacy chats notifications appearance help | Coded, headless-proven; every persisted advanced row has a GPUI lever (batch 30), keep chats archived applies on incoming (batch 31) |
+| Settings profile privacy chats notifications appearance help | Coded, headless-proven; every persisted advanced row has a GPUI lever, keep chats archived applies on incoming |
 | Custom theme, app lock rotary PIN, advanced, shortcuts, about | Coded, headless-proven |
 | Search in chat, global search, starred, labels, blocked | Coded; archive reads bind behind the archive feature, session-only scope labelled without it |
 | Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement or update have no contract command and state so up front |
@@ -27922,3 +27928,23 @@ clippy, check or capture ran.
 Huge finite or stray rich text token offset measures now rest capped or saturating beside the guarded surface instead of standing without bound.
 Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Hardening commits after the last ledger entry
+
+Twenty-five hardening commits landed after the batch 33 rich
+text token offset entry above and had no ledger entry: saturating
+integer and subtraction steps across composer, conversation,
+rich text, i18n, backend and business, shell and live, voice
+and video, latex, and misc surfaces; slice, format, division,
+and index guards; decode and allocation bounds for stickers,
+media and cache, the photo editor, local image files, and GIF
+frames; canvas blend and span guards; and roster and message
+allocation caps in shell lists. This entry records their
+presence in code only. The image hand-off bounds stand
+with them: encoded image bytes capped at 32 MiB before
+any copy, scan or loader read, and GIF and animated
+WebP decoded frames together capped at 96 MiB, on both
+the byte and file-path seats. Still UNVERIFIED: no
+build, test, clippy, check or capture ran for this docs
+sync, and the verdict table does not cover these
+commits as gate-proven.

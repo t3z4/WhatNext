@@ -18,7 +18,7 @@
 > Your chats, groups, status, and calls, native on your desktop.
 
 WhatNext is a native Rust application, not a web wrapper. No
-browser engine, no Electron, just a fast desktop binary. The
+browser engine, no Electron, just a desktop binary. The
 interface is rebuilt surface by surface to match WhatsApp
 native, so chats, status, calls,
 settings, and menus feel like the app you already know.
@@ -206,8 +206,12 @@ the window. A headless test runner exercises the backend
 contract against a deterministic fake backend, a demo mode and
 surface flags open any screen for screenshots, and a local dev
 protocol can navigate, search, and assert state in debug
-builds. Real-device live testing is opt-in, owner-present,
-and allowlist-gated. The full guide is in
+builds. Real-device live testing is explicit opt-in,
+supervised, and restricted to approved test numbers. The
+packages above ship the current desktop app (binary
+`whatnext`); the GPUI rewrite (binary `whatnext-gpui`, in
+`crates/gpui`) is not shipped yet and is not what the
+installers contain. The full guide is in
 [FOR_YOUR_AGENT.md](FOR_YOUR_AGENT.md), and building from
 source is covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
