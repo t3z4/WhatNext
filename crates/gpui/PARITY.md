@@ -32090,4 +32090,90 @@ miss, and a shape standing again behind four
 newer shapes rebuilds once; and the locale
 words still build once where a locale first
 stands. Still UNVERIFIED: no build, test,
+
+## Batch 67 selection compact fewer lane
+
+The settlement removal compacts in fewer passes
+with no kept, remap or leaving buffer, register
+and the reach flips answer off the standing map
+instead of the position walk, and the counted
+wide label shares the standing scratch instead
+of joining through a string, closing the bounds
+the batch 66 selection settlement keep lane
+left. The standing map stands on the registry
+from the first registration instead of behind
+the first settle, so a register or replace, a
+reach flip and a standing id read answer by
+lookup settled or not, a standing id building
+no settle for its answer, and the first settle
+builds only the reachable map, the walks, the
+trap counts and the settings head in its one
+pass. A compacting removal scans the entries
+once, seating each kept stop at its compacted
+seat in the standing map itself and dropping
+each leaving stop from the maps and trap counts
+as it passes, a stop ahead of the first drop
+keeping its seat with no map write; the
+unscoped walk, and the scoped walk while the
+trap stands, each filter and remap in place in
+one pass, reading the compacted seat off the
+reachable map by the id the uncompacted entry
+at the old seat names and a seat ahead of the
+first drop standing whole with no lookup; and
+the entries retain last against the standing
+map, the stops ahead of the first drop kept by
+their place alone, the settings head reseated
+in the scan or read fresh off the remapped walk
+where it dropped. A counted label wider than
+the stack spelling joins in the one standing
+scratch string the thread keeps at the widest
+such label it has joined and copies once into
+the registry allocation, so a wide label
+standing or moving again at its width builds no
+joined string ahead of that copy, a replay
+sharing the standing label whole by the part
+comparison as before. Tests lock register, a
+replace, the reach flips and a standing id
+answering before any settle, a compacting
+removal behind no settlement reseating the map
+with no index built, a removal dropping the
+trap and the settings head together rescoping
+the walk whole, and a wide counted label
+building exact through the scratch at a moved
+count with the first label standing whole. No
+copy, layout or stop changes, and the i18n pins
+stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the diff
+standing at net zero. Bounds: the first phase
+of a generation still pays the one counts pass
+over the standing roster where a chip row or a
+selection bar paints or registers, and the
+labels still rebuild once where the counts,
+locale or label chip name move, the standing
+labels cloning whole while they stand; a
+register, a reach flip and a standing id still
+hash the id once per call, and the standing map
+still grows by doubling as the stops land on a
+fresh registry each frame; the first settle
+over a registry still builds the settlement
+index in one pass with the walk sorted once and
+a map seat per reachable stop, a reachable seat
+landing or leaving still memmoves the walk seats
+behind its place, and a trap move still rescopes
+into a fresh buffer; a compacting removal still
+scans the entries once, walks each standing
+walk once and retains the entries once, hashing
+each shifted, dropped and walk seat at or past
+the first drop and each retained entry there,
+and a trap move in the removal still rescopes
+the scoped walk into a fresh buffer; the first
+wide counted label a thread joins, and one wider
+than every label before it, still grows the
+standing scratch, which stands retained at that
+widest width per thread, and a moved wide label
+still copies once into its registry allocation;
+the ordered buffer still builds for the ordered
+ids the tests and debug dumps read, and the
+ordered find still walks the settlement walk to
+its match. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
