@@ -29440,3 +29440,44 @@ the disc still painting over the poster; the
 intent starts playback only, seeking and muting
 keep their transport doors. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
+
+## Batch 54 strip harvest key walk lane
+
+The viewer thumbnail strip harvest no longer walks
+its key twice or clones a sender per cell, closing
+the clone half of the batch 52 strip bound. The
+strip key stands apart from the gallery list key,
+slim per cell (the item identity, the kind and the
+sender, no row legs standing empty), and the sender
+stands interned, one allocation per distinct sender
+however many cells name it, so a miss clones a
+standing chat's sender once instead of once per cell
+and the walk compares repeated senders against the
+one hot allocation. The match answers identity and
+cheap legs first in one walk: the locale, the length
+and the tail cell's identity answer before the walk,
+so a scope switch or a strip growing or shrinking at
+its tail misses without comparing a sender, and each
+cell answers its identity, kind and sender length
+before its sender content, where the standing key
+paid a cheap pass and a sender pass over the whole
+strip every repaint. The replay registers the whole
+strip in one registry borrow, reserving its room
+once, the jump rebuilt from the identity the stop
+already carries instead of cloned, and the one
+registry rule stands whole, a strip id already
+registered keeping its first stop. No copy, layout
+or stop changes, and the i18n pins stand at 3215
+and 8174 with no i18n file touched. Bounds: the
+sender content still compares whole on a hit,
+because the caller rebuilds the strip and its items
+each frame and no snapshot identity stands to answer
+for a sender renamed at the same length under a
+standing identity, and that rename still misses; a
+cheap leg moving late in the strip now pays the
+sender compares ahead of it, where the two passes
+missed on the cheap leg alone; the replay still
+clones each stop's id and label into the registry
+the shell owns, one borrow and reserve notwithstanding.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran.
