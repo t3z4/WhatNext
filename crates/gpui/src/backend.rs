@@ -1617,7 +1617,7 @@ pub fn next_gpui_slot(taken: &[String]) -> String {
         if !taken.iter().any(|id| same_gpui_slot(id, &candidate)) {
             return candidate;
         }
-        n += 1;
+        n = n.saturating_add(1);
     }
 }
 
@@ -1852,7 +1852,7 @@ pub fn move_stranded_gpui_slot(
     let mut backup = slot_dir.join(format!("stranded-{stamp}"));
     let mut n = 1;
     while backup.exists() {
-        n += 1;
+        n = n.saturating_add(1);
         backup = slot_dir.join(format!("stranded-{stamp}-{n}"));
     }
     std::fs::create_dir_all(&backup)?;

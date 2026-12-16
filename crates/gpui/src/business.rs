@@ -4506,7 +4506,7 @@ fn catalog_body<T: 'static>(
                     product_row(theme, locale, own, row_index, &product, weak, on_action)
                         .into_any_element()
                 }));
-                index += 1;
+                index = index.saturating_add(1);
             }
         }
         // A search still owes the flat matches no section
@@ -4520,7 +4520,7 @@ fn catalog_body<T: 'static>(
                 product_row(theme, locale, own, row_index, &product, weak, on_action)
                     .into_any_element()
             }));
-            index += 1;
+            index = index.saturating_add(1);
         }
     } else {
         for product in catalog.products.iter().filter(|p| (own || !p.hidden) && matches(p)) {
@@ -4531,7 +4531,7 @@ fn catalog_body<T: 'static>(
                 product_row(theme, locale, own, row_index, &product, weak, on_action)
                     .into_any_element()
             }));
-            index += 1;
+            index = index.saturating_add(1);
         }
     }
     // No results is a content view's answer to a search;
