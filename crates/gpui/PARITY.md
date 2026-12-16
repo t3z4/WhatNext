@@ -28210,3 +28210,22 @@ modal return chains; the status emoji sheet and about
 dialog picker keep their own standing traps. Still
 UNVERIFIED: no build, test, clippy, check or capture
 ran.
+
+## Batch 46 backend and voice copy lane
+
+The remaining hardcoded backend and voice copy now
+routes through the i18n catalogs. BackendError::Invalid
+carries the catalog key of its refusal line, never the
+wording, and the shell paints refusals through
+BackendError::localized across the central catalog and
+the four module tables, the pin limit keeping its
+counted catalog line; Display keeps the English paint,
+so logs read the same words as before. Voice failures
+answer the catalog key of their line and the shell
+resolves them through voice::failure_text in the
+standing locale. Bounds: 56 new backend rows carry the
+refusals the catalogs did not already name, English
+exact to the standing paint; the lookup pin moves
+3217 to 3211 and the literal pin 7838 to 8166. Still
+UNVERIFIED: no build, test, clippy, check or capture
+ran.

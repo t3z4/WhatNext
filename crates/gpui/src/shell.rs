@@ -24729,9 +24729,13 @@ impl Shell {
     }
 
     /// Close the composer picker and hand focus back
-    /// to its opener, every toggle and Escape exit
-    /// alike, so no path strands the ring on a dead
-    /// picker stop.
+    /// through the single shared return slot, the
+    /// toggle and Escape exits alike. The slot bounds
+    /// the return: a nested popover or modal chain
+    /// that captured or took the slot since the picker
+    /// opened decides where the ring lands, so the
+    /// opener is the return only while no later
+    /// capture overwrote it.
     fn close_emoji_panel(&mut self) {
         if !self.emoji_open {
             return;
