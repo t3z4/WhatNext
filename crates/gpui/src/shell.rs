@@ -27964,10 +27964,11 @@ impl Shell {
         }
         self.update_dialog_open = false;
         self.update_check_silent = !manual;
+        let locale = self.locale;
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move { crate::update::check_latest_release() })
+                .spawn(async move { crate::update::check_latest_release(locale) })
                 .await;
             this.update(cx, |shell, cx| {
                 let now = std::time::SystemTime::now()
@@ -28032,6 +28033,7 @@ impl Shell {
             &release,
             std::env::consts::OS,
             std::env::consts::ARCH,
+            self.locale,
         ) {
             Ok(plan) => plan,
             Err(failure) => {
@@ -28047,6 +28049,7 @@ impl Shell {
         self.update_dialog_open = false;
         self.update_check_silent = false;
         let progress = std::sync::Arc::new(crate::update::UpdateProgress::default());
+        let locale = self.locale;
         // Progress ticker: the worker records chunks on the
         // shared counter; this folds it into the state the
         // toast paints until the phase leaves Downloading.
@@ -28072,7 +28075,9 @@ impl Shell {
             let outcome = cx
                 .background_executor()
                 .spawn(
-                    async move { crate::update::download_verify_stage_guarded(&plan, &progress) },
+                    async move {
+                        crate::update::download_verify_stage_guarded(&plan, &progress, locale)
+                    },
                 )
                 .await;
             this.update(cx, |shell, cx| {
@@ -28115,7 +28120,7 @@ impl Shell {
             Err(_) => {
                 self.toast(
                     ToastKind::Info,
-                    crate::update::launch_failure_message(&target),
+                    crate::update::launch_failure_message(&target, self.locale),
                     None,
                     cx,
                 );
@@ -32636,12 +32641,15 @@ impl Shell {
                 div()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child(diagnostics::EXPORT_DIALOG_CONTENTS),
+                    .child(diagnostics::export_dialog_contents(self.locale)),
             )
             .child(
                 div()
                     .text_size(px(theme.type_scale.caption))
-                    .child(diagnostics::export_timeline_line(diagnostics::timeline_entry_count())),
+                    .child(diagnostics::export_timeline_line(
+                        diagnostics::timeline_entry_count(),
+                        self.locale,
+                    )),
             )
             .child(
                 div()
@@ -32720,6 +32728,7 @@ impl Shell {
             &entries,
             self.debug_log_max_rank,
             &self.debug_log_filter,
+            self.locale,
         );
         let mut severities = div().flex().items_center().gap(px(theme.spacing.s1));
         for (label, rank) in diagnostics::LOG_SEVERITIES {
@@ -32945,6 +32954,7 @@ impl Shell {
             archive,
             self.debug_event_stamps.len() as f32 / 5.0,
             self.backend.queued_events(),
+            self.locale,
         );
         let colors = theme.colors;
         // The egui debug accents, deliberately outside
