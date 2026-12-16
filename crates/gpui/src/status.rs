@@ -1592,6 +1592,14 @@ pub enum StatusAction {
     /// Video transport fullscreen; the shell owns the
     /// window change.
     VideoToggleFullscreen,
+    /// The note line beside the transport (a sound
+    /// track that is not playing, or the failure line
+    /// standing instead of a transport): the line
+    /// paints words and no destination, so activation
+    /// claims its stop and changes nothing; the stop
+    /// exists so Tab can land on and read the note
+    /// without stepping the run behind it.
+    ViewerAudioNote,
     /// Viewer header kebab.
     ToggleViewerMenu,
     /// Viewer menu: delete my shown status. Lands the
@@ -2359,6 +2367,12 @@ impl StatusState {
             | StatusAction::VideoSeek(_)
             | StatusAction::VideoToggleMute
             | StatusAction::VideoToggleFullscreen => false,
+            // The note line has no destination to open:
+            // the landing settles here and changes
+            // nothing, the viewers row rule, so Enter
+            // and a click claim the line without
+            // stepping the run behind it.
+            StatusAction::ViewerAudioNote => true,
             StatusAction::ToggleViewerMenu => {
                 if let Some(viewer) = &mut self.viewer {
                     viewer.menu_open = !viewer.menu_open;
@@ -2746,6 +2760,36 @@ fn register_viewer_transport_stop(
     action: crate::video_stage::TransportAction,
 ) -> bool {
     register_focus_stop(id, label, transport_status_action(action))
+}
+
+/// Register the note line beside the transport as a
+/// viewer focus stop and answer whether the ring
+/// stands on it: the line's painted id, the note
+/// itself as its accessible name, and the claim its
+/// click fires, so Enter and Space land on the words
+/// without stepping the run behind them. Painted
+/// order is the caller's: ahead of the transport it
+/// paints above, or alone where a failure states its
+/// line instead of a transport. The failure line
+/// paints its own seat and registers through here
+/// under its own id, the one claim either way.
+fn register_viewer_audio_note_stop(id: &str, note: &str) -> bool {
+    register_focus_stop(id, note, StatusAction::ViewerAudioNote)
+}
+
+/// Register the poster play disc as a viewer focus
+/// stop and answer whether the ring stands on it,
+/// with its label: the disc click whole, asking the
+/// player owner to play the shown video, named by
+/// the transport play toggle's own derivation, the
+/// gallery disc's rule. The disc paints only while
+/// no player stands, so its stop and the transport
+/// play stop never stand together.
+fn register_viewer_play_disc_stop(locale: Locale) -> (bool, String) {
+    let label = crate::video_stage::play_label(false, locale);
+    let focused =
+        register_focus_stop("status-viewer-play-disc", &label, StatusAction::VideoTogglePlay);
+    (focused, label)
 }
 
 /// Whether a focus collection stands open, so a
@@ -5771,7 +5815,10 @@ pub fn render_overlay<T: 'static>(
 /// for someone else's status, viewers row for my own.
 /// Tap zones step the run; the shell binds press-and-hold
 /// to [`StatusAction::ViewerHold`] and arrow keys to
-/// [`StatusAction::ViewerStep`].
+/// [`StatusAction::ViewerStep`]. The poster play disc,
+/// the transport and the note line beside it register
+/// focus stops after the zones in painted order, so Tab
+/// walks every door the stage paints.
 pub fn render_viewer<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -6135,26 +6182,94 @@ fn viewer_stage<T: 'static>(
                     })),
             );
     }
+    // The poster play disc stands over the tap zones
+    // at the stage centre while no player stands: its
+    // click stops at the disc and asks the player
+    // owner to play, never stepping the run the zones
+    // behind it step, and its stop registers after
+    // the zones in painted order. The centring seat
+    // paints nothing and answers no tap, so the zones
+    // keep every press outside the disc itself.
+    if item.kind.is_video()
+        && playback.is_none()
+        && item.kind.fetch() == MediaFetch::Ready
+        && item.kind.image().is_some()
+    {
+        let (disc_focused, disc_label) = register_viewer_play_disc_stop(props.locale);
+        stage = stage.child(
+            div()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    a11y::button(disc_label).apply(
+                        div()
+                            .id("status-viewer-play-disc")
+                            .size(px(68.0))
+                            .rounded_full()
+                            .bg(PLAY_DISC.gpui())
+                            .when(disc_focused, |disc| {
+                                disc.border_2()
+                                    .border_color(theme.colors.focus_ring.gpui())
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .child(icons::element(
+                                Icon::Play,
+                                icons::SIZE_LARGE,
+                                STAGE_INK,
+                                false,
+                            ))
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                cx.stop_propagation();
+                                on_action(this, StatusAction::VideoTogglePlay, cx);
+                            })),
+                    ),
+                ),
+        );
+    }
     // The video transport stands over the tap zones at
     // the stage foot: its buttons and seek track own
     // their gestures and register their stops after
     // the zones in painted order, the zones keep the
     // rest. A failed stream states its line instead
-    // of a dead transport.
+    // of a dead transport, and the note line above
+    // the transport is a stop ahead of it in painted
+    // order, its click claiming the ring instead of
+    // stepping the run behind it.
     if let Some(playback) = playback {
         if let Some(failed) = &playback.failed {
+            let note_focused =
+                register_viewer_audio_note_stop("status-viewer-failure-note", failed);
             stage = stage.child(
-                div()
-                    .absolute()
-                    .left(px(0.0))
-                    .right(px(0.0))
-                    .bottom(px(theme.spacing.s6))
-                    .px(px(theme.spacing.s6))
-                    .flex()
-                    .justify_center()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(STAGE_INK_SECONDARY.gpui())
-                    .child(failed.clone()),
+                a11y::status(failed.clone()).apply(
+                    div()
+                        .id("status-viewer-failure-note")
+                        .absolute()
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .bottom(px(theme.spacing.s6))
+                        .px(px(theme.spacing.s6))
+                        .flex()
+                        .justify_center()
+                        .when(note_focused, |line| {
+                            line.border_2().border_color(theme.colors.focus_ring.gpui())
+                        })
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(STAGE_INK_SECONDARY.gpui())
+                        .cursor_pointer()
+                        .child(failed.clone())
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, StatusAction::ViewerAudioNote, cx);
+                        })),
+                ),
             );
         } else if playback.frame.is_some() {
             let transport = crate::video_stage::TransportState {
@@ -6167,7 +6282,16 @@ fn viewer_stage<T: 'static>(
             let mut foot =
                 div().absolute().left(px(0.0)).right(px(0.0)).bottom(px(0.0)).flex().flex_col();
             if let Some(note) = &playback.audio_note {
-                foot = foot.child(crate::video_stage::render_audio_note(theme, note));
+                let note_focused = register_viewer_audio_note_stop("video-audio-note", note);
+                foot = foot.child(crate::video_stage::render_audio_note(
+                    theme,
+                    note,
+                    note_focused,
+                    cx,
+                    move |this, cx| {
+                        on_action(this, StatusAction::ViewerAudioNote, cx);
+                    },
+                ));
             }
             foot = foot.child(crate::video_stage::render_transport(
                 theme,
@@ -6187,7 +6311,8 @@ fn viewer_stage<T: 'static>(
 }
 
 /// Stage content per kind: text on its background in its
-/// Aa font, photo fitted, video poster with play disc,
+/// Aa font, photo fitted, video poster (its play disc
+/// is the stage's own stop, over the tap zones),
 /// loading and failure blocks, typed label otherwise.
 fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
     let theme = props.theme;
@@ -6252,6 +6377,11 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                 .and_then(|playback| playback.frame.as_ref())
                 .or_else(|| item.kind.image())
             {
+                // The poster alone: the play disc over
+                // it is the stage's own stop, painted
+                // over the tap zones in `viewer_stage`,
+                // never a glyph inside the picture the
+                // zones step over.
                 Some(source) => div()
                     .relative()
                     .size_full()
@@ -6264,33 +6394,6 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                             .size_full()
                             .object_fit(ObjectFit::Contain),
                     )
-                    .when(item.kind.is_video() && item.kind.playback().is_none(), |stage| {
-                        stage.child(
-                            div()
-                                .absolute()
-                                .top(px(0.0))
-                                .left(px(0.0))
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .size(px(68.0))
-                                        .rounded_full()
-                                        .bg(PLAY_DISC.gpui())
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child(icons::element(
-                                            Icon::Play,
-                                            icons::SIZE_LARGE,
-                                            STAGE_INK,
-                                            false,
-                                        )),
-                                ),
-                        )
-                    })
                     .into_any_element(),
                 None => stage_label(props, item),
             },
@@ -8264,6 +8367,34 @@ mod tests {
         assert!(ring, "the ring answers its play toggle");
         assert_eq!(stops.len(), 1);
         assert_eq!(stops[0].action, StatusAction::VideoTogglePlay);
+        // The poster disc registers after the tap
+        // zones under the transport play name, asking
+        // the player owner to play; the note line
+        // registers named by its words, its claim
+        // settling in place without stepping the run.
+        let (rings, stops) = collect_focus_stops(Some("video-audio-note"), || {
+            (
+                register_viewer_play_disc_stop(Locale::Id),
+                register_viewer_audio_note_stop("video-audio-note", "No audio output"),
+                register_viewer_audio_note_stop(
+                    "status-viewer-failure-note",
+                    "This video cannot be played",
+                ),
+            )
+        });
+        assert_eq!(rings.0, (false, "Putar".to_owned()));
+        assert!(rings.1, "the ring answers its note line");
+        assert!(!rings.2);
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["status-viewer-play-disc", "video-audio-note", "status-viewer-failure-note"]
+        );
+        assert_eq!(stops[0].action, StatusAction::VideoTogglePlay);
+        assert_eq!(stops[1].label, "No audio output");
+        assert_eq!(stops[1].action, StatusAction::ViewerAudioNote);
+        assert_eq!(stops[2].action, StatusAction::ViewerAudioNote);
+        assert!(state.apply(&StatusAction::ViewerAudioNote, Locale::En));
     }
 
     #[test]

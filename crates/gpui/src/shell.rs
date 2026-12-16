@@ -19922,6 +19922,7 @@ impl Shell {
             | MediaAction::ViewerNext
             | MediaAction::ViewerTogglePlay
             | MediaAction::ViewerTransport(_)
+            | MediaAction::ViewerAudioNote
             | MediaAction::ViewerZoomIn
             | MediaAction::ViewerZoomOut
             | MediaAction::ViewerZoomReset
@@ -20318,6 +20319,13 @@ impl Shell {
                 } else if let Some(stage) = &mut self.conv_video {
                     stage.apply(action);
                 }
+                cx.notify();
+            }
+            MediaAction::ViewerAudioNote => {
+                // The note line claims its ring and
+                // changes nothing: no chrome flip, no
+                // strip step, no player gesture, the
+                // click claim above already rang it.
                 cx.notify();
             }
             MediaAction::ViewerZoomIn => {
@@ -36668,7 +36676,8 @@ fn popover_focus_entries<'a>(
 /// group in painted order. The whole-viewer stop is
 /// where opening lands and where Enter and Space
 /// keep toggling play; the header, stage, arrows,
-/// transport or play disc, zoom and strip stops
+/// transport or play disc, the note line beside the
+/// transport, zoom and strip stops
 /// follow it, the stage doors standing with the
 /// chrome hidden too, so the trap never walks the
 /// gallery behind the viewer.
@@ -36697,8 +36706,9 @@ fn gallery_viewer_trap_entries(
 }
 
 /// Whether one gallery viewer stop stands with the
-/// chrome hidden: the stage, its arrows and the
-/// transport or play disc paint either way, while
+/// chrome hidden: the stage, its arrows, the
+/// transport or play disc and the note line beside
+/// the transport paint either way, while
 /// the header, zoom, strip and overflow stops
 /// unpaint with the chrome, so hiding it parks a
 /// ring on those alone.
@@ -36709,6 +36719,7 @@ fn viewer_stage_stop_stands(id: &str) -> bool {
             | "media-viewer-previous"
             | "media-viewer-next"
             | "media-viewer-play-disc"
+            | "video-audio-note"
     ) || id.starts_with("video-transport-")
 }
 
@@ -49137,6 +49148,7 @@ mod tests {
             "video-transport-seek",
             "video-transport-mute",
             "video-transport-fullscreen",
+            "video-audio-note",
         ] {
             assert!(viewer_stage_stop_stands(id), "{id} stands");
         }
@@ -49514,6 +49526,25 @@ mod tests {
             "status-viewer-heart",
             Some(StatusSublayer::Viewers)
         ));
+        // The poster disc and the note lines answer
+        // with no sub-layer standing and under none of
+        // the sheets over the viewer, the transport
+        // stops' rule.
+        for id in [
+            "status-viewer-play-disc",
+            "video-audio-note",
+            "status-viewer-failure-note",
+        ] {
+            assert!(status_overlay_stop_answers(id, None), "{id} answers");
+            assert!(
+                !status_overlay_stop_answers(id, Some(StatusSublayer::Viewers)),
+                "{id} rests under the viewers sheet"
+            );
+            assert!(
+                !status_overlay_stop_answers(id, Some(StatusSublayer::ViewerMenu)),
+                "{id} rests under the viewer menu"
+            );
+        }
     }
 
     #[test]

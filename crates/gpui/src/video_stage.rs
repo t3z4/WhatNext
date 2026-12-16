@@ -54,6 +54,10 @@
 //! ringed toggle. The buttons wash the egui stage
 //! button's 40pt disc on hover, wider than their
 //! 36pt seats.
+//! The sound-track note line beside the bar is a
+//! keyboard stop of its own, named by the note it
+//! paints, its click claiming the ring instead of
+//! falling through to the stage behind it.
 //! Fullscreen reports through [`TransportAction`] like
 //! every other gesture: the shell owns the window and
 //! calls gpui-ce's `Window::toggle_fullscreen`, and the
@@ -947,19 +951,47 @@ where
     node.apply(button)
 }
 
-/// The sound-track note line under the transport, in
+/// The sound-track note line beside the transport, in
 /// the viewer's words. Sound that plays needs no note.
-#[must_use]
-pub fn render_audio_note(theme: Theme, note: &str) -> AnyElement {
-    div()
+/// The line is a keyboard stop in its own right: the
+/// caller registers it under this painted id with the
+/// note itself as its accessible name, in painted
+/// order beside the transport controls, and answers
+/// the ring here. Its click stops at the line and
+/// claims that stop through `on_click`, never falling
+/// through to the stage chrome toggle or the tap zone
+/// behind it, the transport bar's own rule; Enter and
+/// Space dispatch the same claim, so Tab can land on
+/// and read the note without moving the viewer.
+pub fn render_audio_note<T: 'static, F>(
+    theme: Theme,
+    note: &str,
+    focused: bool,
+    cx: &mut Context<T>,
+    on_click: F,
+) -> AnyElement
+where
+    F: Fn(&mut T, &mut Context<T>) + 'static,
+{
+    let node = a11y::status(note.to_owned());
+    let line = div()
+        .id("video-audio-note")
         .w_full()
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s1))
         .bg(BAR_FILL.gpui())
+        .when(focused, |line| {
+            line.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .text_size(px(theme.type_scale.caption))
         .text_color(INK_SECONDARY.gpui())
+        .cursor_pointer()
         .child(note.to_owned())
-        .into_any_element()
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
+            on_click(this, cx);
+        }));
+    node.apply(line).into_any_element()
 }
 
 #[cfg(test)]

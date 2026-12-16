@@ -29253,3 +29253,54 @@ takes playback back from the viewer freeze the
 transport gesture rule already kept. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 53 audio note and status poster disc stops lane
+
+The two doors the batch 52 transport bound left
+stop-free now register focus stops, closing that
+bound. The note line beside the transport is a stop
+named by the note it paints, in painted order on
+either viewer: after the transport controls in the
+gallery viewer, where it stands under the bar (the
+failed looping GIF's line registering the same stop
+where it stands instead of a transport), and ahead
+of the transport in the status viewer, where it
+paints above the bar, the status failure line
+registering its own stop where it stands instead of
+a dead transport. The line paints its focus ring
+and a status node under the same words, its click
+stops at the line and claims the ring, and Enter
+and Space dispatch the same claim and change
+nothing, so Tab lands on and reads the note without
+toggling the gallery chrome or stepping the status
+run behind it, the viewers row rule. The gallery
+note stands with the chrome hidden beside its
+transport, so hiding the chrome parks no ring on
+it, and the status note rests under every sub-layer
+sheet over the viewer, the transport stops' rule.
+The status poster play disc now paints over the tap
+zones at the stage centre while no player stands,
+registering after the zones in painted order under
+the transport play name; its click stops at the
+disc and asks the player owner to play instead of
+stepping the run, Enter and Space dispatch the same
+gesture, and it paints its ring and a button node
+under that name, the gallery disc's rule, the
+centring seat painting nothing so the zones keep
+every press outside the disc itself. No copy or
+layout changes beyond the rings and the disc
+standing over the zones it already centred over,
+and the i18n pins stand at 3215 and 8174 with no
+i18n file touched, the disc naming itself through
+the play label derivation the transport already
+carried and the note naming itself. Bounds: a ring
+on the disc unpaints with it when a player lands
+and the registry resolve parks it as before, no
+door handing its ring to the transport play stop
+that replaces it; a note whose words change under
+a standing ring keeps the ring on the line, its
+name following the painted words; the caption band
+and the looping GIF badge still register no stop
+and their clicks still fall through to the stage
+or tap zone behind them. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
