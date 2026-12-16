@@ -32221,3 +32221,117 @@ ids the tests and debug dumps read, and the
 ordered find still walks the settlement walk to
 its match. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 68 selection compact panic-safe lane
+
+The settlement removal answers its keep whole
+before anything moves, the standing map stands
+only where it pays, and the counted label
+scratch stands capped and empty between
+labels, closing the bounds the batch 67
+selection compact fewer lane left. A
+compaction evaluates keep over every entry in
+order into a remap of compacted seats, on the
+stack for a short registry and in one exact
+buffer past it, before any entry, map, trap
+count or settings head moves, so a keep
+panicking mid-answer leaves the registry
+exactly as it stood and a caller may catch
+that panic and keep using it; behind the
+answer one pass from the first drop reseats
+each shifted kept stop in the maps and drops
+each leaving stop from them and the trap
+counts, the walks filter and remap in place
+reading each seat off the remap with no hash,
+and the entries retain against the remap the
+same way, where each walk seat and retained
+entry hashed into a map before. The standing
+map stands only once a registry holds 32
+stops, a register, a replace, a reach flip
+and a standing id answering by a position
+walk over the few entries below that line,
+hashing and allocating nothing and cloning no
+map with the registry, the crossing
+registration building the map whole, and a
+compaction leaving under 16 stops dropping it
+again behind the lower line, or shrinking a
+map grown far past the stops left. A counted
+label wider than the stack spelling still
+joins in the standing scratch and copies once
+into the registry allocation, the joined
+words clearing behind every copy, and a label
+past the 1024 byte retained cap reserves
+exact and drops its buffer behind the copy
+instead of holding a one-off width and its
+words for the thread's whole life. Tests lock
+a keep panicking mid-answer behind a standing
+trap leaving the registry whole and
+compacting clean behind the caught panic, the
+standing map absent below its threshold,
+built at the crossing and dropped behind a
+compaction leaving few stops, and a huge
+counted label building whole with the scratch
+empty and capped behind its copy. No copy,
+layout or stop changes, and the i18n pins
+stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero. Bounds: the first
+phase of a generation still pays the one
+counts pass over the standing roster where a
+chip row or a selection bar paints or
+registers, and the labels still rebuild once
+where the counts, locale or label chip name
+move, the standing labels cloning whole while
+they stand; below the standing threshold a
+register, a replace, a reach flip and a
+standing id walk the entries linear in the
+stops standing, the crossing registration
+hashing every standing id into the map it
+builds, and past the threshold each such call
+still hashes the id once, the map allocating,
+growing by doubling, taking an id refcount
+clone per fresh registration and cloning whole
+with the registry, a compaction leaving
+between the drop line and the threshold
+keeping it standing; the first settle over a
+registry still builds the settlement index in
+one pass with the walk sorted once and a map
+seat per reachable stop, a reachable seat
+landing or leaving still memmoves the walk
+seats behind its place, and a trap move still
+rescopes into a fresh buffer; the compaction
+is panic safe against its own keep and hashes
+only in its map pass, a shifted kept stop
+into the standing map while it stands and,
+reachable, the reachable map, and a dropped
+stop out of both, but it is not one pass, the
+keep answer walking the entries whole ahead
+of the map pass from the first drop, the walk
+filters or the trap rescope, the entries
+retain and, where the settings head dropped
+or none stood, the settings head scan behind
+them, and a registry past the stack remap
+pays its one exact buffer even where nothing
+drops, an unregister naming no standing stop
+included; the first wide counted label a
+thread joins, and one wider than every label
+retained before it, still grows the standing
+scratch, retained capped and empty between
+labels, a label past the cap joining exact
+and dropping its buffer so the next wide
+label allocates its scratch again, growth
+under the cap still reserving past the label
+joining and a buffer grown past the cap
+there dropping the same way, a moved wide
+label still copying once into its registry
+allocation, the scratch borrow held across
+the join and that copy so no build may
+re-enter the leg while one stands and a panic
+growing or filling it leaving it cleared or
+part joined for the next build to clear whole;
+the ordered buffer still builds for the
+ordered ids the tests and debug dumps read,
+and the ordered find still walks the
+settlement walk to its match. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

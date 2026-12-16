@@ -1191,24 +1191,25 @@ pub enum FocusError {
 pub struct FocusRegistry {
     entries: Vec<FocusEntry>,
     /// Every standing stop's seat by its id,
-    /// reachable or not, standing from the first
-    /// registration instead of behind the first
-    /// settle, so registering a stop, flipping
-    /// its reach legs and reading a standing id
-    /// answer off this map by lookup instead of
-    /// a position walk over the entries linear
-    /// in the stops standing on every call. The
-    /// map stands on every registry now, settled
-    /// or not and however few stops it holds, so
-    /// a fresh registry pays its allocation and
-    /// growth by doubling and a hash of the id
-    /// on every register, replace, flip and
-    /// standing read, with an id refcount cloned
-    /// into the map on each fresh registration
-    /// and the whole map cloned with the
-    /// registry, where the position walk it
-    /// replaced hashed and allocated nothing.
-    standing: std::collections::HashMap<std::rc::Rc<str>, usize>,
+    /// reachable or not, standing only once the
+    /// registry holds enough stops for a lookup
+    /// to pay for the map: below the threshold a
+    /// register, a reach flip and a standing id
+    /// answer by a position walk over the few
+    /// entries standing, hashing and allocating
+    /// nothing and cloning no map with the
+    /// registry, and the registration that
+    /// crosses the threshold builds the map over
+    /// the entries standing whole. A compaction
+    /// leaving few stops drops the map again
+    /// behind a lower line, so a registry
+    /// hovering at the threshold rebuilds
+    /// nothing per crossing, and one leaving
+    /// many stops shrinks a map grown far past
+    /// them. Past the threshold the map answers
+    /// settled or not, a standing id building
+    /// no settle for its answer.
+    standing: Option<std::collections::HashMap<std::rc::Rc<str>, usize>>,
     /// The settlement index over the standing
     /// entries, built on the first settle that asks
     /// for it and kept standing through every
@@ -1413,6 +1414,22 @@ impl FocusSettlement {
     }
 }
 
+/// The stops a registry must hold before the
+/// standing map stands: below it the position
+/// walk over the entries answers a register, a
+/// reach flip and a standing id cheaper than a
+/// hash, an allocation and a map cloned with
+/// the registry.
+const STANDING_MAP_MIN: usize = 32;
+
+/// The stops a compaction must leave standing
+/// for the standing map to stay: below it the
+/// map drops and the position walk answers
+/// again, the line standing under the build
+/// threshold so a registry crossing back and
+/// forth rebuilds nothing per crossing.
+const STANDING_MAP_DROP: usize = 16;
+
 impl FocusRegistry {
     /// An empty registry.
     #[must_use]
@@ -1420,13 +1437,28 @@ impl FocusRegistry {
         Self::default()
     }
 
+    /// The seat one id stands at, reachable or
+    /// not: off the standing map by lookup once
+    /// it stands, and by a position walk over
+    /// the entries below its threshold, where
+    /// the walk over the few stops standing
+    /// hashes and allocates nothing.
+    fn standing_seat(&self, id: &str) -> Option<usize> {
+        match &self.standing {
+            Some(standing) => standing.get(id).copied(),
+            None => self.entries.iter().position(|entry| &*entry.id == id),
+        }
+    }
+
     /// Register or replace a stop. Replacing keeps the original
     /// registration slot, so tie-breaking stays stable across
     /// frames even as labels and enabled state change. The
-    /// standing seat answers off the standing map by lookup,
-    /// settled or not, instead of a position walk over the
-    /// entries linear in the stops standing on every call,
-    /// and the reach flips below answer off it the same way.
+    /// standing seat answers off the standing map by lookup
+    /// once the registry holds enough stops for the map to
+    /// stand, settled or not, and by a position walk over
+    /// the few entries below that line, hashing and
+    /// allocating nothing there; the reach flips below
+    /// answer the same way.
     pub fn register(&mut self, entry: FocusEntry) -> Result<(), FocusError> {
         if entry.id.trim().is_empty() {
             return Err(FocusError::EmptyId);
@@ -1434,7 +1466,7 @@ impl FocusRegistry {
         if entry.label.trim().is_empty() {
             return Err(FocusError::EmptyLabel);
         }
-        match self.standing.get(&*entry.id).copied() {
+        match self.standing_seat(&entry.id) {
             Some(seat) => {
                 // The settlement keeps standing through
                 // the replace: only a reachable stop
@@ -1479,7 +1511,17 @@ impl FocusRegistry {
                 let seat = self.entries.len();
                 let reachable = entry.is_reachable();
                 self.entries.push(entry);
-                self.standing.insert(self.entries[seat].id.clone(), seat);
+                if let Some(standing) = &mut self.standing {
+                    standing.insert(self.entries[seat].id.clone(), seat);
+                } else if self.entries.len() >= STANDING_MAP_MIN {
+                    self.standing = Some(
+                        self.entries
+                            .iter()
+                            .enumerate()
+                            .map(|(seat, entry)| (entry.id.clone(), seat))
+                            .collect(),
+                    );
+                }
                 if let Some(settlement) = self.settlement.get_mut().as_mut() {
                     if reachable {
                         settlement.insert_reachable(&self.entries, seat);
@@ -1516,81 +1558,92 @@ impl FocusRegistry {
     /// compacted entries, and the walk order, the
     /// trap and the settings head answer from the
     /// remapped index instead of a rebuild whole.
-    /// The compaction builds no kept, remap or
-    /// leaving buffer: one scan over the entries
-    /// seats each kept stop at its compacted seat
-    /// in the standing map itself, the map standing
-    /// as the remap, and drops each leaving stop
-    /// from the maps and counts as it passes, a
-    /// stop ahead of the first drop keeping its
-    /// seat with no map write at all; the unscoped
-    /// walk, and the scoped walk while the trap
-    /// stands, each filter and remap in place in
-    /// one pass reading the compacted seat off the
-    /// reachable map by the id the uncompacted
-    /// entry at its old seat names, a seat ahead
-    /// of the first drop standing whole with no
-    /// lookup; and the entries retain last against
-    /// the standing map, the stops ahead of the
-    /// first drop kept by their place alone. A
-    /// trap move rescopes the scoped walk from the
-    /// remapped unscoped walk into a fresh buffer
-    /// beside them, the one allocation the
-    /// compaction still pays. Fewer passes is
-    /// the bound, not one pass: the entry scan,
-    /// the unscoped walk filter, the scoped walk
-    /// filter or the trap rescope, the entries
-    /// retain and, where the settings head
-    /// dropped or none stood, the settings head
-    /// scan each walk in turn, hashing as they
-    /// go, a shifted kept stop hashing into the
-    /// standing map and, reachable, the reachable
-    /// map, a dropped stop hashing out of both,
-    /// each walk seat at or past the first drop
-    /// hashing into the reachable map in each
-    /// walk that remaps it, and each retained
-    /// entry there hashing into the standing
-    /// map again. The compaction is not panic
-    /// safe against its own `keep`: the scan
-    /// mutates the maps, trap counts and
-    /// settings head as it passes, ahead of the
-    /// entries retain, so a `keep` panicking
-    /// mid-scan leaves those seats remapped and
-    /// dropped against entries still standing
-    /// uncompacted, and no caller may catch that
-    /// panic and keep using the registry.
-    /// Returns how many stops dropped.
+    /// `keep` answers whole first, over every entry
+    /// in order, into a remap of compacted seats
+    /// standing on the stack for a short registry
+    /// and in one exact buffer past it, before any
+    /// entry, map, trap count or settings head
+    /// moves, so a `keep` panicking mid-answer
+    /// leaves the registry exactly as it stood and
+    /// a caller may catch that panic and keep
+    /// using it. Behind that answer one pass from
+    /// the first drop seats each shifted kept stop
+    /// in the maps and drops each leaving stop
+    /// from them and the trap counts, the walks
+    /// filter and remap in place reading each
+    /// seat's compacted place off the remap with
+    /// no hash, and the entries retain against the
+    /// remap the same way. A trap move rescopes
+    /// the scoped walk from the remapped unscoped
+    /// walk into a fresh buffer beside them. The
+    /// bound stands honest: the panic safety costs
+    /// the answer pass ahead of the map pass, so
+    /// the compaction walks the entries twice
+    /// where the fused scan walked them once, and
+    /// a registry past the stack remap pays its
+    /// one buffer even where nothing drops; the
+    /// hashes left stand in the map pass alone, a
+    /// shifted kept stop into the standing map
+    /// while it stands and, reachable, the
+    /// reachable map, and a dropped stop out of
+    /// both, the walk seats and retained entries
+    /// hashing nothing where each hashed into a
+    /// map before. Returns how many stops dropped.
     fn compact(&mut self, keep: impl Fn(&FocusEntry) -> bool) -> usize {
-        let mut dropped = 0usize;
+        // `keep` answers whole before anything
+        // moves: the remap alone records each
+        // entry's compacted seat, or no seat
+        // where it drops, so a panicking `keep`
+        // unwinds past a registry standing
+        // exactly as it stood.
+        let len = self.entries.len();
+        let mut stack = [usize::MAX; STANDING_MAP_MIN];
+        let heap_remap = len > STANDING_MAP_MIN;
+        let mut heap: Vec<usize> = if heap_remap {
+            Vec::with_capacity(len)
+        } else {
+            Vec::new()
+        };
         let mut next = 0usize;
+        let mut dropped = 0usize;
         let mut first_dropped = usize::MAX;
+        for (old, entry) in self.entries.iter().enumerate() {
+            let seat = if keep(entry) {
+                let seat = next;
+                next += 1;
+                seat
+            } else {
+                dropped += 1;
+                first_dropped = first_dropped.min(old);
+                usize::MAX
+            };
+            if heap_remap {
+                heap.push(seat);
+            } else {
+                stack[old] = seat;
+            }
+        }
+        if dropped == 0 {
+            return 0;
+        }
+        let remap: &[usize] = if heap_remap { &heap } else { &stack[..len] };
+        // The maps, trap counts and settings head
+        // settle from the first drop behind the
+        // answer: a stop ahead of it keeps its
+        // seat with no write, a shifted kept stop
+        // reseats in each map naming it, and a
+        // dropped stop leaves both.
         let mut settings_dropped = false;
         {
             let entries = &self.entries;
             let standing = &mut self.standing;
             let settlement = self.settlement.get_mut();
-            for (old, entry) in entries.iter().enumerate() {
-                if keep(entry) {
-                    if next != old {
-                        if let Some(seat) = standing.get_mut(&*entry.id) {
-                            *seat = next;
-                        }
-                        if let Some(settlement) = settlement.as_mut() {
-                            if entry.is_reachable() {
-                                if let Some(seat) = settlement.by_id.get_mut(&*entry.id) {
-                                    *seat = next;
-                                }
-                            }
-                            if settlement.settings_first == Some(old) {
-                                settlement.settings_first = Some(next);
-                            }
-                        }
+            for (old, entry) in entries.iter().enumerate().skip(first_dropped) {
+                let seat = remap[old];
+                if seat == usize::MAX {
+                    if let Some(standing) = standing.as_mut() {
+                        standing.remove(&*entry.id);
                     }
-                    next += 1;
-                } else {
-                    dropped += 1;
-                    first_dropped = first_dropped.min(old);
-                    standing.remove(&*entry.id);
                     if let Some(settlement) = settlement.as_mut() {
                         if entry.is_reachable() {
                             settlement.by_id.remove(&*entry.id);
@@ -1604,35 +1657,41 @@ impl FocusRegistry {
                             settings_dropped = true;
                         }
                     }
+                } else {
+                    if let Some(standing) = standing.as_mut() {
+                        if let Some(standing_seat) = standing.get_mut(&*entry.id) {
+                            *standing_seat = seat;
+                        }
+                    }
+                    if let Some(settlement) = settlement.as_mut() {
+                        if entry.is_reachable() {
+                            if let Some(reachable_seat) = settlement.by_id.get_mut(&*entry.id) {
+                                *reachable_seat = seat;
+                            }
+                        }
+                        if settlement.settings_first == Some(old) {
+                            settlement.settings_first = Some(seat);
+                        }
+                    }
                 }
             }
         }
-        if dropped == 0 {
-            return 0;
-        }
-        // The walks filter and remap in place while
-        // the entries still stand uncompacted, so a
-        // walk seat's old place names the entry
-        // whose id reads its compacted seat off the
-        // reachable map, a dropped stop answering
-        // no seat there and leaving the walk.
+        // The walks filter and remap in place off
+        // the remap, a dropped seat answering no
+        // compacted place and leaving the walk, a
+        // seat ahead of the first drop answering
+        // its own place whole, neither hashing.
         let trap_moves = self.settlement.get_mut().as_ref().is_some_and(|settlement| {
             FocusSettlement::trap_for(settlement.trap_counts) != settlement.trap
         });
         if let Some(settlement) = self.settlement.get_mut().as_mut() {
-            let entries = &self.entries;
-            let FocusSettlement { walk, walk_all, by_id, .. } = settlement;
+            let FocusSettlement { walk, walk_all, .. } = settlement;
             let mut remap_walk = |seats: &mut Vec<usize>| {
-                seats.retain_mut(|seat| {
-                    if *seat < first_dropped {
-                        return true;
-                    }
-                    match by_id.get(&*entries[*seat].id) {
-                        Some(&compacted) => {
-                            *seat = compacted;
-                            true
-                        }
-                        None => false,
+                seats.retain_mut(|seat| match remap[*seat] {
+                    usize::MAX => false,
+                    compacted => {
+                        *seat = compacted;
+                        true
                     }
                 });
             };
@@ -1641,16 +1700,13 @@ impl FocusRegistry {
                 remap_walk(walk);
             }
         }
-        // The entries retain against the standing
-        // map the scan seated: a stop the map no
-        // longer names dropped, and a stop ahead of
-        // the first drop kept by its place alone.
-        let standing = &self.standing;
+        // The entries retain against the remap
+        // the answer seated, hashing nothing.
         let mut at = 0usize;
-        self.entries.retain(|entry| {
+        self.entries.retain(|_| {
             let place = at;
             at += 1;
-            place < first_dropped || standing.contains_key(&*entry.id)
+            remap[place] != usize::MAX
         });
         if let Some(settlement) = self.settlement.get_mut().as_mut() {
             if trap_moves {
@@ -1658,6 +1714,18 @@ impl FocusRegistry {
             }
             if settings_dropped || settlement.settings_first.is_none() {
                 settlement.settings_first = settlement.settings_head(&self.entries);
+            }
+        }
+        // The standing map follows the stops
+        // left: dropped whole below its lower
+        // line, where the position walk answers
+        // again, and shrunk where it grew far
+        // past the stops standing in it.
+        if next < STANDING_MAP_DROP {
+            self.standing = None;
+        } else if let Some(standing) = &mut self.standing {
+            if standing.capacity() > next.saturating_mul(4) {
+                standing.shrink_to_fit();
             }
         }
         dropped
@@ -1682,7 +1750,7 @@ impl FocusRegistry {
     /// flip that lands or lifts reach settles that
     /// one seat in or out.
     fn set_reachable_leg(&mut self, id: &str, flip: impl Fn(&mut FocusEntry)) -> bool {
-        let Some(seat) = self.standing.get(id).copied() else {
+        let Some(seat) = self.standing_seat(id) else {
             return false;
         };
         let was = self.entries[seat].is_reachable();
@@ -1731,11 +1799,13 @@ impl FocusRegistry {
     /// fresh copy of the literal.
     #[must_use]
     pub fn standing_id(&self, id: &str) -> Option<std::rc::Rc<str>> {
-        // The standing map answers by lookup,
-        // reachable or not and settled or not, and
+        // The standing seat answers by lookup
+        // once the map stands and by the position
+        // walk below its threshold, reachable or
+        // not and settled or not either way, and
         // the entry the seat names shares its
         // allocation whole, no settle built for it.
-        let seat = self.standing.get(id).copied()?;
+        let seat = self.standing_seat(id)?;
         Some(self.entries[seat].id.clone())
     }
 
@@ -3096,10 +3166,10 @@ mod tests {
     #[test]
     fn standing_map_answers_before_and_through_compaction() {
         // Register, a replace, the reach flips and
-        // a standing id answer off the standing map
-        // before any settle stands, and a compacting
-        // removal behind no settlement reseats the
-        // map whole with no index built for it.
+        // a standing id answer before any settle
+        // stands, and a compacting removal behind
+        // no settlement reseats the standing stops
+        // whole with no index built for it.
         let mut registry = registry();
         assert!(registry.settlement.borrow().is_none(), "nothing settled yet");
         assert_eq!(registry.standing_id("composer").as_deref(), Some("composer"));
@@ -3144,6 +3214,82 @@ mod tests {
         );
         assert_eq!(registry.standing_id("settings-home"), None);
         assert_eq!(registry.next(Some("chat-ana")).map(|e| &*e.id), Some("composer"));
+    }
+
+    #[test]
+    fn compaction_keep_panic_leaves_the_registry_standing() {
+        // A `keep` panicking mid-answer leaves
+        // the entries, maps, trap counts and
+        // settings head exactly as they stood:
+        // the answer lands whole in the remap
+        // before anything moves, so the registry
+        // answers whole behind the caught panic
+        // and compacts clean behind it.
+        let mut registry = registry();
+        registry
+            .register(FocusEntry::new("dialog-close", "Close", FocusGroup::Dialog, 0))
+            .expect("dialog landing");
+        assert_eq!(registry.ordered_ids(), vec!["dialog-close"]);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            registry.retain(|entry| {
+                assert_ne!(&*entry.id, "search", "the keep panics mid-answer");
+                entry.id != "dialog-close" && entry.id != "rail-chats"
+            });
+        }));
+        assert!(caught.is_err(), "the keep panic stands caught");
+        assert_eq!(registry.len(), 6, "no entry dropped behind the panic");
+        assert_eq!(registry.trap_group(), Some(FocusGroup::Dialog));
+        assert_eq!(registry.ordered_ids(), vec!["dialog-close"]);
+        assert_eq!(registry.standing_id("composer").as_deref(), Some("composer"));
+        assert!(registry.contains_reachable("rail-chats"));
+        // The same compaction answers clean
+        // behind the panic, trap and all.
+        registry.retain(|entry| entry.id != "dialog-close" && entry.id != "rail-chats");
+        assert_eq!(registry.trap_group(), None);
+        assert_eq!(
+            registry.ordered_ids(),
+            vec!["rail-settings", "search", "chat-ana", "composer"]
+        );
+        assert_eq!(registry.standing_id("dialog-close"), None);
+    }
+
+    #[test]
+    fn standing_map_stands_only_past_its_threshold() {
+        // Below the threshold no map stands and
+        // register, a replace, the flips and a
+        // standing id answer by the position
+        // walk; the registration crossing it
+        // builds the map whole, and a compaction
+        // leaving few stops drops it again with
+        // every answer standing.
+        let mut registry = registry();
+        assert!(registry.standing.is_none(), "few stops, no map");
+        assert_eq!(registry.standing_id("composer").as_deref(), Some("composer"));
+        assert!(registry.set_enabled("search", false));
+        assert!(registry.set_enabled("search", true));
+        for at in 0..(STANDING_MAP_MIN + 1 - registry.len()) {
+            let id = format!("stop-{at}");
+            registry
+                .register(FocusEntry::new(id.clone(), id, FocusGroup::ChatList, at as i32))
+                .expect("filler landing");
+        }
+        assert_eq!(registry.len(), STANDING_MAP_MIN + 1);
+        assert!(registry.standing.is_some(), "the crossing built the map");
+        assert_eq!(registry.standing_id("composer").as_deref(), Some("composer"));
+        let last = format!("stop-{}", STANDING_MAP_MIN - 5);
+        assert_eq!(registry.standing_id(&last).as_deref(), Some(last.as_str()));
+        registry
+            .register(FocusEntry::new("composer", "Message composer", FocusGroup::Composer, 0))
+            .expect("replace past the threshold");
+        assert_eq!(registry.len(), STANDING_MAP_MIN + 1, "the replace kept its seat");
+        registry.retain(|entry| !entry.id.starts_with("stop-"));
+        assert_eq!(registry.len(), 5);
+        assert!(registry.standing.is_none(), "few stops left, the map dropped");
+        assert_eq!(
+            registry.ordered_ids(),
+            vec!["rail-chats", "rail-settings", "search", "chat-ana", "composer"]
+        );
+        assert_eq!(registry.standing_id("composer").as_deref(), Some("composer"));
     }
 
     #[test]

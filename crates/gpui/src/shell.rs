@@ -37470,19 +37470,27 @@ enum ControlWords<'a> {
     Counted { name: &'a str, separator: &'a str, count: usize },
 }
 
+/// The widest counted label scratch a thread
+/// retains between labels: a wider label still
+/// joins in the scratch and copies once into
+/// its registry allocation, and the buffer
+/// drops behind that copy instead of standing
+/// at a one-off width for the thread's life.
+const COUNTED_LABEL_SCRATCH_CAP: usize = 1024;
+
 thread_local! {
     /// The standing scratch a counted label wider
     /// than the stack spelling joins in, kept per
-    /// thread at the widest such label it has
-    /// joined so a wide label standing or moving
+    /// thread so a wide label standing or moving
     /// again pays no joined string ahead of its
-    /// one registry allocation. The scratch
-    /// stands retained at that widest width for
-    /// the thread's whole life and never shrinks,
-    /// a one-off wide name holding its capacity
-    /// and its last joined words beside every
-    /// later label, and its growth past that
-    /// width may reserve past the label joining.
+    /// one registry allocation, retained only up
+    /// to a capped width: a label wider than the
+    /// cap joins exact and its buffer drops
+    /// behind the registry copy instead of
+    /// standing at that width for the thread's
+    /// whole life, and the words joined clear
+    /// behind every copy, so no label stands in
+    /// the scratch beside the next.
     static COUNTED_LABEL_SCRATCH: std::cell::RefCell<String> =
         const { std::cell::RefCell::new(String::new()) };
 }
@@ -37526,7 +37534,12 @@ impl ControlWords<'_> {
     /// a panic growing or filling the scratch
     /// leaves it cleared or part joined, which
     /// the next build clears whole before it
-    /// joins, no standing label reading it.
+    /// joins, no standing label reading it, and
+    /// a buffer grown past the retained cap
+    /// drops behind the copy, so a one-off wide
+    /// name holds no capacity beside later
+    /// labels and the next wide label joins
+    /// into a fresh scratch.
     fn build(&self) -> Rc<str> {
         // One part standing whole interns direct,
         // a wide label chip name included: no stack
@@ -37547,20 +37560,35 @@ impl ControlWords<'_> {
         let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
         if total > 192 {
             // The wide label joins in the standing
-            // scratch, cleared for it and grown only
-            // past the widest label the thread has
-            // joined, and copies once into the
+            // scratch, cleared for it and grown
+            // only past the widest label the thread
+            // retains, and copies once into the
             // registry allocation: no joined string
-            // allocates ahead of that copy while the
-            // scratch stands at its width.
+            // allocates ahead of that copy while
+            // the scratch stands at its width. A
+            // label past the retained cap reserves
+            // exact, clears behind the copy and
+            // drops its buffer, so the scratch
+            // stands capped and empty between
+            // labels instead of holding a one-off
+            // wide name whole.
             return COUNTED_LABEL_SCRATCH.with(|scratch| {
                 let mut scratch = scratch.borrow_mut();
                 scratch.clear();
-                scratch.reserve(total);
+                if total > COUNTED_LABEL_SCRATCH_CAP {
+                    scratch.reserve_exact(total);
+                } else {
+                    scratch.reserve(total);
+                }
                 for part in parts {
                     scratch.push_str(part);
                 }
-                Rc::from(scratch.as_str())
+                let built = Rc::from(scratch.as_str());
+                scratch.clear();
+                if scratch.capacity() > COUNTED_LABEL_SCRATCH_CAP {
+                    *scratch = String::new();
+                }
+                built
             });
         }
         let mut joined = [0u8; 192];
@@ -51491,6 +51519,33 @@ mod tests {
         assert!(!moved.matches(&built));
         assert_eq!(&*moved.build(), format!("{name}, 8"));
         assert_eq!(&*built, format!("{name}, 7"), "the first label stands whole");
+    }
+
+    #[test]
+    fn huge_counted_label_drops_the_scratch_behind_its_copy() {
+        // A counted name wider than the retained
+        // scratch cap builds its label whole, and
+        // the scratch stands empty and capped
+        // behind the copy instead of holding the
+        // one-off width and words; a wide label
+        // under the cap builds whole behind it.
+        let name = "Huge counted chip name ".repeat(64);
+        assert!(name.len() > COUNTED_LABEL_SCRATCH_CAP);
+        let words = ControlWords::Counted { name: &name, separator: ", ", count: 3 };
+        let built = words.build();
+        assert_eq!(&*built, format!("{name}, 3"));
+        COUNTED_LABEL_SCRATCH.with(|scratch| {
+            let scratch = scratch.borrow();
+            assert!(scratch.is_empty(), "the joined words cleared");
+            assert!(
+                scratch.capacity() <= COUNTED_LABEL_SCRATCH_CAP,
+                "the one-off buffer dropped behind the copy"
+            );
+        });
+        let wide_name = "Wide counted chip name ".repeat(12);
+        let wide = ControlWords::Counted { name: &wide_name, separator: ", ", count: 4 };
+        assert_eq!(&*wide.build(), format!("{wide_name}, 4"));
+        assert_eq!(&*built, format!("{name}, 3"), "the huge label stands whole");
     }
 
     #[test]
