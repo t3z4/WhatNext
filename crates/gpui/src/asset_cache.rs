@@ -34,6 +34,15 @@
 //! tile exists yet because tiles are inserted only when
 //! a paint finds finished data.
 //!
+//! A path source is built only after the file header
+//! stands inside the same decode bound the byte sources
+//! pass ([`image_bytes_within_decode_bound`]): GPUI's
+//! loader takes no limits, so a sticker or staged file
+//! past the bound, or one whose header no decoder reads,
+//! builds no source at all and the caller paints its
+//! fallback tile instead of handing the loader an
+//! unbounded bitmap.
+//!
 //! Recency is stamped where a source is built
 //! ([`crate::avatar::photo_source`],
 //! [`crate::avatar::media_source`], and
@@ -69,7 +78,7 @@
 //! so the visual result is unchanged.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use gpui::{App, Image, ImageFormat, ImageSource, ImgResourceLoader, Resource, Window};
@@ -435,15 +444,43 @@ pub(crate) fn registered_count(class: ImageClass) -> usize {
     REGISTRY.with(|registry| registry.borrow().count(class))
 }
 
+/// Whether a local image file may be handed to GPUI's
+/// asset loader at all: the file counterpart of
+/// [`image_bytes_within_decode_bound`], the same header
+/// dimensions inside the same egui decode bound. The
+/// format is guessed from the magic bytes, never the
+/// extension, and a missing, unreadable or truncated
+/// file stands outside. The header read allocates
+/// nothing past the header itself.
+fn image_file_within_decode_bound(path: &Path) -> bool {
+    let Some(dimensions) = image::ImageReader::open(path)
+        .ok()
+        .and_then(|reader| reader.with_guessed_format().ok())
+        .and_then(|reader| reader.into_dimensions().ok())
+    else {
+        return false;
+    };
+    crate::photo_editor::dimensions_within_decode_bound(dimensions.0, dimensions.1)
+}
+
 /// A file-path image source registered under `class`:
 /// the sticker and GIF pickers and the staged-attachment
 /// previews, whose paths decode through the same asset
-/// cache as the byte sources.
+/// cache as the byte sources. `None` when the file
+/// header stands past the decode bound or no decoder
+/// reads it, so the caller paints its fallback tile
+/// and the path never reaches GPUI's unbounded loader.
+/// Callers build these once per scan or stage, never
+/// per paint, so the header read never lands on a
+/// frame.
 #[must_use]
-pub fn resource_source(path: PathBuf, class: ImageClass) -> ImageSource {
+pub fn resource_source(path: PathBuf, class: ImageClass) -> Option<ImageSource> {
+    if !image_file_within_decode_bound(&path) {
+        return None;
+    }
     let source = ImageSource::from(path);
     touch(&source, class);
-    source
+    Some(source)
 }
 
 /// Executes one eviction against the asset cache and
@@ -570,6 +607,45 @@ mod tests {
         let mut oversize = vec![entry(4, 101)];
         trim_capped(&mut oversize, 32, 100);
         assert!(oversize.is_empty());
+    }
+
+    #[test]
+    fn resource_source_bounds_the_local_file_header() {
+        // A sticker or staged file inside the decode
+        // bound builds and registers its source; a side
+        // past the bound, unreadable bytes and a missing
+        // file build none, so none of them reaches
+        // GPUI's loader and only the sound file counts
+        // in the registry.
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-gpui-resource-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png_bytes = |width: u32, height: u32| {
+            let mut png: Vec<u8> = Vec::new();
+            image::DynamicImage::new_rgb8(width, height)
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            png
+        };
+        let sound = dir.join("sound.png");
+        std::fs::write(&sound, png_bytes(8, 8)).unwrap();
+        let wide = dir.join("wide.png");
+        std::fs::write(&wide, png_bytes(8193, 1)).unwrap();
+        let garbage = dir.join("garbage.png");
+        std::fs::write(&garbage, b"not an image").unwrap();
+        let before = registered_count(ImageClass::Sticker);
+        let sound_source = resource_source(sound, ImageClass::Sticker);
+        let wide_source = resource_source(wide, ImageClass::Sticker);
+        let garbage_source = resource_source(garbage, ImageClass::Sticker);
+        let missing_source = resource_source(dir.join("missing.png"), ImageClass::Sticker);
+        let registered = registered_count(ImageClass::Sticker) - before;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(sound_source.is_some(), "inside the bound builds a source");
+        assert!(wide_source.is_none(), "a side past the bound builds none");
+        assert!(garbage_source.is_none(), "unreadable bytes build none");
+        assert!(missing_source.is_none(), "a missing file builds none");
+        assert_eq!(registered, 1, "only the sound file registers");
     }
 
     #[test]

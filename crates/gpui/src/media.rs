@@ -8171,11 +8171,25 @@ mod tests {
         // cap, under the 256 sticker cap) stay Sticker
         // and count as no media at all.
         let theme = Theme::dark();
+        // Real files: a path source now stands only
+        // behind a header inside the decode bound, so
+        // invented paths would build no source at all.
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-sticker-class-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut png: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8, 8)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
         for id in 0..200 {
+            let path = dir.join(format!("{id}.png"));
+            std::fs::write(&path, &png).unwrap();
             let source = crate::asset_cache::resource_source(
-                std::path::PathBuf::from(format!("/stickers/{id}.webp")),
+                path,
                 crate::asset_cache::ImageClass::Sticker,
-            );
+            )
+            .expect("a sound sticker file builds its source");
             let _painted = sized_image(
                 theme,
                 &source,
@@ -8185,11 +8199,12 @@ mod tests {
                 ObjectFit::Contain,
             );
         }
-        assert_eq!(
-            crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Sticker),
-            200
-        );
-        assert_eq!(crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Media), 0);
+        let stickers =
+            crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Sticker);
+        let media = crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Media);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(stickers, 200);
+        assert_eq!(media, 0);
     }
 
     #[test]
