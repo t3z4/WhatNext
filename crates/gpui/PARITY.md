@@ -35104,3 +35104,99 @@ read, and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 75 tray shape seats lane
+
+The tray shape row seats eight standing
+shapes whole where it seated four, closing
+the bound the batch 74 tray later tile legs
+lane left standing there. A tray shape
+standing again behind up to seven newer
+shapes replays its buffer whole instead of
+rebuilding it, an album behind a single and
+a settled Send behind a sending tray among
+them, and only a shape standing again
+behind eight newer shapes rebuilds once,
+the oldest shape alone leaving past the
+bound and a hit standing most recent whole
+behind it. The row read answers off the
+peeked leading keys under the one borrow:
+it scans the eight seats direct legs, the
+locale, tile count, sending leg, leading
+tile and photo legs for the first four
+tiles and the view-once leg, and clones
+only the candidate shapes the direct key
+leaves standing whole beside the recent
+shape stops in the locale, where the row
+once cloned every standing seat onto the
+stack before the peek, so widening the row
+pays no snapshot clone a seat on a repaint
+and no list allocation stands beside the
+seats. The shapes walk, the resolve walk
+and the build walk stand as they stood,
+the peeked leading keys chaining into
+whichever walk stands behind them so no
+key reads twice, and no painted stop, copy
+or layout changes.
+
+Tests lock the eight standing shapes
+replaying whole in turn, the first of them
+behind the seven newer shapes behind it,
+and the shape behind eight newer shapes
+rebuilding in a fresh buffer, beside the
+count and sending moves still walking the
+resolve leg alone. No i18n file is touched
+and the i18n pins stand at 3214 and 8173
+with the dotted key literals in the diff
+standing at net zero.
+
+Bounds: a tray shape still rebuilds once
+where no standing shape names it, a tile
+move past the fourth under standing leading
+tile, photo and view-once legs still paying
+the shapes walk beside the resolve walk
+over the keys where a candidate stands past
+the recent shape, the direct key naming no
+tile leg past the fourth, the peek reading
+up to four leading keys ahead of the
+candidate answer, the row read scanning the
+eight seats direct legs and cloning each
+candidate shape whole beside the recent
+shape stops on every call, and a shape
+standing again behind eight newer shapes
+rebuilds once; the caption still builds
+once where it first stands and again behind
+its eviction past the bound of eight beside
+lengths, head and tail samples, 64 mask
+bytes and seat links, a paint reading up to
+eight same-residue lengths and samples and
+same-length bytes to the first difference,
+a hit relinking and a miss paying its
+allocation and copy beside sample words
+and mask bits; the drift, tile, album and
+Send caches still rebuild behind eviction,
+the wider caches hashing each key by the
+fold behind its final mix with crafted keys
+probing one bucket sequence and the narrow
+caches reading up to eight slots and the
+empty seat; the collector still walks
+lengths and samples under sixteen and reads
+a same-sample longer id whole, the first
+fresh id paying the 32 slot allocation and
+hashing four standing ids beside its own,
+admissions hashing four more a step and a
+duplicate paying its drain step beside the
+undrained walk, every registration hashing
+whole in chunks or at its sampled chunks
+behind the final mix, a growth line paying
+the grown zeroed allocation and scanning
+eight old slots a step with duplicates
+probing either table, hashes crafted onto
+one folded home and stride probing that one
+sequence, a shared hash reading each
+standing id behind it, and the index leaving
+whole at render return; and locale words
+still build once per locale with a drift
+fallback building where its stop first
+stands. Still UNVERIFIED: no build, test,
+clippy, check or capture ran.
