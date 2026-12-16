@@ -312,14 +312,14 @@ fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
 /// caller paints the default form, the same honesty a
 /// failed decode gets from the facade's fallback. Bytes
 /// past the encoded-size cap, whose header stands past
-/// the egui decode bound, or whose GIF frames together
-/// stand past the animated frame cap, return `None`
-/// too: GPUI's loader takes no limits, so the bound
-/// the egui `decode_photo` set on its decoder lands
-/// here, before the bytes are copied and handed on,
-/// and a hostile profile picture, however small its
-/// canvas, cannot ask it for an unbounded bitmap or
-/// an unbounded copy.
+/// the egui decode bound, or whose GIF or animated
+/// WebP frames together stand past the animated frame
+/// cap, return `None` too: GPUI's loader takes no
+/// limits, so the bound the egui `decode_photo` set on
+/// its decoder lands here, before the bytes are copied
+/// and handed on, and a hostile profile picture,
+/// however small its canvas, cannot ask it for an
+/// unbounded bitmap or an unbounded copy.
 #[must_use]
 pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
     source_with_class(bytes, crate::asset_cache::ImageClass::Avatar)

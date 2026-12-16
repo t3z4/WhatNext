@@ -27940,6 +27940,11 @@ and index guards; decode and allocation bounds for stickers,
 media and cache, the photo editor, local image files, and GIF
 frames; canvas blend and span guards; and roster and message
 allocation caps in shell lists. This entry records their
-presence in code only. Still UNVERIFIED: no build, test,
-clippy, check or capture ran for this docs sync, and the
-verdict table does not cover these commits as gate-proven.
+presence in code only. The image hand-off bounds stand
+with them: encoded image bytes capped at 32 MiB before
+any copy, scan or loader read, and GIF and animated
+WebP decoded frames together capped at 96 MiB, on both
+the byte and file-path seats. Still UNVERIFIED: no
+build, test, clippy, check or capture ran for this docs
+sync, and the verdict table does not cover these
+commits as gate-proven.
