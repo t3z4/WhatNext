@@ -2637,6 +2637,37 @@ fn register_focus_stop(id: &str, label: &str, action: StatusAction) -> bool {
     })
 }
 
+/// Whether a focus collection stands open, so a
+/// virtualized list harvests its rows' stops only for
+/// the shell registry, never for an overlay or
+/// screenshot paint that collects nothing.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for a
+/// virtualized list closure to carry into its window
+/// paint: the closure runs after the collection closes,
+/// so it captures the ring here and reopens a ring-only
+/// collection per row build (see
+/// [`collect_closure_ring`]). `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row paints its ring in the window paint.
+/// The stops it registers drop: the standing collection
+/// already harvested every row in painted order before
+/// the list closure was built, off-screen rows
+/// included, so Tab reaches the whole list and the
+/// window build only answers the ring.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -3531,36 +3562,84 @@ fn feed_list<T: 'static>(
     let tz_offset_minutes = props.tz_offset_minutes;
     let muted_expanded = props.state.muted_expanded;
     let weak = cx.entity().downgrade();
+    // The list closure runs after the shell collection
+    // closes, so harvest every row's focus stop here in
+    // painted order, off-screen rows included, building
+    // each row once and dropping the element; the window
+    // paint then only answers the captured ring.
+    if focus_collection_active() {
+        for item in items.iter() {
+            let _ = feed_list_item(
+                theme,
+                locale,
+                now_unix,
+                tz_offset_minutes,
+                muted_expanded,
+                Some(item),
+                total,
+                &weak,
+                on_action,
+            );
+        }
+    }
+    let focused_stop = collecting_focused_stop();
     div().flex_1().min_h(px(0.0)).child(
         gpui::list(props.state.feed_scroll.state(), move |index, _window, _app| {
-            // A stale list index past the synced count
-            // rests empty instead of panicking the frame.
-            match items.get(index) {
-                Some(FeedItem::Section(label)) => {
-                    section_label(theme, label.clone()).into_any_element()
-                }
-                Some(FeedItem::Row { row, photo, position }) => feed_row_parts(
+            collect_closure_ring(focused_stop.as_deref(), || {
+                feed_list_item(
                     theme,
                     locale,
                     now_unix,
                     tz_offset_minutes,
-                    row,
-                    photo.as_ref(),
-                    *position,
+                    muted_expanded,
+                    items.get(index),
                     total,
                     &weak,
                     on_action,
                 )
-                .into_any_element(),
-                Some(FeedItem::Hidden) => {
-                    hidden_row_parts(theme, locale, muted_expanded, &weak, on_action)
-                        .into_any_element()
-                }
-                None => div().into_any_element(),
-            }
+            })
         })
         .size_full(),
     )
+}
+
+/// One flattened feed item in the virtual window, and
+/// the same build the focus harvest walks: a section
+/// label, an author row, or the Hidden row. A stale
+/// list index past the synced count rests empty instead
+/// of panicking the frame.
+#[allow(clippy::too_many_arguments)]
+fn feed_list_item<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    muted_expanded: bool,
+    item: Option<&FeedItem>,
+    total: usize,
+    weak: &gpui::WeakEntity<T>,
+    on_action: StatusHandler<T>,
+) -> gpui::AnyElement {
+    match item {
+        Some(FeedItem::Section(label)) => section_label(theme, label.clone()).into_any_element(),
+        Some(FeedItem::Row { row, photo, position }) => feed_row_parts(
+            theme,
+            locale,
+            now_unix,
+            tz_offset_minutes,
+            row,
+            photo.as_ref(),
+            *position,
+            total,
+            weak,
+            on_action,
+        )
+        .into_any_element(),
+        Some(FeedItem::Hidden) => {
+            hidden_row_parts(theme, locale, muted_expanded, weak, on_action).into_any_element()
+        }
+        None => div().into_any_element(),
+    }
 }
 
 /// The failed feed: the caller's error line and its retry,
@@ -7863,5 +7942,35 @@ mod batch12_status_stage_tests {
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed.
         assert_eq!(stops[2].label, "status-blank");
+    }
+
+    #[test]
+    fn virtual_row_stops_harvest_and_ring_in_the_closure() {
+        // Past the virtualization line the row builds
+        // inside a list closure after the shell
+        // collection closes: the standing collection
+        // harvests its stop in painted order first, and
+        // the closure build answers only the captured
+        // ring, registering nothing that outlives it.
+        assert!(!focus_collection_active());
+        let (focused_stop, stops) = collect_focus_stops(Some("status-feed-row-41"), || {
+            assert!(focus_collection_active());
+            assert!(register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed));
+            collecting_focused_stop()
+        });
+        assert_eq!(focused_stop.as_deref(), Some("status-feed-row-41"));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["status-feed-row-41"]);
+        assert!(!focus_collection_active());
+        let ring = collect_closure_ring(focused_stop.as_deref(), || {
+            register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed)
+        });
+        assert!(ring);
+        assert!(!focus_collection_active());
+        // A closure paint with no ring captured rests
+        // unringed, the overlay and screenshot rule.
+        assert!(!collect_closure_ring(None, || {
+            register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed)
+        }));
     }
 }
