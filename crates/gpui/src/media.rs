@@ -1955,10 +1955,14 @@ fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
 /// instead of walking the cells behind it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FocusStop {
-    /// Stable control id, the element id it paints with.
-    pub id: String,
-    /// Accessible name, the control's own label.
-    pub label: String,
+    /// Stable control id, the element id it paints with,
+    /// interned so a harvest replay registers the stop
+    /// by sharing the allocation instead of cloning the
+    /// string into the standing collection each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, the control's own label,
+    /// interned the same way.
+    pub label: std::rc::Rc<str>,
     /// The click action, dispatched whole on activation.
     pub action: MediaAction,
 }
@@ -2064,11 +2068,41 @@ fn register_focus_stop(id: &str, label: &str, action: MediaAction) -> bool {
         let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.id.as_str())) {
-            let label = if label.trim().is_empty() { id } else { label };
-            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
+        if index.admits(id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+            // Intern only once the stop stands admitted,
+            // so an overlay paint collecting nothing and
+            // a duplicate id allocate nothing, and a
+            // blank label shares the id allocation.
+            let id: std::rc::Rc<str> = id.into();
+            let label: std::rc::Rc<str> =
+                if label.trim().is_empty() { id.clone() } else { label.into() };
+            stops.push(FocusStop { id, label, action });
         }
         focused.as_deref() == Some(id)
+    })
+}
+
+/// Register one stop whose id and label already stand
+/// interned, a harvest replay's shape: the standing
+/// collection shares the harvested allocations, so a
+/// repaint clones no string however long the strip or
+/// gallery list stands. A blank label names its id,
+/// sharing that allocation, the registry rule whole.
+fn register_interned_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: MediaAction,
+) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits(&id, stops.len(), stops.iter().map(|stop| &*stop.id)) {
+            let label = if label.trim().is_empty() { id.clone() } else { label };
+            stops.push(FocusStop { id: id.clone(), label, action });
+        }
+        focused.as_deref() == Some(&*id)
     })
 }
 
@@ -2116,8 +2150,8 @@ fn collecting_focused_name() -> u64 {
             .find(|stop| stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
-                    stop.id.as_str(),
-                    stop.label.as_str(),
+                    &*stop.id,
+                    &*stop.label,
                     format!("{:?}", stop.action),
                 ))
             })
@@ -2374,19 +2408,16 @@ fn replay_viewer_strip_stops(stops: &[FocusStop]) {
             let admits = index.admits(
                 &stop.id,
                 standing.len(),
-                standing.iter().map(|held| held.id.as_str()),
+                standing.iter().map(|held| &*held.id),
             );
             if admits {
-                let label = if stop.label.trim().is_empty() { &stop.id } else { &stop.label };
+                let label =
+                    if stop.label.trim().is_empty() { stop.id.clone() } else { stop.label.clone() };
                 let action = match &stop.action {
                     MediaAction::ViewerJump(id) => MediaAction::ViewerJump(*id),
                     _ => stop.action.clone(),
                 };
-                standing.push(FocusStop {
-                    id: stop.id.clone(),
-                    label: label.to_owned(),
-                    action,
-                });
+                standing.push(FocusStop { id: stop.id.clone(), label, action });
             }
         }
     });
@@ -2898,7 +2929,7 @@ fn harvest_gallery_stops(
         }
     };
     for (stop, _) in stops.iter() {
-        register_focus_stop(&stop.id, &stop.label, stop.action.clone());
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
     }
     stops
 }
@@ -11440,7 +11471,7 @@ mod modal_focus_tests {
                 .collect::<Vec<_>>()
         });
         assert_eq!(rings, [false, true, false, false]);
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -11520,7 +11551,7 @@ mod modal_focus_tests {
             .1
         };
         let first = stops(&items, Locale::En);
-        let ids: Vec<&str> = first.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = first.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -11533,7 +11564,13 @@ mod modal_focus_tests {
         assert_eq!(first[0].action, MediaAction::ViewerJump(MediaId(1)));
         assert_eq!(first[3].action, MediaAction::ViewerJump(MediaId(4)));
         assert!(first[0].label.contains("Strip Sender"), "{}", first[0].label);
-        assert_eq!(stops(&items, Locale::En), first, "the standing strip replays");
+        let replay = stops(&items, Locale::En);
+        assert_eq!(replay, first, "the standing strip replays");
+        // The replay shares the harvested id and label
+        // allocations instead of cloning each string
+        // into the standing collection again.
+        assert!(std::rc::Rc::ptr_eq(&first[1].id, &replay[1].id));
+        assert!(std::rc::Rc::ptr_eq(&first[1].label, &replay[1].label));
         items[0].sender = "Other Sender".to_owned();
         let moved = stops(&items, Locale::En);
         assert!(moved[0].label.contains("Other Sender"), "{}", moved[0].label);
@@ -11614,7 +11651,7 @@ mod modal_focus_tests {
         assert_eq!(rings.0.1, "Hide controls");
         assert_eq!(rings.1.1, "Previous");
         assert_eq!(rings.2.1, "Next");
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -11662,7 +11699,7 @@ mod modal_focus_tests {
         });
         assert_eq!(rings.0, (true, "GIF"));
         assert!(!rings.1, "the ring answers its badge");
-        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["media-viewer-gif-badge", "media-viewer-caption"]);
         assert_eq!(stops[0].label, "GIF");
         assert_eq!(stops[0].action, MediaAction::ViewerGifBadge);
