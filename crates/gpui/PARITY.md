@@ -30864,13 +30864,16 @@ dialog answering its trap, both dead rings
 landing their homes in the one pass, and the
 walk answering by Tab key over registration. No
 copy, layout or stop changes, and the i18n pins
-stand at 3215 and 8174 with no i18n file touched
-and the dotted key literals in the diff standing
-at net zero. Bounds: the chip counts still scan
-the chats per chip in the controls as the paint
-does, and the paint still builds its own chip,
-archived and empty labels for the frame it
-paints; a label wider than 192 bytes still joins
+stand at 3215 and 8174 on this lane alone with no
+i18n file touched and the dotted key literals in
+the diff standing at net zero, the combined batch
+63 tree standing at 3214 and 8173 with the
+settings lane naming its copy key once. Bounds:
+the chip counts still scan the chats per chip in
+the controls as the paint does, and the paint
+still builds its own chip, archived and empty
+labels for the frame it paints; a label wider
+than 192 bytes still joins
 through a string on the frame it first stands or
 its words move; the resolve still reads every
 reachable entry once while the ring names a
@@ -30889,6 +30892,7 @@ settles; the Tab step still pays the trap read
 and two borrowed passes, and the ordered buffer
 and sort still build for the ordered ids the
 tests and debug dumps read. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
 
 ## Batch 63 staged tray standing copies lane
 
@@ -30935,12 +30939,15 @@ literal ids sharing across a gain, a leave and
 a regain with their words fresh, and the locale
 words replaying whole and rebuilding on a locale
 move. No copy, layout or stop changes, and the
-i18n pins stand at 3215 and 8174 with no i18n
-file touched and the dotted key literals in the
-diff standing at net zero. Bounds: the paint
-still pays the one pass over the standing stops,
-to the standing end while no view-once stop or
-no Send stop stands, and a rebuild pays the one
+i18n pins stand at 3215 and 8174 on this lane
+alone with no i18n file touched and the dotted
+key literals in the diff standing at net zero,
+the combined batch 63 tree standing at 3214 and
+8173 with the settings lane naming its copy key
+once. Bounds: the paint still pays the one pass
+over the standing stops, to the standing end
+while no view-once stop or no Send stop stands,
+and a rebuild pays the one
 pass over the standing stops where the matched
 prefix scan stood, a replay paying none; the
 paint forms convert once where a stop interns

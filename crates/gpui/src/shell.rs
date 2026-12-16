@@ -38344,10 +38344,11 @@ fn panel_focus_stop(destination: Destination) -> &'static str {
     }
 }
 
-/// The live home a ring naming a stop this frame does
-/// not register re-parks on, or `None` while the ring
-/// stands on a registered stop (or no ring stands).
-/// Every conditionally registered stop is covered by
+/// The live homes a ring and the captured focus
+/// return naming a stop this frame does not register
+/// re-park on, each `None` while its ring stands on
+/// a registered stop (or no ring stands). Every
+/// conditionally registered stop is covered by
 /// the one rule, not by a door list: the conversation
 /// and composer, the tray, the drawer, the selection
 /// bar and header kebab, the panel of a surface left
@@ -38363,20 +38364,11 @@ fn panel_focus_stop(destination: Destination) -> &'static str {
 /// last the frame's first stop, which is the connect
 /// screen's first painted control once its panel
 /// stop leaves. A frame registering nothing clears
-/// the ring instead of naming a dead stop.
-fn dead_ring_home(
-    ring: Option<&str>,
-    registry: &FocusRegistry,
-    destination: Destination,
-) -> Option<Option<Rc<str>>> {
-    dead_ring_homes(ring, None, registry, destination).0
-}
-
-/// The [`dead_ring_home`] rule for the ring and the
-/// captured focus return together: one pass over
-/// the borrowed entries settles both liveness
-/// reads, the trap and every home candidate the
-/// two rings name, so a frame where both stand
+/// that ring instead of naming a dead stop.
+///
+/// One pass over the borrowed entries settles both
+/// liveness reads, the trap and every home candidate
+/// the two rings name, so a frame where both stand
 /// dead reads the trap once between them and pays
 /// no find scan per candidate, building no ordered
 /// buffer and sorting nothing. Liveness reads
@@ -49578,7 +49570,7 @@ mod tests {
         registry
             .register(FocusEntry::new(id.clone(), "Row", FocusGroup::Menu, 0))
             .expect("menu stop");
-        let home = dead_ring_home(Some("dead-stop"), &registry, Destination::Chats)
+        let home = dead_ring_homes(Some("dead-stop"), None, &registry, Destination::Chats).0
             .expect("a dead ring re-parks")
             .expect("the first standing stop is the home");
         assert!(Rc::ptr_eq(&home, &id), "the home shares the registry allocation");
@@ -49593,7 +49585,7 @@ mod tests {
             registry
                 .register(FocusEntry::new(home_id.clone(), "Home", FocusGroup::ChatList, 0))
                 .expect("home stop");
-            let home = dead_ring_home(Some(dead), &registry, destination)
+            let home = dead_ring_homes(Some(dead), None, &registry, destination).0
                 .expect("a dead ring re-parks")
                 .expect("the literal home stands");
             assert!(
@@ -49618,7 +49610,7 @@ mod tests {
         registry
             .register(FocusEntry::new(early.clone(), "Early", FocusGroup::Settings, 1))
             .expect("early row");
-        let home = dead_ring_home(Some("dead-stop"), &registry, Destination::Business)
+        let home = dead_ring_homes(Some("dead-stop"), None, &registry, Destination::Business).0
             .expect("a dead ring re-parks")
             .expect("the first settings row is the home");
         assert!(Rc::ptr_eq(&home, &early), "the settings home shares the row allocation");
@@ -49636,8 +49628,11 @@ mod tests {
         registry
             .register(FocusEntry::new(menu.clone(), "Row", FocusGroup::Menu, 0))
             .expect("menu stop");
-        assert_eq!(dead_ring_home(Some("conversation"), &registry, Destination::Chats), None);
-        let home = dead_ring_home(Some("info-drawer"), &registry, Destination::Chats)
+        assert_eq!(
+            dead_ring_homes(Some("conversation"), None, &registry, Destination::Chats).0,
+            None
+        );
+        let home = dead_ring_homes(Some("info-drawer"), None, &registry, Destination::Chats).0
             .expect("a dead ring re-parks")
             .expect("the trap stop is the home");
         assert!(Rc::ptr_eq(&home, &menu), "the trapped home shares the menu allocation");
@@ -49651,7 +49646,7 @@ mod tests {
             .register(FocusEntry::new("chat-list", "Chats", FocusGroup::ChatList, 0))
             .expect("panel stop");
         registry.set_enabled("composer", false);
-        let home = dead_ring_home(Some("media-attach"), &registry, Destination::Chats)
+        let home = dead_ring_homes(Some("media-attach"), None, &registry, Destination::Chats).0
             .expect("a dead ring re-parks")
             .expect("the panel is the home");
         assert_eq!(&*home, "chat-list");
