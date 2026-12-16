@@ -3025,9 +3025,25 @@ where
 /// behind eight newer shapes rebuilding once.
 /// The row read clones the candidate shapes
 /// the direct key leaves standing and the
-/// recent shape's stops alone, never every
+/// seed shape's stops alone, never every
 /// seat the row carries, so widening the row
 /// pays no snapshot clone a seat on a repaint.
+/// The seed a rebuild resolves against is
+/// the recent shape in the locale, unless a
+/// candidate stands while that recent shape's
+/// leading tile or photo legs already drift
+/// from the tray naming now: the candidate's
+/// direct key names those legs whole, so its
+/// first four tiles stand matched ahead of
+/// the resolve walk where the recent shape
+/// settles apart inside them, and seeding
+/// from the most recent candidate shares
+/// that prefix and its tail whole instead of
+/// rebuilding every tile behind an unrelated
+/// recent tray. Where the recent shape's
+/// leading legs stand, it stays the seed, its
+/// prefix standing at least as deep as the
+/// candidate's direct key names.
 /// The direct key answers first, off the
 /// peeked leading keys alone: a shape whose
 /// locale, tile count, sending leg, leading
@@ -3088,10 +3104,10 @@ where
     let mut peeked = Some(peeked);
     // The shapes whose direct key stands for the
     // tray naming now, read off the row under
-    // the one borrow beside the recent shape in
-    // the locale, the one a rebuild seeds its
-    // matched prefix from: a shape the locale,
-    // the tile count, the sending leg, a leading
+    // the one borrow beside the seed shape a
+    // rebuild resolves against: a shape the
+    // locale, the tile count, the sending leg,
+    // a leading
     // tile id, a leading photo leg or the
     // view-once leg already settles cannot name
     // the tray whole, whatever its tiles past
@@ -3100,22 +3116,34 @@ where
     // kind move no stop reads leaves the shape
     // standing candidate whole. Only a candidate
     // shape clones whole out of the row, beside
-    // the recent shape's stops, so a repaint
+    // the seed shape's stops, so a repaint
     // clones no seat the direct key settled
     // apart and allocates no list to read them.
-    let (mut retained, candidate_count, recent_stops, recent_candidate) =
+    // The seed is the recent shape in the
+    // locale while its leading tile and photo
+    // legs stand for the tray naming now, and
+    // the most recent candidate where those
+    // legs drift from the recent shape while a
+    // candidate names them whole, so the
+    // resolve walk seeds from the deeper
+    // standing prefix the row read can name.
+    let (mut retained, candidate_count, seed_stops, recent_candidate) =
         STAGED_STOP_CACHE.with(|row| {
             let row = row.borrow();
             let mut retained: [Option<StagedShape>; STAGED_SHAPE_SEATS] =
                 [None, None, None, None, None, None, None, None];
             let mut candidate_count = 0usize;
             let mut recent_at = None;
+            let mut recent_head_stands = false;
+            let mut candidate_at = None;
             for (seat, standing) in row.iter().enumerate() {
                 let Some(shape) = standing else {
                     continue;
                 };
                 if shape.locale == locale {
                     recent_at = Some(seat);
+                    recent_head_stands =
+                        shape.tile_ids == tile_ids && shape.tile_photo == tile_photo;
                 }
                 if shape.locale == locale
                     && shape.tiles == count
@@ -3126,18 +3154,23 @@ where
                 {
                     retained[seat] = Some(shape.clone());
                     candidate_count += 1;
+                    candidate_at = Some(seat);
                 }
             }
-            let recent_stops = recent_at.map(|seat| {
+            let seed_at = match candidate_at {
+                Some(seat) if !recent_head_stands => Some(seat),
+                _ => recent_at,
+            };
+            let seed_stops = seed_at.map(|seat| {
                 row[seat]
                     .as_ref()
-                    .expect("the recent seat stands")
+                    .expect("the seed seat stands")
                     .stops
                     .clone()
             });
             let recent_candidate =
                 recent_at.is_some_and(|seat| retained[seat].is_some());
-            (retained, candidate_count, recent_stops, recent_candidate)
+            (retained, candidate_count, seed_stops, recent_candidate)
         });
     // The standing shapes answer whole before any
     // build only where a shape past the recent
@@ -3190,7 +3223,7 @@ where
         Some(rest) => StagedKeysWalk::Peeked { head, at: 0, rest },
         None => StagedKeysWalk::Fresh(keys()),
     };
-    let shape = match &recent_stops {
+    let shape = match &seed_stops {
         Some(stops) => resolve_staged_stops(stops, walk, count, locale, sending),
         None => build_staged_focus_stops(walk, locale, sending),
     };
@@ -14732,7 +14765,9 @@ mod tests {
     /// shape behind seven newer shapes replays
     /// whole and a shape behind eight newer
     /// shapes rebuilds while the eight standing
-    /// replay whole,
+    /// replay whole, a tile move past the fourth
+    /// behind an unrelated recent tray seeds its
+    /// rebuild from the standing candidate whole,
     /// same-length captions sharing their head and
     /// tail samples stand apart on their middles
     /// and a caption inside its samples shares
@@ -14832,6 +14867,54 @@ mod tests {
                 Locale::En,
                 false,
             )
+        ));
+        // A tile move past the fourth behind an
+        // unrelated recent tray seeds the rebuild
+        // from the standing candidate, not the
+        // recent shape: the candidate album stands,
+        // a single tray stands recent behind it,
+        // and the tile id cache evicts the album
+        // ids whole, so only a prefix copied from
+        // the candidate shares its stop ids whole
+        // where a rebuild behind the single would
+        // mint them fresh.
+        let seeded_album: Vec<StagedItem> = (0..6)
+            .map(|at| item(9_680_400 + at, StagedKind::Photo))
+            .collect();
+        let seeded_stops = staged_focus_stops(&seeded_album, Locale::En, false);
+        let unrelated = [item(9_680_499, StagedKind::Photo)];
+        let unrelated_stops = staged_focus_stops(&unrelated, Locale::En, false);
+        for at in 0..200u64 {
+            let _ = staged_tile_id(1, "staged-remove-", 9_681_000 + at);
+        }
+        let mut moved_album = seeded_album.clone();
+        moved_album[4] = item(9_680_406, StagedKind::Photo);
+        let moved_stops = staged_focus_stops(&moved_album, Locale::En, false);
+        assert_eq!(moved_stops.len(), seeded_stops.len());
+        for at in 0..12 {
+            assert!(
+                std::rc::Rc::ptr_eq(&moved_stops[at].id, &seeded_stops[at].id),
+                "the seeded prefix shares the candidate stop ids whole"
+            );
+            assert_eq!(moved_stops[at].action, seeded_stops[at].action);
+        }
+        assert_eq!(
+            moved_stops[13].action,
+            MediaAction::RemoveStaged(9_680_406)
+        );
+        assert_eq!(
+            &*moved_stops[moved_stops.len() - 1].label,
+            "Send 6"
+        );
+        // The candidate and the unrelated recent
+        // tray still replay whole behind the move.
+        assert!(std::rc::Rc::ptr_eq(
+            &seeded_stops,
+            &staged_focus_stops(&seeded_album, Locale::En, false)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &unrelated_stops,
+            &staged_focus_stops(&unrelated, Locale::En, false)
         ));
         // Same-length captions sharing their head
         // and tail samples stand apart on the
