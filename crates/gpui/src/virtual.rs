@@ -47,6 +47,13 @@ pub struct ListScroll {
     /// render reveals the highlight only when it moved and
     /// never snaps a mouse-scrolled list back to it.
     revealed: Rc<Cell<Option<usize>>>,
+    /// The Tab landing item last revealed, the chat
+    /// list row latch carried to the uniform lists:
+    /// landing on an off-screen row queues its reveal
+    /// once, an unchanged landing queues nothing, so a
+    /// hand scroll is never fought, and leaving the
+    /// rows clears it, so tabbing back reveals again.
+    focus_revealed: Rc<Cell<Option<usize>>>,
     /// Identity of the list last painted (scope, tab,
     /// query), so a different list opens at the top
     /// instead of inheriting this one's scroll position.
@@ -77,11 +84,33 @@ impl ListScroll {
         self.handle.scroll_to_item(highlight, gpui::ScrollStrategy::Nearest);
     }
 
+    /// Reveal the item the Tab ring stands on with the
+    /// least movement, once per landing: `focused` is
+    /// the harvested item index of the standing stop,
+    /// `None` while the ring stands outside the rows,
+    /// which clears the landing so tabbing back reveals
+    /// again. An item past the standing rows reveals
+    /// nothing and clears the same way. Returns whether
+    /// the reveal queued.
+    pub fn reveal_focused(&self, focused: Option<usize>, rows: usize) -> bool {
+        let Some(index) = focused.filter(|index| *index < rows) else {
+            self.focus_revealed.set(None);
+            return false;
+        };
+        if self.focus_revealed.get() == Some(index) {
+            return false;
+        }
+        self.focus_revealed.set(Some(index));
+        self.handle.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+        true
+    }
+
     /// Forget the revealed highlight, so the next render
     /// reveals it again (a page or query change resets the
     /// highlight and the list with it).
     pub fn reset(&self) {
         self.revealed.set(None);
+        self.focus_revealed.set(None);
         self.key.set(None);
         self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
     }
@@ -98,6 +127,7 @@ impl ListScroll {
         match self.key.replace(Some(key)) {
             Some(old) if old != key => {
                 self.revealed.set(None);
+                self.focus_revealed.set(None);
                 self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
                 true
             }
@@ -123,6 +153,10 @@ pub struct StandingScroll {
     /// Identity of the list last painted, the
     /// [`ListScroll::reset_for`] key.
     key: Rc<Cell<Option<u64>>>,
+    /// The Tab landing child last revealed, the
+    /// [`ListScroll::reveal_focused`] latch for a plain
+    /// scroll body whose rows are direct children.
+    focus_revealed: Rc<Cell<Option<usize>>>,
 }
 
 impl StandingScroll {
@@ -147,11 +181,43 @@ impl StandingScroll {
         let key = key_hash(&identity);
         match self.key.replace(Some(key)) {
             Some(old) if old != key => {
+                self.focus_revealed.set(None);
                 self.handle.set_offset(gpui::Point::default());
                 true
             }
             _ => false,
         }
+    }
+
+    /// Back to the top with no landing revealed, for a
+    /// modal or popover opening fresh: the body stands
+    /// where a fresh paint would stand it, and the
+    /// first Tab landing past the fold reveals again.
+    pub fn reset_top(&self) {
+        self.focus_revealed.set(None);
+        self.handle.set_offset(gpui::Point::default());
+    }
+
+    /// Reveal the direct child the Tab ring stands on,
+    /// once per landing, the [`ListScroll::reveal_focused`]
+    /// rule for a plain scroll body: the handle answers
+    /// for the child's painted bounds in prepaint, so a
+    /// row or picker cell below the fold scrolls into
+    /// view under its ring, an unchanged landing queues
+    /// nothing, and `None` (the ring outside the body)
+    /// clears the landing. Returns whether the reveal
+    /// queued.
+    pub fn reveal_focused_child(&self, focused: Option<usize>) -> bool {
+        let Some(index) = focused else {
+            self.focus_revealed.set(None);
+            return false;
+        };
+        if self.focus_revealed.get() == Some(index) {
+            return false;
+        }
+        self.focus_revealed.set(Some(index));
+        self.handle.scroll_to_item(index);
+        true
     }
 }
 
@@ -189,6 +255,21 @@ pub(crate) fn key_hash(value: &impl Hash) -> u64 {
     let mut hasher = Fnv(0xcbf2_9ce4_8422_2325);
     value.hash(&mut hasher);
     hasher.finish()
+}
+
+/// The numeric suffix of a focus stop id under one of
+/// `prefixes`: the row or cell index the id carries
+/// (`media-emoji-cell-41` under `media-emoji-cell-`).
+/// `None` for no ring, an id under no named prefix, or
+/// a suffix that is not a plain index, so a stale or
+/// foreign stop reveals nothing.
+#[must_use]
+pub fn stop_suffix(stop: Option<&str>, prefixes: &[&str]) -> Option<usize> {
+    let stop = stop?;
+    prefixes
+        .iter()
+        .find_map(|prefix| stop.strip_prefix(prefix))
+        .and_then(|suffix| suffix.parse().ok())
 }
 
 /// What one keyed sync did, so tests lock the reset and
@@ -245,6 +326,10 @@ pub struct VariableScroll {
     /// the top and changed content remeasures instead
     /// of painting stale off-screen heights.
     key: Rc<Cell<Option<(u64, u64)>>>,
+    /// The Tab landing item last revealed, the
+    /// [`ListScroll::reveal_focused`] latch for the
+    /// variable height lists.
+    focus_revealed: Rc<Cell<Option<usize>>>,
 }
 
 impl Default for VariableScroll {
@@ -263,6 +348,7 @@ impl VariableScroll {
             state: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(400.0)),
             count: Rc::new(Cell::new(0)),
             key: Rc::new(Cell::new(None)),
+            focus_revealed: Rc::new(Cell::new(None)),
         }
     }
 
@@ -295,6 +381,7 @@ impl VariableScroll {
         let key = (key_hash(&identity), key_hash(&revision));
         let outcome = match self.key.get() {
             Some((old, _)) if old != key.0 => {
+                self.focus_revealed.set(None);
                 self.state.reset(count);
                 ScrollSync::Reset
             }
@@ -342,12 +429,35 @@ impl VariableScroll {
         }
     }
 
+    /// Reveal the item the Tab ring stands on with the
+    /// least movement, once per landing, the
+    /// [`ListScroll::reveal_focused`] rule: `focused`
+    /// is the harvested item index of the standing
+    /// stop, `None` while the ring stands outside the
+    /// items, which clears the landing so tabbing back
+    /// reveals again. Call after [`Self::sync_keyed`],
+    /// so the reveal answers for the items about to
+    /// paint. Returns whether the reveal queued.
+    pub fn reveal_focused(&self, focused: Option<usize>) -> bool {
+        let Some(index) = focused.filter(|index| *index < self.count.get()) else {
+            self.focus_revealed.set(None);
+            return false;
+        };
+        if self.focus_revealed.get() == Some(index) {
+            return false;
+        }
+        self.focus_revealed.set(Some(index));
+        self.state.scroll_to_reveal_item(index);
+        true
+    }
+
     /// Back to the top with no measured heights, for a
     /// page or query change that replaces the list.
     pub fn reset(&self) {
         self.state.reset(0);
         self.count.set(0);
         self.key.set(None);
+        self.focus_revealed.set(None);
     }
 }
 
@@ -1355,6 +1465,65 @@ mod tests {
         scroll.reveal_highlight(2, 3);
         scroll.reset();
         assert_eq!(scroll, scroll.clone());
+    }
+
+    #[test]
+    fn focused_item_reveals_once_per_landing() {
+        // Tab landing on an off-screen row queues its
+        // reveal once on every scroll shape; the same
+        // landing queues nothing, so a hand scroll
+        // stands, and leaving the rows clears the
+        // landing, so tabbing back reveals again. A
+        // landing past the standing rows reveals
+        // nothing and clears the same way.
+        let uniform = ListScroll::new();
+        assert!(uniform.reveal_focused(Some(41), 100));
+        assert!(!uniform.reveal_focused(Some(41), 100), "same landing");
+        assert!(uniform.reveal_focused(Some(42), 100));
+        assert!(!uniform.reveal_focused(None, 100));
+        assert!(uniform.reveal_focused(Some(42), 100), "tabbing back");
+        assert!(!uniform.reveal_focused(Some(100), 100), "past the rows");
+        assert!(uniform.reveal_focused(Some(42), 100));
+        uniform.reset();
+        assert!(uniform.reveal_focused(Some(42), 100));
+
+        let variable = VariableScroll::new();
+        variable.sync_keyed(100, "feed", 1);
+        assert!(variable.reveal_focused(Some(41)));
+        assert!(!variable.reveal_focused(Some(41)), "same landing");
+        assert!(!variable.reveal_focused(None));
+        assert!(variable.reveal_focused(Some(41)), "tabbing back");
+        assert!(!variable.reveal_focused(Some(100)), "past the items");
+        // Another list identity clears the landing with
+        // the scroll, so the same index reveals there.
+        assert!(variable.reveal_focused(Some(41)));
+        variable.sync_keyed(100, "other-feed", 1);
+        assert!(variable.reveal_focused(Some(41)));
+
+        let standing = StandingScroll::new();
+        assert!(standing.reveal_focused_child(Some(9)));
+        assert!(!standing.reveal_focused_child(Some(9)), "same landing");
+        assert!(!standing.reveal_focused_child(None));
+        assert!(standing.reveal_focused_child(Some(9)), "tabbing back");
+        standing.reset_top();
+        assert!(standing.reveal_focused_child(Some(9)));
+        assert_eq!(f32::from(standing.handle().offset().y), 0.0);
+    }
+
+    #[test]
+    fn stop_suffix_reads_the_carried_index_only() {
+        assert_eq!(stop_suffix(Some("media-emoji-cell-41"), &["media-emoji-cell-"]), Some(41));
+        assert_eq!(
+            stop_suffix(
+                Some("media-sticker-favorite-7"),
+                &["media-sticker-cell-", "media-sticker-favorite-"]
+            ),
+            Some(7)
+        );
+        assert_eq!(stop_suffix(Some("media-picker-tab-0"), &["media-emoji-cell-"]), None);
+        assert_eq!(stop_suffix(Some("media-emoji-cell-"), &["media-emoji-cell-"]), None);
+        assert_eq!(stop_suffix(Some("media-emoji-cell-x"), &["media-emoji-cell-"]), None);
+        assert_eq!(stop_suffix(None, &["media-emoji-cell-"]), None);
     }
 
     #[test]

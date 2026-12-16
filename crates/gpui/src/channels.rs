@@ -2433,7 +2433,7 @@ thread_local! {
         Option<(
             FollowedHarvestKey,
             std::rc::Rc<[ChannelEntry]>,
-            std::rc::Rc<[FocusStop]>,
+            std::rc::Rc<[(FocusStop, usize)]>,
         )>,
     > = const { std::cell::RefCell::new(None) };
 }
@@ -2483,7 +2483,7 @@ fn followed_harvest_matches(
 }
 
 /// Harvest the followed snapshot's stops into the
-/// standing collection, building every row through
+/// standing collection, building each row through
 /// `build` only when the cache key moved. The snapshot
 /// identity and locale answer first; a fresh snapshot
 /// allocation (a paint-only leg moved) still replays
@@ -2494,11 +2494,14 @@ fn followed_harvest_matches(
 /// replay registers through the one registry rule, and
 /// a stop the chrome already registered keeps its first
 /// place exactly as a direct harvest would leave it.
+/// Each stop carries its row index, so the caller
+/// reveals the row a Tab landing rings however far
+/// off-screen it stands.
 fn harvest_followed_stops(
     locale: Locale,
     snapshot: &std::rc::Rc<[ChannelEntry]>,
-    build: impl FnOnce(),
-) {
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
     let cached = FOLLOWED_HARVEST.with(|slot| {
         let mut slot = slot.borrow_mut();
         match &mut *slot {
@@ -2519,8 +2522,13 @@ fn harvest_followed_stops(
     let stops = match cached {
         Some(stops) => stops,
         None => {
-            let (_, harvested) = collect_focus_stops(None, build);
-            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..snapshot.len() {
+                let (_, row_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(row_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             FOLLOWED_HARVEST.with(|slot| {
                 *slot.borrow_mut() = Some((
                     followed_harvest_key(locale, snapshot),
@@ -2531,9 +2539,10 @@ fn harvest_followed_stops(
             stops
         }
     };
-    for stop in stops.iter() {
+    for (stop, _) in stops.iter() {
         register_focus_stop(&stop.id, &stop.label, stop.action.clone());
     }
+    stops
 }
 
 /// Whether two photo seats hold the one picture: the
@@ -3927,20 +3936,28 @@ fn followed_body<T: 'static>(
         if focus_collection_active() {
             let harvest_cx = &mut *cx;
             let build_snapshot = harvest_snapshot.clone();
-            harvest_followed_stops(locale, &harvest_snapshot, move || {
-                for (index, entry) in build_snapshot.iter().enumerate() {
-                    let _ = followed_row(
-                        theme,
-                        locale,
-                        state.open_id.as_deref(),
-                        entry,
-                        index + 1,
-                        total,
-                        &mut *harvest_cx,
-                        on_action,
-                    );
-                }
+            let stops = harvest_followed_stops(locale, &harvest_snapshot, move |index| {
+                let _ = followed_row(
+                    theme,
+                    locale,
+                    state.open_id.as_deref(),
+                    &build_snapshot[index],
+                    index + 1,
+                    total,
+                    &mut *harvest_cx,
+                    on_action,
+                );
             });
+            // Tab landing on a row or its menu stop
+            // reveals that row: the harvest tags every
+            // stop with its row, so the ring never stands
+            // on a row outside the window, and the latch
+            // keeps a hand scroll from being fought.
+            let focused = collecting_focused_stop();
+            let focused_row = focused
+                .as_deref()
+                .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, row)| *row));
+            state.followed_scroll.reveal_focused(focused_row, total);
         }
     } else {
         let total = rows.len();
@@ -7533,31 +7550,30 @@ mod tests {
         let beta = entry("cache-beta@newsletter", "Cache Beta", Role::Follower);
         let harvest = |locale: Locale, snapshot: &std::rc::Rc<[ChannelEntry]>| {
             collect_focus_stops(None, || {
-                harvest_followed_stops(locale, snapshot, || {
+                harvest_followed_stops(locale, snapshot, |index| {
                     builds.set(builds.get() + 1);
-                    for (index, entry) in snapshot.iter().enumerate() {
-                        let _ = register_focus_stop(
-                            &format!("channels-followed-row-{}", index + 1),
-                            &channel_row_label(entry, locale),
-                            ChannelsAction::OpenChannel(entry.id.clone()),
-                        );
-                    }
+                    let entry = &snapshot[index];
+                    let _ = register_focus_stop(
+                        &format!("channels-followed-row-{}", index + 1),
+                        &channel_row_label(entry, locale),
+                        ChannelsAction::OpenChannel(entry.id.clone()),
+                    );
                 });
             })
             .1
         };
         let snapshot: std::rc::Rc<[ChannelEntry]> = vec![alpha.clone(), beta.clone()].into();
         let first = harvest(Locale::En, &snapshot);
-        assert_eq!(builds.get(), 1);
+        assert_eq!(builds.get(), 2, "one build per row on a miss");
         assert_eq!(harvest(Locale::En, &snapshot), first);
-        assert_eq!(builds.get(), 1);
+        assert_eq!(builds.get(), 2);
         let fresh: std::rc::Rc<[ChannelEntry]> = vec![alpha.clone(), beta.clone()].into();
         assert_eq!(harvest(Locale::En, &fresh), first);
-        assert_eq!(builds.get(), 1);
+        assert_eq!(builds.get(), 2);
         alpha.unread = 3;
         let snapshot: std::rc::Rc<[ChannelEntry]> = vec![alpha, beta].into();
         let moved = harvest(Locale::En, &snapshot);
-        assert_eq!(builds.get(), 2);
+        assert_eq!(builds.get(), 4);
         assert_ne!(moved[0].label, first[0].label);
         let (_, deduped) = collect_focus_stops(None, || {
             let _ = register_focus_stop(
@@ -7565,15 +7581,15 @@ mod tests {
                 "Chrome first",
                 ChannelsAction::Back,
             );
-            harvest_followed_stops(Locale::En, &snapshot, || {
+            harvest_followed_stops(Locale::En, &snapshot, |_| {
                 builds.set(builds.get() + 1);
             });
         });
-        assert_eq!(builds.get(), 2);
+        assert_eq!(builds.get(), 4);
         assert_eq!(deduped.len(), moved.len());
         assert_eq!(deduped[0].label, "Chrome first");
         let _ = harvest(Locale::Id, &snapshot);
-        assert_eq!(builds.get(), 3);
+        assert_eq!(builds.get(), 6);
     }
 
     #[test]

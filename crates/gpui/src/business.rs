@@ -2962,27 +2962,31 @@ thread_local! {
     /// entry bounds it; another page or a moved key leg
     /// evicts and rebuilds once.
     static BUSINESS_HARVEST: std::cell::RefCell<
-        Option<(BusinessHarvestKey, std::rc::Rc<[FocusStop]>)>,
+        Option<(BusinessHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
     > = const { std::cell::RefCell::new(None) };
 }
 
 /// Harvest one list page's stops into the standing
-/// collection, building every item through `build` only
-/// when the cache key moved. `matches` answers the
-/// standing key against the borrowed page legs, cheap
-/// legs first, so a repaint builds no owned key and
-/// clones no string; `key` builds the owned key only
-/// on a miss. A miss harvests inside a nested
-/// collection and replays, so the standing collection
-/// sees the same sequence either way: the replay
-/// registers through the one registry rule, and a stop
-/// the chrome already registered keeps its first place
-/// exactly as a direct harvest would leave it.
+/// collection, building each of the `items` items
+/// through `build` only when the cache key moved.
+/// `matches` answers the standing key against the
+/// borrowed page legs, cheap legs first, so a repaint
+/// builds no owned key and clones no string; `key`
+/// builds the owned key only on a miss. A miss
+/// harvests inside a nested collection and replays, so
+/// the standing collection sees the same sequence
+/// either way: the replay registers through the one
+/// registry rule, and a stop the chrome already
+/// registered keeps its first place exactly as a
+/// direct harvest would leave it. Each stop carries
+/// its item index, so the caller reveals the item a
+/// Tab landing rings however far off-screen it stands.
 fn harvest_business_stops(
     matches: impl Fn(&BusinessHarvestKey) -> bool,
     key: impl FnOnce() -> BusinessHarvestKey,
-    build: impl FnOnce(),
-) {
+    items: usize,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
     let cached = BUSINESS_HARVEST.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
@@ -2993,17 +2997,23 @@ fn harvest_business_stops(
     let stops = match cached {
         Some(stops) => stops,
         None => {
-            let (_, harvested) = collect_focus_stops(None, build);
-            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             BUSINESS_HARVEST.with(|slot| {
                 *slot.borrow_mut() = Some((key(), stops.clone()));
             });
             stops
         }
     };
-    for stop in stops.iter() {
+    for (stop, _) in stops.iter() {
         register_focus_stop(&stop.id, &stop.label, stop.action.clone());
     }
+    stops
 }
 
 // ----------------------------------------------------------------
@@ -4241,6 +4251,7 @@ fn finish<T: 'static>(
     harvest_key: impl FnOnce() -> BusinessHarvestKey,
 ) -> (AnyElement, bool) {
     let virtualized = crate::r#virtual::virtualizes(rows);
+    let mut focused_item = None;
     let items = if virtualized {
         // The list closure runs after the shell
         // collection closes, so harvest every item's
@@ -4252,11 +4263,18 @@ fn finish<T: 'static>(
         // the borrowed match answering before any owned
         // key builds.
         if focus_collection_active() {
-            harvest_business_stops(harvest_matches, harvest_key, || {
-                for build in &items {
-                    let _ = build(weak);
-                }
-            });
+            let stops =
+                harvest_business_stops(harvest_matches, harvest_key, items.len(), |index| {
+                    let _ = items[index](weak);
+                });
+            // The item a Tab landing rings, tagged by
+            // the harvest; the reveal queues after
+            // paint_items syncs the scroll below, so it
+            // answers for the items about to paint.
+            let focused = collecting_focused_stop();
+            focused_item = focused
+                .as_deref()
+                .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
         }
         let focused_stop = collecting_focused_stop();
         items
@@ -4269,10 +4287,16 @@ fn finish<T: 'static>(
     } else {
         items
     };
-    (
-        crate::r#virtual::paint_items(scroll, items, weak.clone(), virtualized, identity, revision),
-        virtualized,
-    )
+    let painted =
+        crate::r#virtual::paint_items(scroll, items, weak.clone(), virtualized, identity, revision);
+    if virtualized && focus_collection_active() {
+        // Tab landing on an item stop reveals that
+        // item, so the ring never stands outside the
+        // window, and the latch keeps a hand scroll
+        // from being fought.
+        scroll.reveal_focused(focused_item);
+    }
+    (painted, virtualized)
 }
 
 /// One Business tools entry before rendering.
@@ -9857,7 +9881,7 @@ mod batch11_product_image_tests {
         };
         let harvest = |key: BusinessHarvestKey, label: &str| {
             collect_focus_stops(None, || {
-                harvest_business_stops(|standing| standing == &key, || key.clone(), || {
+                harvest_business_stops(|standing| standing == &key, || key.clone(), 1, |_| {
                     builds.set(builds.get() + 1);
                     let _ = register_focus_stop(
                         "business-quick-reply-0",
@@ -9885,7 +9909,8 @@ mod batch11_product_image_tests {
             harvest_business_stops(
                 |cached| cached == &standing,
                 || standing.clone(),
-                || {
+                1,
+                |_| {
                     builds.set(builds.get() + 1);
                 },
             );

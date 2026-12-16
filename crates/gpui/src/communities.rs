@@ -1881,7 +1881,7 @@ thread_local! {
         Option<(
             OverviewHarvestKey,
             std::rc::Rc<[Community]>,
-            std::rc::Rc<[FocusStop]>,
+            std::rc::Rc<[(FocusStop, usize)]>,
         )>,
     > = const { std::cell::RefCell::new(None) };
 
@@ -1892,7 +1892,7 @@ thread_local! {
         Option<(
             HomeHarvestKey,
             std::rc::Rc<[HomeItem]>,
-            std::rc::Rc<[FocusStop]>,
+            std::rc::Rc<[(FocusStop, usize)]>,
         )>,
     > = const { std::cell::RefCell::new(None) };
 }
@@ -1968,7 +1968,7 @@ fn overview_harvest_matches(
 }
 
 /// Harvest the overview snapshot's stops into the
-/// standing collection, building every block through
+/// standing collection, building each block through
 /// `build` only when the cache key moved. The snapshot
 /// identity and locale answer first; a fresh snapshot
 /// allocation (a photo seat moved) still replays when
@@ -1978,12 +1978,15 @@ fn overview_harvest_matches(
 /// sees the same sequence either way: the replay
 /// registers through the one registry rule, and a stop
 /// the chrome already registered keeps its first place
-/// exactly as a direct harvest would leave it.
+/// exactly as a direct harvest would leave it. Each
+/// stop carries its block index, so the caller reveals
+/// the block a Tab landing rings however far
+/// off-screen it stands.
 fn harvest_overview_stops(
     locale: Locale,
     snapshot: &std::rc::Rc<[Community]>,
-    build: impl FnOnce(),
-) {
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
     let cached = OVERVIEW_HARVEST.with(|slot| {
         let mut slot = slot.borrow_mut();
         match &mut *slot {
@@ -2004,8 +2007,13 @@ fn harvest_overview_stops(
     let stops = match cached {
         Some(stops) => stops,
         None => {
-            let (_, harvested) = collect_focus_stops(None, build);
-            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..snapshot.len() {
+                let (_, block_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(block_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             OVERVIEW_HARVEST.with(|slot| {
                 *slot.borrow_mut() = Some((
                     overview_harvest_key(locale, snapshot),
@@ -2016,9 +2024,10 @@ fn harvest_overview_stops(
             stops
         }
     };
-    for stop in stops.iter() {
+    for (stop, _) in stops.iter() {
         register_focus_stop(&stop.id, &stop.label, stop.action.clone());
     }
+    stops
 }
 
 /// One flattened home item as the harvest cache key
@@ -2235,14 +2244,15 @@ fn home_harvest_matches(key: &HomeHarvestKey, locale: Locale, items: &[HomeItem]
 }
 
 /// Harvest the home items' stops into the standing
-/// collection, building every item through `build` only
+/// collection, building each item through `build` only
 /// when the cache key moved, the overview harvest's
-/// rule whole, identity leg included.
+/// rule whole, identity leg and item index tagging
+/// included.
 fn harvest_home_stops(
     locale: Locale,
     items: &std::rc::Rc<[HomeItem]>,
-    build: impl FnOnce(),
-) {
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
     let cached = HOME_HARVEST.with(|slot| {
         let mut slot = slot.borrow_mut();
         match &mut *slot {
@@ -2261,8 +2271,13 @@ fn harvest_home_stops(
     let stops = match cached {
         Some(stops) => stops,
         None => {
-            let (_, harvested) = collect_focus_stops(None, build);
-            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items.len() {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             HOME_HARVEST.with(|slot| {
                 *slot.borrow_mut() = Some((
                     home_harvest_key(locale, items),
@@ -2273,9 +2288,10 @@ fn harvest_home_stops(
             stops
         }
     };
-    for stop in stops.iter() {
+    for (stop, _) in stops.iter() {
         register_focus_stop(&stop.id, &stop.label, stop.action.clone());
     }
+    stops
 }
 
 /// Whether two photo seats hold the one picture: the
@@ -3789,19 +3805,26 @@ fn overview_body<T: 'static>(
         // paints.
         if focus_collection_active() {
             let build_snapshot = harvest.clone();
-            harvest_overview_stops(locale, &harvest, move || {
-                for (index, community) in build_snapshot.iter().enumerate() {
-                    let _ = overview_community(
-                        theme,
-                        locale,
-                        community,
-                        index,
-                        total,
-                        &harvest_weak,
-                        on_action,
-                    );
-                }
+            let stops = harvest_overview_stops(locale, &harvest, move |index| {
+                let _ = overview_community(
+                    theme,
+                    locale,
+                    &build_snapshot[index],
+                    index,
+                    total,
+                    &harvest_weak,
+                    on_action,
+                );
             });
+            // Tab landing on a block stop reveals that
+            // block, the followed rows' rule.
+            let focused = collecting_focused_stop();
+            let focused_block = focused
+                .as_deref()
+                .and_then(|id| {
+                    stops.iter().find(|(stop, _)| stop.id == id).map(|(_, block)| *block)
+                });
+            props.state.overview_scroll.reveal_focused(focused_block);
         }
         return (body, true);
     }
@@ -4773,11 +4796,16 @@ fn home_body<T: 'static>(
         // paint then only answers the captured ring.
         if focus_collection_active() {
             let build_items = harvest.clone();
-            harvest_home_stops(locale, &harvest, move || {
-                for item in build_items.iter() {
-                    let _ = home_item(theme, locale, item, &harvest_weak, on_action);
-                }
+            let stops = harvest_home_stops(locale, &harvest, move |index| {
+                let _ = home_item(theme, locale, &build_items[index], &harvest_weak, on_action);
             });
+            // Tab landing on a home item stop reveals
+            // that item, the overview blocks' rule.
+            let focused = collecting_focused_stop();
+            let focused_item = focused
+                .as_deref()
+                .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
+            props.state.home_scroll.reveal_focused(focused_item);
         }
         return (body, true);
     }
@@ -6830,12 +6858,12 @@ mod tests {
         block.name = "Cache Weekend".to_owned();
         let harvest_overview = |locale: Locale, blocks: &std::rc::Rc<[Community]>| {
             collect_focus_stops(None, || {
-                harvest_overview_stops(locale, blocks, || {
+                harvest_overview_stops(locale, blocks, |index| {
                     builds.set(builds.get() + 1);
                     let _ = register_focus_stop(
                         "communities-header-0",
-                        &blocks[0].name,
-                        CommunitiesAction::OpenHome(blocks[0].id.clone()),
+                        &blocks[index].name,
+                        CommunitiesAction::OpenHome(blocks[index].id.clone()),
                     );
                 });
             })
@@ -6858,13 +6886,15 @@ mod tests {
 
         let harvest_home = |locale: Locale, items: &std::rc::Rc<[HomeItem]>| {
             collect_focus_stops(None, || {
-                harvest_home_stops(locale, items, || {
+                harvest_home_stops(locale, items, |index| {
                     builds.set(builds.get() + 1);
-                    let _ = register_focus_stop(
-                        "communities-exit",
-                        "Exit community",
-                        CommunitiesAction::AskExit,
-                    );
+                    if index == 2 {
+                        let _ = register_focus_stop(
+                            "communities-exit",
+                            "Exit community",
+                            CommunitiesAction::AskExit,
+                        );
+                    }
                 });
             })
             .1
@@ -6876,9 +6906,9 @@ mod tests {
         ]
         .into();
         let first = harvest_home(Locale::En, &items);
-        assert_eq!(builds.get(), 4);
+        assert_eq!(builds.get(), 6, "one build per item on a miss");
         assert_eq!(harvest_home(Locale::En, &items), first);
-        assert_eq!(builds.get(), 4);
+        assert_eq!(builds.get(), 6);
         let fresh: std::rc::Rc<[HomeItem]> = vec![
             HomeItem::Section("Cache section".to_owned()),
             HomeItem::ArchiveToggle { open: false },
@@ -6886,7 +6916,7 @@ mod tests {
         ]
         .into();
         assert_eq!(harvest_home(Locale::En, &fresh), first);
-        assert_eq!(builds.get(), 4);
+        assert_eq!(builds.get(), 6);
         let items: std::rc::Rc<[HomeItem]> = vec![
             HomeItem::Section("Cache section".to_owned()),
             HomeItem::ArchiveToggle { open: true },
@@ -6894,9 +6924,9 @@ mod tests {
         ]
         .into();
         let _ = harvest_home(Locale::En, &items);
-        assert_eq!(builds.get(), 5);
+        assert_eq!(builds.get(), 9);
         let _ = harvest_home(Locale::Id, &items);
-        assert_eq!(builds.get(), 6);
+        assert_eq!(builds.get(), 12);
     }
 
     #[test]

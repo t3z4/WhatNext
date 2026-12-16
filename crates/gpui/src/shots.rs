@@ -3219,6 +3219,7 @@ mod driver {
         fn bug_center_element(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
             let theme = self.theme;
             let strings = ConnectStrings::for_locale(self.locale);
+            let scroll = crate::r#virtual::StandingScroll::new();
             let view = connect::BugCenterView {
                 log: &self.bug_log,
                 filter: IssueFilter::All,
@@ -3229,6 +3230,7 @@ mod driver {
                 locale: self.locale,
                 width: 560.0,
                 height: 520.0,
+                scroll: &scroll,
             };
             div()
                 .size_full()
