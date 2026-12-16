@@ -1265,9 +1265,21 @@ fn composite(
 /// stamp, the composite's standing rule for a sticker
 /// that no longer decodes.
 fn decode_sticker(path: &Path) -> Option<image::DynamicImage> {
-    let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    decode_image_file_limited(path).ok()
+}
+
+/// Decodes one image file under the same allocation
+/// bound as a pasted image, keeping the decoder error
+/// for the caller: a staged photo is untrusted bytes on
+/// disk, so its header must not ask the decoder for an
+/// unbounded bitmap when the editor opens on it.
+pub(crate) fn decode_image_file_limited(path: &Path) -> Result<image::DynamicImage, String> {
+    let mut reader = image::ImageReader::open(path)
+        .map_err(|error| error.to_string())?
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
     reader.limits(image_limits());
-    reader.decode().ok()
+    reader.decode().map_err(|error| error.to_string())
 }
 
 /// The pixel size a sticker stamps at: its placed width
@@ -3162,6 +3174,10 @@ mod tests {
         .save(&wide)
         .expect("save wide sticker");
         assert!(decode_sticker(&wide).is_none(), "past the side bound never decodes");
+        assert!(
+            decode_image_file_limited(&wide).is_err(),
+            "the staged photo seam shares the side bound"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

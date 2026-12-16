@@ -21299,10 +21299,7 @@ impl Shell {
             return;
         };
         let path = entry.path.clone();
-        let decoded = image::ImageReader::open(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|reader| reader.with_guessed_format().map_err(|error| error.to_string()))
-            .and_then(|reader| reader.decode().map_err(|error| error.to_string()));
+        let decoded = photo_editor::decode_image_file_limited(&path);
         match decoded {
             Ok(image) => {
                 let sticker_paths = self.editor_sticker_files();
